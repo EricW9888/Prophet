@@ -917,19 +917,19 @@ def test_planner_coverage_scope_is_semantic_and_cannot_expand_an_entity_question
     assert issuer["coverage_scope"] == "question_specific"
 
 
-def test_inadequate_blind_scope_review_supersedes_off_topic_candidate():
+def test_inadequate_blind_scope_review_limits_an_off_topic_candidate():
     result = {
         "stance": "bullish",
         "confidence_band": "high",
-        "thesis_summary": "Tesla FSD is improving.",
-        "reasoning": "Portfolio context contains Tesla evidence.",
+        "thesis_summary": "Product autonomy is improving.",
+        "reasoning": "Portfolio context contains product evidence.",
         "corroboration": {"status": "corroborated", "can_promote": True},
     }
     AgentService._apply_independent_answerability_gate(
         result,
         {
             "question_answerability": "inadequate",
-            "answerability_reason": "Tesla evidence does not answer the requested macro comparison.",
+            "answerability_reason": "Product evidence does not answer the requested macro comparison.",
             "missing_information": [
                 "historical macro evidence",
                 "current AI comparison data",
@@ -940,7 +940,10 @@ def test_inadequate_blind_scope_review_supersedes_off_topic_candidate():
 
     assert result["stance"] == "no_view"
     assert result["confidence_band"] == "very_low"
-    assert result["superseded_candidate"]["thesis_summary"] == "Tesla FSD is improving."
+    # Kept, but with no view, very low confidence and nothing promoted; the
+    # review's reason is shown beside it (see the rendering test).
+    assert result["thesis_summary"] == "Product autonomy is improving."
+    assert result["corroboration"]["can_promote"] is False
     assert result["state_update_blocked_reason"] == "question_scope_inadequate"
     assert result["what_would_strengthen"] == [
         "historical macro evidence",
