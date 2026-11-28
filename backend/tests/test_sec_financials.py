@@ -187,3 +187,22 @@ async def test_refresh_records_the_table_the_packet_carries(
     )
     again = {row["line"]: row for row in await reported_financials(session, company.id)}
     assert len(again["Revenue"]["quarters"]) == 4
+
+
+def test_margins_are_computed_from_the_filed_figures():
+    from investos.services.sec_financials import margin_lines
+
+    table = {
+        "Revenue": {"years": [{"period_end": "2025-12-31", "value": 94827.0}]},
+        "Operating income": {
+            "years": [{"period_end": "2025-12-31", "value": 4355.0}],
+            "quarters": [{"period_end": "2025-12-31", "value": 1.0, "derived": True}],
+        },
+    }
+    lines = margin_lines(table)
+    assert lines["Operating margin"]["years"] == [
+        {"period_end": "2025-12-31", "value": 4.6}
+    ]
+    # No revenue for that quarter: no margin is invented.
+    assert lines["Operating margin"]["quarters"] == []
+    assert lines["Gross margin"]["years"] == []

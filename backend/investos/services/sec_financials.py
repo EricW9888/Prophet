@@ -424,6 +424,7 @@ async def reported_financials(
             meta.get("period"), "years"
         )
         entry[bucket].append(cell)
+    table.update(margin_lines(table))
     output = []
     for entry in table.values():
         for key in ("quarters", "years", "balances"):
@@ -433,3 +434,44 @@ async def reported_financials(
         if len(entry) > 2:
             output.append(entry)
     return output
+
+
+# Margins are computed here, exactly, from the same filed figures. Left to the
+# model, a dollar amount was once reported as a margin (2026-11-28).
+MARGINS = (
+    ("Gross margin", "Gross profit"),
+    ("Operating margin", "Operating income"),
+    ("Net margin", "Net income"),
+)
+
+
+def margin_lines(table: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    revenue = table.get("Revenue") or {}
+    lines: dict[str, dict[str, Any]] = {}
+    for label, numerator in MARGINS:
+        source = table.get(numerator) or {}
+        entry: dict[str, Any] = {
+            "line": label,
+            "unit": "percent of revenue",
+            "quarters": [],
+            "years": [],
+            "balances": [],
+        }
+        for bucket in ("quarters", "years"):
+            sales = {
+                cell["period_end"]: cell["value"]
+                for cell in revenue.get(bucket) or []
+                if cell.get("value")
+            }
+            for cell in source.get(bucket) or []:
+                total = sales.get(cell["period_end"])
+                if total and cell.get("value") is not None:
+                    margin = {
+                        "period_end": cell["period_end"],
+                        "value": round(cell["value"] / total * 100, 1),
+                    }
+                    if cell.get("derived"):
+                        margin["derived"] = True
+                    entry[bucket].append(margin)
+        lines[label] = entry
+    return lines
