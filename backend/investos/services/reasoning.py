@@ -828,7 +828,7 @@ class ReasoningService:
             "use them to explain the hurdle, sentiment, positioning, flows, metrics, and next evidence test, but do not promote them as accepted thesis evidence without corroboration. "
             "When portfolio_context contains subject_reported_financials, it is the company's own reported statements from its SEC filings "
             "(quarters, fiscal years and balances, newest first, US dollars): use it for revenue, margins, profit, cash flow, investment, "
-            "cash and debt, compute growth and margins from it, and cite the period end and form. A quarter marked derived was computed from "
+            "cash and debt. Its Gross, Operating and Net margin lines are computed exactly from the filed figures: quote them rather than computing margins yourself, and cite the period end and form. A quarter marked derived was computed from "
             "cumulative filed figures. Prefer it over secondary figures for the same line. "
             "When portfolio_context contains fundamental_metrics or subject_fundamental_metrics, treat them as source-dated financial/operating evidence: "
             "cite the metric name, value, period, as-of/public time, source, investment relevance, and stale/next-test notes where available. "
