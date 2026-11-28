@@ -236,20 +236,51 @@ class IngestionService:
         if video_id := YouTubeService.video_id_for_url(response.url):
             return await YouTubeService.fetch_caption_document(url, video_id)
         edgar_index = _edgar_index_match(response.url)
+        exhibits: list[tuple[str, str, str]] = []
         if edgar_index:
-            primary_url = await asyncio.to_thread(
-                _edgar_primary_document_url, response.url, response.text()
+            primary_url, exhibits = await asyncio.to_thread(
+                _edgar_index_documents, response.url, response.text()
             )
             response = await self._fetch_public_document(
                 primary_url,
                 max_megabytes=settings.INGESTION_MAX_UPLOAD_MB,
             )
         document = await asyncio.to_thread(self._parse_public_document, response)
-        return replace(
+        document = replace(
             document,
             url=url,
             canonical_url=response.url if edgar_index else document.canonical_url,
             source_item_type="filing" if edgar_index else document.source_item_type,
+        )
+        if exhibits:
+            document = await self._with_edgar_exhibits(document, exhibits)
+        return document
+
+    async def _with_edgar_exhibits(
+        self, document: FetchedUrlDocument, exhibits: list[tuple[str, str, str]]
+    ) -> FetchedUrlDocument:
+        """Append each exhibit's text under its own heading; note what failed."""
+        sections = [document.content]
+        read: list[dict] = []
+        for kind, description, exhibit_url in exhibits:
+            try:
+                response = await self._fetch_public_document(
+                    exhibit_url, max_megabytes=settings.INGESTION_MAX_UPLOAD_MB
+                )
+                exhibit = await asyncio.to_thread(self._parse_public_document, response)
+            except Exception as exc:  # one unreadable exhibit keeps the filing
+                read.append(
+                    {"type": kind, "url": exhibit_url, "error": type(exc).__name__}
+                )
+                continue
+            if exhibit.content.strip():
+                label = f"{kind}: {description}" if description else kind
+                sections.append(f"Exhibit {label}\n\n{exhibit.content}")
+                read.append({"type": kind, "url": exhibit_url})
+        return replace(
+            document,
+            content="\n\n".join(sections),
+            capture_metadata={**document.capture_metadata, "edgar_exhibits": read},
         )
 
     def _parse_edgar_submission(
@@ -286,8 +317,26 @@ class IngestionService:
                 "The EDGAR primary document has no supported text representation."
             )
         document = self._parse_url_document(response.url, content)
+        sections = [document.content]
+        read: list[dict] = []
+        for fields, body in exhibits_in_submission(documents):
+            if len(read) >= EDGAR_MAX_EXHIBITS:
+                break
+            kind = re.search(r"(?im)^<TYPE>[ \t]*(\S+)", fields)[1]
+            exhibit_text, closed, _ = body.partition("</TEXT>")
+            if not closed:
+                continue
+            exhibit = self._parse_url_document(response.url, exhibit_text)
+            if exhibit.content.strip():
+                description = re.search(
+                    r"(?im)^<DESCRIPTION>[ \t]*(.+?)[ \t]*\r?$", fields
+                )
+                label = f"{kind}: {description[1]}" if description else kind
+                sections.append(f"Exhibit {label}\n\n{exhibit.content}")
+                read.append({"type": kind})
         return replace(
             document,
+            content="\n\n".join(sections),
             canonical_url=response.url,
             source_item_type="filing",
             capture_metadata={
@@ -295,6 +344,7 @@ class IngestionService:
                 "representation": "edgar_primary_text",
                 "source_media_type": response.media_type,
                 "edgar_primary_filename": filename[1],
+                "edgar_exhibits": read,
             },
         )
 
@@ -417,14 +467,48 @@ PUBLICATION_META_KEYS = {
 }
 
 
+# An 8-K's results, guidance and operating figures are usually in its press
+# release or shareholder letter, filed as an EX-99 exhibit; the primary
+# document often only says the release is attached. Read a few of them.
+EDGAR_EXHIBIT_TYPES = ("EX-99",)
+EDGAR_MAX_EXHIBITS = 3
+
+
+def exhibits_in_submission(documents: list[str]) -> list[tuple[str, str]]:
+    """(fields, body) of press-release style exhibits in a complete submission."""
+    found = []
+    for section in documents:
+        fields, _, body = section.partition("<TEXT>")
+        kind = re.search(r"(?im)^<TYPE>[ \t]*(\S+)", fields)
+        filename = re.search(
+            r"(?im)^<FILENAME>[ \t]*[\w.-]+\.(?:html?|txt)[ \t]*\r?$", fields
+        )
+        if kind and filename and kind[1].upper().startswith(EDGAR_EXHIBIT_TYPES):
+            found.append((fields, body))
+    return found
+
+
 class _EdgarDocumentIndex(HTMLParser):
     def __init__(self):
         super().__init__()
         self.in_document_table = False
-        self.first_cell_open = False
-        self.sequence = ""
+        self.cells: list[str] = []
+        self.cell_open = False
         self.row_href = None
-        self.primary_href = None
+        self.rows: list[tuple[str, str, str | None, str]] = []
+
+    @property
+    def primary_href(self):
+        return next((href for seq, _, href, _ in self.rows if seq == "1"), None)
+
+    @property
+    def exhibits(self) -> list[tuple[str, str, str]]:
+        """(type, description, href) for press-release style exhibits."""
+        return [
+            (kind, description, href)
+            for seq, description, href, kind in self.rows
+            if href and seq != "1" and kind.upper().startswith(EDGAR_EXHIBIT_TYPES)
+        ]
 
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
@@ -432,25 +516,34 @@ class _EdgarDocumentIndex(HTMLParser):
             self.in_document_table = (
                 attributes.get("summary") == "Document Format Files"
             )
-        if not self.in_document_table or self.primary_href is not None:
+        if not self.in_document_table:
             return
         if tag == "tr":
-            self.sequence = ""
+            self.cells = []
             self.row_href = None
-        elif tag == "td" and not self.sequence:
-            self.first_cell_open = True
+        elif tag == "td":
+            self.cells.append("")
+            self.cell_open = True
         elif tag == "a" and self.row_href is None:
             self.row_href = attributes.get("href")
 
     def handle_data(self, data):
-        if self.first_cell_open:
-            self.sequence += data
+        if self.cell_open and self.cells:
+            self.cells[-1] += data
 
     def handle_endtag(self, tag):
         if tag == "td":
-            self.first_cell_open = False
-        elif tag == "tr" and self.in_document_table and self.sequence.strip() == "1":
-            self.primary_href = self.row_href
+            self.cell_open = False
+        elif tag == "tr" and self.in_document_table and self.cells:
+            cells = [cell.strip() for cell in self.cells]
+            self.rows.append(
+                (
+                    cells[0],
+                    cells[1] if len(cells) > 1 else "",
+                    self.row_href,
+                    cells[3] if len(cells) > 3 else "",
+                )
+            )
         elif tag == "table":
             self.in_document_table = False
 
@@ -466,10 +559,30 @@ def _edgar_index_match(url: str) -> re.Match[str] | None:
 
 
 def _edgar_primary_document_url(index_url: str, html: str) -> str:
-    index = urlsplit(index_url)
+    return _edgar_index_documents(index_url, html)[0]
+
+
+def _edgar_index_documents(
+    index_url: str, html: str
+) -> tuple[str, list[tuple[str, str, str]]]:
+    """The primary document's URL and up to a few exhibits' (type, label, URL)."""
     parser = _EdgarDocumentIndex()
     parser.feed(html)
-    target = urlsplit(urljoin(index_url, parser.primary_href or ""))
+    primary = _edgar_document_url(index_url, parser.primary_href)
+    exhibits = []
+    for kind, description, href in parser.exhibits:
+        try:
+            exhibits.append((kind, description, _edgar_document_url(index_url, href)))
+        except ValueError:
+            continue
+        if len(exhibits) >= EDGAR_MAX_EXHIBITS:
+            break
+    return primary, exhibits
+
+
+def _edgar_document_url(index_url: str, href: str | None) -> str:
+    index = urlsplit(index_url)
+    target = urlsplit(urljoin(index_url, href or ""))
     if target.path == "/ix" and target.netloc == index.netloc:
         target = urlsplit(
             urljoin(index_url, parse_qs(target.query).get("doc", [""])[0])
@@ -482,7 +595,7 @@ def _edgar_primary_document_url(index_url: str, html: str) -> str:
         flags=re.IGNORECASE,
     )
     if (
-        not parser.primary_href
+        not href
         or target.scheme != index.scheme
         or target.netloc != index.netloc
         or document is None
