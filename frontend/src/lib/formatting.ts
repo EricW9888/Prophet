@@ -126,3 +126,9 @@ export function formatModelUsedLabel(value?: string | null): string {
   }
   return formatProviderId(raw);
 }
+
+/** End a sentence once: a name such as "Acme, Inc." already carries the full stop. */
+export function sentence(text: string): string {
+  const trimmed = text.trimEnd();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}

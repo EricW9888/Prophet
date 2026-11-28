@@ -36,7 +36,7 @@ import {
   ReasoningTrace,
 } from "@/lib/api";
 
-import { formatModelUsedLabel, formatUserLabel, readableMachineText } from "@/lib/formatting";
+import { formatModelUsedLabel, formatUserLabel, readableMachineText, sentence } from "@/lib/formatting";
 import { readResearchEntry, researchTurnContext, type ResearchSubject } from "@/lib/workflows";
 import { ACTIVE_JOB_STORAGE_KEY, COMPLETED_JOB_NOTICE_KEY, clearActiveJobReference, clearCompletedJobNotice } from "@/lib/job-notifications";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
@@ -1537,7 +1537,7 @@ function ChatWorkspace() {
                     : fileContextActive
                     ? "Analyzing the attached files."
                     : activeConversation
-                    ? `Talking with Prophet about ${activeConversation.subject_name ?? selectedSubjectName}.`
+                    ? sentence(`Talking with Prophet about ${activeConversation.subject_name ?? selectedSubjectName}`)
                     : pinnedSubject
                       ? `Research context: ${pinnedSubject.subject_name ?? pinnedSubject.subject_type}. Review the draft, then send when ready.`
                       : "Ask a question naturally. Prophet will usually resolve the right context for you."}

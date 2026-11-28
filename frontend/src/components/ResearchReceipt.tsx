@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { sentence } from "@/lib/formatting";
 import type { AgentResearchReceipt } from "../lib/api";
 import { formatUserLabel } from "../lib/formatting";
 
@@ -35,7 +36,7 @@ export default function ResearchReceipt({ receipt }: { receipt: AgentResearchRec
           </ul>
         </div>
       ) : null}
-      {receipt.holdings_count != null ? <p className="mt-3 text-muted">Stored evidence explicitly linked to {linkedCount} of {receipt.holdings_count} holdings in this answer. This is separate from the searches above.{linkedCount ? ` Linked: ${receipt.holdings_with_linked_evidence.join(", ")}.` : ""}</p> : null}
+      {receipt.holdings_count != null ? <p className="mt-3 text-muted">Stored evidence explicitly linked to {linkedCount} of {receipt.holdings_count} holdings in this answer. This is separate from the searches above.{linkedCount ? ` ${sentence(`Linked: ${receipt.holdings_with_linked_evidence.join(", ")}`)}` : ""}</p> : null}
       {receipt.checks.length ? (
         <ul className="mt-3 space-y-2">
           {receipt.checks.map((check) => (
