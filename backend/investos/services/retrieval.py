@@ -38,6 +38,14 @@ from investos.services.source_assessment_state import (
 from investos.services.source_passages import SourcePassageService
 
 
+def interleave(*sequences: list) -> list:
+    """First of each, then second of each, and so on; order within each kept."""
+    merged: list = []
+    for index in range(max((len(items) for items in sequences), default=0)):
+        merged.extend(items[index] for items in sequences if index < len(items))
+    return merged
+
+
 class RetrievalService:
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -191,9 +199,15 @@ class RetrievalService:
             max_items=max_depth,
         )
 
-        direct_ids = (anchors + modern_fact_ids + modern_claim_ids + modern_event_ids)[
-            : max_depth * 3
-        ]
+        # The kinds take turns, each newest first. Concatenating them let a
+        # well-covered subject's facts fill every slot, so its claims and
+        # events (announcements, guidance, disputes) never reached the packet.
+        direct_ids = list(
+            dict.fromkeys(
+                anchors
+                + interleave(modern_fact_ids, modern_claim_ids, modern_event_ids)
+            )
+        )[: max_depth * 3]
         connected_ids = (
             modern_fact_ids[:max_depth]
             + modern_claim_ids[:max_depth]
