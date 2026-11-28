@@ -41,6 +41,7 @@ from investos.services.artifact_hygiene import (
 from investos.services.brokerage import BrokerageService
 from investos.services.business_map import BusinessMapService
 from investos.services.canonical_state import CanonicalStateService
+from investos.services.company_filings import CompanyFilingIntake
 from investos.services.database_backup import DatabaseBackupService
 from investos.services.entity_hygiene import EntityHygieneService
 from investos.services.evidence_processing import EvidenceProcessingService
@@ -391,6 +392,12 @@ class AutomationCoordinator:
             self._run_insider_filings_refresh,
             21600,
             settings.INSIDER_FILINGS_ENABLED,
+        )
+        self._register_job(
+            "company_filings_refresh",
+            self._run_company_filings_refresh,
+            1800,
+            settings.COMPANY_FILINGS_ENABLED,
         )
         self._register_job(
             "business_map_refresh",
@@ -1821,6 +1828,22 @@ class AutomationCoordinator:
                         f"{key}={value}" for key, value in sorted(outcomes.items())
                     )
                     or "nothing_due"
+                )
+            except Exception as exc:
+                await session.rollback()
+                telemetry.last_status = "error"
+                telemetry.detail = compact_exception_message(exc)
+
+    async def _run_company_filings_refresh(self) -> None:
+        """Read followed companies' own SEC filing lists into intake."""
+        telemetry = self.telemetry["company_filings_refresh"]
+        telemetry.last_run_at = datetime.now(UTC)
+        async with async_session_maker() as session:
+            try:
+                counts = await CompanyFilingIntake(session).refresh()
+                telemetry.last_status = "warning" if counts.get("failed") else "ok"
+                telemetry.detail = " ".join(
+                    f"{key}={value}" for key, value in counts.items()
                 )
             except Exception as exc:
                 await session.rollback()
