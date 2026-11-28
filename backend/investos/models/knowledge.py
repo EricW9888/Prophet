@@ -81,6 +81,11 @@ class Fact(TimestampMixin, Base):
     )
 
 
+# What kind of statement a claim is. Only a forecast can later prove right
+# or wrong; scoring that separation waits on the owner (#330).
+CLAIM_KINDS = ("forecast", "assessment", "reported_fact")
+
+
 class Claim(TimestampMixin, Base):
     __tablename__ = "claims"
 

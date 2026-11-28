@@ -17,7 +17,7 @@ from investos.models.catalog import SourceClaimRecord
 from investos.models.entity import Entity, Security
 from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.graph import Edge
-from investos.models.knowledge import Claim, Event, Fact
+from investos.models.knowledge import CLAIM_KINDS, Claim, Event, Fact
 from investos.models.profile import Profile
 from investos.models.source import Source
 from investos.models.theme import Theme
@@ -95,10 +95,6 @@ SOURCE_RELATIONSHIP_INSTRUCTIONS = (
     "Confidence is model confidence, not independent verification. "
 )
 
-
-# What kind of statement a claim is. Only a forecast can later prove right
-# or wrong; scoring that separation waits on the owner (#330).
-CLAIM_KINDS = ("forecast", "assessment", "reported_fact")
 
 EXTRACTION_SCHEMA = {
     "type": "object",
