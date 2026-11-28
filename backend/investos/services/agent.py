@@ -5761,35 +5761,33 @@ class AgentService:
                 and answerability == "adequate"
             ):
                 answerability = "partial"
+            question = " ".join(
+                str(question_research_plan.get("original_question") or "")
+                .casefold()
+                .split()
+            )
             reasoning_result["answerability"].update(
                 status=answerability,
                 information_need_coverage=coverage,
+                # A need that only repeats the question names no gap.
                 missing_information=[
                     row["need"]
                     for row in coverage["needs"]
                     if row["status"] != "answered"
+                    and " ".join(str(row["need"]).casefold().split()) != question
                 ],
             )
-            if independent_review.get(
-                "question_answerability"
-            ) == "inadequate" and render_answer_coverage(coverage):
-                reasoning_result.setdefault(
-                    "superseded_candidate",
-                    {
-                        key: reasoning_result.get(key)
-                        for key in (
-                            "stance",
-                            "confidence_band",
-                            "thesis_summary",
-                            "reasoning",
-                        )
-                    },
-                )
+            rendered = render_answer_coverage(coverage)
+            if (
+                independent_review.get("question_answerability") == "inadequate"
+                and rendered
+            ):
+                # The answer stays and leads; what the evidence covers follows.
                 reasoning_result["stance"] = "no_view"
-                reasoning_result["thesis_summary"] = (
-                    "A qualified explanation is available; an investment conclusion remains unestablished."
+                candidate = str(reasoning_result.get("reasoning") or "").strip()
+                reasoning_result["reasoning"] = (
+                    f"{candidate}\n\n{rendered}" if candidate else rendered
                 )
-                reasoning_result["reasoning"] = render_answer_coverage(coverage)
             if answerability != "adequate":
                 assessment = reasoning_result.setdefault("corroboration", {})
                 assessment["can_promote"] = False
@@ -5805,26 +5803,26 @@ class AgentService:
         if answerability != "inadequate":
             return
 
-        original = {
-            "stance": reasoning_result.get("stance"),
-            "confidence_band": reasoning_result.get("confidence_band"),
-            "thesis_summary": reasoning_result.get("thesis_summary"),
-            "reasoning": reasoning_result.get("reasoning"),
-        }
         objective = str(
             question_research_plan.get("research_objective") or "the user's question"
         ).strip()
-        reasoning_result.setdefault("superseded_candidate", original)
+        # Thin evidence changes how sure the answer is, not whether there is
+        # one (owner, 2026-11-28; #412). Replacing the analysis with a
+        # decline discarded on-topic answers built from real evidence. The
+        # answer leads at very low confidence; the review's reason and the
+        # missing information follow it, and nothing is promoted.
         reasoning_result["stance"] = "no_view"
         reasoning_result["confidence_band"] = "very_low"
-        reasoning_result["thesis_summary"] = (
-            "I do not have a defensible answer yet because the evidence packet does not cover "
-            f"the information needed to {objective.rstrip('.').lower()}."
-        )
-        reasoning_result["reasoning"] = reason or str(
-            independent_review.get("summary")
-            or "The blind review found that the retrieved evidence does not answer the question."
-        )
+        if not str(reasoning_result.get("thesis_summary") or "").strip():
+            reasoning_result["thesis_summary"] = (
+                "The evidence available does not yet cover the information needed to "
+                f"{objective.rstrip('.').lower()}."
+            )
+        if not str(reasoning_result.get("reasoning") or "").strip():
+            reasoning_result["reasoning"] = reason or str(
+                independent_review.get("summary")
+                or "The blind review found that the retrieved evidence does not answer the question."
+            )
         if missing:
             reasoning_result["what_would_strengthen"] = missing[:3]
         corroboration = reasoning_result.setdefault("corroboration", {})

@@ -154,7 +154,10 @@ async def test_unbound_or_ambiguous_coverage_cannot_turn_into_an_answer(
     AgentService._apply_independent_answerability_gate(
         candidate, review, question_research_plan=plan, packet_context=packet
     )
-    assert candidate["superseded_candidate"]["thesis_summary"] == "Unsupported result"
+    # The candidate stays visible at very low confidence; it is never promoted.
+    assert candidate["thesis_summary"] == "Unsupported result"
+    assert candidate["confidence_band"] == "very_low"
+    assert "superseded_candidate" not in candidate
 
 
 async def test_conditional_explanation_keeps_its_limit_and_falsifier(monkeypatch):
@@ -380,3 +383,37 @@ async def test_rounded_measurement_can_answer_part_without_inventing_a_cause(
         )
         AgentService._audit_delivered_quantities(delivered, candidate)
         assert candidate["quantity_grounding"]["verified"]
+
+
+async def test_an_unanswered_broad_question_keeps_its_answer_with_the_gap_beside_it(
+    monkeypatch,
+):
+    plan, packet, payload = fixture()
+    # A broad question planned as one need: the question itself.
+    plan["information_needs"] = [plan["original_question"]]
+    plan["optional_information_needs"] = []
+    payload["information_need_reviews"][0].update(
+        status="unanswered", basis=None, answer=None, assertion_indices=[]
+    )
+    review = await reviewed(monkeypatch, packet, payload)
+    candidate = {
+        "stance": "neutral",
+        "confidence_band": "medium",
+        "thesis_summary": "Depots tied to the network stopped dispatching.",
+        "reasoning": "The operator notice says connected depots could not dispatch.",
+    }
+    CorroborationService().apply_independent_review(candidate, review)
+    AgentService._apply_independent_answerability_gate(
+        candidate, review, question_research_plan=plan, packet_context=packet
+    )
+    answer = AgentService(None)._fast_path_orchestration(
+        AgentTurnRequest(message=plan["original_question"]), candidate
+    )["assistant_message"]
+
+    assert answer.startswith("Depots tied to the network stopped dispatching.")
+    assert "defensible answer" not in answer
+    assert "Historical studies are missing." in answer
+    # The question is not listed as its own missing piece.
+    assert f"- {plan['original_question']}" not in answer
+    assert candidate["confidence_band"] == "very_low"
+    assert not candidate["corroboration"]["can_promote"]
