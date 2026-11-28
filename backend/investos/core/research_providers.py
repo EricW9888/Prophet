@@ -175,6 +175,21 @@ async def search_research_provider(
                 error="Provider response did not contain a result list.",
             )
         results = normalize_search_results(provider, payload.get("results") or [])
+        # SearXNG answers 200 even when its engines are suspended or asked for
+        # a CAPTCHA. No results with blocked engines means the search did not
+        # run, not that nothing exists, and the next provider should be tried.
+        blocked = [
+            str(item[0])
+            for item in payload.get("unresponsive_engines") or []
+            if isinstance(item, (list, tuple)) and item
+        ]
+        if not results and blocked:
+            return ProviderSearchResponse(
+                provider=provider,
+                status="unavailable",
+                query=query,
+                error="Search engines did not answer: " + ", ".join(blocked),
+            )
         return ProviderSearchResponse(
             provider=provider,
             status="ok" if results else "no_result",
