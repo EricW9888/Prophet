@@ -25,7 +25,7 @@ from investos.models.evidence import (
     SourceItem,
 )
 from investos.models.graph import Edge
-from investos.models.knowledge import Claim, Event, Fact
+from investos.models.knowledge import CLAIM_KINDS, Claim, Event, Fact
 from investos.models.lesson import Lesson
 from investos.models.portfolio import Position
 from investos.models.source import Source, SourceQualitySegment
@@ -80,6 +80,12 @@ SOURCE_CLAIM_ASSESSMENT_SCHEMA = {
             "type": "array",
             "items": {"type": "string"},
         },
+        # The same call classifies a claim extracted before kinds were
+        # recorded, so existing claims are classified as they are scored.
+        "claim_kind": {
+            "type": ["string", "null"],
+            "enum": [*CLAIM_KINDS, None],
+        },
     },
     "required": [
         "assessment",
@@ -87,6 +93,7 @@ SOURCE_CLAIM_ASSESSMENT_SCHEMA = {
         "rationale",
         "limitations",
         "assessment_evidence_ids",
+        "claim_kind",
     ],
 }
 
@@ -652,6 +659,7 @@ class SourceService:
                 "target_horizon": claim.target_horizon,
                 "importance": claim.importance,
                 "contradiction_role": claim.contradiction_role,
+                "claim_kind": claim.claim_kind,
             },
             "subjects": bundle["subjects"],
             "later_evidence": follow_up_evidence,
@@ -659,6 +667,9 @@ class SourceService:
                 "Use only later_evidence IDs from this payload as assessment_evidence_ids.",
                 "Return indeterminate if evidence is adjacent, too vague, or does not directly test the original claim.",
                 "Do not reward a source for being directionally plausible unless the key mechanism, timing, or magnitude is supported.",
+                "Set claim_kind for the original claim: forecast = it asserts something about the future that later "
+                "evidence can confirm or refute; assessment = a judgment or opinion about the present; "
+                "reported_fact = it reports what someone did or said, or what is the case. Use null when unsure.",
             ],
         }
         try:
@@ -696,6 +707,10 @@ class SourceService:
             allowed_evidence_ids={UUID(item["id"]) for item in follow_up_evidence},
             min_confidence=min_confidence,
         )
+        # Only fill a missing kind, and only when results are being written:
+        # a preview changes nothing, and an extraction-time kind stands.
+        if apply and claim.claim_kind is None and raw.get("claim_kind") in CLAIM_KINDS:
+            claim.claim_kind = raw["claim_kind"]
         notes = self._claim_assessment_notes(
             proposal=proposal,
             source=source,
