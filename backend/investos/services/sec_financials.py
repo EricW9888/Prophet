@@ -1,0 +1,435 @@
+"""Each company's reported financial statements, from SEC structured data.
+
+A question about a company needs its own numbers: revenue, margins, cash
+flow, cash and debt, quarter by quarter. Before this, Prophet had none of
+them unless a research pass happened to quote a figure, and a fund's filing
+about swaps on a stock could stand in for the company's results.
+
+The figures are the filer's own XBRL facts as SEC publishes them in its
+company facts API (free, the same host as the business map). Nothing is
+inferred by a model. A quarter the filer reported only as part of a
+cumulative period (six or nine months, or the full year for the fourth
+quarter) is computed by subtraction and marked as derived. Only US-dollar
+amounts are kept, as on the business map.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from investos.models.entity import Entity, Security
+from investos.models.fundamental import FundamentalMetric
+from investos.services.business_map import BusinessMapService, Fetch
+
+COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
+SOURCE_KIND = "sec_xbrl"
+RECHECK_AFTER = timedelta(days=7)
+# Raise when parsing changes, so every company is read again on the next run.
+PARSER_VERSION = 1
+QUARTERS_KEPT = 8
+YEARS_KEPT = 4
+REPORT_FORMS = {"10-K", "10-Q", "20-F", "40-F", "10-K/A", "10-Q/A", "20-F/A", "40-F/A"}
+
+
+@dataclass(frozen=True)
+class Line:
+    key: str
+    label: str
+    family: str
+    kind: str  # "duration" (a flow over a period) or "instant" (a balance)
+    unit: str
+    concepts: tuple[str, ...]
+    additive: bool = True
+
+
+LINES = (
+    Line(
+        "revenue",
+        "Revenue",
+        "revenue",
+        "duration",
+        "USD",
+        (
+            "us-gaap:Revenues",
+            "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+            "us-gaap:RevenueFromContractWithCustomerIncludingAssessedTax",
+            "us-gaap:SalesRevenueNet",
+            "ifrs-full:Revenue",
+        ),
+    ),
+    Line(
+        "gross_profit",
+        "Gross profit",
+        "margins",
+        "duration",
+        "USD",
+        ("us-gaap:GrossProfit", "ifrs-full:GrossProfit"),
+    ),
+    Line(
+        "operating_income",
+        "Operating income",
+        "profitability",
+        "duration",
+        "USD",
+        ("us-gaap:OperatingIncomeLoss", "ifrs-full:ProfitLossFromOperatingActivities"),
+    ),
+    Line(
+        "net_income",
+        "Net income",
+        "profitability",
+        "duration",
+        "USD",
+        (
+            "us-gaap:NetIncomeLoss",
+            "ifrs-full:ProfitLossAttributableToOwnersOfParent",
+            "ifrs-full:ProfitLoss",
+        ),
+    ),
+    Line(
+        "eps_diluted",
+        "Diluted EPS",
+        "profitability",
+        "duration",
+        "USD/shares",
+        ("us-gaap:EarningsPerShareDiluted", "ifrs-full:DilutedEarningsLossPerShare"),
+        additive=False,
+    ),
+    Line(
+        "operating_cash_flow",
+        "Operating cash flow",
+        "cash_flow",
+        "duration",
+        "USD",
+        (
+            "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+            "ifrs-full:CashFlowsFromUsedInOperatingActivities",
+        ),
+    ),
+    Line(
+        "capital_expenditure",
+        "Capital expenditure",
+        "capital_intensity",
+        "duration",
+        "USD",
+        (
+            "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment",
+            "ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+        ),
+    ),
+    Line(
+        "research_and_development",
+        "Research and development",
+        "opex",
+        "duration",
+        "USD",
+        (
+            "us-gaap:ResearchAndDevelopmentExpense",
+            "ifrs-full:ResearchAndDevelopmentExpense",
+        ),
+    ),
+    Line(
+        "cash",
+        "Cash and equivalents",
+        "liquidity",
+        "instant",
+        "USD",
+        (
+            "us-gaap:CashAndCashEquivalentsAtCarryingValue",
+            "ifrs-full:CashAndCashEquivalents",
+        ),
+    ),
+    Line(
+        "long_term_debt",
+        "Long-term debt",
+        "balance_sheet",
+        "instant",
+        "USD",
+        (
+            "us-gaap:LongTermDebtNoncurrent",
+            "us-gaap:LongTermDebt",
+            "ifrs-full:NoncurrentPortionOfNoncurrentBorrowings",
+        ),
+    ),
+)
+
+
+@dataclass(frozen=True)
+class Figure:
+    line: Line
+    concept: str
+    start: date | None
+    end: date
+    value: float
+    form: str
+    filed: date
+    accession: str
+    derived: bool = False
+
+    @property
+    def days(self) -> int:
+        return (self.end - self.start).days if self.start else 0
+
+    @property
+    def period(self) -> str:
+        if self.line.kind == "instant":
+            return "instant"
+        return "quarter" if 80 <= self.days <= 100 else "year"
+
+
+def _facts(payload: dict, concept: str, unit: str) -> list[dict]:
+    taxonomy, name = concept.split(":", 1)
+    units = (((payload.get("facts") or {}).get(taxonomy) or {}).get(name) or {}).get(
+        "units"
+    ) or {}
+    return [row for row in units.get(unit) or [] if row.get("form") in REPORT_FORMS]
+
+
+def _latest_filed(rows: list[dict]) -> dict[tuple[str | None, str], dict]:
+    """One value per period: the most recently filed, so restatements win."""
+    chosen: dict[tuple[str | None, str], dict] = {}
+    for row in rows:
+        key = (row.get("start"), row["end"])
+        if key not in chosen or row.get("filed", "") > chosen[key].get("filed", ""):
+            chosen[key] = row
+    return chosen
+
+
+def _figure(line: Line, concept: str, row: dict, **extra) -> Figure:
+    return Figure(
+        line=line,
+        concept=concept,
+        start=date.fromisoformat(row["start"]) if row.get("start") else None,
+        end=date.fromisoformat(row["end"]),
+        value=float(row["val"]),
+        form=str(row.get("form") or ""),
+        filed=date.fromisoformat(row["filed"]),
+        accession=str(row.get("accn") or ""),
+        **extra,
+    )
+
+
+def line_figures(payload: dict, line: Line) -> list[Figure]:
+    """Recent quarters and years (or balances) for one line item.
+
+    Filers change concepts over time, so the concept with the most recent
+    period is used for the whole line.
+    """
+    best: tuple[str, str, dict] | None = None
+    for concept in line.concepts:
+        periods = _latest_filed(_facts(payload, concept, line.unit))
+        if not periods:
+            continue
+        latest = max(row["end"] for row in periods.values())
+        if best is None or latest > best[0]:
+            best = (latest, concept, periods)
+    if best is None:
+        return []
+    _, concept, periods = best
+    if line.kind == "instant":
+        rows = sorted(
+            (row for (start, _), row in periods.items() if start is None),
+            key=lambda row: row["end"],
+            reverse=True,
+        )[:QUARTERS_KEPT]
+        return [_figure(line, concept, row) for row in rows]
+
+    figures = [
+        _figure(line, concept, row)
+        for (start, _), row in periods.items()
+        if start is not None
+    ]
+    quarters = {f.end: f for f in figures if f.period == "quarter"}
+    years = {f.end: f for f in figures if 350 <= f.days <= 380}
+    if line.additive:
+        # A quarter reported only inside a cumulative period: the difference
+        # between consecutive cumulative figures that share a start date.
+        by_start: dict[date, list[Figure]] = {}
+        for figure in figures:
+            if figure.start is not None and 80 <= figure.days <= 380:
+                by_start.setdefault(figure.start, []).append(figure)
+        for run in by_start.values():
+            run.sort(key=lambda figure: figure.end)
+            for earlier, later in zip(run, run[1:]):
+                gap = (later.end - earlier.end).days
+                if 80 <= gap <= 100 and later.end not in quarters:
+                    quarters[later.end] = Figure(
+                        line=line,
+                        concept=concept,
+                        start=earlier.end + timedelta(days=1),
+                        end=later.end,
+                        value=later.value - earlier.value,
+                        form=later.form,
+                        filed=later.filed,
+                        accession=later.accession,
+                        derived=True,
+                    )
+    kept_quarters = sorted(quarters.values(), key=lambda f: f.end, reverse=True)
+    kept_years = sorted(years.values(), key=lambda f: f.end, reverse=True)
+    return kept_quarters[:QUARTERS_KEPT] + kept_years[:YEARS_KEPT]
+
+
+def reported_figures(payload: dict) -> list[Figure]:
+    return [figure for line in LINES for figure in line_figures(payload, line)]
+
+
+def period_label(figure: Figure) -> str:
+    if figure.period == "instant":
+        return f"as of {figure.end.isoformat()}"
+    months = "3 months" if figure.period == "quarter" else "12 months"
+    return f"{months} to {figure.end.isoformat()}"
+
+
+class SecFinancialsService:
+    def __init__(self, session: AsyncSession, fetch: Fetch | None = None):
+        self.session = session
+        self.sec = BusinessMapService(session, fetch=fetch)
+
+    async def refresh_entity(
+        self, entity: Entity, ticker: str, ciks: dict[str, int]
+    ) -> str:
+        cik = ciks.get(ticker.upper())
+        if cik is None:
+            return "no_sec_filer"
+        payload = json.loads(await self.sec._get(COMPANYFACTS_URL.format(cik=cik)))
+        figures = reported_figures(payload)
+        if not figures:
+            return "no_reported_financials"
+        security = await self.session.scalar(
+            select(Security).where(Security.entity_id == entity.id).limit(1)
+        )
+        await self.session.execute(
+            delete(FundamentalMetric).where(
+                FundamentalMetric.entity_id == entity.id,
+                FundamentalMetric.source_kind == SOURCE_KIND,
+            )
+        )
+        for figure in figures:
+            filed = datetime.combine(figure.filed, datetime.min.time(), tzinfo=UTC)
+            self.session.add(
+                FundamentalMetric(
+                    subject_type="entity",
+                    subject_id=entity.id,
+                    entity_id=entity.id,
+                    security_id=security.id if security else None,
+                    ticker=ticker.upper(),
+                    metric_name=figure.line.label,
+                    metric_family=figure.line.family,
+                    numeric_value=figure.value,
+                    unit="USD per share" if figure.line.unit == "USD/shares" else "USD",
+                    currency="USD",
+                    period_label=period_label(figure),
+                    as_of=datetime.combine(figure.end, datetime.min.time(), tzinfo=UTC),
+                    public_time=filed,
+                    ingest_time=datetime.now(UTC),
+                    confidence=0.95,
+                    source_kind=SOURCE_KIND,
+                    freshness_status="current",
+                    metadata_json={
+                        "line": figure.line.key,
+                        "concept": figure.concept,
+                        "period": figure.period,
+                        "start": figure.start.isoformat() if figure.start else None,
+                        "end": figure.end.isoformat(),
+                        "form": figure.form,
+                        "filed": figure.filed.isoformat(),
+                        "accession": figure.accession,
+                        "derived": figure.derived,
+                        "cik": cik,
+                    },
+                )
+            )
+        await self.session.commit()
+        return "recorded"
+
+    async def refresh(self, *, limit: int = 12) -> dict[str, int]:
+        """Read up to ``limit`` companies not read within the last week."""
+        checks = self.sec._read_state("sec_financials_checks.json")
+        now = datetime.now(UTC)
+        due = [
+            (entity, ticker)
+            for entity, ticker in await self.sec.candidates()
+            if not checks.get(str(entity.id))
+            or checks[str(entity.id)].get("parser") != PARSER_VERSION
+            or now - datetime.fromisoformat(checks[str(entity.id)]["checked_at"])
+            >= RECHECK_AFTER
+        ]
+        # Never-read companies first; holdings stay first within each group.
+        due.sort(key=lambda item: str(item[0].id) in checks)
+        due = due[:limit]
+        outcomes: dict[str, int] = {}
+        if not due:
+            return outcomes
+        ciks = await self.sec.ticker_ciks()
+        for entity, ticker in due:
+            try:
+                outcome = await self.refresh_entity(entity, ticker, ciks)
+            except Exception:
+                await self.session.rollback()
+                outcome = "fetch_failed"
+            outcomes[outcome] = outcomes.get(outcome, 0) + 1
+            if outcome != "fetch_failed":
+                checks[str(entity.id)] = {
+                    "checked_at": now.isoformat(),
+                    "outcome": outcome,
+                    "parser": PARSER_VERSION,
+                }
+        self.sec._write_state("sec_financials_checks.json", checks)
+        return outcomes
+
+
+async def reported_financials(
+    session: AsyncSession, entity_id: Any
+) -> list[dict[str, Any]]:
+    """The packet's table: each line item with its recent quarters and years."""
+    rows = (
+        await session.scalars(
+            select(FundamentalMetric).where(
+                FundamentalMetric.entity_id == entity_id,
+                FundamentalMetric.source_kind == SOURCE_KIND,
+                FundamentalMetric.is_deprecated.is_(False),
+            )
+        )
+    ).all()
+    table: dict[str, dict[str, Any]] = {}
+    for line in LINES:
+        table[line.label] = {
+            "line": line.label,
+            "unit": "USD per share" if line.unit == "USD/shares" else "USD",
+            "quarters": [],
+            "years": [],
+            "balances": [],
+        }
+    for row in rows:
+        meta = row.metadata_json or {}
+        entry = table.get(row.metric_name)
+        if entry is None:
+            continue
+        cell = {
+            "period_end": meta.get("end"),
+            "value": (
+                float(row.numeric_value) if row.numeric_value is not None else None
+            ),
+            "form": meta.get("form"),
+            "filed": meta.get("filed"),
+        }
+        if meta.get("derived"):
+            cell["derived"] = True
+        bucket = {"quarter": "quarters", "year": "years", "instant": "balances"}.get(
+            meta.get("period"), "years"
+        )
+        entry[bucket].append(cell)
+    output = []
+    for entry in table.values():
+        for key in ("quarters", "years", "balances"):
+            entry[key].sort(key=lambda cell: cell["period_end"] or "", reverse=True)
+            if not entry[key]:
+                del entry[key]
+        if len(entry) > 2:
+            output.append(entry)
+    return output

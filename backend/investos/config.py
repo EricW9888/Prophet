@@ -69,12 +69,14 @@ class Settings(BaseSettings):
     URL_FETCH_ALLOWED_PORTS: str = "80,443"
     BACKUP_ENABLED: bool = True
     BUSINESS_MAP_ENABLED: bool = True
+    SEC_FINANCIALS_ENABLED: bool = True
     INDUSTRY_REFRESH_ENABLED: bool = True
     INSIDER_FILINGS_ENABLED: bool = True
     MARKET_INSIDER_BUYING_ENABLED: bool = True
     MARKET_INSIDER_BUYING_MIN_VALUE: float = 100_000
     ARK_TRADES_ENABLED: bool = True
     BUSINESS_MAP_BATCH_SIZE: int = 12
+    SEC_FINANCIALS_BATCH_SIZE: int = 20
     BACKUP_DIR: str = str(PROJECT_ROOT / "backups")
     BACKUP_KEEP_COUNT: int = 7
     BACKUP_MAX_TOTAL_MB: int = 1024

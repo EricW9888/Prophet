@@ -252,6 +252,13 @@ class FundamentalMetricService:
                     select(FundamentalMetric)
                     .where(
                         FundamentalMetric.is_deprecated.is_(False),
+                        # Reported statements travel as their own table
+                        # (subject_reported_financials), not as loose rows
+                        # competing with research observations for ten slots.
+                        or_(
+                            FundamentalMetric.source_kind.is_(None),
+                            FundamentalMetric.source_kind != "sec_xbrl",
+                        ),
                         or_(*clauses),
                     )
                     .order_by(
