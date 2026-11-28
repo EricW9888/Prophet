@@ -252,7 +252,15 @@ class EntityHygieneService:
                 continue
             score = 0
             reason = ""
-            if explicit_tickers and ticker in explicit_tickers:
+            # A ticker in a name identifies the issuer only when nothing else
+            # is left but the issuer's own name ("MEMA · Memory Alpha Corp").
+            # "Tradr 2X Short MEMA Daily ETF" names a fund that trades the
+            # stock; merging it made the fund's filings the company's.
+            if (
+                explicit_tickers
+                and ticker in explicit_tickers
+                and candidate_key in {"", canonical_key}
+            ):
                 score = 100
                 reason = f"explicit ticker {ticker}"
             elif candidate_key and candidate_key == canonical_key:
