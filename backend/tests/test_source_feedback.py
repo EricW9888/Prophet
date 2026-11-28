@@ -1086,3 +1086,11 @@ async def test_legacy_calibration_and_correction_labels_are_kept_but_never_serve
     assert "calibration" not in catalog["trust_profile"]
     # The stored row is untouched: hidden, not rewritten.
     assert trust.correction_quality == "slow_corrects"
+
+
+def test_the_source_response_does_not_declare_unmeasured_trust_fields():
+    from investos.schemas.source import SourceTrustSummary
+
+    # A declared field is serialized as null even when the service omits it.
+    assert "correction_quality" not in SourceTrustSummary.model_fields
+    assert "calibration" not in SourceTrustSummary.model_fields
