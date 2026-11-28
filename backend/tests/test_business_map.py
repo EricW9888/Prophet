@@ -41,8 +41,11 @@ def fact(cid, value, name="us-gaap:Revenues", scale="6"):
     )
 
 
+USD = '<xbrli:unit id="usd"><xbrli:measure>iso4217:USD</xbrli:measure></xbrli:unit>'
+
 DOCUMENT = "".join(
     [
+        USD,
         context("fy", "2025-01-01", "2025-12-31"),
         context("prior", "2024-01-01", "2024-12-31"),
         context("q4", "2025-10-01", "2025-12-31"),
@@ -116,7 +119,9 @@ def test_labels_fall_back_to_readable_member_names():
 
 def test_a_report_without_a_full_year_total_gives_no_map():
     assert (
-        parse_business_map(context("q", "2025-10-01", "2025-12-31") + fact("q", "5"))
+        parse_business_map(
+            USD + context("q", "2025-10-01", "2025-12-31") + fact("q", "5")
+        )
         is None
     )
 
@@ -147,7 +152,7 @@ async def test_refresh_maps_holdings_and_records_what_it_could_not(
                 direction="long",
                 list_type="holding",
                 quantity=1,
-                market_value=10,
+                market_value=20 if entity is mapped_entity else 10,
             )
         )
     await session.flush()
@@ -158,7 +163,7 @@ async def test_refresh_maps_holdings_and_records_what_it_could_not(
             {
                 "filings": {
                     "recent": {
-                        "form": ["10-Q", "10-K"],
+                        "form": ["6-K", "20-F"],
                         "isInlineXBRL": [1, 1],
                         "accessionNumber": [
                             "0000000042-26-000002",
@@ -195,9 +200,17 @@ async def test_refresh_maps_holdings_and_records_what_it_could_not(
     # Checked companies are not fetched again within the month.
     assert await service.refresh(limit=50) == {}
 
+    # A company never checked comes before a re-check, whatever its rank.
+    checks_path = tmp_path / "_system" / "business_map_checks.json"
+    checks = json.loads(checks_path.read_text(encoding="utf-8"))
+    checks[str(mapped_entity.id)]["checked_at"] = "2025-01-01T00:00:00+00:00"
+    del checks[str(foreign_entity.id)]
+    checks_path.write_text(json.dumps(checks), encoding="utf-8")
+    assert await service.refresh(limit=1) == {"no_sec_filer": 1}
+
 
 def region_document(rows: list[tuple[str, str]]) -> str:
-    parts = [context("fy", "2025-01-01", "2025-12-31"), fact("fy", "1,000")]
+    parts = [USD, context("fy", "2025-01-01", "2025-12-31"), fact("fy", "1,000")]
     for index, (member, value) in enumerate(rows):
         cid = f"r{index}"
         parts.append(
@@ -255,3 +268,20 @@ def test_a_filer_label_that_is_an_identifier_reads_as_words():
         member_label("syn:AllOtherGeographiesMemberMember") == "All other geographies"
     )
     assert member_label("syn:ChinaMember", {"syn:ChinaMember": "China"}) == "China"
+
+
+def test_revenue_not_tagged_in_us_dollars_gives_no_map():
+    euro = USD.replace('id="usd"', 'id="eur"').replace("iso4217:USD", "iso4217:EUR")
+    per_share = (
+        '<xbrli:unit id="usd"><xbrli:divide><xbrli:unitNumerator><xbrli:measure>'
+        "iso4217:USD</xbrli:measure></xbrli:unitNumerator><xbrli:unitDenominator>"
+        "<xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator>"
+        "</xbrli:divide></xbrli:unit>"
+    )
+    body = DOCUMENT.replace(USD, "")
+    assert (
+        parse_business_map(euro + body.replace('unitRef="usd"', 'unitRef="eur"'))
+        is None
+    )
+    assert parse_business_map(per_share + body) is None
+    assert parse_business_map(USD + body) is not None
