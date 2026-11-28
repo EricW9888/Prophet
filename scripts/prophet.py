@@ -906,6 +906,9 @@ def supervise(
 
 
 def start(*, development: bool, open_browser: bool) -> None:
+    # Worked out before any service starts: nothing slow may run between
+    # "ready" and supervision, where stop requests are answered.
+    hint = shortcut_hint()
     initial = current_probes()
     ensure_ports_available(initial)
     if all(probe.state is ServiceState.READY for probe in initial):
@@ -985,7 +988,6 @@ def start(*, development: bool, open_browser: bool) -> None:
                 "Launcher ownership of both services could not be verified; stop and restart commands will be unavailable."
             )
         print(f"Prophet is ready at {APP_URL}")
-        hint = shortcut_hint()
         if hint:
             print(hint)
         if open_browser:
@@ -1092,25 +1094,45 @@ SHORTCUT_MINIMIZED = 7
 
 
 def desktop_dir() -> Path:
-    """The user's real Desktop folder (on Windows it may be redirected)."""
+    """The user's real Desktop folder (on Windows it may be redirected).
+
+    Asked of Windows directly, with no subprocess: this runs during startup,
+    and a slow child process there once delayed the launcher's stop handshake.
+    """
     if os.name == "nt":
-        try:
-            found = subprocess.run(
-                [
-                    "powershell",
-                    "-NoProfile",
-                    "-Command",
-                    "[Environment]::GetFolderPath('Desktop')",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=30,
-            ).stdout.strip()
-        except (OSError, subprocess.SubprocessError):
-            found = ""
+        found = windows_known_folder("B4BFCC3A-DB2C-424C-B029-7FE99A87C641")
         if found:
             return Path(found)
     return Path.home() / "Desktop"
+
+
+def windows_known_folder(folder_id: str) -> str | None:
+    """SHGetKnownFolderPath for one KNOWNFOLDERID, or None if unavailable."""
+    try:
+        import ctypes
+        import uuid
+        from ctypes import wintypes
+
+        class Guid(ctypes.Structure):
+            _fields_ = [
+                ("data1", wintypes.DWORD),
+                ("data2", wintypes.WORD),
+                ("data3", wintypes.WORD),
+                ("data4", ctypes.c_ubyte * 8),
+            ]
+
+        raw = uuid.UUID(folder_id).bytes_le
+        guid = Guid.from_buffer_copy(raw)
+        path = ctypes.c_wchar_p()
+        result = ctypes.windll.shell32.SHGetKnownFolderPath(
+            ctypes.byref(guid), 0, None, ctypes.byref(path)
+        )
+        try:
+            return path.value if result == 0 else None
+        finally:
+            ctypes.windll.ole32.CoTaskMemFree(path)
+    except (AttributeError, OSError, ValueError):
+        return None
 
 
 def shortcut_path(desktop: Path | None = None) -> Path:
@@ -1126,13 +1148,16 @@ def shortcut_text(python: str, root: Path = ROOT) -> str:
     """The file a macOS or Linux shortcut contains."""
     script = root / "scripts" / "prophet.py"
     if sys.platform == "darwin":
-        return f'#!/bin/sh\ncd "{root}" && exec "{python}" "{script}" start\n'
+        return (
+            f'#!/bin/sh\ncd "{root}" && exec "{python}" "{script}" start '
+            "--pause-on-error\n"
+        )
     return (
         "[Desktop Entry]\n"
         "Type=Application\n"
         "Name=Prophet\n"
         "Comment=Start Prophet\n"
-        f'Exec="{python}" "{script}" start\n'
+        f'Exec="{python}" "{script}" start --pause-on-error\n'
         f"Path={root}\n"
         f"Icon={ICON_PNG}\n"
         "Terminal=true\n"
@@ -1160,7 +1185,9 @@ def create_shortcut(desktop: Path | None = None, python: str | None = None) -> P
             **os.environ,
             "PROPHET_LINK": str(path),
             "PROPHET_PYTHON": python,
-            "PROPHET_ARGUMENTS": f'"{ROOT / "scripts" / "prophet.py"}" start',
+            "PROPHET_ARGUMENTS": (
+                f'"{ROOT / "scripts" / "prophet.py"}" start --pause-on-error'
+            ),
             "PROPHET_ROOT": str(ROOT),
             "PROPHET_ICON": str(ICON_ICO),
         }
@@ -1211,6 +1238,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Do not open Prophet in the default browser after startup.",
     )
+    parser.add_argument(
+        "--pause-on-error",
+        action="store_true",
+        help=(
+            "If Prophet cannot start, keep this window open until Enter is "
+            "pressed. Desktop shortcuts use it, so the reason stays readable."
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -1233,7 +1268,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     except StartupError as exc:
         print(f"\nProphet could not {args.command}:\n{exc}", file=sys.stderr)
+        if args.pause_on_error:
+            pause_for_reader()
         return 1
+
+
+def pause_for_reader() -> None:
+    """Hold a window opened from a shortcut so its error can be read."""
+    if not sys.stdin or not sys.stdin.isatty():
+        return
+    try:
+        input("\nPress Enter to close this window.")
+    except (EOFError, KeyboardInterrupt):
+        pass
 
 
 if __name__ == "__main__":

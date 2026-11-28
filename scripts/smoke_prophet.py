@@ -134,5 +134,20 @@ def main() -> int:
     raise RuntimeError("Launcher-owned frontend/backend processes remained running.")
 
 
+def print_launcher_log(lines: int = 80) -> None:
+    """Show why a launcher failed: CI keeps no copy of its private log."""
+    log = prophet.PRIVATE_RUNTIME_DIR / "smoke-launcher.log"
+    try:
+        tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
+    except OSError:
+        return
+    print(f"--- last {len(tail)} lines of {log.name} ---", file=sys.stderr)
+    print("\n".join(tail), file=sys.stderr)
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except Exception:
+        print_launcher_log()
+        raise

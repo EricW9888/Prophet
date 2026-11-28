@@ -517,13 +517,15 @@ def test_a_desktop_shortcut_starts_prophet_with_its_own_icon(tmp_path, monkeypat
         environment = calls[0]["environment"]
         assert path == tmp_path / "Prophet.lnk"
         assert environment["PROPHET_ICON"].endswith("prophet.ico")
-        assert environment["PROPHET_ARGUMENTS"].endswith('prophet.py" start')
+        assert environment["PROPHET_ARGUMENTS"].endswith(
+            'prophet.py" start --pause-on-error'
+        )
         assert environment["PROPHET_PYTHON"] == "C:/Python/python.exe"
     else:
         path = prophet.create_shortcut(tmp_path, python="/usr/bin/python3")
         text = path.read_text(encoding="utf-8")
         assert "scripts/prophet.py" in text and text.rstrip().endswith(
-            ("start", "Terminal=true")
+            ("start --pause-on-error", "Terminal=true")
         )
         assert path.stat().st_mode & 0o111
     assert prophet.ICON_ICO.exists() and prophet.ICON_PNG.exists()
@@ -536,3 +538,26 @@ def test_the_start_hint_offers_a_shortcut_only_while_there_is_none(
     assert "shortcut" in prophet.shortcut_hint()
     prophet.shortcut_path(tmp_path).write_text("x", encoding="utf-8")
     assert prophet.shortcut_hint() is None
+
+
+def test_a_failed_start_from_a_shortcut_waits_for_the_reader(monkeypatch):
+    def fail(**kwargs):
+        raise prophet.StartupError("Docker is not running.")
+
+    monkeypatch.setattr(prophet, "start", fail)
+    prompts = []
+    monkeypatch.setattr("builtins.input", lambda text="": prompts.append(text))
+
+    class Terminal:
+        @staticmethod
+        def isatty():
+            return True
+
+    monkeypatch.setattr(prophet.sys, "stdin", Terminal())
+    assert prophet.main(["start", "--pause-on-error"]) == 1
+    assert prompts == ["\nPress Enter to close this window."]
+    # Without the option, or without a terminal, nothing waits.
+    assert prophet.main(["start"]) == 1
+    monkeypatch.setattr(prophet.sys, "stdin", None)
+    assert prophet.main(["start", "--pause-on-error"]) == 1
+    assert len(prompts) == 1
