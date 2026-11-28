@@ -339,7 +339,11 @@ def compact_packet_context(
         # must not mislabel the book's metrics as the requested subject's.
         prompt_portfolio = {
             key: portfolio_context[key]
-            for key in ("subject_fundamental_metrics", "subject_market_setup_signals")
+            for key in (
+                "subject_fundamental_metrics",
+                "subject_reported_financials",
+                "subject_market_setup_signals",
+            )
             if key in portfolio_context
             and packet_context.get("subject_type") in {"entity", "theme"}
         }

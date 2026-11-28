@@ -29,6 +29,7 @@ from investos.services.operating_state import OperatingStateService
 from investos.services.portfolio_peers import PortfolioPeerContextService
 from investos.services.quantity_evidence import ledger_holdings, portfolio_measurements
 from investos.services.risk import RiskService
+from investos.services.sec_financials import reported_financials
 from investos.services.source_assessment_state import (
     assessment_note_available,
     trust_assessment_available,
@@ -1170,6 +1171,7 @@ class RetrievalService:
                 "subject_watchers": [],
                 "fundamental_metrics": [],
                 "subject_fundamental_metrics": [],
+                "subject_reported_financials": [],
                 "market_setup_signals": [],
                 "subject_market_setup_signals": [],
                 "performance_attribution": None,
@@ -1381,6 +1383,11 @@ class RetrievalService:
             ][:8],
             "fundamental_metrics": fundamental_metrics,
             "subject_fundamental_metrics": subject_fundamental_metrics,
+            "subject_reported_financials": (
+                await reported_financials(self.session, subject_id)
+                if subject_type == "entity" and subject_id is not None
+                else []
+            ),
             "market_setup_signals": market_setup_signals,
             "subject_market_setup_signals": subject_market_setup_signals,
             "performance_attribution": (

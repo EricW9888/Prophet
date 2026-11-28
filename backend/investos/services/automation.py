@@ -68,6 +68,7 @@ from investos.services.research import ResearchService
 from investos.services.review import ReviewService
 from investos.services.risk import RiskService
 from investos.services.runtime_settings import RuntimeSettingsStore
+from investos.services.sec_financials import SecFinancialsService
 from investos.services.sec_industry import SecIndustryService
 from investos.services.shadow import ShadowService
 from investos.services.source import SourceService
@@ -396,6 +397,12 @@ class AutomationCoordinator:
             self._run_business_map_refresh,
             86400,
             settings.BUSINESS_MAP_ENABLED,
+        )
+        self._register_job(
+            "sec_financials_refresh",
+            self._run_sec_financials_refresh,
+            21600,
+            settings.SEC_FINANCIALS_ENABLED,
         )
         self._register_job(
             "news_intake",
@@ -1786,6 +1793,27 @@ class AutomationCoordinator:
             try:
                 outcomes = await BusinessMapService(session).refresh(
                     limit=settings.BUSINESS_MAP_BATCH_SIZE
+                )
+                telemetry.last_status = "ok"
+                telemetry.detail = (
+                    " ".join(
+                        f"{key}={value}" for key, value in sorted(outcomes.items())
+                    )
+                    or "nothing_due"
+                )
+            except Exception as exc:
+                await session.rollback()
+                telemetry.last_status = "error"
+                telemetry.detail = compact_exception_message(exc)
+
+    async def _run_sec_financials_refresh(self) -> None:
+        """Read companies' reported financial statements from SEC data."""
+        telemetry = self.telemetry["sec_financials_refresh"]
+        telemetry.last_run_at = datetime.now(UTC)
+        async with async_session_maker() as session:
+            try:
+                outcomes = await SecFinancialsService(session).refresh(
+                    limit=settings.SEC_FINANCIALS_BATCH_SIZE
                 )
                 telemetry.last_status = "ok"
                 telemetry.detail = (
