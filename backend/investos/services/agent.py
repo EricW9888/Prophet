@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import httpx
-from sqlalchemy import desc, or_, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
@@ -97,12 +97,15 @@ from investos.services.research import SEARCH_BLOCKED_REASONS, ResearchService
 from investos.services.retrieval import RetrievalService
 from investos.services.review import ReviewService
 from investos.services.risk import RiskService
+from investos.services.sec_industry import company_name_key
 from investos.services.shadow import ShadowService
 from investos.services.subject_alias import SubjectAliasService
 from investos.services.verification import VerificationService
 
 CONVERSATION_SOURCE_NAME = "Prophet Agent Conversation"
 PORTFOLIO_SUBJECT_ID = uuid5(NAMESPACE_URL, "investos://portfolio/root")
+# Rows read when matching a model's subject hint; ranked, then six are kept.
+HINT_CANDIDATE_SCAN = 50
 PORTFOLIO_SUBJECT_NAME = "Portfolio"
 INTENT_CACHE_MAX_SIZE = 256
 OPERATING_INTENT_CACHE_VERSION = "v7"
@@ -4263,6 +4266,9 @@ class AgentService:
     ) -> list[AgentContextCandidateResponse]:
         query = message.strip()
         query_lower = query.lower()
+        # Words only, so "acme" in a question finds "Acme, Inc.": the legal
+        # suffix and punctuation are not part of how people name a company.
+        query_words = f" {' '.join(re.sub(r'[^a-z0-9 ]', ' ', query_lower).split())} "
         exact_ticker_tokens = set(re.findall(r"\b[A-Z]{1,5}\b", message))
         query_tokens = set(re.findall(r"\b[a-z0-9]{1,20}\b", query_lower))
         broad_query = self._broad_subject_match_query(message)
@@ -4295,7 +4301,11 @@ class AgentService:
                 score += 80
                 reasons.append(f"Matched ticker text {ticker}")
                 matched = True
-            if entity_name and entity_name in query_lower:
+            name_key = company_name_key(entity.name)
+            if entity_name and (
+                entity_name in query_lower
+                or (len(name_key) >= 3 and f" {name_key} " in query_words)
+            ):
                 score += 70
                 reasons.append(f"Matched company name {entity.name}")
                 matched = True
@@ -4350,6 +4360,8 @@ class AgentService:
                             Security.ticker.ilike(f"%{broad_query.upper()}%"),
                         )
                     )
+                    # Closest names first: the shortest name holding the text.
+                    .order_by(func.length(Entity.name), Entity.id)
                     .limit(5)
                 )
             ).all()
@@ -4370,6 +4382,7 @@ class AgentService:
                     await self.session.execute(
                         select(Theme)
                         .where(Theme.name.ilike(f"%{broad_query}%"))
+                        .order_by(func.length(Theme.name), Theme.id)
                         .limit(5)
                     )
                 )
@@ -4484,6 +4497,13 @@ class AgentService:
                 )
             )
         elif subject_kind == "entity":
+            # Every name containing the hint used to score the same, and six
+            # arbitrary rows were kept: a question about a company could
+            # resolve to one of its product records (a model name) while the
+            # company itself was not even a candidate. Rank by how the row
+            # matches: the ticker itself, then the company's own name, then a
+            # name that merely contains the text.
+            search_key = company_name_key(search_text)
             entity_rows = (
                 await self.session.execute(
                     select(Entity, Security)
@@ -4498,9 +4518,11 @@ class AgentService:
                             ),
                         )
                     )
-                    .limit(6)
+                    .order_by(func.length(Entity.name), Entity.id)
+                    .limit(HINT_CANDIDATE_SCAN)
                 )
             ).all()
+            ranked: dict[UUID, tuple[int, AgentContextCandidateResponse]] = {}
             for entity, security in entity_rows:
                 label = (
                     entity.name
@@ -4511,21 +4533,39 @@ class AgentService:
                         else f"{security.ticker} · {entity.name}"
                     )
                 )
-                candidates.append(
-                    AgentContextCandidateResponse(
-                        subject_id=entity.id,
-                        subject_type="entity",
-                        subject_name=label,
-                        score=42 if ticker else 34,
-                        reason=f"LLM subject hint matched {label}.",
+                held_ticker = (security.ticker or "").upper() if security else ""
+                if ticker and held_ticker == ticker:
+                    score, how = 60, f"its ticker {ticker}"
+                elif search_key and company_name_key(entity.name) == search_key:
+                    score, how = 50, "its name"
+                else:
+                    score, how = (42 if ticker else 34), "part of its name"
+                previous = ranked.get(entity.id)
+                if previous is None or previous[0] < score:
+                    ranked[entity.id] = (
+                        score,
+                        AgentContextCandidateResponse(
+                            subject_id=entity.id,
+                            subject_type="entity",
+                            subject_name=label,
+                            score=score,
+                            reason=f"The question names {label} by {how}.",
+                        ),
                     )
-                )
+            candidates.extend(
+                candidate
+                for _, candidate in sorted(
+                    ranked.values(),
+                    key=lambda item: (-item[0], len(item[1].subject_name)),
+                )[:6]
+            )
         elif subject_kind == "theme" and search_text:
             themes = (
                 (
                     await self.session.execute(
                         select(Theme)
                         .where(Theme.name.ilike(f"%{search_text}%"))
+                        .order_by(func.length(Theme.name), Theme.id)
                         .limit(6)
                     )
                 )
