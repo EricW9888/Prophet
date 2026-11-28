@@ -39,6 +39,7 @@ from investos.services.knowledge_audit import KnowledgeAuditService
 from investos.services.knowledge_time import (
     assess_knowledge_time,
     infer_expired_forecast_time,
+    infer_forecast_period_end,
     knowledge_available_at,
 )
 from investos.services.market_setup import MarketSetupSignalService
@@ -2278,6 +2279,22 @@ class ExtractionWorker:
         )
         if explicit is not None:
             return explicit
+        # The model's own reading of the claim outranks the wording heuristic:
+        # a reported fact or an assessment names no forecast period, even when
+        # it says "expected" ("cooler than expected in October").
+        if payload.get("claim_kind") in ("reported_fact", "assessment"):
+            return None
+        # A forecast naming a calendar period keeps that period's end, future
+        # or past; before, only already-expired years were kept, so a future
+        # quarter lost its target (#236).
+        period_end = infer_forecast_period_end(
+            payload.get("statement"),
+            reference_time=reference_time,
+        )
+        if period_end is not None:
+            return period_end
+        # Fiscal periods have no calendar end in the text; a year already
+        # past still marks the forecast as due.
         return infer_expired_forecast_time(
             payload.get("statement"),
             reference_time=reference_time,

@@ -222,3 +222,62 @@ async def test_scheduled_job_reraises_non_shutdown_cancellation(monkeypatch):
 
     with pytest.raises(asyncio.CancelledError):
         await coordinator._scheduled_job("research_loop", cancelled_job)()
+
+
+def test_a_forecast_keeps_the_end_of_the_calendar_period_it_names():
+    from datetime import UTC, datetime
+
+    from investos.services.knowledge_time import infer_forecast_period_end
+
+    now = datetime(2026, 11, 28, tzinfo=UTC)
+
+    def end(text):
+        found = infer_forecast_period_end(text, reference_time=now)
+        return found.date().isoformat() if found else None
+
+    # Future periods keep their target instead of losing it (#236).
+    assert (
+        end("The pipeline is expected to reach a milestone in Q3 2027.") == "2027-09-30"
+    )
+    assert (
+        end("Management expects margins to recover in the second half of 2027.")
+        == "2027-12-31"
+    )
+    assert end("Revenue will double by 2028.") == "2028-12-31"
+    assert end("Deliveries will start in 1Q 2027.") == "2027-03-31"
+    assert end("Guidance targets H1 2027 for launch.") == "2027-06-30"
+    # A named month ends at that month's end, not the year's.
+    assert end("Brent is expected to fall to $78 by December 2027.") == "2027-12-31"
+    assert end("The plant will open in Feb. 2027.") == "2027-02-28"
+    assert end("Inflation was cooler than expected in October 2026.") == "2026-10-31"
+    # Past periods still give their (expired) target.
+    assert end("The company expected profitability in 2024.") == "2024-12-31"
+    # A fiscal period depends on the company's calendar: left unknown.
+    assert end("Management expects fiscal 2027 revenue growth.") is None
+    assert end("The company targets FY2027 margins of 30%.") is None
+    # Not a forecast: no target is invented.
+    assert end("Revenue was $3 billion in Q3 2025.") is None
+
+
+def test_only_a_forecast_gets_an_inferred_target():
+    from types import SimpleNamespace
+
+    from investos.workers.extraction import ExtractionWorker
+
+    evidence = SimpleNamespace(
+        public_time=datetime(2026, 11, 28, tzinfo=UTC), ingest_time=None
+    )
+    statement = "Inflation was cooler than expected in October 2026."
+
+    def target(kind, raw=None):
+        payload = {"statement": statement, "claim_kind": kind, "valid_until_raw": raw}
+        found = ExtractionWorker._valid_until_from_payload(payload, evidence)
+        return found.date().isoformat() if found else None
+
+    assert target("reported_fact") is None
+    assert target("assessment") is None
+    # A kind the model left unsure still uses the wording.
+    assert target(None) == "2026-10-31"
+    assert target("forecast") == "2026-10-31"
+    # A date the source states outranks the kind.
+    assert target("reported_fact", "2027-03-31") == "2027-03-31"
