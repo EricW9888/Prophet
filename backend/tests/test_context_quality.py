@@ -2642,3 +2642,12 @@ def test_extraction_defines_each_importance_level_and_expects_few_critical():
         "reserve critical for the few",
     ):
         assert anchor in prompt
+
+
+def test_extraction_asks_what_kind_of_statement_each_claim_is():
+    from investos.workers.extraction import CLAIM_KINDS
+
+    prompt = ExtractionWorker._structured_extraction_system_prompt().lower()
+    assert "set claim_kind: forecast = it asserts something about the future" in prompt
+    assert "reported_fact = it reports what" in prompt
+    assert CLAIM_KINDS == ("forecast", "assessment", "reported_fact")

@@ -89,6 +89,9 @@ class Claim(TimestampMixin, Base):
     )
     statement: Mapped[str] = mapped_column(String)
     claim_type: Mapped[str] = mapped_column(String, index=True)
+    # forecast | assessment | reported_fact; null for claims extracted before
+    # the kind was recorded. Only a forecast can later prove right or wrong.
+    claim_kind: Mapped[Optional[str]] = mapped_column(String, nullable=True, index=True)
     claimant: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     confidence: Mapped[float] = mapped_column(Numeric)
     sentiment: Mapped[Optional[str]] = mapped_column(String, nullable=True)

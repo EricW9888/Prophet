@@ -95,6 +95,10 @@ SOURCE_RELATIONSHIP_INSTRUCTIONS = (
 )
 
 
+# What kind of statement a claim is. Only a forecast can later prove right
+# or wrong; scoring that separation waits on the owner (#330).
+CLAIM_KINDS = ("forecast", "assessment", "reported_fact")
+
 EXTRACTION_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
@@ -228,6 +232,11 @@ EXTRACTION_SCHEMA = {
                     "relationship_to_primary_subject": {"type": "string"},
                     "statement": {"type": "string"},
                     "claim_type": {"type": "string"},
+                    # Required by the strict schema; null when unsure.
+                    "claim_kind": {
+                        "type": ["string", "null"],
+                        "enum": [*CLAIM_KINDS, None],
+                    },
                     "confidence": {"type": "number"},
                     "tier": {"type": "string"},
                     "importance": {"type": "string"},
@@ -247,6 +256,7 @@ EXTRACTION_SCHEMA = {
                     "relationship_to_primary_subject",
                     "statement",
                     "claim_type",
+                    "claim_kind",
                     "confidence",
                     "tier",
                     "importance",
@@ -1010,6 +1020,11 @@ class ExtractionWorker:
                 target_horizon=payload.get("target_horizon", "strategic"),
                 horizon_reasoning=payload.get("horizon_reasoning"),
                 valid_until=valid_until,
+                claim_kind=(
+                    payload.get("claim_kind")
+                    if payload.get("claim_kind") in CLAIM_KINDS
+                    else None
+                ),
             )
             self.session.add(claim)
             await self.session.flush()
@@ -2180,6 +2195,10 @@ class ExtractionWorker:
             "A product, an article title, an investment idea or a group of people must not be mislabeled as a company. "
             "Provide entity_type for secondary subjects too, rather than borrowing the primary subject's kind. "
             "Use tiers from this set only: hard_fact, strong_derived, credible_interpretation, weak_signal. "
+            "For each claim, set claim_kind: forecast = it asserts something about the future that later "
+            "evidence can confirm or refute (targets, predictions, expected outcomes); assessment = a judgment or "
+            "opinion about the present (a valuation view, a quality judgment); reported_fact = it reports what "
+            "someone did or said, or what is the case now (an announcement, who holds an office). "
             "Use importance from: critical, high, medium, low, judged by whether the item could change an investment view "
             "of its subject: critical = would change a view or force action now (results against expectations, guidance "
             "changes, mergers or acquisitions, regulatory or legal action with financial consequence, insolvency, CEO or "
