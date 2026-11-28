@@ -25,7 +25,6 @@ class SourceTrustSummary(BaseModel):
     factual_reliability: Optional[str] = None
     noise_ratio: Optional[str] = None
     trust_trajectory: Optional[str] = None
-    correction_quality: Optional[str] = None
 
 
 class SourceValueSummary(BaseModel):
