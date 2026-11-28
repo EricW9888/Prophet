@@ -173,7 +173,6 @@ def compact_node_source(source: Any) -> dict[str, Any]:
             "factual_reliability": trust_profile.get("factual_reliability"),
             "noise_ratio": trust_profile.get("noise_ratio"),
             "trust_trajectory": trust_profile.get("trust_trajectory"),
-            "correction_quality": trust_profile.get("correction_quality"),
         }
     value_profile = (
         source.get("value_profile")

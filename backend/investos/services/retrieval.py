@@ -1067,7 +1067,6 @@ class RetrievalService:
                     "factual_reliability": trust_profile.factual_reliability,
                     "noise_ratio": trust_profile.noise_ratio,
                     "trust_trajectory": trust_profile.trust_trajectory,
-                    "correction_quality": trust_profile.correction_quality,
                 }
             ),
             "value_profile": (

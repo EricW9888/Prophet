@@ -1750,6 +1750,8 @@ def test_compact_evidence_nodes_preserves_source_feedback():
     assert source["name"] == "Generic Market Blog"
     assert source["quality"]["quality_score"] == 0.35
     assert source["trust_profile"]["noise_ratio"] == "noisy"
+    # Nothing measures correction quality; a legacy label is never passed on.
+    assert "correction_quality" not in source["trust_profile"]
     assert source["feedback"]["rating"] == "not_useful"
     assert "No direct NAND/HBM mechanism" in source["feedback"]["note"]
 
@@ -1806,6 +1808,7 @@ def test_retrieval_source_context_includes_quality_profiles():
     assert context["is_trusted"] is False
     assert context["quality"]["quality_score"] == 0.35
     assert context["trust_profile"]["trust_trajectory"] == "degrading"
+    assert "correction_quality" not in context["trust_profile"]
     assert context["value_profile"]["originality"] == "repeater"
     assert context["feedback"]["rating"] == "not_useful"
 

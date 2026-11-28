@@ -1058,3 +1058,31 @@ def test_source_claim_batch_reserves_capacity_for_due_retries():
     selected_ids = [claim.id for _record, claim in selected]
     assert selected_ids[:3] == ["fresh-0", "fresh-1", "fresh-2"]
     assert selected_ids[3] == "retry-0"
+
+
+async def test_legacy_calibration_and_correction_labels_are_kept_but_never_served(
+    workflow_session,
+):
+    session = workflow_session
+    raw, _item = await source_records(session)
+    trust = SourceTrustProfile(
+        source_id=raw.source_id,
+        factual_reliability="high",
+        calibration="calibrated",
+        correction_quality="slow_corrects",
+        noise_ratio="clean",
+        trust_trajectory="stable",
+    )
+    session.add(trust)
+    await session.commit()
+
+    catalog = next(
+        row
+        for row in await SourceService(session).list_sources()
+        if row["id"] == raw.source_id
+    )
+    assert catalog["trust_profile"]["factual_reliability"] == "high"
+    assert "correction_quality" not in catalog["trust_profile"]
+    assert "calibration" not in catalog["trust_profile"]
+    # The stored row is untouched: hidden, not rewritten.
+    assert trust.correction_quality == "slow_corrects"
