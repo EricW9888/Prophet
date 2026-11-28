@@ -85,6 +85,8 @@ def extraction_payload(subject):
                 **observation,
                 "statement": f"Management expects operating change {i}",
                 "claim_type": "management_expectation",
+                # One claim has no kind (null): it is kept, unclassified.
+                "claim_kind": "forecast" if i else None,
                 "sentiment": None,
             }
             for i in range(9)
@@ -183,6 +185,9 @@ async def test_extraction_retains_all_generated_objects_through_database(
         assert len(stored) == len(payload[field]), (field, outcome)
         if model in {Fact, Claim}:
             assert all(row.promotion_eligible is False for row in stored)
+        if model is Claim:
+            kinds = sorted(str(row.claim_kind) for row in stored)
+            assert kinds == ["None"] + ["forecast"] * 8
     assert evidence.is_processed is True
     await session.rollback()
 
