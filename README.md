@@ -115,7 +115,21 @@ It never installs or starts Ollama or another model provider.
 
 Keep the launcher window open while using Prophet. Press `Ctrl+C` there to stop
 the backend and frontend processes it started; PostgreSQL remains available for
-the next run. Diagnose setup or inspect a running stack with:
+the next run.
+
+To start Prophet with a double-click instead, put a shortcut with Prophet's icon
+on your desktop:
+
+```bash
+python3 scripts/prophet.py shortcut
+```
+
+On Windows (`py -3.11 scripts\prophet.py shortcut`) the shortcut starts the
+launcher minimized; on macOS it is a `Prophet.command` file, and on Linux a
+`prophet.desktop` entry. Run it again after moving the checkout. Until a
+shortcut exists, `start` mentions this option once it is ready.
+
+Diagnose setup or inspect a running stack with:
 
 ```bash
 python3 scripts/prophet.py doctor

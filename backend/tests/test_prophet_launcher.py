@@ -505,3 +505,34 @@ def test_a_service_without_a_restart_recipe_still_stops_the_launcher(tmp_path):
 def test_backend_runs_on_the_selector_event_loop():
     command = prophet.backend_command()
     assert command[command.index("--loop") + 1] == "asyncio:SelectorEventLoop"
+
+
+def test_a_desktop_shortcut_starts_prophet_with_its_own_icon(tmp_path, monkeypatch):
+    if prophet.os.name == "nt":
+        calls = []
+        monkeypatch.setattr(
+            prophet, "run_command", lambda command, **kwargs: calls.append(kwargs)
+        )
+        path = prophet.create_shortcut(tmp_path, python="C:/Python/python.exe")
+        environment = calls[0]["environment"]
+        assert path == tmp_path / "Prophet.lnk"
+        assert environment["PROPHET_ICON"].endswith("prophet.ico")
+        assert environment["PROPHET_ARGUMENTS"].endswith('prophet.py" start')
+        assert environment["PROPHET_PYTHON"] == "C:/Python/python.exe"
+    else:
+        path = prophet.create_shortcut(tmp_path, python="/usr/bin/python3")
+        text = path.read_text(encoding="utf-8")
+        assert "scripts/prophet.py" in text and text.rstrip().endswith(
+            ("start", "Terminal=true")
+        )
+        assert path.stat().st_mode & 0o111
+    assert prophet.ICON_ICO.exists() and prophet.ICON_PNG.exists()
+
+
+def test_the_start_hint_offers_a_shortcut_only_while_there_is_none(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(prophet, "desktop_dir", lambda: tmp_path)
+    assert "shortcut" in prophet.shortcut_hint()
+    prophet.shortcut_path(tmp_path).write_text("x", encoding="utf-8")
+    assert prophet.shortcut_hint() is None

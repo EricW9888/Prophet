@@ -985,6 +985,9 @@ def start(*, development: bool, open_browser: bool) -> None:
                 "Launcher ownership of both services could not be verified; stop and restart commands will be unavailable."
             )
         print(f"Prophet is ready at {APP_URL}")
+        hint = shortcut_hint()
+        if hint:
+            print(hint)
         if open_browser:
             webbrowser.open(APP_URL)
         supervise(children, control)
@@ -1081,13 +1084,120 @@ def print_doctor() -> int:
     return 0
 
 
+ICON_ICO = ROOT / "scripts" / "assets" / "prophet.ico"
+ICON_PNG = FRONTEND_DIR / "public" / "icon-512.png"
+# Windows shortcut window style 7: start minimized. The launcher stays running
+# as the supervisor, so its window must exist, but it need not be in the way.
+SHORTCUT_MINIMIZED = 7
+
+
+def desktop_dir() -> Path:
+    """The user's real Desktop folder (on Windows it may be redirected)."""
+    if os.name == "nt":
+        try:
+            found = subprocess.run(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    "[Environment]::GetFolderPath('Desktop')",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            ).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            found = ""
+        if found:
+            return Path(found)
+    return Path.home() / "Desktop"
+
+
+def shortcut_path(desktop: Path | None = None) -> Path:
+    desktop = desktop or desktop_dir()
+    if os.name == "nt":
+        return desktop / "Prophet.lnk"
+    if sys.platform == "darwin":
+        return desktop / "Prophet.command"
+    return desktop / "prophet.desktop"
+
+
+def shortcut_text(python: str, root: Path = ROOT) -> str:
+    """The file a macOS or Linux shortcut contains."""
+    script = root / "scripts" / "prophet.py"
+    if sys.platform == "darwin":
+        return f'#!/bin/sh\ncd "{root}" && exec "{python}" "{script}" start\n'
+    return (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Prophet\n"
+        "Comment=Start Prophet\n"
+        f'Exec="{python}" "{script}" start\n'
+        f"Path={root}\n"
+        f"Icon={ICON_PNG}\n"
+        "Terminal=true\n"
+    )
+
+
+def create_shortcut(desktop: Path | None = None, python: str | None = None) -> Path:
+    """Put a Prophet shortcut on the desktop that starts it with its own icon."""
+    path = shortcut_path(desktop)
+    python = python or sys.executable
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        script = (
+            "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:PROPHET_LINK);"
+            "$s.TargetPath = $env:PROPHET_PYTHON;"
+            "$s.Arguments = $env:PROPHET_ARGUMENTS;"
+            "$s.WorkingDirectory = $env:PROPHET_ROOT;"
+            "$s.IconLocation = $env:PROPHET_ICON + ',0';"
+            f"$s.WindowStyle = {SHORTCUT_MINIMIZED};"
+            "$s.Description = 'Start Prophet';"
+            "$s.Save()"
+        )
+        # Paths travel as environment variables, so no quoting can break them.
+        environment = {
+            **os.environ,
+            "PROPHET_LINK": str(path),
+            "PROPHET_PYTHON": python,
+            "PROPHET_ARGUMENTS": f'"{ROOT / "scripts" / "prophet.py"}" start',
+            "PROPHET_ROOT": str(ROOT),
+            "PROPHET_ICON": str(ICON_ICO),
+        }
+        run_command(
+            ["powershell", "-NoProfile", "-Command", script], environment=environment
+        )
+    else:
+        path.write_text(shortcut_text(python), encoding="utf-8")
+        path.chmod(0o755)
+    return path
+
+
+def shortcut_hint() -> str | None:
+    """One line offering the shortcut, only while there is none."""
+    try:
+        if shortcut_path().exists():
+            return None
+    except OSError:
+        return None
+    return f"Tip: put a Prophet shortcut on your desktop with: {launcher_invocation()} shortcut"
+
+
+def launcher_invocation() -> str:
+    if os.name == "nt":
+        return (
+            f"py -{sys.version_info.major}.{sys.version_info.minor} scripts\\prophet.py"
+        )
+    return "python3 scripts/prophet.py"
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Prepare, start, and diagnose the local Prophet application."
     )
     parser.add_argument(
         "command",
-        choices=("start", "status", "doctor", "stop", "restart"),
+        choices=("start", "status", "doctor", "stop", "restart", "shortcut"),
         nargs="?",
         default="start",
     )
@@ -1111,6 +1221,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return print_status()
         if args.command == "doctor":
             return print_doctor()
+        if args.command == "shortcut":
+            path = create_shortcut()
+            print(f"Prophet shortcut created: {path}")
+            return 0
         if args.command in {"stop", "restart"}:
             request_owned_stop()
             if args.command == "stop":
