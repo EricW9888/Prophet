@@ -851,3 +851,25 @@ def test_theme_hygiene_preserves_substantive_conclusions():
 
     assert not ThemeHygieneService._conclusion_has_substantive_state(empty_no_view)
     assert ThemeHygieneService._conclusion_has_substantive_state(actual_view)
+
+
+def test_a_fund_named_after_a_stock_is_not_merged_into_the_company():
+    canonical_entries = [
+        {"ticker": "MEMA", "name": "Memory Alpha Corp.", "is_active_holding": True},
+    ]
+
+    for fund in (
+        "Tradr 2X Short MEMA Daily ETF",
+        "Leveraged MEMA Bull 2X Shares",
+        "MEMA Option Income Strategy ETF",
+    ):
+        assert (
+            EntityHygieneService._duplicate_entity_target_name(fund, canonical_entries)
+            is None
+        ), fund
+    # The ticker alone, or with the issuer's own name, still identifies it.
+    for label in ("MEMA", "MEMA · Memory Alpha Corp", "Memory Alpha (MEMA)"):
+        target = EntityHygieneService._duplicate_entity_target_name(
+            label, canonical_entries
+        )
+        assert target is not None and target["ticker"] == "MEMA", label
