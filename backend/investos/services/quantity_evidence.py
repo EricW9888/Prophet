@@ -445,10 +445,40 @@ def financial_quotes(text: str) -> set[str]:
     }
 
 
-def audit_numeric_narrative(texts: list[str], assertions: list[dict]) -> dict:
+def statement_measurements(packet_context: dict | None) -> list[dict]:
+    """The subject's reported statements as measurements an answer may quote.
+
+    Each figure is the filer's own SEC value (margins are computed from them),
+    so quoting one at any rounding is supported; a different figure is not.
+    """
+    portfolio = (packet_context or {}).get("portfolio_context") or {}
+    subject_ref = str((packet_context or {}).get("subject_id") or "")
+    found = []
+    for line in portfolio.get("subject_reported_financials") or []:
+        unit = "percent" if line.get("unit") == "percent of revenue" else "USD"
+        for bucket in ("quarters", "years", "balances"):
+            for cell in line.get(bucket) or []:
+                found.append(
+                    measurement(
+                        value=cell.get("value"),
+                        unit=unit,
+                        basis="sec_reported_statement",
+                        subject_ref=subject_ref or "subject",
+                        snapshot_ref="sec_xbrl",
+                        as_of=cell.get("period_end"),
+                        period_end=cell.get("period_end"),
+                        source_ref=str(line.get("line") or ""),
+                    )
+                )
+    return found
+
+
+def audit_numeric_narrative(
+    texts: list[str], assertions: list[dict], measurements: list[dict] | None = None
+) -> dict:
     """A correct assertion list must not launder a different amount in the answer."""
     supported = set()
-    measurements = []
+    measurements = list(measurements or [])
     for assertion in assertions:
         if (
             assertion.get("status") == "corroborated"
@@ -475,11 +505,24 @@ def audit_numeric_narrative(texts: list[str], assertions: list[dict]) -> dict:
 
 
 def qualify_numeric_message(message: str, result: dict) -> str:
-    if (result.get("quantity_grounding") or {}).get(
-        "verified"
-    ) is False and financial_quotes(message):
-        return (
-            "**Numerical claims need verification.** The generated amounts or percentages below are not fully supported by the supplied measurements; they were not accepted as verified guidance.\n\n"
-            + message
+    grounding = result.get("quantity_grounding") or {}
+    if grounding.get("verified") is not False or not financial_quotes(message):
+        return message
+    # Name the figures, so the rest of the answer is not cast in doubt.
+    unbound = [
+        quote
+        for quote in grounding.get("unbound_financial_quantities") or []
+        if quote in message
+    ]
+    if unbound:
+        shown = ", ".join(unbound[:6]) + (
+            f" and {len(unbound) - 6} more" if len(unbound) > 6 else ""
         )
-    return message
+        return (
+            f"**Check these figures:** {shown}. Prophet could not match them to "
+            "the filings, measurements or account data it holds.\n\n" + message
+        )
+    return (
+        "**Numerical claims need verification.** The generated amounts or percentages below are not fully supported by the supplied measurements; they were not accepted as verified guidance.\n\n"
+        + message
+    )

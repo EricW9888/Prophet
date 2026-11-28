@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from investos.services.quantity_evidence import (
     audit_numeric_narrative,
+    statement_measurements,
     validate_quantities,
 )
 
@@ -192,12 +193,15 @@ class CorroborationService:
             for item in assertions
         ]
         material_assumptions = self._assess_material_assumptions(result, node_index)
+        # Kept on the result so the delivered message is audited the same way.
+        result["statement_measurements"] = statement_measurements(packet_context)
         quantity_grounding = audit_numeric_narrative(
             [
                 str(result.get(key) or "")
                 for key in ("thesis_summary", "reasoning", "independent_summary")
             ],
             assessed,
+            result["statement_measurements"],
         )
         result["quantity_grounding"] = quantity_grounding
 

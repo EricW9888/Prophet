@@ -253,6 +253,16 @@ def test_numeric_warning_only_describes_financial_quantities_in_the_delivered_an
         "**Numerical claims need verification."
     )
     assert state["quantity_grounding"]["verified"] is False
+    named = {
+        "quantity_grounding": {
+            "verified": False,
+            "unbound_financial_quantities": ["13.7%", "$5B"],
+        }
+    }
+    text = "Margin fell from 13.7% to 4.6% on $94.8B of revenue."
+    assert qualify_numeric_message(text, named).startswith(
+        "**Check these figures:** 13.7%. "
+    )
 
 
 @pytest.mark.parametrize("defer", [False, True])

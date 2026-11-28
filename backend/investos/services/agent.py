@@ -691,6 +691,7 @@ class AgentService:
                 if render_answer_coverage(coverage)
                 else (result.get("corroboration") or {}).get("assertions", [])
             ),
+            result.get("statement_measurements"),
         )
         if check["verified"]:
             return
