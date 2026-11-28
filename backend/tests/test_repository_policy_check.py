@@ -60,3 +60,22 @@ def test_machine_specific_home_paths_are_reported_without_echoing_content():
     assert [(finding.line, finding.rule) for finding in findings] == [
         (1, "machine_specific_home_path")
     ]
+
+
+def test_control_characters_written_by_a_bad_escape_are_reported():
+    policy = _load_policy_module()
+    text = "\n".join(
+        [
+            'PATTERN = re.compile(r"\\b(20\\d{2})\\b")',  # a real word boundary
+            'PATTERN = re.compile(r"\b(20\\d{2})")',  # \b became a backspace
+            "SEPARATOR = '\0'",  # \0 became a NUL byte
+            "\tindented with a tab\r",
+        ]
+    )
+
+    findings = policy.text_findings("example.py", text)
+
+    assert [(finding.line, finding.rule) for finding in findings] == [
+        (2, "control_character"),
+        (3, "control_character"),
+    ]

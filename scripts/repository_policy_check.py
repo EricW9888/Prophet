@@ -73,6 +73,11 @@ PERSONAL_PATH_RE = re.compile(
     r"(?:/" + r"Users/[^/\s]+/|/" + r"home/[^/\s]+/|[A-Za-z]:\\" + r"Users\\[^\\\s]+\\)"
 )
 
+# Text never needs C0 control characters other than tab, line feed and
+# carriage return. One usually means an escape such as "\b" or "\0" was
+# turned into the raw character while the file was written.
+CONTROL_CHARACTER_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -126,10 +131,16 @@ def path_violation(path: str) -> str | None:
 
 def text_findings(path: str, text: str) -> list[Finding]:
     findings: list[Finding] = []
-    for line_number, line in enumerate(text.splitlines(), 1):
+    # Split on line feeds only: splitlines() would also split on some of the
+    # control characters this check looks for.
+    for line_number, line in enumerate(text.split("\n"), 1):
         if PERSONAL_PATH_RE.search(line):
             findings.append(
                 Finding(path=path, line=line_number, rule="machine_specific_home_path")
+            )
+        if CONTROL_CHARACTER_RE.search(line):
+            findings.append(
+                Finding(path=path, line=line_number, rule="control_character")
             )
     return findings
 
