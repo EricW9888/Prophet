@@ -4,10 +4,12 @@ Prophet researches by open question. This map says what a company is: which
 segments, products, regions and customers its revenue comes from, and how
 much each matters, so research can look down the important routes first.
 
-The figures are the filer's own inline XBRL facts in its latest 10-K on SEC
-EDGAR: deterministic, free, and attributable to one filing. Nothing here is
-inferred by a model. Companies without a 10-K or without tagged breakdowns
-get no map, and the check says so.
+The figures are the filer's own inline XBRL facts in its latest annual report
+on SEC EDGAR (10-K, or 20-F/40-F for a foreign filer): deterministic, free,
+and attributable to one filing. Nothing here is inferred by a model. Only
+revenue tagged in US dollars counts, because the map shows dollar amounts.
+Companies without such a report or without tagged breakdowns get no map,
+and the check says so.
 """
 
 from __future__ import annotations
@@ -38,7 +40,9 @@ ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}"
 TICKER_MAP_MAX_AGE = timedelta(days=7)
 RECHECK_AFTER = timedelta(days=30)
 # Raise when parsing changes, so every stored map is recomputed on the next run.
-PARSER_VERSION = 2
+PARSER_VERSION = 3
+# Annual reports with full-year financial statements: domestic and foreign.
+ANNUAL_REPORT_FORMS = ("10-K", "20-F", "40-F")
 # SEC fair access: well under ten requests a second.
 REQUEST_SPACING_SECONDS = 0.25
 
@@ -64,6 +68,8 @@ _MEMBER = re.compile(
     r"<xbrldi:explicitMember\b[^>]*\bdimension=\"([^\"]+)\"[^>]*>\s*([^<\s]+)\s*</xbrldi:explicitMember>"
 )
 _FACT = re.compile(r"<ix:nonFraction\b([^>]*)>(.*?)</ix:nonFraction>", re.S)
+_UNIT = re.compile(r"<xbrli:unit\b[^>]*\bid=\"([^\"]+)\"[^>]*>(.*?)</xbrli:unit>", re.S)
+_MEASURE = re.compile(r"<xbrli:measure>\s*([^<\s]+)\s*</xbrli:measure>")
 _ATTR = re.compile(r"\b([A-Za-z:]+)=\"([^\"]*)\"")
 _TAGS = re.compile(r"<[^>]+>")
 
@@ -253,11 +259,20 @@ def parse_business_map(
                 tuple(_MEMBER.findall(body)),
             )
 
+    # Plain US-dollar units only: a foreign filer may report in its own
+    # currency, and a per-share unit divides by shares.
+    usd_units = {
+        unit_id
+        for unit_id, body in _UNIT.findall(document)
+        if _MEASURE.findall(body) == ["iso4217:USD"]
+    }
     totals: dict[tuple[str, str], float] = {}
     by_member: dict[tuple[str, str], dict[tuple[str, str], float]] = {}
     for raw_attrs, text in _FACT.findall(document):
         attrs = dict(_ATTR.findall(raw_attrs))
         if attrs.get("name") not in REVENUE_CONCEPTS:
+            continue
+        if attrs.get("unitRef") not in usd_units:
             continue
         context = contexts.get(attrs.get("contextRef", ""))
         value = _number(text, attrs)
@@ -363,11 +378,11 @@ class BusinessMapService:
         return ciks
 
     async def latest_annual_report(self, cik: int) -> tuple[str, str] | None:
-        """URL of the latest 10-K's primary document and its accession number."""
+        """URL of the latest annual report's primary document and its accession."""
         submissions = json.loads(await self._get(SUBMISSIONS_URL.format(cik=cik)))
         recent = submissions.get("filings", {}).get("recent", {})
         for index, form in enumerate(recent.get("form", [])):
-            if form != "10-K" or not recent["isInlineXBRL"][index]:
+            if form not in ANNUAL_REPORT_FORMS or not recent["isInlineXBRL"][index]:
                 continue
             accession = recent["accessionNumber"][index]
             folder = ARCHIVE_URL.format(cik=cik, accession=accession.replace("-", ""))
@@ -457,7 +472,11 @@ class BusinessMapService:
         return ordered
 
     async def refresh(self, *, limit: int = 12) -> dict[str, int]:
-        """Map up to ``limit`` companies not checked within the last 30 days."""
+        """Map up to ``limit`` companies not checked within the last 30 days.
+
+        Companies never checked come before re-checks, so a new holding is
+        mapped on the next run rather than after every earlier map is redone.
+        """
         checks = self._read_state("business_map_checks.json")
         now = datetime.now(UTC)
         due = [
@@ -467,7 +486,10 @@ class BusinessMapService:
             or checks[str(entity.id)].get("parser") != PARSER_VERSION
             or now - datetime.fromisoformat(checks[str(entity.id)]["checked_at"])
             >= RECHECK_AFTER
-        ][:limit]
+        ]
+        # A stable sort keeps holdings first within each group.
+        due.sort(key=lambda item: str(item[0].id) in checks)
+        due = due[:limit]
         outcomes: dict[str, int] = {}
         if not due:
             return outcomes
