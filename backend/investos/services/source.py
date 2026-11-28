@@ -284,7 +284,6 @@ class SourceService:
                             "factual_reliability": trust.factual_reliability,
                             "noise_ratio": trust.noise_ratio,
                             "trust_trajectory": trust.trust_trajectory,
-                            "correction_quality": trust.correction_quality,
                         }
                     ),
                     "value_profile": (

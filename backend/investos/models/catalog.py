@@ -81,6 +81,10 @@ class SourceTrustProfile(Base):
     factual_reliability: Mapped[str] = mapped_column(
         String
     )  # very_low|low|medium|high|very_high
+    # Calibration needs dated probabilities resolved against outcomes, and
+    # correction quality needs observed corrections; Prophet records neither,
+    # so both are written "unknown" and never served. Rows from before that
+    # still hold old default labels, kept but unused (#237).
     calibration: Mapped[str] = mapped_column(
         String
     )  # unknown|under_confident|calibrated|over_confident

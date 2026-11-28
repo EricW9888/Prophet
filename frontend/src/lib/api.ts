@@ -1452,7 +1452,6 @@ export type SourceRecord = {
     factual_reliability?: string | null;
     noise_ratio?: string | null;
     trust_trajectory?: string | null;
-    correction_quality?: string | null;
   } | null;
   value_profile?: {
     idea_generation_value?: string | null;
