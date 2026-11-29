@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from investos.services.quantity_evidence import (
     audit_numeric_narrative,
+    shown_figures,
     statement_measurements,
     validate_quantities,
 )
@@ -202,6 +203,7 @@ class CorroborationService:
             ],
             assessed,
             result["statement_measurements"],
+            shown_figures(packet_context),
         )
         result["quantity_grounding"] = quantity_grounding
 
