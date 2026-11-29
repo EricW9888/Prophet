@@ -40,6 +40,19 @@ EVENT_LIMIT = 250
 HISTORY_RECEIPT_VERSION = 3
 
 
+def _day(moment: datetime) -> str:
+    return f"{moment:%b} {moment.day}, {moment.year}"
+
+
+def _evidence_timing(public_time: datetime | None, ingest_time: datetime) -> str:
+    """Say when the information was published and when Prophet received it."""
+    if public_time is None:
+        return "Recorded in Prophet at this time; its publication time is unknown."
+    if ingest_time - public_time < timedelta(days=1):
+        return "Published at this time."
+    return f"Published {_day(public_time)}; Prophet received it {_day(ingest_time)}."
+
+
 class PortfolioHistoryService:
     _revalidations = WeakValueDictionary()
 
@@ -297,13 +310,23 @@ class PortfolioHistoryService:
                 [str(entity_id) for entity_id in entity_ids]
             ),
         )
+        # A marker sits where the information became public, which is when it
+        # could bear on the chart; when Prophet received it is said beside it.
+        # Backfilled filings arrived a median 24 days after publication.
+        published = func.coalesce(RawEvidence.public_time, RawEvidence.ingest_time)
         evidence = (
             await self.session.execute(
-                select(RawEvidence.id, RawEvidence.ingest_time, RawEvidence.title)
+                select(
+                    RawEvidence.id,
+                    published.label("at"),
+                    RawEvidence.public_time,
+                    RawEvidence.ingest_time,
+                    RawEvidence.title,
+                )
                 .where(
                     about_portfolio,
-                    RawEvidence.ingest_time >= start,
-                    RawEvidence.ingest_time <= now,
+                    published >= start,
+                    published <= now,
                     RawEvidence.source_item_type.not_in(
                         (
                             "conversation_turn",
@@ -313,17 +336,17 @@ class PortfolioHistoryService:
                         )
                     ),
                 )
-                .order_by(RawEvidence.ingest_time.desc(), RawEvidence.id.desc())
+                .order_by(published.desc(), RawEvidence.id.desc())
                 .limit(EVENT_LIMIT + 1)
             )
         ).all()
         events.extend(
             PortfolioHistoryEvent(
                 id=f"evidence-{item.id}",
-                at=item.ingest_time,
+                at=item.at,
                 kind="research",
                 label=item.title or "Evidence received",
-                detail="Recorded in Prophet at this time.",
+                detail=_evidence_timing(item.public_time, item.ingest_time),
                 href=f"/sources/evidence/{item.id}",
             )
             for item in evidence[:EVENT_LIMIT]
