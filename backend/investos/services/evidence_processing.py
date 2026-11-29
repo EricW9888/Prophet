@@ -6,7 +6,18 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Interval, case, func, literal, or_, select, true, update
+from sqlalchemy import (
+    Interval,
+    String,
+    case,
+    cast,
+    func,
+    literal,
+    or_,
+    select,
+    true,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +28,8 @@ from investos.models.evidence import (
     ResearchDiscoveryObservation,
     SourceItem,
 )
+from investos.models.news import PublisherFeed
+from investos.services.company_filings import FOLLOWED_FILINGS_FEED_URL
 from investos.services.edgar_intake import (
     edgar_items_administrative,
     edgar_items_material,
@@ -321,7 +334,20 @@ class EvidenceProcessingService:
                 ),
                 else_=literal(timedelta(0), Interval()),
             )
+        # A held, watched or researched company's own filings (its reports and
+        # earnings releases) form a first tier, oldest first. They are few a
+        # day; behind a multi-day backlog they would arrive after they matter.
+        followed_filing = or_(
+            RawEvidence.metadata_json["trigger"].astext == "company_filing_backfill",
+            RawEvidence.metadata_json["feed_id"].astext.in_(
+                select(cast(PublisherFeed.id, String)).where(
+                    PublisherFeed.url == FOLLOWED_FILINGS_FEED_URL
+                )
+            ),
+        )
+        followed_tier = case((followed_filing, 0), else_=1)
         order = (
+            followed_tier,
             ready_key,
             RawEvidence.created_at.asc(),
             RawEvidence.id,
@@ -362,7 +388,7 @@ class EvidenceProcessingService:
                 ),
                 else_=0,
             )
-            order = (first_pass_priority.desc(), *order)
+            order = (followed_tier, first_pass_priority.desc(), *order[1:])
         return (
             (
                 await self.session.execute(

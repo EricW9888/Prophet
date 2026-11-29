@@ -839,3 +839,64 @@ async def test_material_8ks_are_read_first_and_administrative_ones_wait(
                 )
                 await session.execute(delete(Source).where(Source.id == source_id))
                 await session.commit()
+
+
+@pytest.mark.parametrize("route", ["backfill", "followed_feed"])
+async def test_a_followed_companys_own_filing_is_read_before_the_backlog(route) -> None:
+    from investos.models.news import PublisherFeed
+    from investos.services.company_filings import CompanyFilingIntake
+
+    source_id: UUID | None = None
+    evidence_ids: list[UUID] = []
+    try:
+        async with async_session_maker() as session:
+            source = Source(name=f"Followed {uuid4().hex}", source_type="official")
+            session.add(source)
+            await session.flush()
+            source_id = source.id
+            feed = await CompanyFilingIntake(session).feed()
+            metadata = (
+                {"trigger": "company_filing_backfill"}
+                if route == "backfill"
+                else {"feed_id": str(feed.id)}
+            )
+            backlog = RawEvidence(
+                source_id=source.id,
+                source_item_type="news",
+                title="An older general story",
+                raw_content_ref=f"unused/{uuid4().hex}.txt",
+                created_at=datetime(1998, 1, 1, tzinfo=UTC),
+            )
+            filing = RawEvidence(
+                source_id=source.id,
+                source_item_type="filing",
+                title="10-Q - SYNTHETIC FOLLOWED INC (0000000077) (Filer)",
+                raw_content_ref=f"unused/{uuid4().hex}.txt",
+                created_at=datetime(2026, 11, 28, tzinfo=UTC),
+                metadata_json=metadata,
+            )
+            session.add_all([backlog, filing])
+            await session.flush()
+            evidence_ids = [backlog.id, filing.id]
+            service = EvidenceProcessingService(session)
+            for evidence in (backlog, filing):
+                await service.ensure_for_evidence(evidence)
+            await session.commit()
+
+            assert (await service.next_due_evidence()).id == filing.id
+            assert (
+                await service.next_due_evidence(prefer_recent_publisher=True)
+            ).id == filing.id
+    finally:
+        if source_id is not None:
+            async with async_session_maker() as session:
+                await session.execute(
+                    delete(RawEvidence).where(RawEvidence.id.in_(evidence_ids))
+                )
+                await session.execute(delete(Source).where(Source.id == source_id))
+                await session.execute(
+                    delete(PublisherFeed).where(
+                        PublisherFeed.url == "https://data.sec.gov/submissions/"
+                    )
+                )
+                await session.commit()
