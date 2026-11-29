@@ -8,13 +8,15 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 from weakref import WeakValueDictionary
 
-from sqlalchemy import case, cast, column, func, select, true
+from sqlalchemy import case, cast, column, exists, func, or_, select, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.core.dates import parse_iso_datetime
 from investos.models.entity import Security
-from investos.models.evidence import RawEvidence
+from investos.models.evidence import RawEvidence, SourceItem
+from investos.models.graph import Edge
+from investos.models.knowledge import Claim, Fact
 from investos.models.portfolio import Position
 from investos.models.quant import AttributionResult
 from investos.models.watcher import ActiveWatcher
@@ -250,10 +252,56 @@ class PortfolioHistoryService:
             if start <= row.at <= now
         ][-EVENT_LIMIT:]
         ledger_truncated = sum(start <= row.at <= now for row in rows) > EVENT_LIMIT
+        # Research markers are evidence about the portfolio's companies: those
+        # held now or traded in the window. Every ingested article used to
+        # qualify, so unrelated stories filled the chart (2026-11-29).
+        security_ids = {row.security_id for row in rows if row.security_id}
+        entity_ids = set(
+            (
+                await self.session.scalars(
+                    select(Security.entity_id).where(
+                        or_(
+                            Security.id.in_(security_ids),
+                            Security.id.in_(
+                                select(Position.security_id).where(
+                                    Position.list_type == "holding",
+                                    Position.quantity != 0,
+                                )
+                            ),
+                        ),
+                        Security.entity_id.is_not(None),
+                    )
+                )
+            ).all()
+        )
+        entity_ids.discard(None)
+        about_portfolio = or_(
+            *(
+                exists(
+                    select(model.id)
+                    .join(SourceItem, SourceItem.id == model.source_item_id)
+                    .join(
+                        Edge,
+                        (Edge.source_id == model.id)
+                        & (Edge.source_type == kind)
+                        & (Edge.target_type == "entity"),
+                    )
+                    .where(
+                        SourceItem.raw_evidence_id == RawEvidence.id,
+                        Edge.target_id.in_(entity_ids),
+                    )
+                )
+                for kind, model in (("fact", Fact), ("claim", Claim))
+            ),
+            RawEvidence.metadata_json["entity_id"].astext.in_(
+                [str(entity_id) for entity_id in entity_ids]
+            ),
+        )
         evidence = (
             await self.session.execute(
                 select(RawEvidence.id, RawEvidence.ingest_time, RawEvidence.title)
                 .where(
+                    about_portfolio,
                     RawEvidence.ingest_time >= start,
                     RawEvidence.ingest_time <= now,
                     RawEvidence.source_item_type.not_in(

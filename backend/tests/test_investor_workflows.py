@@ -400,12 +400,17 @@ async def test_portfolio_history_uses_close_time_cash_flows_gaps_and_receipts(
     source = Source(name="Synthetic timeline evidence", source_type="manual")
     session.add(source)
     await session.flush()
+    traded = await session.scalar(
+        select(Security).where(Security.ticker == "SYNTIMELINE")
+    )
+    # Research markers are evidence about the portfolio's companies.
     evidence = RawEvidence(
         source_id=source.id,
         source_item_type="manual",
         title="Synthetic research",
         ingest_time=closes[1],
         is_processed=True,
+        metadata_json={"entity_id": str(traded.entity_id)},
     )
     watch = ActiveWatcher(
         source="owner",
@@ -480,6 +485,7 @@ async def test_portfolio_history_uses_close_time_cash_flows_gaps_and_receipts(
         source_item_type="manual",
         title="New evidence after the calculation",
         is_processed=True,
+        metadata_json={"entity_id": str(traded.entity_id)},
     )
     session.add(later_evidence)
     await session.commit()
