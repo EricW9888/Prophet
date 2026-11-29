@@ -10,11 +10,13 @@ from investos.models.fundamental import FundamentalMetric
 from investos.models.portfolio import Position
 from investos.services import business_map
 from investos.services.fundamentals import FundamentalMetricService
+from investos.services.quantity_evidence import statement_measurements
 from investos.services.sec_financials import (
     COMPANYFACTS_URL,
     LINES,
     SecFinancialsService,
     line_figures,
+    reported_figures,
     reported_financials,
 )
 from tests.test_investor_workflows import workflow_session  # noqa: F401
@@ -187,6 +189,63 @@ async def test_refresh_records_the_table_the_packet_carries(
     )
     again = {row["line"]: row for row in await reported_financials(session, company.id)}
     assert len(again["Revenue"]["quarters"]) == 4
+
+
+def test_a_foreign_filer_reports_in_its_own_currency():
+    pesos = {
+        "facts": {
+            "ifrs-full": {
+                "Revenue": {
+                    "units": {
+                        "CLP": [
+                            fact("2025-01-01", "2025-12-31", 2.7e12, "20-F"),
+                            fact("2024-01-01", "2024-12-31", 2.5e12, "20-F"),
+                        ]
+                    }
+                },
+                "DilutedEarningsLossPerShare": {
+                    "units": {
+                        "CLP/shares": [fact("2025-01-01", "2025-12-31", 250.0, "20-F")]
+                    }
+                },
+            }
+        }
+    }
+
+    figures = reported_figures(pesos)
+
+    assert {figure.currency for figure in figures} == {"CLP"}
+    assert sorted(figure.line.key for figure in figures) == [
+        "eps_diluted",
+        "revenue",
+        "revenue",
+    ]
+    # The quoted-figure check keeps the currency the filer reported in.
+    measured = statement_measurements(
+        {
+            "subject_id": "company",
+            "portfolio_context": {
+                "subject_reported_financials": [
+                    {
+                        "line": "Revenue",
+                        "unit": "CLP",
+                        "years": [{"period_end": "2025-12-31", "value": 2.7e12}],
+                    }
+                ]
+            },
+        }
+    )
+    assert measured[0]["unit"] == "CLP"
+
+
+def test_us_dollars_win_when_the_filer_reports_them():
+    data = payload()
+
+    assert {figure.currency for figure in reported_figures(data)} == {"USD"}
+
+
+def test_no_currency_amounts_means_no_statements():
+    assert reported_figures({"facts": {"dei": {}}}) == []
 
 
 def test_margins_are_computed_from_the_filed_figures():

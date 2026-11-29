@@ -5,6 +5,8 @@ export type BusinessMap = {
   period_start: string;
   period_end: string;
   total_revenue: number;
+  /** ISO 4217 code of the amounts: the filer's reporting currency. */
+  currency: string;
   filing_url: string;
   drivers: BusinessMapDriver[];
 };
@@ -35,12 +37,13 @@ export function businessMapGroups(map: BusinessMap): BusinessMapGroup[] {
   });
 }
 
-/** $412M, $3.1B, $1.2T: enough precision to compare drivers at a glance. */
-export function compactDollars(value: number): string {
+/** $412M, $3.1B, CLP 2.7T: enough precision to compare drivers at a glance. */
+export function compactMoney(value: number, currency = "USD"): string {
   const abs = Math.abs(value);
   const [divisor, suffix] = abs >= 1e12 ? [1e12, "T"] : abs >= 1e9 ? [1e9, "B"] : abs >= 1e6 ? [1e6, "M"] : [1e3, "K"];
   const scaled = value / divisor;
-  return `$${scaled.toFixed(Math.abs(scaled) >= 100 ? 0 : 1)}${suffix}`;
+  const amount = `${scaled.toFixed(Math.abs(scaled) >= 100 ? 0 : 1)}${suffix}`;
+  return currency === "USD" ? `$${amount}` : `${currency} ${amount}`;
 }
 
 export function sharePercent(share: number): string {

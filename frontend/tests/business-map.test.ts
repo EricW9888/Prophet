@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { businessMapGroups, compactDollars, sharePercent, type BusinessMap } from "../src/lib/business-map";
+import { businessMapGroups, compactMoney, sharePercent, type BusinessMap } from "../src/lib/business-map";
 
 const map: BusinessMap = {
   entity_id: "synthetic",
   period_start: "2025-01-01",
   period_end: "2025-12-31",
   total_revenue: 100e9,
+  currency: "USD",
   filing_url: "https://www.sec.gov/Archives/edgar/data/1/synthetic.htm",
   drivers: [
     { kind: "region", label: "United States", revenue: 60e9, share: 0.6 },
@@ -31,9 +32,11 @@ test("a partial breakdown says how much is not broken out; a complete one does n
 });
 
 test("amounts and shares are short and readable", () => {
-  assert.equal(compactDollars(412e6), "$412M");
-  assert.equal(compactDollars(3.14e9), "$3.1B");
-  assert.equal(compactDollars(1.2e12), "$1.2T");
+  assert.equal(compactMoney(412e6), "$412M");
+  assert.equal(compactMoney(3.14e9), "$3.1B");
+  assert.equal(compactMoney(1.2e12), "$1.2T");
+  // A foreign filer's own currency, never a dollar sign on pesos.
+  assert.equal(compactMoney(2.7e12, "CLP"), "CLP 2.7T");
   assert.equal(sharePercent(0.004), "<1%");
   assert.equal(sharePercent(0.255), "26%");
 });

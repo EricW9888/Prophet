@@ -40,7 +40,7 @@ ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}"
 TICKER_MAP_MAX_AGE = timedelta(days=7)
 RECHECK_AFTER = timedelta(days=30)
 # Raise when parsing changes, so every stored map is recomputed on the next run.
-PARSER_VERSION = 3
+PARSER_VERSION = 4
 # Annual reports with full-year financial statements: domestic and foreign.
 ANNUAL_REPORT_FORMS = ("10-K", "20-F", "40-F")
 # SEC fair access: well under ten requests a second.
@@ -89,6 +89,18 @@ class BusinessMap:
     period_end: date
     total_revenue: float
     drivers: list[Driver]
+    currency: str = "USD"
+
+
+def with_share_class_aliases(ciks: dict[str, int]) -> dict[str, int]:
+    """SEC writes a share class with a dash (AKO-A); brokers and exchanges
+    often write a dot or a slash (AKO.A, AKO/A). Accept all three."""
+    aliases = dict(ciks)
+    for ticker, cik in ciks.items():
+        if "-" in ticker:
+            for separator in (".", "/"):
+                aliases.setdefault(ticker.replace("-", separator), cik)
+    return aliases
 
 
 # Standard members that split revenue by kind rather than by product line.
@@ -259,20 +271,32 @@ def parse_business_map(
                 tuple(_MEMBER.findall(body)),
             )
 
-    # Plain US-dollar units only: a foreign filer may report in its own
-    # currency, and a per-share unit divides by shares.
-    usd_units = {
-        unit_id
-        for unit_id, body in _UNIT.findall(document)
-        if _MEASURE.findall(body) == ["iso4217:USD"]
+    # Amounts in one currency: US dollars when revenue is tagged in them,
+    # otherwise the currency most revenue facts use (a foreign filer reports
+    # in its own). A per-share or compound unit is not an amount.
+    currency_units: dict[str, set[str]] = {}
+    for unit_id, body in _UNIT.findall(document):
+        measures = _MEASURE.findall(body)
+        if len(measures) == 1 and measures[0].startswith("iso4217:"):
+            currency_units.setdefault(measures[0].split(":", 1)[1], set()).add(unit_id)
+    revenue_facts = [
+        (attrs, text)
+        for raw_attrs, text in _FACT.findall(document)
+        if (attrs := dict(_ATTR.findall(raw_attrs))).get("name") in REVENUE_CONCEPTS
+    ]
+    used = {
+        code: sum(attrs.get("unitRef") in units for attrs, _ in revenue_facts)
+        for code, units in currency_units.items()
     }
+    used = {code: count for code, count in used.items() if count}
+    if not used:
+        return None
+    currency = "USD" if "USD" in used else max(used, key=used.__getitem__)
+    amount_units = currency_units[currency]
     totals: dict[tuple[str, str], float] = {}
     by_member: dict[tuple[str, str], dict[tuple[str, str], float]] = {}
-    for raw_attrs, text in _FACT.findall(document):
-        attrs = dict(_ATTR.findall(raw_attrs))
-        if attrs.get("name") not in REVENUE_CONCEPTS:
-            continue
-        if attrs.get("unitRef") not in usd_units:
+    for attrs, text in revenue_facts:
+        if attrs.get("unitRef") not in amount_units:
             continue
         context = contexts.get(attrs.get("contextRef", ""))
         value = _number(text, attrs)
@@ -317,6 +341,7 @@ def parse_business_map(
         period_start=date.fromisoformat(period[0]),
         period_end=date.fromisoformat(period[1]),
         total_revenue=total,
+        currency=currency,
         drivers=drivers,
     )
 
@@ -366,7 +391,9 @@ class BusinessMapService:
             and datetime.now(UTC) - datetime.fromisoformat(fetched_at)
             < TICKER_MAP_MAX_AGE
         ):
-            return {k: int(v) for k, v in cached.get("ciks", {}).items()}
+            return with_share_class_aliases(
+                {k: int(v) for k, v in cached.get("ciks", {}).items()}
+            )
         rows = json.loads(await self._get(TICKERS_URL))
         ciks = {
             str(row["ticker"]).upper(): int(row["cik_str"]) for row in rows.values()
@@ -375,7 +402,7 @@ class BusinessMapService:
             "sec_tickers.json",
             {"fetched_at": datetime.now(UTC).isoformat(), "ciks": ciks},
         )
-        return ciks
+        return with_share_class_aliases(ciks)
 
     async def latest_annual_report(self, cik: int) -> tuple[str, str] | None:
         """URL of the latest annual report's primary document and its accession."""
@@ -429,6 +456,7 @@ class BusinessMapService:
                     revenue=driver.revenue,
                     share=driver.share,
                     total_revenue=mapped.total_revenue,
+                    currency=mapped.currency,
                     period_start=mapped.period_start,
                     period_end=mapped.period_end,
                     filing_url=url,
@@ -535,6 +563,7 @@ class BusinessMapService:
             "period_start": first.period_start.isoformat(),
             "period_end": first.period_end.isoformat(),
             "total_revenue": first.total_revenue,
+            "currency": first.currency,
             "filing_url": first.filing_url,
             "drivers": [
                 {

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { type BusinessMap, businessMapGroups, compactDollars, sharePercent } from "@/lib/business-map";
+import { type BusinessMap, businessMapGroups, compactMoney, sharePercent } from "@/lib/business-map";
 
 const SHOWN = 5;
 
@@ -30,11 +30,11 @@ export default function BusinessMapSummary({ entityId, className = "mt-3 border-
           Annual report, year ended {yearEnd}
         </a>
       </div>
-      <p className="text-xs text-muted">Total revenue {compactDollars(map.total_revenue)}. Each breakdown is the company&apos;s own, as tagged in its filing.</p>
+      <p className="text-xs text-muted">Total revenue {compactMoney(map.total_revenue, map.currency)}. Each breakdown is the company&apos;s own, as tagged in its filing.</p>
       {businessMapGroups(map).map((group) => {
         const rows = (drivers: typeof group.drivers) => drivers.map((driver) => (
           <li key={driver.label} className="grid grid-cols-[minmax(0,1fr)_4.5rem_2.75rem] items-center gap-x-2">
-            <span className="truncate" title={`${driver.label}: ${compactDollars(driver.revenue)}`}>{driver.label}</span>
+            <span className="truncate" title={`${driver.label}: ${compactMoney(driver.revenue, map.currency)}`}>{driver.label}</span>
             <span aria-hidden="true" className="h-1.5 bg-panel-muted">
               <span className="block h-full bg-muted/70" style={{ width: `${Math.max(2, Math.min(100, driver.share * 100))}%` }} />
             </span>
