@@ -12,6 +12,8 @@ import re
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal, DecimalException, InvalidOperation
 
+from investos.core.prompting import compact_packet_context
+
 QUANTITY_RE = re.compile(
     r"(?<![\w.])(?P<prefix_sign>[+-])?(?P<currency>USD\s*|EUR\s*|GBP\s*|KRW\s*|[$€£])?"
     r"(?P<number>[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?)"
@@ -473,12 +475,249 @@ def statement_measurements(packet_context: dict | None) -> list[dict]:
     return found
 
 
+# How writers name each reported line. A figure is bound to a line only when
+# its clause names that line, or, when the clause names none, the nearest line
+# named before it in the sentence. Matched on value alone, "AI revenue $16.7B"
+# once passed as operating cash flow and "54% QoQ" as operating margin
+# (2026-11-29).
+LINE_TERMS = {
+    label: re.compile(pattern, re.IGNORECASE)
+    for label, pattern in {
+        "Revenue": r"\brevenues?\b|\bsales\b|\btop[- ]line\b",
+        "Gross profit": r"\bgross profit\b",
+        "Operating income": (
+            r"\boperating (?:income|profit|loss)\b|\bincome from operations\b|\bebit\b"
+        ),
+        "Net income": (
+            r"\bnet (?:income|loss|profit|earnings)\b"
+            r"|(?<!gross )(?<!operating )\bprofits?\b(?! margin)"
+            r"|\bloss(?:es)?\b|\bearnings\b(?! per)"
+        ),
+        "Diluted EPS": r"\beps\b|\bearnings per share\b|\bper share\b",
+        "Operating cash flow": (
+            r"\boperating cash\b|\bcash (?:flow )?from operations\b"
+            r"|\bcash provided by operating\b"
+        ),
+        "Capital expenditure": r"\bcapital expenditures?\b|\bcapex\b|\bcapital spending\b",
+        "Research and development": r"\bresearch and development\b|\br&d\b",
+        "Cash and equivalents": r"\bcash\b(?! flow)",
+        "Long-term debt": r"\bdebt\b|\bborrowings\b",
+        "Gross margin": r"\bgross margins?\b",
+        "Operating margin": r"\boperating margins?\b",
+        "Net margin": r"\bnet margins?\b|\bprofit margins?\b",
+        "margin": r"\bmargins?\b",
+    }.items()
+}
+MARGINS_BY_QUALIFIER = {
+    "Gross margin": re.compile(r"\bgross\b"),
+    "Operating margin": re.compile(r"\boperating\b"),
+    "Net margin": re.compile(r"\bnet\b|\bprofit\b"),
+}
+# A figure right after a comparison sign is a stated condition ("if revenue
+# grows >8%"), not a reported amount, so it needs no source.
+_CONDITION_SIGN = re.compile(r"[<>≤≥]\s*[~≈]?\s*$")
+_SENTENCE_BREAK = (
+    r"[;\n|]|(?<!\bvs)(?<!\bapprox)(?<!\bInc)(?<!\bNo)(?<![A-Z])\.(?=\s|$)"
+)
+_CLAUSE_BREAK = re.compile(r"(?<!\d),|,(?!\d)|[:()\[\]]|" + _SENTENCE_BREAK)
+_PHRASE_BREAK = re.compile(_SENTENCE_BREAK)
+_FILLER = frozenset(
+    "the and for with from that this was were are has have had its into than "
+    "about approximately around nearly roughly some over under while which "
+    "also per year years quarter quarters reported reports total vs versus "
+    "yoy qoq ttm ltm value".split()
+)
+_SHORT_FILLER = frozenset(
+    "of to in on at is an as by or if it be we up vs no so do us ai".split()
+)
+
+
+def _clauses(text: str, start: int, end: int) -> tuple[str, str]:
+    """The figure's clause, and the sentence text that leads up to the figure."""
+    before = max(
+        (m.start() for m in _CLAUSE_BREAK.finditer(text, 0, start)), default=-1
+    )
+    after = next((m.start() for m in _CLAUSE_BREAK.finditer(text, end)), len(text))
+    sentence = max(
+        (m.start() for m in _PHRASE_BREAK.finditer(text, 0, start)), default=-1
+    )
+    return text[before + 1 : after].lower(), text[sentence + 1 : start].lower()
+
+
+def _words(text: str) -> set[str]:
+    """Meaning words as five-letter stems, so "contributed" meets "contribution".
+
+    Two-letter words count (tickers such as "MU"), except common function words.
+    """
+    return {
+        word[:5]
+        for word in re.findall(r"[a-z][a-z&'-]+", text.lower())
+        if word not in _FILLER and word not in _SHORT_FILLER
+    }
+
+
+def _meaning(clause: str, lead: str) -> set[str]:
+    """Words saying what a figure measures: its clause and what just precedes it."""
+    return _words(clause) | _words(lead[-60:])
+
+
+def lines_named(clause: str, lead: str) -> set[str]:
+    """The reported lines a figure refers to."""
+    labels = {label for label, terms in LINE_TERMS.items() if terms.search(clause)}
+    if not labels:
+        nearest = -1
+        for label, terms in LINE_TERMS.items():
+            for match in terms.finditer(lead):
+                if match.end() > nearest:
+                    nearest, labels = match.end(), {label}
+                elif match.end() == nearest:
+                    labels.add(label)
+    if "margin" in labels:
+        labels.discard("margin")
+        if not labels & set(MARGINS_BY_QUALIFIER):
+            qualified = {
+                label
+                for label, qualifier in MARGINS_BY_QUALIFIER.items()
+                if qualifier.search(clause)
+            }
+            labels |= qualified or set(MARGINS_BY_QUALIFIER)
+    return labels
+
+
+def _merge(figures) -> list[dict]:
+    found: dict[tuple, dict] = {}
+    for figure in figures:
+        entry = found.setdefault(
+            (figure["value"], figure["unit"]),
+            {"value": figure["value"], "unit": figure["unit"], "words": set()},
+        )
+        entry["words"] |= set(figure["words"])
+    return [{**entry, "words": sorted(entry["words"])} for entry in found.values()]
+
+
+def _text_figures(text: str) -> list[dict]:
+    figures = []
+    for token in QUANTITY_RE.finditer(text):
+        quote = token.group().strip()
+        number, unit = parse_quantity(quote)
+        if number is None or not financial_quotes(quote):
+            continue
+        clause, lead = _clauses(text, token.start(), token.end())
+        figures.append(
+            {"value": str(number), "unit": unit, "words": _meaning(clause, lead)}
+        )
+    return figures
+
+
+_PERCENT_FIELD = re.compile(
+    r"pct|percent|weight|margin|growth|return|change|rate|ratio|yield", re.I
+)
+_MONEY_FIELD = re.compile(
+    r"price|value|amount|cost|target|usd|cap|revenue|income|cash|debt|close|open"
+    r"|high|low|level|gain|flow|buying_power|equity|sales|profit|eps",
+    re.I,
+)
+
+
+def _field_unit(field: str, record_unit: str) -> str | None:
+    if _PERCENT_FIELD.search(field):
+        return "percent"
+    if record_unit.upper() in {"USD", "EUR", "GBP", "KRW"}:
+        return record_unit.upper()
+    if record_unit.lower() in {"percent", "%", "percent of revenue"}:
+        return "percent"
+    return "USD" if _MONEY_FIELD.search(field) else None
+
+
+def packet_figures(shown: object) -> list[dict]:
+    """Every amount and percentage in the packet shown to the model, with its meaning.
+
+    `shown` is the compacted packet the prompt carries. A text figure keeps the
+    words of its clause; a structured number keeps its field name and the short
+    texts of its record, which say what it measures.
+    """
+    figures: list[dict] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            short = [v for v in node.values() if isinstance(v, str) and len(v) < 160]
+            record = " ".join(short)
+            if record:
+                figures.extend(_text_figures(record))
+            record_unit = str(node.get("unit") or node.get("currency") or "")
+            for field, value in node.items():
+                if isinstance(value, bool):
+                    continue
+                if isinstance(value, (int, float)):
+                    unit = _field_unit(str(field), record_unit)
+                    number = finite_decimal(value)
+                    if unit and number is not None:
+                        words = _words(f"{str(field).replace('_', ' ')} {record}")
+                        figures.append(
+                            {"value": str(number), "unit": unit, "words": words}
+                        )
+                elif not (isinstance(value, str) and len(value) < 160):
+                    walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+        elif isinstance(node, str):
+            figures.extend(_text_figures(node))
+
+    walk(shown)
+    return _merge(figures)
+
+
+def shown_figures(packet_context: dict | None) -> list[dict]:
+    """The figures in the packet exactly as the prompt shows it to the model."""
+    return packet_figures(compact_packet_context(packet_context or {}))
+
+
+def _figure_supported(
+    quote: str,
+    clauses: tuple[str, str],
+    supported: set,
+    measurements: list[dict],
+    sources: list[dict],
+) -> bool:
+    if parse_quantity(quote) in supported:
+        return True
+    clause, lead = clauses
+    named = None
+    for item in measurements:
+        if not _matches_measurement_display(quote, item):
+            continue
+        if item.get("basis") != "sec_reported_statement":
+            return True
+        if named is None:
+            named = lines_named(clause, lead)
+        if str(item.get("source_ref") or "") in named:
+            return True
+    words = _meaning(clause, lead)
+    return any(
+        _matches_measurement_display(quote, figure)
+        and words.intersection(figure.get("words") or ())
+        for figure in sources
+    )
+
+
 def audit_numeric_narrative(
-    texts: list[str], assertions: list[dict], measurements: list[dict] | None = None
+    texts: list[str],
+    assertions: list[dict],
+    measurements: list[dict] | None = None,
+    sources: list[dict] | None = None,
 ) -> dict:
-    """A correct assertion list must not launder a different amount in the answer."""
+    """Every amount in the answer must come from something Prophet holds, meaning the same.
+
+    Support is a corroborated assertion, a deterministic measurement (a filed
+    statement line only when the clause names that line), or a figure in the
+    packet the model was shown whose meaning shares a word with the answer's
+    clause.
+    Independence is judged separately, by corroboration.
+    """
     supported = set()
     measurements = list(measurements or [])
+    sources = list(sources or [])
     for assertion in assertions:
         if (
             assertion.get("status") == "corroborated"
@@ -491,16 +730,21 @@ def audit_numeric_narrative(
         check = assertion.get("quantity_verification") or {}
         if check.get("verified"):
             measurements.extend(check.get("measurements", []))
-    unbound = sorted(
-        quote
-        for quote in set().union(*(financial_quotes(text) for text in texts))
-        if parse_quantity(quote) not in supported
-        and not any(_matches_measurement_display(quote, item) for item in measurements)
-    )
+    unbound = set()
+    for text in texts:
+        for token in QUANTITY_RE.finditer(text):
+            quote = token.group().strip()
+            if not financial_quotes(quote) or _CONDITION_SIGN.search(
+                text[: token.start()]
+            ):
+                continue
+            clauses = _clauses(text, token.start(), token.end())
+            if not _figure_supported(quote, clauses, supported, measurements, sources):
+                unbound.add(quote)
     return {
         "status": "verified" if not unbound else "unverified",
         "verified": not unbound,
-        "unbound_financial_quantities": unbound,
+        "unbound_financial_quantities": sorted(unbound),
     }
 
 
@@ -519,8 +763,9 @@ def qualify_numeric_message(message: str, result: dict) -> str:
             f" and {len(unbound) - 6} more" if len(unbound) > 6 else ""
         )
         return (
-            f"**Check these figures:** {shown}. Prophet could not match them to "
-            "the filings, measurements or account data it holds.\n\n" + message
+            f"**Check these figures:** {shown}. Prophet could not find them, "
+            "meaning the same thing, in the filings, sources or account data this "
+            "answer used; they may be the model's own arithmetic.\n\n" + message
         )
     return (
         "**Numerical claims need verification.** The generated amounts or percentages below are not fully supported by the supplied measurements; they were not accepted as verified guidance.\n\n"

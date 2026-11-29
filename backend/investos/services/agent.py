@@ -90,6 +90,7 @@ from investos.services.quantity_evidence import (
     financial_quotes,
     finite_decimal,
     qualify_numeric_message,
+    shown_figures,
     validate_quantities,
 )
 from investos.services.reasoning import ReasoningService
@@ -679,7 +680,9 @@ class AgentService:
         )
 
     @staticmethod
-    def _audit_delivered_quantities(orchestration: dict, result: dict) -> None:
+    def _audit_delivered_quantities(
+        orchestration: dict, result: dict, packet_context: dict
+    ) -> None:
         coverage = (result.get("answerability") or {}).get("information_need_coverage")
         check = audit_numeric_narrative(
             [
@@ -692,6 +695,7 @@ class AgentService:
                 else (result.get("corroboration") or {}).get("assertions", [])
             ),
             result.get("statement_measurements"),
+            shown_figures(packet_context),
         )
         if check["verified"]:
             return
@@ -1641,7 +1645,9 @@ class AgentService:
             orchestration["rationale_summary"] = (
                 "The explanation includes its evidence limits."
             )
-        self._audit_delivered_quantities(orchestration, reasoning_result)
+        self._audit_delivered_quantities(
+            orchestration, reasoning_result, packet_context
+        )
         subject_resolved = not (
             resolved.subject_type == "portfolio"
             and question_research_plan.get("question_scope")

@@ -307,7 +307,7 @@ async def test_measured_answer_uses_the_admitted_quantity_through_delivery(
         rendered = AgentService(None)._fast_path_orchestration(
             AgentTurnRequest(message="What is the value?"), candidate
         )
-        AgentService._audit_delivered_quantities(rendered, candidate)
+        AgentService._audit_delivered_quantities(rendered, candidate, packet)
         assert "Measured" in rendered["assistant_message"]
         assert "$10,000" in rendered["assistant_message"]
         assert candidate.get("quantity_grounding", {}).get("verified") is not False
@@ -381,7 +381,7 @@ async def test_rounded_measurement_can_answer_part_without_inventing_a_cause(
         delivered = AgentService(None)._fast_path_orchestration(
             AgentTurnRequest(message=plan["original_question"]), candidate
         )
-        AgentService._audit_delivered_quantities(delivered, candidate)
+        AgentService._audit_delivered_quantities(delivered, candidate, packet)
         assert candidate["quantity_grounding"]["verified"]
 
 

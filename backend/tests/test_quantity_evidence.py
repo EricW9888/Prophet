@@ -305,7 +305,9 @@ def test_rewriter_cannot_turn_a_verified_assertion_into_actionable_bad_math():
         "pruning": {"should_run": True},
         "memory_note": "Account is $10 million",
     }
-    AgentService._audit_delivered_quantities(proposal, result)
+    AgentService._audit_delivered_quantities(
+        proposal, result, {"quantity_measurements": [item]}
+    )
     AgentService._enforce_action_evidence_boundary(proposal, result)
     assert not result["corroboration"]["can_promote"]
     assert not proposal["decision"]["should_create"]
