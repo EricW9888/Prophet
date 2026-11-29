@@ -21,6 +21,7 @@ from investos.core.research_providers import (
     configured_research_providers,
     search_research_provider,
 )
+from investos.core.tls import shared_ssl_context
 from investos.core.url_security import UnsafeUrlError, UrlFetchNetworkError
 from investos.models.coverage import (
     CoverageMap,
@@ -369,7 +370,9 @@ class ResearchService:
                 "recent_requests": recent_requests,
             }
 
-        async with httpx.AsyncClient(timeout=10.0, trust_env=False) as client:
+        async with httpx.AsyncClient(
+            verify=shared_ssl_context(), timeout=10.0, trust_env=False
+        ) as client:
             try:
                 response = await client.get(
                     "https://api.tavily.com/usage",
@@ -1177,7 +1180,7 @@ class ResearchService:
         provider_attempts: list[dict[str, Any]] = []
         last_response: ProviderSearchResponse | None = None
         async with httpx.AsyncClient(
-            timeout=timeout_seconds, trust_env=False
+            verify=shared_ssl_context(), timeout=timeout_seconds, trust_env=False
         ) as client:
             fallback_reason = initial_fallback_reason
             for provider in configured:
@@ -1829,7 +1832,9 @@ class ResearchService:
             return False, "Configure a SearXNG endpoint or Tavily API key."
 
         failures: list[str] = []
-        async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
+        async with httpx.AsyncClient(
+            verify=shared_ssl_context(), timeout=5.0, trust_env=False
+        ) as client:
             for provider in providers:
                 try:
                     if provider == "searxng":

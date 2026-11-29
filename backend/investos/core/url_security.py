@@ -9,6 +9,8 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
+from investos.core.tls import shared_ssl_context
+
 Resolver = Callable[[str, int], Awaitable[Sequence[str]]]
 
 
@@ -202,6 +204,7 @@ async def fetch_public_document(
         async with (
             asyncio.timeout(timeout_seconds),
             httpx.AsyncClient(
+                verify=shared_ssl_context(),
                 timeout=timeout,
                 follow_redirects=False,
                 trust_env=False,

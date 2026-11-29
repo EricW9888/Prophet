@@ -11,11 +11,11 @@ from investos.services.market_data import MarketDataService
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["quotes", "signals", "series"])
-async def test_market_requests_keep_api_responsive_and_reuse_one_pool(
+async def test_market_requests_reuse_one_pool_with_the_shared_tls_context(
     monkeypatch, operation
 ):
-    constructing = threading.Event()
-    loop_responsive = threading.Event()
+    from investos.core.tls import shared_ssl_context
+
     opened = []
     closed = []
     requests = []
@@ -23,10 +23,10 @@ async def test_market_requests_keep_api_responsive_and_reuse_one_pool(
     peak = 0
 
     class Client:
-        def __init__(self, **_kwargs):
+        def __init__(self, **kwargs):
+            # Construction parses no certificates: the context is shared (#391).
+            assert kwargs.get("verify") is shared_ssl_context()
             opened.append(threading.get_ident())
-            constructing.set()
-            assert loop_responsive.wait(5), "HTTP client setup blocked the API loop"
 
         async def __aenter__(self):
             return self
@@ -73,26 +73,18 @@ async def test_market_requests_keep_api_responsive_and_reuse_one_pool(
         "signals": lambda: service.fetch_signal_snapshots(tickers),
         "series": lambda: service.fetch_chart_series("SYN-0"),
     }[operation]
-    task = asyncio.create_task(request())
-    try:
-        assert await asyncio.to_thread(constructing.wait, 5)
-        loop_responsive.set()
-        result = await task
-        assert len(opened) == len(closed) == 1
-        assert opened[0] != threading.get_ident()
-        assert 1 <= peak <= 4
-        if operation == "quotes":
-            assert set(result) == set(tickers) - {"SYN-3"}
-            assert all(quote["price"] == 42 for quote in result.values())
-        elif operation == "signals":
-            assert result["SYN-3"]["status"] == "unavailable"
-            assert result["SYN-0"]["current_price"] == 42
-        else:
-            assert result["current_price"] == 42
-        assert len(requests) == (1 if operation == "series" else len(tickers))
-    finally:
-        loop_responsive.set()
-        await asyncio.gather(task, return_exceptions=True)
+    result = await request()
+    assert len(opened) == len(closed) == 1
+    assert 1 <= peak <= 4
+    if operation == "quotes":
+        assert set(result) == set(tickers) - {"SYN-3"}
+        assert all(quote["price"] == 42 for quote in result.values())
+    elif operation == "signals":
+        assert result["SYN-3"]["status"] == "unavailable"
+        assert result["SYN-0"]["current_price"] == 42
+    else:
+        assert result["current_price"] == 42
+    assert len(requests) == (1 if operation == "series" else len(tickers))
 
 
 @pytest.mark.asyncio
