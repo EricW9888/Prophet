@@ -72,6 +72,7 @@ class Settings(BaseSettings):
     SEC_FINANCIALS_ENABLED: bool = True
     INDUSTRY_REFRESH_ENABLED: bool = True
     INSIDER_FILINGS_ENABLED: bool = True
+    COMPANY_FILINGS_ENABLED: bool = True
     MARKET_INSIDER_BUYING_ENABLED: bool = True
     MARKET_INSIDER_BUYING_MIN_VALUE: float = 100_000
     ARK_TRADES_ENABLED: bool = True

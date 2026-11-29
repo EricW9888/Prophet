@@ -26,6 +26,7 @@ from investos.core.url_security import UrlFetchNetworkError, fetch_public_text
 from investos.models.evidence import RawEvidence, ResearchDiscoveryObservation
 from investos.models.news import PublisherFeed
 from investos.schemas.evidence import RawEvidenceCreate
+from investos.services.company_filings import FOLLOWED_FILINGS_FEED_URL
 from investos.services.edgar_intake import is_edgar_current_report, record_edgar_items
 from investos.services.ingestion import (
     FetchedUrlDocument,
@@ -157,6 +158,8 @@ class NewsIntakeService:
                 select(PublisherFeed)
                 .where(
                     PublisherFeed.enabled.is_(True),
+                    # Filled by the followed-company filing reader, not fetched.
+                    PublisherFeed.url != FOLLOWED_FILINGS_FEED_URL,
                     or_(
                         PublisherFeed.next_poll_at.is_(None),
                         PublisherFeed.next_poll_at <= now,
