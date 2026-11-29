@@ -20,12 +20,12 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
 from investos.models.entity import Entity
-from investos.models.evidence import RawEvidence
+from investos.models.evidence import RawEvidence, ResearchDiscoveryObservation
 from investos.models.news import PublisherFeed
 from investos.schemas.evidence import RawEvidenceCreate
 from investos.services.business_map import (
@@ -178,6 +178,16 @@ class CompanyFilingIntake:
             name = str(submissions.get("name") or entity.name)
             checkpoint = state.get(str(entity.id))
             found, next_checkpoint = new_material_filings(rows, checkpoint)
+            if checkpoint is None:
+                # A company's whole history is not news. On a first read only
+                # filings intake can still capture are queued; the backfill
+                # below covers the latest report and earnings release.
+                window_start = (
+                    (now - timedelta(hours=settings.NEWS_INTAKE_LOOKBACK_HOURS))
+                    .date()
+                    .isoformat()
+                )
+                found = [row for row in found if row["filed"] >= window_start]
             if found:
                 entries = [
                     {
@@ -202,6 +212,14 @@ class CompanyFilingIntake:
                         counts["backfilled"] += 1
             state[str(entity.id)] = next_checkpoint
             await self.session.commit()
+        # Entries published before intake's window can never be captured and
+        # carry nothing; the first deployment recorded a whole history.
+        await self.session.execute(
+            delete(ResearchDiscoveryObservation).where(
+                ResearchDiscoveryObservation.query == FOLLOWED_FILINGS_FEED_URL,
+                ResearchDiscoveryObservation.outcome == "publication_outside_window",
+            )
+        )
         feed.last_checked_at = feed.last_success_at = datetime.now(UTC)
         feed.last_status = "ok"
         feed.new_count = counts["new_filings"]

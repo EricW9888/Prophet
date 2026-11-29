@@ -143,6 +143,20 @@ async def test_refresh_queues_new_filings_and_backfills_current_state(
     assert earnings.metadata_json["edgar_items"] == ["2.02", "9.01"]
     assert earnings.public_time == datetime(2026, 10, 22, 21, 5, tzinfo=UTC)
 
+    # A first read queues only what intake can still capture: the older 10-Q
+    # and 8-Ks are not queued (the backfill covered the key ones).
+    queued_all = (
+        await session.scalars(
+            select(ResearchDiscoveryObservation).where(
+                ResearchDiscoveryObservation.query == FOLLOWED_FILINGS_FEED_URL,
+                ResearchDiscoveryObservation.url.like("%/0000000077-26-%"),
+            )
+        )
+    ).all()
+    assert [row.url for row in queued_all] == [
+        filing_index_url(77, "0000000077-26-000009")
+    ]
+
     # A second read adds nothing and backfills nothing again.
     again = await intake.refresh(now=NOW + timedelta(minutes=30))
     assert again["new_filings"] == 0 and again["backfilled"] == 0
