@@ -89,6 +89,10 @@ class Settings(BaseSettings):
 
     LLM_PROVIDER: str = "nvidia_nim"
     LLM_TIMEOUT_SECONDS: int = 120
+    # Structured extraction returns large outputs: on 2026-11-29 successful
+    # calls took a median 57 s and a 90th percentile of 104 s, so the general
+    # 120 s limit cut off about one attempt in four, which then started over.
+    EXTRACTION_LLM_TIMEOUT_SECONDS: int = 300
     LLM_STRUCTURED_MAX_TOKENS: int = 12000
     # Global throttle for hosted LLM providers (shared across backfill + all
     # background automation jobs) to stay under provider rate quotas.

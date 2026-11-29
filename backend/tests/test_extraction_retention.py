@@ -199,6 +199,11 @@ async def test_live_and_reindex_accept_all_generated_investment_objects(monkeypa
     ]
 
     async def model(**kwargs):
+        if "primary_subject" in kwargs["schema"]["properties"]:
+            # Structured extraction gets its own, longer limit.
+            from investos.config import settings
+
+            assert kwargs["timeout_seconds"] == settings.EXTRACTION_LLM_TIMEOUT_SECONDS
         candidate = (
             deepcopy(payload)
             if "primary_subject" in kwargs["schema"]["properties"]
