@@ -34,6 +34,10 @@ class BusinessDriver(Base):
     revenue: Mapped[float] = mapped_column(Float)
     share: Mapped[float] = mapped_column(Float)
     total_revenue: Mapped[float] = mapped_column(Float)
+    # ISO 4217 code of revenue and total_revenue: the filer's reporting currency.
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, server_default="USD"
+    )
     period_start: Mapped[date] = mapped_column(Date)
     period_end: Mapped[date] = mapped_column(Date, index=True)
     filing_url: Mapped[str] = mapped_column(String)

@@ -457,7 +457,11 @@ def statement_measurements(packet_context: dict | None) -> list[dict]:
     subject_ref = str((packet_context or {}).get("subject_id") or "")
     found = []
     for line in portfolio.get("subject_reported_financials") or []:
-        unit = "percent" if line.get("unit") == "percent of revenue" else "USD"
+        unit = (
+            "percent"
+            if line.get("unit") == "percent of revenue"
+            else str(line.get("unit") or "USD").split()[0]
+        )
         for bucket in ("quarters", "years", "balances"):
             for cell in line.get(bucket) or []:
                 found.append(

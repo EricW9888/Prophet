@@ -16,6 +16,7 @@ from investos.services.business_map import (
     member_label,
     parse_business_map,
     parse_labels,
+    with_share_class_aliases,
 )
 from tests.test_investor_workflows import workflow_session  # noqa: F401
 
@@ -270,7 +271,7 @@ def test_a_filer_label_that_is_an_identifier_reads_as_words():
     assert member_label("syn:ChinaMember", {"syn:ChinaMember": "China"}) == "China"
 
 
-def test_revenue_not_tagged_in_us_dollars_gives_no_map():
+def test_a_foreign_filer_is_mapped_in_its_own_currency():
     euro = USD.replace('id="usd"', 'id="eur"').replace("iso4217:USD", "iso4217:EUR")
     per_share = (
         '<xbrli:unit id="usd"><xbrli:divide><xbrli:unitNumerator><xbrli:measure>'
@@ -279,9 +280,19 @@ def test_revenue_not_tagged_in_us_dollars_gives_no_map():
         "</xbrli:divide></xbrli:unit>"
     )
     body = DOCUMENT.replace(USD, "")
-    assert (
-        parse_business_map(euro + body.replace('unitRef="usd"', 'unitRef="eur"'))
-        is None
-    )
+    in_dollars = parse_business_map(USD + body)
+    in_euros = parse_business_map(euro + body.replace('unitRef="usd"', 'unitRef="eur"'))
+
+    assert in_dollars.currency == "USD"
+    assert in_euros.currency == "EUR"
+    assert in_euros.total_revenue == in_dollars.total_revenue
+    assert [d.share for d in in_euros.drivers] == [d.share for d in in_dollars.drivers]
+    # A per-share unit divides by shares: it is not an amount of revenue.
     assert parse_business_map(per_share + body) is None
-    assert parse_business_map(USD + body) is not None
+
+
+def test_a_share_class_ticker_matches_in_any_common_spelling():
+    ciks = with_share_class_aliases({"ABC-B": 7, "XYZ": 9})
+
+    assert ciks["ABC-B"] == ciks["ABC.B"] == ciks["ABC/B"] == 7
+    assert ciks["XYZ"] == 9

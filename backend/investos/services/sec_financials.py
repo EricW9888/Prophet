@@ -9,8 +9,10 @@ The figures are the filer's own XBRL facts as SEC publishes them in its
 company facts API (free, the same host as the business map). Nothing is
 inferred by a model. A quarter the filer reported only as part of a
 cumulative period (six or nine months, or the full year for the fourth
-quarter) is computed by subtraction and marked as derived. Only US-dollar
-amounts are kept, as on the business map.
+quarter) is computed by subtraction and marked as derived. Amounts are in
+the filer's reporting currency: US dollars when it tags them, otherwise the
+currency most of its line items use (a foreign filer's 20-F), as on the
+business map. Nothing is converted.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.jso
 SOURCE_KIND = "sec_xbrl"
 RECHECK_AFTER = timedelta(days=7)
 # Raise when parsing changes, so every company is read again on the next run.
-PARSER_VERSION = 1
+PARSER_VERSION = 2
 QUARTERS_KEPT = 8
 YEARS_KEPT = 4
 REPORT_FORMS = {"10-K", "10-Q", "20-F", "40-F", "10-K/A", "10-Q/A", "20-F/A", "40-F/A"}
@@ -170,6 +172,7 @@ class Figure:
     filed: date
     accession: str
     derived: bool = False
+    currency: str = "USD"
 
     @property
     def days(self) -> int:
@@ -214,15 +217,38 @@ def _figure(line: Line, concept: str, row: dict, **extra) -> Figure:
     )
 
 
-def line_figures(payload: dict, line: Line) -> list[Figure]:
+def reporting_currency(payload: dict) -> str | None:
+    """US dollars when revenue is tagged in them, else the most used currency."""
+    counts: dict[str, int] = {}
+    for line in LINES:
+        if line.unit != "USD":
+            continue
+        for concept in line.concepts:
+            taxonomy, name = concept.split(":", 1)
+            units = (
+                ((payload.get("facts") or {}).get(taxonomy) or {}).get(name) or {}
+            ).get("units") or {}
+            for unit, rows in units.items():
+                if len(unit) == 3 and unit.isalpha() and unit.isupper():
+                    counts[unit] = counts.get(unit, 0) + len(rows)
+    if not counts:
+        return None
+    revenue = LINES[0]
+    if any(_facts(payload, concept, "USD") for concept in revenue.concepts):
+        return "USD"
+    return max(counts, key=counts.__getitem__)
+
+
+def line_figures(payload: dict, line: Line, currency: str = "USD") -> list[Figure]:
     """Recent quarters and years (or balances) for one line item.
 
     Filers change concepts over time, so the concept with the most recent
     period is used for the whole line.
     """
+    unit = line.unit.replace("USD", currency)
     best: tuple[str, str, dict] | None = None
     for concept in line.concepts:
-        periods = _latest_filed(_facts(payload, concept, line.unit))
+        periods = _latest_filed(_facts(payload, concept, unit))
         if not periods:
             continue
         latest = max(row["end"] for row in periods.values())
@@ -237,10 +263,10 @@ def line_figures(payload: dict, line: Line) -> list[Figure]:
             key=lambda row: row["end"],
             reverse=True,
         )[:QUARTERS_KEPT]
-        return [_figure(line, concept, row) for row in rows]
+        return [_figure(line, concept, row, currency=currency) for row in rows]
 
     figures = [
-        _figure(line, concept, row)
+        _figure(line, concept, row, currency=currency)
         for (start, _), row in periods.items()
         if start is not None
     ]
@@ -268,6 +294,7 @@ def line_figures(payload: dict, line: Line) -> list[Figure]:
                         filed=later.filed,
                         accession=later.accession,
                         derived=True,
+                        currency=currency,
                     )
     kept_quarters = sorted(quarters.values(), key=lambda f: f.end, reverse=True)
     kept_years = sorted(years.values(), key=lambda f: f.end, reverse=True)
@@ -275,7 +302,12 @@ def line_figures(payload: dict, line: Line) -> list[Figure]:
 
 
 def reported_figures(payload: dict) -> list[Figure]:
-    return [figure for line in LINES for figure in line_figures(payload, line)]
+    currency = reporting_currency(payload)
+    if currency is None:
+        return []
+    return [
+        figure for line in LINES for figure in line_figures(payload, line, currency)
+    ]
 
 
 def period_label(figure: Figure) -> str:
@@ -321,8 +353,12 @@ class SecFinancialsService:
                     metric_name=figure.line.label,
                     metric_family=figure.line.family,
                     numeric_value=figure.value,
-                    unit="USD per share" if figure.line.unit == "USD/shares" else "USD",
-                    currency="USD",
+                    unit=(
+                        f"{figure.currency} per share"
+                        if figure.line.unit == "USD/shares"
+                        else figure.currency
+                    ),
+                    currency=figure.currency,
                     period_label=period_label(figure),
                     as_of=datetime.combine(figure.end, datetime.min.time(), tzinfo=UTC),
                     public_time=filed,
@@ -420,6 +456,10 @@ async def reported_financials(
         }
         if meta.get("derived"):
             cell["derived"] = True
+        currency = row.currency or "USD"
+        entry["unit"] = (
+            f"{currency} per share" if entry["unit"].endswith("per share") else currency
+        )
         bucket = {"quarter": "quarters", "year": "years", "instant": "balances"}.get(
             meta.get("period"), "years"
         )
