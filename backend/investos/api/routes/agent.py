@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from investos.core.llm import interactive_work
 from investos.db import get_session
 from investos.schemas.agent import (
     AgentActionLogEntryResponse,
@@ -115,7 +116,8 @@ async def run_agent_turn(
     session: AsyncSession = Depends(get_session),
 ):
     try:
-        return await AgentService(session).handle_turn(payload)
+        async with interactive_work():
+            return await AgentService(session).handle_turn(payload)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
