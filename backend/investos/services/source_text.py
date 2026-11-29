@@ -10,6 +10,26 @@ class SourceTextChanged(ValueError):
     pass
 
 
+# The narrowest window a document's extraction falls back to. An earnings
+# release's tables once drew 36,000-50,000 characters of output from a
+# 12,000-character window, overran the output limit, and were retried on the
+# same window until the attempts ran out (2026-11-29).
+MIN_WINDOW_CHARS = 1500
+
+
+def narrow_source_window(progress: dict, size: int) -> bool:
+    """Halve this document's window after its output overran the limit.
+
+    Returns False when the window is already at its floor.
+    """
+    current = min(size, int(progress.get("window_chars") or size))
+    narrower = max(MIN_WINDOW_CHARS, current // 2)
+    if narrower >= current:
+        return False
+    progress["window_chars"] = narrower
+    return True
+
+
 def prepare_source_text(
     text: str,
     saved: dict | None,
@@ -45,6 +65,9 @@ def prepare_source_text(
 
 
 def next_source_window(text: str, progress: dict, *, size: int, overlap: int) -> dict:
+    # A document whose output overran the limit keeps its narrower window.
+    size = min(size, int(progress.get("window_chars") or size))
+    overlap = min(overlap, size // 4)
     start = int(progress["next_offset"])
     if not 0 <= start <= len(text):
         raise SourceTextChanged("The saved source-text offset is invalid.")

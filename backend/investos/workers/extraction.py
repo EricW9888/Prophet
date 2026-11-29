@@ -12,6 +12,7 @@ from investos.config import settings
 from investos.core.dates import parse_explicit_calendar_datetime
 from investos.core.llm import call_llm_json, compact_exception_message
 from investos.core.prompting import compact_text
+from investos.core.providers import StructuredGenerationError
 from investos.core.storage import LocalStorage
 from investos.models.catalog import SourceClaimRecord
 from investos.models.entity import Entity, Security
@@ -50,6 +51,7 @@ from investos.services.source_passages import bind_source_passage
 from investos.services.source_text import (
     SourceTextChanged,
     complete_source_window,
+    narrow_source_window,
     next_source_window,
     prepare_source_text,
     retain_new_outputs,
@@ -696,6 +698,19 @@ class ExtractionWorker:
                 target_id=source_item.id,
                 relationship_type="processed_into",
             )
+            if (
+                isinstance(exc, StructuredGenerationError)
+                and exc.diagnostic.get("kind") == "truncated_output"
+                and narrow_source_window(
+                    progress, settings.EVIDENCE_EXTRACTION_WINDOW_CHARS
+                )
+            ):
+                # The same window would overrun again: read less at a time.
+                # Narrowing is progress, not a failed attempt of the document.
+                processing_state.source_text_state_json = deepcopy(progress)
+                processing_state.extraction_attempt_count = max(
+                    0, int(processing_state.extraction_attempt_count or 0) - 1
+                )
             retry_status = processing.record_extraction_failure(
                 processing_state,
                 error=error,
@@ -2241,6 +2256,8 @@ class ExtractionWorker:
             "because the search was run for that target. "
             "metric_name and metric_family are open-ended labels, not fixed enums. Only include a metric when the source provides "
             "a concrete value or clearly stated measurement; never invent a number. State why it matters and the next falsifiable check. "
+            "Do not transcribe a financial table row by row: from a table, extract the headline results and the figures that change "
+            "a view (guidance, segment results, adjusted or non-GAAP measures, operating measures such as units or customers). "
             "Return pre-event expectations, investor hurdles, positioning, sentiment, implied moves, ownership/flow context, actual result, "
             "and price reaction in market_setup_signals when present. signal_name and signal_family are also open-ended. Preserve the "
             "difference between what the market expected and what happened; omit the signal when the source does not support it. "
