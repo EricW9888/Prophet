@@ -2073,6 +2073,7 @@ class ExtractionWorker:
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             schema=EXTRACTION_SCHEMA,
+            timeout_seconds=settings.EXTRACTION_LLM_TIMEOUT_SECONDS,
         )
         extracted["primary_subject"] = compact_text(
             extracted.get("primary_subject") or fallback_subject, max_chars=120
