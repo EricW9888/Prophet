@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from investos.core.prompting import compact_packet_context
 from investos.core.provider_health import ProviderHealthStore
+from investos.core.providers import StructuredGenerationError
 from investos.models.entity import Entity, Security
 from investos.models.evidence import EvidenceProcessingState, SourceItem
 from investos.models.fundamental import FundamentalMetric
@@ -20,8 +21,10 @@ from investos.services.fundamentals import FundamentalMetricService
 from investos.services.investment_object_backfill import InvestmentObjectBackfillService
 from investos.services.retrieval import RetrievalService
 from investos.services.source_text import (
+    MIN_WINDOW_CHARS,
     SourceTextChanged,
     complete_source_window,
+    narrow_source_window,
     next_source_window,
     prepare_source_text,
     retain_new_outputs,
@@ -175,6 +178,73 @@ async def test_normal_extraction_continues_into_missing_middle_and_tail(
     assert compacted["direct_evidence"][0]["source"]["source_text_coverage"][
         "submitted_chars"
     ] == len(DOCUMENT)
+
+
+def test_a_narrowed_window_halves_down_to_a_floor_and_is_kept():
+    progress = prepare_source_text(DOCUMENT, None)
+
+    assert narrow_source_window(progress, 12000)
+    assert progress["window_chars"] == 6000
+    window = next_source_window(DOCUMENT, progress, size=12000, overlap=600)
+    assert window["end"] - window["input_start"] <= 6000
+
+    while narrow_source_window(progress, 12000):
+        pass
+    assert progress["window_chars"] == MIN_WINDOW_CHARS
+    window = next_source_window(DOCUMENT, progress, size=12000, overlap=600)
+    assert window["end"] - window["input_start"] <= MIN_WINDOW_CHARS
+
+
+async def test_an_overrun_output_retries_on_a_narrower_window_without_using_an_attempt(
+    workflow_session, monkeypatch, isolated_processing
+):
+    session = workflow_session
+    evidence, item, subject = await setup_source(session)
+    seen = []
+    normal = model_for(subject, seen)
+    overruns = []
+
+    async def model(**kwargs):
+        text = kwargs["user_prompt"].split("Evidence text:\n", 1)[1]
+        if len(text) > 6000:
+            overruns.append(len(text))
+            raise StructuredGenerationError(
+                "truncated_output",
+                finish_reason="length",
+                completion_tokens=12000,
+                max_tokens=12000,
+            )
+        return await normal(**kwargs)
+
+    monkeypatch.setattr("investos.workers.extraction.call_llm_json", model)
+    monkeypatch.setattr(
+        "investos.workers.extraction.settings.EVIDENCE_EXTRACTION_WINDOW_CHARS", 12000
+    )
+
+    await worker_for(session).process_evidence(evidence.id)
+    state = await session.scalar(
+        select(EvidenceProcessingState).where(
+            EvidenceProcessingState.raw_evidence_id == evidence.id
+        )
+    )
+    assert overruns
+    assert state.extraction_status == "retry_scheduled"
+    assert state.source_text_state_json["window_chars"] == 6000
+    assert state.extraction_attempt_count == 0
+
+    for _ in range(12):
+        if evidence.is_processed:
+            break
+        state.next_extraction_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+        await session.flush()
+        await worker_for(session).process_evidence(evidence.id)
+    assert evidence.is_processed
+    assert len(overruns) == 1
+    assert all(len(text) <= 6000 for text in seen)
+    facts = list(
+        await session.scalars(select(Fact).where(Fact.source_item_id == item.id))
+    )
+    assert {fact.statement for fact in facts} == {INTRO, MIDDLE, TAIL}
 
 
 async def test_interrupted_window_reuses_committed_progress_and_checks_source_identity(
