@@ -11,6 +11,8 @@ from investos.core.llm import (
     _provider_cooldowns,
     _summarize_process_stderr,
     call_llm_json,
+    interactive_turn_active,
+    interactive_work,
     retry_with_backoff,
 )
 
@@ -25,6 +27,69 @@ async def test_pacing_spaces_acquisitions():
         limiter.release()
     elapsed = loop.time() - start
     assert elapsed >= 0.18  # 4 * 50ms with slack
+
+
+async def test_background_calls_wait_while_the_owner_is_chatting(monkeypatch):
+    monkeypatch.setattr("investos.core.llm.INTERACTIVE_POLL_SECONDS", 0.01)
+    limiter = AsyncRateLimiter(rate_per_minute=0, max_concurrency=1)
+    order = []
+    chat_started = asyncio.Event()
+    finish_chat = asyncio.Event()
+
+    async def background(name):
+        await chat_started.wait()
+        async with limiter:
+            order.append(name)
+
+    async def chat():
+        async with interactive_work():
+            chat_started.set()
+            await asyncio.sleep(0.05)  # background callers are now waiting
+            async with limiter:
+                order.append("chat")
+            await finish_chat.wait()
+
+    tasks = [
+        asyncio.create_task(background("background-1")),
+        asyncio.create_task(chat()),
+        asyncio.create_task(background("background-2")),
+    ]
+    await asyncio.sleep(0.15)
+    # The turn is still running: only its call has been admitted.
+    assert order == ["chat"]
+    assert interactive_turn_active()
+    finish_chat.set()
+    await asyncio.gather(*tasks)
+    assert order[0] == "chat"
+    assert sorted(order[1:]) == ["background-1", "background-2"]
+    assert not interactive_turn_active()
+
+
+async def test_a_waiting_background_call_gives_its_slot_back_to_a_new_turn(
+    monkeypatch,
+):
+    monkeypatch.setattr("investos.core.llm.INTERACTIVE_POLL_SECONDS", 0.01)
+    limiter = AsyncRateLimiter(rate_per_minute=0, max_concurrency=1)
+    order = []
+    await limiter.acquire()  # a slot is busy; one background call queues behind it
+
+    async def background():
+        async with limiter:
+            order.append("background")
+
+    waiting = asyncio.create_task(background())
+    await asyncio.sleep(0.02)
+
+    async def chat():
+        async with interactive_work():
+            async with limiter:
+                order.append("chat")
+
+    turn = asyncio.create_task(chat())
+    await asyncio.sleep(0.02)
+    limiter.release()  # the busy slot frees while the turn is waiting
+    await asyncio.gather(waiting, turn)
+    assert order == ["chat", "background"]
 
 
 async def test_concurrency_cap_is_enforced():

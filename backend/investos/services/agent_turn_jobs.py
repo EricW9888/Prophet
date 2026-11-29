@@ -4,7 +4,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 from investos.config import settings
-from investos.core.llm import _cooldown_remaining
+from investos.core.llm import _cooldown_remaining, interactive_work
 from investos.core.provider_health import (
     ProviderHealthStore,
     probe_llm_provider,
@@ -138,7 +138,7 @@ def start_agent_turn_job(tracker, record, payload=None):
                     ),
                 )
                 try:
-                    async with async_session_maker() as session:
+                    async with interactive_work(), async_session_maker() as session:
                         result = await AgentService(session).handle_turn(
                             request,
                             progress_callback=progress,

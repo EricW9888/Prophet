@@ -6,6 +6,7 @@ import shutil
 import tempfile
 import time
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
@@ -42,6 +43,39 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 T = TypeVar("T")
 
 
+# The owner's own question goes first. While a Chat turn runs, background
+# callers wait for a slot instead of competing for it: on 2026-11-29 a Chat
+# question waited 20 minutes because background extraction kept the shared
+# rate limit busy and its 429s paused every caller.
+_interactive_call = ContextVar("llm_interactive_call", default=False)
+_interactive_turns = 0
+INTERACTIVE_POLL_SECONDS = 0.5
+
+
+@asynccontextmanager
+async def interactive_work():
+    """Mark the owner's Chat turn: its model calls take slots ahead of background work."""
+    global _interactive_turns
+    token = _interactive_call.set(True)
+    _interactive_turns += 1
+    try:
+        yield
+    finally:
+        _interactive_turns -= 1
+        _interactive_call.reset(token)
+
+
+def interactive_turn_active() -> bool:
+    return _interactive_turns > 0
+
+
+async def _yield_to_interactive() -> None:
+    if _interactive_call.get():
+        return
+    while interactive_turn_active():
+        await asyncio.sleep(INTERACTIVE_POLL_SECONDS)
+
+
 class AsyncRateLimiter:
     """Process-wide token bucket shared by every hosted-LLM caller.
 
@@ -66,7 +100,13 @@ class AsyncRateLimiter:
         if check:
             check()
         with observe_local_admission():
-            await self._sem.acquire()
+            while True:
+                await _yield_to_interactive()
+                await self._sem.acquire()
+                # A turn may have started while this caller waited in line.
+                if _interactive_call.get() or not interactive_turn_active():
+                    break
+                self._sem.release()
             try:
                 if check:
                     check()
