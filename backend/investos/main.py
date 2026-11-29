@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import re
@@ -9,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from investos.config import settings
 from investos.core.request_security import api_request_allowed
+from investos.core.tls import shared_ssl_context
 from investos.services.agent_turn_jobs import resume_agent_turns
 from investos.services.automation import AutomationCoordinator
 from investos.services.live_jobs import LiveJobTracker
@@ -18,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Parse the CA bundle once, off the event loop, before any client exists.
+    await asyncio.to_thread(shared_ssl_context)
     automation = AutomationCoordinator()
     app.state.automation = automation
     app.state.live_jobs = LiveJobTracker()

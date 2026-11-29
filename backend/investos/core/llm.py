@@ -35,6 +35,7 @@ from investos.core.providers import (
     llm_structured_request_options,
     normalize_llm_provider,
 )
+from investos.core.tls import shared_ssl_context
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -902,7 +903,7 @@ async def verify_llm_provider_readiness(provider: str) -> tuple[bool, str]:
 
         if provider == "ollama":
             async with httpx.AsyncClient(
-                base_url=_ollama_base_url(), timeout=5
+                verify=shared_ssl_context(), base_url=_ollama_base_url(), timeout=5
             ) as client:
                 installed = await _resolve_ollama_model(
                     client, _ollama_requested_model()
@@ -922,7 +923,9 @@ async def verify_llm_provider_readiness(provider: str) -> tuple[bool, str]:
             if not runtime.api_key:
                 return False, "NVIDIA API key is missing."
             base_url = (runtime.hosted_base_url or settings.NVIDIA_BASE_URL).rstrip("/")
-            async with httpx.AsyncClient(timeout=5) as client:
+            async with httpx.AsyncClient(
+                verify=shared_ssl_context(), timeout=5
+            ) as client:
                 response = await client.get(
                     f"{base_url}/models",
                     headers={"Authorization": f"Bearer {runtime.api_key}"},
@@ -1020,6 +1023,7 @@ async def _call_ollama_json(
     timeout_seconds: int,
 ) -> dict[str, Any]:
     async with httpx.AsyncClient(
+        verify=shared_ssl_context(),
         base_url=_ollama_base_url(),
         timeout=timeout_seconds,
     ) as client:
@@ -1129,7 +1133,9 @@ async def _call_nvidia_json(
         **llm_structured_request_options("nvidia_nim", request_model),
     }
 
-    async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+    async with httpx.AsyncClient(
+        verify=shared_ssl_context(), timeout=timeout_seconds
+    ) as client:
         raw_text = await _nvidia_chat_json_text(
             client=client,
             base_url=base_url,
@@ -1287,7 +1293,9 @@ async def _call_nvidia_tools(
         "stream": False,
     }
 
-    async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+    async with httpx.AsyncClient(
+        verify=shared_ssl_context(), timeout=timeout_seconds
+    ) as client:
         async with _limiter_for_call().admission(
             check=_nvidia_admission_check(request_model)
         ):
@@ -1415,7 +1423,9 @@ async def _call_nvidia_json_streaming(
     finish_reason = None
     usage = None
     _raise_if_provider_cooling_down("nvidia_nim", request_model)
-    async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+    async with httpx.AsyncClient(
+        verify=shared_ssl_context(), timeout=timeout_seconds
+    ) as client:
         await _limiter_for_call().acquire(check=_nvidia_admission_check(request_model))
         try:
             async with client.stream(
@@ -1491,7 +1501,9 @@ async def _call_ollama_json_streaming(
     timeout_seconds: int,
 ) -> dict[str, Any]:
     async with httpx.AsyncClient(
-        base_url=_ollama_base_url(), timeout=timeout_seconds
+        verify=shared_ssl_context(),
+        base_url=_ollama_base_url(),
+        timeout=timeout_seconds,
     ) as client:
         request_model = await _resolve_ollama_model(
             client, _ollama_requested_model(model)

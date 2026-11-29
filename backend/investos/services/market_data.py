@@ -15,6 +15,7 @@ from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from investos.core.tls import shared_ssl_context
 from investos.core.valuation import number
 from investos.models.entity import Security
 from investos.models.market_calendar import MarketSessionObservation
@@ -100,10 +101,11 @@ class MarketDataService:
     @staticmethod
     @asynccontextmanager
     async def _http_client():
-        # HTTPX loads TLS configuration synchronously at construction. Keep
-        # that work off the API loop and share the pool across each batch.
-        client = await asyncio.to_thread(httpx.AsyncClient, timeout=15.0)
-        async with client:
+        # The shared TLS context makes construction cheap, so no worker thread
+        # is needed; building contexts on one raced the event loop (#391).
+        async with httpx.AsyncClient(
+            timeout=15.0, verify=shared_ssl_context()
+        ) as client:
             yield client
 
     async def refresh_live_prices(self) -> dict[str, object]:
