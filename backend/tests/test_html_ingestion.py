@@ -151,7 +151,7 @@ ACCESSION NUMBER: {submitted_accession}
 <SEQUENCE>2
 <FILENAME>exhibit.htm
 <TEXT>
-<p>Exhibit text must stay outside the primary document.</p>
+<p>The exhibit reports quarterly deliveries.</p>
 </TEXT>
 </DOCUMENT>
 <DOCUMENT>
@@ -180,9 +180,14 @@ ACCESSION NUMBER: {submitted_accession}
     assert result.url == index
     assert result.canonical_url == complete
     assert result.source_item_type == "filing"
-    assert result.content == "The commission declined the application."
+    # The primary document comes first; the press-release exhibit follows,
+    # labelled, instead of being dropped.
+    assert result.content.startswith("The commission declined the application.")
+    assert "Exhibit EX-99" in result.content
+    assert result.content.endswith("The exhibit reports quarterly deliveries.")
     assert result.public_time is None
     assert result.capture_metadata["edgar_primary_filename"] == "report.htm"
+    assert result.capture_metadata["edgar_exhibits"] == [{"type": "EX-99"}]
     assert [
         call.args[0] for call in service._fetch_public_document.await_args_list
     ] == [
@@ -264,3 +269,48 @@ async def test_empty_pdf_text_layer_cannot_become_evidence():
     )
     with pytest.raises(SourceContentUnavailable, match="no readable text layer"):
         await service.fetch_url_document("https://example.test/scan")
+
+
+async def test_an_earnings_8k_is_read_with_its_press_release_exhibits():
+    directory = "/Archives/edgar/data/123456/000012345626000009/"
+    index = f"https://www.sec.gov{directory}0000123456-26-000009-index.htm"
+    primary = f"https://www.sec.gov{directory}report.htm"
+    release = f"https://www.sec.gov{directory}ex99-1.htm"
+    letter = f"https://www.sec.gov{directory}ex99-2.htm"
+    html = f"""<table summary="Document Format Files">
+       <tr><th>Seq</th><th>Description</th><th>Document</th><th>Type</th><th>Size</th></tr>
+       <tr><td>1</td><td>8-K</td><td><a href="{directory}report.htm">report.htm</a></td><td>8-K</td><td>30000</td></tr>
+       <tr><td>2</td><td>PRESS RELEASE</td><td><a href="{directory}ex99-1.htm">ex99-1.htm</a></td><td>EX-99.1</td><td>90000</td></tr>
+       <tr><td>3</td><td>SHAREHOLDER LETTER</td><td><a href="{directory}ex99-2.htm">ex99-2.htm</a></td><td>EX-99.2</td><td>90000</td></tr>
+       <tr><td>4</td><td>XBRL SCHEMA</td><td><a href="{directory}schema.xsd">schema.xsd</a></td><td>EX-101.SCH</td><td>9000</td></tr>
+       </table>"""
+    service = IngestionService(None)
+    service._fetch_public_document = AsyncMock(
+        side_effect=[
+            html_document(index, html),
+            html_document(
+                primary, "<p>Item 2.02. The release is attached as Exhibit 99.1.</p>"
+            ),
+            html_document(
+                release, "<p>Quarterly deliveries were 412,000 vehicles.</p>"
+            ),
+            UrlFetchNetworkError("Gone", status_code=404),
+        ]
+    )
+
+    result = await service.fetch_url_document(index)
+
+    assert result.content.startswith("Item 2.02. The release is attached")
+    assert "Exhibit EX-99.1: PRESS RELEASE" in result.content
+    assert "Quarterly deliveries were 412,000 vehicles." in result.content
+    # One unreadable exhibit is noted, not fatal; the XBRL schema is not read.
+    assert result.capture_metadata["edgar_exhibits"] == [
+        {"type": "EX-99.1", "url": release},
+        {"type": "EX-99.2", "url": letter, "error": "UrlFetchNetworkError"},
+    ]
+    assert [c.args[0] for c in service._fetch_public_document.await_args_list] == [
+        index,
+        primary,
+        release,
+        letter,
+    ]
