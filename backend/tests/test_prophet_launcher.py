@@ -433,6 +433,7 @@ def test_bootstrap_verifies_existing_environment_against_lock(
     monkeypatch.setattr(prophet, "backend_dependency_digest", lambda: "current-lock")
     monkeypatch.setattr(prophet, "frontend_dependency_digest", lambda: "frontend-lock")
     monkeypatch.setattr(prophet, "command_path", lambda name: name)
+    monkeypatch.setattr(prophet, "command_starts", lambda command: True)
     monkeypatch.setattr(
         prophet, "run_command", lambda command, **_: commands.append(command)
     )
@@ -443,6 +444,40 @@ def test_bootstrap_verifies_existing_environment_against_lock(
         cached != "current-lock"
     )
     assert cache["backend_dependencies"] == "current-lock"
+
+
+def test_poetry_runs_from_pipx_when_its_command_is_blocked(monkeypatch, tmp_path):
+    python = tmp_path / "venvs" / "poetry" / "Scripts" / "python.exe"
+    python.parent.mkdir(parents=True)
+    python.touch()
+    monkeypatch.setenv("PIPX_HOME", str(tmp_path))
+    monkeypatch.setattr(prophet, "command_path", lambda name: "C:/bin/poetry.exe")
+    # The shim cannot start (blocked by policy); the signed Python can.
+    monkeypatch.setattr(
+        prophet, "command_starts", lambda command: command[0] == str(python)
+    )
+
+    assert prophet.poetry_command() == [str(python), "-m", "poetry"]
+
+
+def test_poetry_uses_its_command_when_it_starts(monkeypatch, tmp_path):
+    monkeypatch.setenv("PIPX_HOME", str(tmp_path))
+    monkeypatch.setattr(prophet, "command_path", lambda name: "/usr/bin/poetry")
+    monkeypatch.setattr(prophet, "command_starts", lambda command: True)
+
+    assert prophet.poetry_command() == ["/usr/bin/poetry"]
+
+
+def test_no_runnable_poetry_means_none(monkeypatch, tmp_path):
+    monkeypatch.setenv("PIPX_HOME", str(tmp_path))
+    monkeypatch.setattr(prophet, "command_path", lambda name: None)
+
+    assert prophet.poetry_command() is None
+
+
+def test_a_blocked_program_does_not_start(tmp_path):
+    # A file that is not a program fails to start, as a blocked one does.
+    assert prophet.command_starts([str(tmp_path / "missing.exe")]) is False
 
 
 class _Exited:

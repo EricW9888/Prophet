@@ -109,6 +109,49 @@ def command_path(command: str) -> str | None:
     return shutil.which(command)
 
 
+def pipx_homes() -> list[Path]:
+    """Where pipx keeps its environments: PIPX_HOME, else its defaults."""
+    if os.environ.get("PIPX_HOME"):
+        return [Path(os.environ["PIPX_HOME"])]
+    homes = [Path.home() / ".local" / "share" / "pipx", Path.home() / ".local" / "pipx"]
+    if os.environ.get("LOCALAPPDATA"):
+        homes.insert(0, Path(os.environ["LOCALAPPDATA"]) / "pipx" / "pipx")
+    return homes
+
+
+def command_starts(command: Sequence[str]) -> bool:
+    """Whether the program can be started at all (it may be blocked by policy)."""
+    try:
+        subprocess.run(
+            [*command, "--version"], capture_output=True, check=False, timeout=60
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return True
+
+
+def poetry_command() -> list[str] | None:
+    """How to run Poetry here: the `poetry` command, or pipx's own Poetry.
+
+    Windows Smart App Control can block the unsigned `poetry.exe` shim that
+    pipx installs while allowing the signed Python inside pipx's environment
+    (seen 2026-11-29). Running Poetry as a module through that Python is the
+    same Poetry, so a dependency change can still be installed.
+    """
+    poetry = command_path("poetry")
+    if poetry and command_starts([poetry]):
+        return [poetry]
+    for home in pipx_homes():
+        for python in (
+            home / "venvs" / "poetry" / "Scripts" / "python.exe",
+            home / "venvs" / "poetry" / "bin" / "python",
+        ):
+            module = [str(python), "-m", "poetry"]
+            if python.exists() and command_starts(module):
+                return module
+    return None
+
+
 def http_ready(url: str, timeout: float = 3.0) -> bool:
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response:
@@ -513,15 +556,15 @@ def bootstrap(*, development: bool) -> None:
     backend_python = backend_python_path()
     backend_cache_matches = cache.get("backend_dependencies") == backend_digest
     if not backend_cache_matches or not backend_python.exists():
-        poetry = command_path("poetry")
+        poetry = poetry_command()
         if not poetry:
             raise StartupError(POETRY_PREREQUISITE.install_hint)
         print("Installing backend dependencies...")
         run_command(
-            [poetry, "config", "virtualenvs.in-project", "true", "--local"],
+            [*poetry, "config", "virtualenvs.in-project", "true", "--local"],
             cwd=BACKEND_DIR,
         )
-        run_command([poetry, "install", "--with", "dev"], cwd=BACKEND_DIR)
+        run_command([*poetry, "install", "--with", "dev"], cwd=BACKEND_DIR)
         cache["backend_dependencies"] = backend_digest
 
     frontend_digest = frontend_dependency_digest()
@@ -1045,7 +1088,7 @@ def print_doctor() -> int:
         f"{item.command} is missing. {item.install_hint}"
         for item in missing_prerequisites()
     )
-    if not backend_python_path().exists() and command_path("poetry") is None:
+    if not backend_python_path().exists() and poetry_command() is None:
         problems.append(
             "The backend environment is missing. " + POETRY_PREREQUISITE.install_hint
         )
