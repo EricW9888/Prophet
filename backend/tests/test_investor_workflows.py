@@ -222,6 +222,17 @@ async def test_stock_split_uses_matching_share_bases_for_live_and_history(
     prior_day, split_day = calendar.sessions_in_range(
         (now - timedelta(days=12)).date(), (now - timedelta(days=1)).date()
     )[-3:-1]
+    # This test is about share bases, not quote age. Its split-day quote is two
+    # sessions old, which a holiday week stretches past the default 96-hour
+    # freshness limit (it failed on 2026-11-29, after Thanksgiving), so the
+    # limit is set to its allowed maximum; the calendar's gaps stay well inside.
+    from investos.schemas.portfolio_risk import RiskWatchPolicy
+
+    monkeypatch.setattr(
+        RiskWatchPolicy.model_fields["max_age_hours"],
+        "default",
+        RiskWatchPolicy.model_fields["max_age_hours"].metadata[-1].le,
+    )
     old_open = calendar.session_open(prior_day).to_pydatetime()
     old_close = calendar.session_close(prior_day).to_pydatetime()
     new_open = calendar.session_open(split_day).to_pydatetime()
