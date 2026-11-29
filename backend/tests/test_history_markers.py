@@ -88,3 +88,62 @@ async def test_only_evidence_about_held_companies_marks_the_history(workflow_ses
     assert "Held company signs a supply agreement" in research
     assert "10-Q - SYNTHETIC HELD INC" in research
     assert "How to apologize to your partner" not in research
+
+
+async def test_a_late_received_report_is_marked_where_it_was_published(
+    workflow_session,
+):
+    session = workflow_session
+    raw, _ = await source_records(session)
+    now = datetime.now(UTC)
+    held = Entity(name=f"Synthetic Held {uuid4().hex[:6]}", entity_type="company")
+    session.add(held)
+    await session.flush()
+    security = Security(
+        entity_id=held.id,
+        ticker=f"SH{uuid4().hex[:4].upper()}",
+        asset_class="equity",
+        instrument_type="common_stock",
+    )
+    session.add(security)
+    await session.flush()
+    session.add(
+        Position(
+            security_id=security.id,
+            direction="long",
+            list_type="holding",
+            quantity=1,
+            market_value=10,
+        )
+    )
+    published = now - timedelta(days=20)
+    filed_late = RawEvidence(
+        source_id=raw.source_id,
+        source_item_type="filing",
+        title="10-Q - SYNTHETIC HELD INC (late)",
+        public_time=published,
+        ingest_time=now - timedelta(hours=1),
+        metadata_json={"entity_id": str(held.id)},
+    )
+    before_window = RawEvidence(
+        source_id=raw.source_id,
+        source_item_type="filing",
+        title="10-K - SYNTHETIC HELD INC (old)",
+        public_time=now - timedelta(days=90),
+        ingest_time=now - timedelta(hours=1),
+        metadata_json={"entity_id": str(held.id)},
+    )
+    session.add_all([filed_late, before_window])
+    await session.flush()
+
+    events, _ = await PortfolioHistoryService(session)._events(
+        [], now - timedelta(days=31), now
+    )
+    marks = {event.label: event for event in events if event.kind == "research"}
+
+    late = marks["10-Q - SYNTHETIC HELD INC (late)"]
+    assert late.at == published
+    assert late.detail.startswith(f"Published {published:%b} {published.day},")
+    assert "Prophet received it" in late.detail
+    # Published before the window: not on this chart, though received inside it.
+    assert "10-K - SYNTHETIC HELD INC (old)" not in marks
