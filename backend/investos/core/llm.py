@@ -679,7 +679,7 @@ async def _call_llm_json_once(
     raise RuntimeError(f"Unsupported LLM_PROVIDER={settings.LLM_PROVIDER}")
 
 
-def _failover_connections(role: str | None, public: bool = False):
+def _failover_connections(role: str | None, public: bool = False, images: bool = False):
     """Enabled extra connections that take this kind of work, in list order.
 
     A connection the owner has not allowed private context receives only
@@ -699,10 +699,17 @@ def _failover_connections(role: str | None, public: bool = False):
         and connection.api_key
         and kind in connection.roles
         and (public or connection.private_context)
+        # Image work goes only to connections whose image model is named.
+        and (not images or bool(connection.vision_model.strip()))
     ]
 
 
-def _routes(role: str | None, public: bool) -> list:
+# Which entry answered the last model call in this task: a connection's name,
+# or None for the main provider. Callers that record provenance read it.
+served_by: ContextVar[str | None] = ContextVar("llm_served_by", default=None)
+
+
+def _routes(role: str | None, public: bool, images: bool = False) -> list:
     """The main provider (None) and the connections for this work, in the owner's order.
 
     The owner places the main provider anywhere in the list (``main_position``):
@@ -711,7 +718,7 @@ def _routes(role: str | None, public: bool) -> list:
     """
     from investos.services.runtime_settings import RuntimeSettingsStore
 
-    eligible = _failover_connections(role, public)
+    eligible = _failover_connections(role, public, images)
     if not eligible:
         return [None]
     runtime = RuntimeSettingsStore.load().llm
@@ -729,17 +736,21 @@ def _worth_failing_over(exc: BaseException) -> bool:
     return isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429
 
 
-async def _with_failover(call, *, role: str | None, public: bool, allowed: bool = True):
+async def _with_failover(
+    call, *, role: str | None, public: bool, allowed: bool = True, images: bool = False
+):
     """Try the main provider (``call(None)``) and each connection that takes this
     kind of work (``call(connection)``) in the owner's order, moving on when one
     is cooling down or rate-limited. Each has its own health circuit and rate
     limiter. Every model entry point shares this one loop. When failover is not
     allowed (images, an explicit provider), only the main provider is used."""
     last: BaseException | None = None
-    for route in _routes(role, public) if allowed else [None]:
+    for route in _routes(role, public, images) if allowed else [None]:
         token = active_connection.set(route) if route is not None else None
         try:
-            return await call(route)
+            result = await call(route)
+            served_by.set(route.name if route is not None else None)
+            return result
         except Exception as exc:
             if not allowed or not _worth_failing_over(exc):
                 raise
@@ -787,15 +798,19 @@ async def call_llm_json(
             )
         return await _call_llm_json_once(
             **request,
-            model=connection.model,
+            model=connection.vision_model if images else connection.model,
             provider_override="nvidia_nim",
             role=role,
         )
 
-    # A connection's model may not read images, and an explicit provider
-    # choice is not overridden.
+    # An explicit provider choice is not overridden. Image work fails over only
+    # to connections that name an image model.
     return await _with_failover(
-        call, role=role, public=public, allowed=not images and not provider_override
+        call,
+        role=role,
+        public=public,
+        allowed=not provider_override,
+        images=bool(images),
     )
 
 

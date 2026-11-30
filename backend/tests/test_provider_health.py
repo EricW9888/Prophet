@@ -1372,6 +1372,45 @@ async def test_private_work_skips_a_connection_above_the_main_provider_that_may_
     assert seen == ["https://public.example.test/v1"]
 
 
+async def test_image_work_fails_over_only_to_a_connection_that_reads_images(
+    monkeypatch, isolated_health
+):
+    from investos.core.llm import served_by
+    from investos.core.provider_health import hosted_runtime
+    from investos.services.runtime_settings import RuntimeSettingsStore
+
+    open_health()
+    text_only = synthetic_connection("text")
+    reader = synthetic_connection("reader")
+    reader.vision_model = "synthetic/reader-vision"
+    isolated_health.llm.connections = [text_only, reader]
+    seen = []
+
+    async def request(**kwargs):
+        seen.append(
+            (
+                hosted_runtime(RuntimeSettingsStore.load().llm).hosted_base_url,
+                kwargs.get("model"),
+            )
+        )
+        return {"ok": True}
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
+    image = ["data:image/png;base64,AAAA"]
+    assert await call_llm_json("system", "user", {"type": "object"}, images=image) == {
+        "ok": True
+    }
+    # The text-only connection is skipped; the reader uses its image model.
+    assert seen == [("https://reader.example.test/v1", "synthetic/reader-vision")]
+    assert served_by.get() == "reader"
+
+    # Text work still goes to the first connection, with its text model.
+    seen.clear()
+    await call_llm_json("system", "user", {"type": "object"})
+    assert seen == [("https://text.example.test/v1", "synthetic/text-model")]
+    assert served_by.get() == "text"
+
+
 def test_saving_connections_keeps_a_blank_key_and_refuses_duplicate_names():
     from investos.schemas.integrations import (
         LLMConnectionUpdate,

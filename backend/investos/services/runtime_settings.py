@@ -86,6 +86,8 @@ class LLMConnection(BaseModel):
     max_concurrency: int = Field(default=2, ge=1, le=64)
     # Off: only public work (public documents, no research intent) may use it.
     private_context: bool = False
+    # The model this connection reads images with; blank: it does not read them.
+    vision_model: str = ""
 
 
 class LLMRuntimeSettings(BaseModel):
@@ -387,6 +389,7 @@ class RuntimeSettingsStore:
                         rate_per_minute=connection.rate_per_minute,
                         max_concurrency=connection.max_concurrency,
                         private_context=connection.private_context,
+                        vision_model=connection.vision_model,
                         api_key_set=bool(connection.api_key),
                     )
                     for connection in runtime.llm.connections
@@ -627,6 +630,7 @@ class RuntimeSettingsStore:
                         "rate_per_minute": item.rate_per_minute,
                         "max_concurrency": item.max_concurrency,
                         "private_context": item.private_context,
+                        "vision_model": item.vision_model.strip(),
                     }
                 )
             data["connections"] = connections

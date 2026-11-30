@@ -20,7 +20,7 @@ from PIL import Image, ImageOps
 from sqlalchemy import select
 
 from investos.config import settings
-from investos.core.llm import call_llm_json
+from investos.core.llm import call_llm_json, served_by
 from investos.core.pdf_text import PDFIUM_LOCK, read_pdf_text
 from investos.core.provider_health import ProviderHealthStore, probe_llm_provider
 from investos.core.providers import llm_provider_capability
@@ -406,8 +406,10 @@ class ChatAttachmentService:
                     },
                     model=vision_model,
                     images=images,
-                    provider_override=llm.provider,
                 )
+                # A connection may have read these pages instead of the main
+                # image model; record which, so the reading stays attributable.
+                reader = served_by.get() or vision_model
                 observations = observed["pages"]
                 if [item["page"] for item in observations] != pages or any(
                     not item["observations"].strip() for item in observations
@@ -418,13 +420,21 @@ class ChatAttachmentService:
                 cached["pages"].update(
                     {str(item["page"]): item["observations"] for item in observations}
                 )
+                cached.setdefault("read_by", {}).update(
+                    {str(item["page"]): reader for item in observations}
+                )
                 row.representation_json = {
                     **row.representation_json,
                     "visual_cache": cached,
                 }
                 await self.session.commit()
             representation["visual_observations"] = [
-                {"page": page, "observations": cached["pages"][str(page)]}
+                {
+                    "page": page,
+                    "observations": cached["pages"][str(page)],
+                    "read_by": (cached.get("read_by") or {}).get(str(page))
+                    or cached.get("model"),
+                }
                 for page in range(1, total + 1)
             ]
         if (
