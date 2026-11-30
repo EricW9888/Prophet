@@ -95,7 +95,9 @@ Requirements:
 
 - Python 3.11-3.14
 - [Poetry](https://python-poetry.org/docs/#installation) 2.3.2, installed in
-  its own environment (prefer `pipx install poetry==2.3.2`)
+  its own environment (prefer `pipx install poetry==2.3.2`). If Windows Smart
+  App Control blocks the `poetry` command, the launcher runs pipx's Poetry
+  through that environment's own Python instead.
 - Node.js 24.15 or newer in the 24 LTS line, and npm
 - Docker with Compose, or an existing reachable PostgreSQL 16 server
 
