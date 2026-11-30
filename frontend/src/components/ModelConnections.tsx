@@ -1,5 +1,7 @@
 "use client";
 
+import { moved } from "@/components/SearchConnections";
+
 export type ModelConnection = {
   name: string;
   base_url: string;
@@ -35,7 +37,7 @@ export default function ModelConnections({ value, onChange }: { value: ModelConn
       <div>
         <h3 className="text-sm font-semibold">Extra model connections</h3>
         <p className="mt-1 text-xs leading-5 text-muted">
-          When the main provider is rate-limited or cooling down, work moves to these connections in order, for the kinds of work each one takes. Each has its own health and request limits.
+          When the main provider is rate-limited or cooling down, work moves to these connections from the top down, for the kinds of work each one takes. Each has its own health and request limits. The same service can be added more than once, for example with a second key.
           Any OpenAI-compatible service works (base URL ending in <code>/v1</code>). A connection reads only public documents unless you allow it private context; allow that only for services whose terms you accept for your portfolio, mail and chats.
         </p>
       </div>
@@ -65,7 +67,11 @@ export default function ModelConnections({ value, onChange }: { value: ModelConn
           </label>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="inline-flex items-center gap-1.5 text-sm"><input type="checkbox" checked={connection.enabled} onChange={(e) => update(index, { enabled: e.target.checked })} />On</label>
-            <button type="button" className="workspace-control" onClick={() => onChange(value.filter((_, i) => i !== index))}>Remove</button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="workspace-control" disabled={index === 0} onClick={() => onChange(moved(value, index, -1))} aria-label={`Move ${connection.name} up`}>Move up</button>
+              <button type="button" className="workspace-control" disabled={index === value.length - 1} onClick={() => onChange(moved(value, index, 1))} aria-label={`Move ${connection.name} down`}>Move down</button>
+              <button type="button" className="workspace-control" onClick={() => onChange(value.filter((_, i) => i !== index))}>Remove</button>
+            </div>
           </div>
         </fieldset>
       ))}

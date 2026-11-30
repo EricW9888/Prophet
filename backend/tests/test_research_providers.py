@@ -919,3 +919,170 @@ async def test_tavily_usage_failure_only_reports_ready_with_free_provider(
     snapshot = await ResearchService.current_usage_snapshot()
 
     assert snapshot["ready"] is expected_ready
+
+
+def _connection(name, type_, **fields):
+    return SimpleNamespace(
+        name=name,
+        type=type_,
+        base_url=fields.get("base_url", ""),
+        api_key=fields.get("api_key"),
+        monthly_credit_budget=fields.get("monthly_credit_budget"),
+        enabled=fields.get("enabled", True),
+    )
+
+
+@pytest.mark.asyncio
+async def test_two_tavily_keys_are_tried_in_order_each_with_its_own_budget(
+    monkeypatch,
+):
+    research = SimpleNamespace(
+        provider_order=["searxng", "tavily"],
+        searxng_base_url="",
+        api_key=None,
+        tavily_monthly_credit_budget=None,
+        connections=[
+            _connection(
+                "tavily-main", "tavily", api_key="key-a", monthly_credit_budget=1
+            ),
+            _connection("tavily-spare", "tavily", api_key="key-b"),
+        ],
+    )
+    monkeypatch.setattr(
+        RuntimeSettingsStore, "load", lambda: SimpleNamespace(research=research)
+    )
+    log = [
+        {
+            "timestamp": datetime.now(UTC).isoformat(),
+            "provider": "tavily",
+            "connection": "tavily-main",
+            "estimated_credits": 1,
+        }
+    ]
+    monkeypatch.setattr(ResearchService, "recent_request_log", lambda limit=0: log)
+    written = []
+    monkeypatch.setattr(ResearchService, "_append_usage_log", written.append)
+    keys = []
+
+    async def fake_search(**kwargs):
+        keys.append(kwargs.get("tavily_api_key"))
+        return ProviderSearchResponse(
+            provider="tavily",
+            status="ok",
+            query=kwargs["query"],
+            results=[{"url": "https://example.com/a", "title": "A"}],
+            estimated_credits=1,
+        )
+
+    monkeypatch.setattr(
+        "investos.services.research.search_research_provider", fake_search
+    )
+    service = ResearchService(None)
+    service._record_discovery_results = AsyncMock(return_value={})
+
+    result = await service._discover(
+        query="supplier shipments",
+        title="Supplier shipments",
+        search_depth="basic",
+        include_raw_content=False,
+        metadata={},
+        timeout_seconds=5,
+        query_variants=["supplier shipments"],
+    )
+
+    # The first key's budget is spent, so the second key answers.
+    assert keys == ["key-b"]
+    assert result.reason == "ok"
+    assert [a["connection"] for a in result.provider_attempts] == [
+        "tavily-main",
+        "tavily-spare",
+    ]
+    assert result.provider_attempts[0]["status"] == "research_provider_budget_exhausted"
+    assert {entry["connection"] for entry in written} == {"tavily-main", "tavily-spare"}
+
+
+def test_search_connections_save_in_order_and_keep_keys_by_name():
+    current = ResearchRuntimeSettings(
+        provider_order=["searxng", "tavily"],
+        searxng_base_url="http://127.0.0.1:8080",
+        api_key="saved-key",
+    )
+    update = ResearchIntegrationSettingsUpdate(
+        connections=[
+            {"name": "tavily", "type": "tavily"},
+            {"name": "tavily-spare", "type": "tavily", "api_key": "new-key"},
+            {
+                "name": "searxng",
+                "type": "searxng",
+                "base_url": "http://127.0.0.1:8080/",
+            },
+        ]
+    )
+
+    updated = RuntimeSettingsStore._update_research(current, update)
+
+    assert [(c.name, c.type) for c in updated.connections] == [
+        ("tavily", "tavily"),
+        ("tavily-spare", "tavily"),
+        ("searxng", "searxng"),
+    ]
+    # A blank key keeps the one saved under that name, here the old single key.
+    assert updated.connections[0].api_key == "saved-key"
+    assert updated.connections[1].api_key == "new-key"
+    assert updated.connections[2].base_url == "http://127.0.0.1:8080"
+    assert configured_research_providers(updated) == [
+        "tavily",
+        "tavily-spare",
+        "searxng",
+    ]
+
+
+def test_search_connections_need_unique_names_and_valid_addresses():
+    current = ResearchRuntimeSettings()
+    duplicate = ResearchIntegrationSettingsUpdate(
+        connections=[
+            {"name": "a", "type": "tavily", "api_key": "k"},
+            {"name": "a", "type": "tavily", "api_key": "k"},
+        ]
+    )
+    malformed = ResearchIntegrationSettingsUpdate(
+        connections=[{"name": "c", "type": "searxng", "base_url": "ftp://host"}]
+    )
+    for update, message in ((duplicate, "unique name"), (malformed, "SearXNG address")):
+        with pytest.raises(ValueError, match=message):
+            RuntimeSettingsStore._update_research(current, update)
+
+    # An incomplete row saves, so other settings can still be saved, but is not used.
+    incomplete = RuntimeSettingsStore._update_research(
+        current,
+        ResearchIntegrationSettingsUpdate(
+            connections=[
+                {"name": "b", "type": "tavily"},
+                {"name": "c", "type": "searxng"},
+            ]
+        ),
+    )
+    assert [c.name for c in incomplete.connections] == ["b", "c"]
+    assert configured_research_providers(incomplete) == []
+
+    # Removing every row leaves no search connection; the old fields do not return.
+    legacy = ResearchRuntimeSettings(
+        searxng_base_url="http://127.0.0.1:8080", api_key="k"
+    )
+    emptied = RuntimeSettingsStore._update_research(
+        legacy, ResearchIntegrationSettingsUpdate(connections=[])
+    )
+    assert configured_research_providers(emptied) == []
+
+
+def test_a_listed_searxng_address_is_validated_like_the_old_one():
+    runtime = RuntimeSettings(
+        research=ResearchRuntimeSettings(
+            connections=[
+                {"name": "local", "type": "searxng", "base_url": "file:///tmp/searxng"}
+            ]
+        )
+    )
+
+    with pytest.raises(ValueError, match="SearXNG base URL"):
+        RuntimeSettingsStore._validate(runtime)

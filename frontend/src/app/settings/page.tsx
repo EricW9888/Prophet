@@ -31,6 +31,7 @@ import { ArrowRight, Clock, Database, Landmark, Zap, Search, Shield, SlidersHori
 import LiveLogConsole from "@/components/LiveLogConsole";
 import MailboxIdentityReviews from "@/components/MailboxIdentityReviews";
 import ModelConnections from "@/components/ModelConnections";
+import SearchConnections from "@/components/SearchConnections";
 import { automationJobPresentation } from "@/lib/automation";
 
 type SettingsTab = "general" | "data" | "research" | "status" | "system";
@@ -74,7 +75,6 @@ function SettingsWorkspace() {
   // Gmail Form State
   const [gmailPassword, setGmailPassword] = useState("");
   const [llmApiKey, setLlmApiKey] = useState("");
-  const [researchApiKey, setResearchApiKey] = useState("");
   const [plaidClientId, setPlaidClientId] = useState("");
   const [plaidSecret, setPlaidSecret] = useState("");
 
@@ -139,7 +139,7 @@ function SettingsWorkspace() {
             secret: plaidSecret || undefined,
           },
           llm: { ...settings.llm, api_key: llmApiKey || undefined },
-          research: { ...settings.research, api_key: researchApiKey || undefined },
+          research: settings.research,
         }),
       });
       if (!response.ok) throw new Error(await response.text());
@@ -149,7 +149,6 @@ function SettingsWorkspace() {
       setIsDirty(false);
       setGmailPassword("");
       setLlmApiKey("");
-      setResearchApiKey("");
       setPlaidClientId("");
       setPlaidSecret("");
       window.dispatchEvent(new Event("prophet:language-saved"));
@@ -167,7 +166,6 @@ function SettingsWorkspace() {
     setIsDirty(false);
     setGmailPassword("");
     setLlmApiKey("");
-    setResearchApiKey("");
     setPlaidClientId("");
     setPlaidSecret("");
     void loadState();
@@ -825,71 +823,10 @@ function SettingsWorkspace() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <Field label="First Discovery Provider">
-                    <select
-                      value={settings.research.provider_order[0] ?? "searxng"}
-                      onChange={e => updateSettings(c => ({
-                        ...c,
-                        research: {
-                          ...c.research,
-                          provider_order: [
-                            e.target.value,
-                            ...c.research.provider_order.filter(provider => provider !== e.target.value),
-                          ],
-                        },
-                      }))}
-                      className={inputClass}
-                    >
-                      {settings.research.available_providers.map(provider => (
-                        <option key={provider.provider} value={provider.provider}>
-                          {provider.label}{provider.is_metered ? " (metered)" : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="SearXNG Endpoint">
-                    <input
-                      type="url"
-                      value={settings.research.searxng_base_url}
-                      onChange={e => updateSettings(c => ({
-                        ...c,
-                        research: { ...c.research, searxng_base_url: e.target.value },
-                      }))}
-                      className={inputClass}
-                      placeholder="http://127.0.0.1:8080"
-                    />
-                  </Field>
-                  <Field label={`Tavily Fallback Key ${settings.research.api_key_set ? "(set)" : ""}`}>
-                    <input
-                      type="password"
-                      value={researchApiKey}
-                      onChange={e => {
-                        markDirty();
-                        setResearchApiKey(e.target.value);
-                      }}
-                      className={inputClass}
-                      placeholder={settings.research.api_key_set ? "Leave blank to keep current" : "Paste API key"}
-                    />
-                    <SecretStatus saved={settings.research.api_key_set} pending={Boolean(researchApiKey.trim())} />
-                  </Field>
-                  <Field label="Tavily Monthly Credit Budget">
-                    <input
-                      type="number"
-                      min="1"
-                      value={settings.research.tavily_monthly_credit_budget ?? ""}
-                      onChange={e => updateSettings(c => ({
-                        ...c,
-                        research: {
-                          ...c.research,
-                          tavily_monthly_credit_budget: e.target.value ? Number(e.target.value) : null,
-                        },
-                      }))}
-                      className={inputClass}
-                      placeholder="Provider account limit"
-                    />
-                  </Field>
-                </div>
+                <SearchConnections
+                  value={settings.research.connections ?? []}
+                  onChange={(connections) => updateSettings(c => ({ ...c, research: { ...c.research, connections } }))}
+                />
                 <p className="mt-5 text-sm text-slate-500">
                   {settings.research.status_message}
                 </p>

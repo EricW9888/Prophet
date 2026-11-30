@@ -55,19 +55,93 @@ class ProviderSearchResponse:
     estimated_credits: int = 0
 
 
+@dataclass(frozen=True)
+class SearchConnectionRef:
+    """One web search connection: a provider type with its own address or key.
+
+    The owner keeps a list of these and orders it; Prophet tries them in that
+    order. The same provider may appear more than once, for example two Tavily
+    keys, told apart by name (#299, owner decision 2026-11-30).
+    """
+
+    name: str
+    type: str
+    base_url: str = ""
+    api_key: str | None = None
+    monthly_credit_budget: int | None = None
+    enabled: bool = True
+
+    @property
+    def configured(self) -> bool:
+        if self.type == "searxng":
+            return bool(self.base_url.strip())
+        if self.type == "tavily":
+            return bool((self.api_key or "").strip())
+        return False
+
+    @property
+    def label(self) -> str:
+        capability = RESEARCH_PROVIDER_CAPABILITIES.get(self.name)
+        return capability.label if capability else self.name
+
+
+def search_connections(research: Any) -> list[SearchConnectionRef]:
+    """Every search connection in priority order, configured or not.
+
+    Settings saved before the list existed hold one SearXNG address and one
+    Tavily key in ``provider_order``; they read as connections named after
+    their type, so nothing changes until the owner edits the list.
+    """
+    listed = getattr(research, "connections", None)
+    if listed is not None:
+        return [
+            SearchConnectionRef(
+                name=str(item.name),
+                type=str(item.type),
+                base_url=str(getattr(item, "base_url", "") or ""),
+                api_key=getattr(item, "api_key", None),
+                monthly_credit_budget=getattr(item, "monthly_credit_budget", None),
+                enabled=bool(getattr(item, "enabled", True)),
+            )
+            for item in listed
+        ]
+    legacy: list[SearchConnectionRef] = []
+    for provider in getattr(research, "provider_order", []) or []:
+        if provider == "searxng":
+            legacy.append(
+                SearchConnectionRef(
+                    name="searxng",
+                    type="searxng",
+                    base_url=str(getattr(research, "searxng_base_url", "") or ""),
+                )
+            )
+        elif provider == "tavily":
+            legacy.append(
+                SearchConnectionRef(
+                    name="tavily",
+                    type="tavily",
+                    api_key=getattr(research, "api_key", None),
+                    monthly_credit_budget=getattr(
+                        research, "tavily_monthly_credit_budget", None
+                    ),
+                )
+            )
+    return legacy
+
+
+def usable_search_connections(research: Any) -> list[SearchConnectionRef]:
+    return [c for c in search_connections(research) if c.enabled and c.configured]
+
+
 def configured_research_providers(research: Any) -> list[str]:
-    configured: list[str] = []
-    for provider in getattr(research, "provider_order", []):
-        if (
-            provider == "searxng"
-            and str(getattr(research, "searxng_base_url", "") or "").strip()
-        ):
-            configured.append(provider)
-        elif (
-            provider == "tavily" and str(getattr(research, "api_key", "") or "").strip()
-        ):
-            configured.append(provider)
-    return configured
+    """Names of the usable search connections, in the order they are tried."""
+    return [connection.name for connection in usable_search_connections(research)]
+
+
+def search_connection(research: Any, name: str) -> SearchConnectionRef | None:
+    return next(
+        (c for c in usable_search_connections(research) if c.name == name), None
+    )
 
 
 def normalize_search_results(

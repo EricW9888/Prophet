@@ -1353,6 +1353,8 @@ export type IntegrationSettings = {
   };
   research: {
     provider: string;
+    /** Search connections in the order they are tried. */
+    connections?: import("@/components/SearchConnections").SearchConnection[];
     provider_order: string[];
     available_providers: Array<{
       provider: string;

@@ -20,6 +20,7 @@ from investos.core.research_providers import (
     ProviderSearchResponse,
     configured_research_providers,
     search_research_provider,
+    usable_search_connections,
 )
 from investos.core.tls import shared_ssl_context
 from investos.core.url_security import UnsafeUrlError, UrlFetchNetworkError
@@ -331,12 +332,14 @@ class ResearchService:
         return list(reversed(entries[-limit:]))
 
     @classmethod
-    def _tavily_credits_used_this_month(cls) -> int:
+    def _tavily_credits_used_this_month(cls, connection: str = "tavily") -> int:
+        """Credits one Tavily connection used this month; each key has its own."""
         month_prefix = datetime.now(timezone.utc).strftime("%Y-%m")
         return sum(
             int(entry.get("estimated_credits") or 0)
             for entry in cls.recent_request_log(limit=100_000)
             if entry.get("provider") == "tavily"
+            and (entry.get("connection") or "tavily") == connection
             and str(entry.get("timestamp") or "").startswith(month_prefix)
         )
 
@@ -348,7 +351,7 @@ class ResearchService:
         ]
         configured = configured_research_providers(research)
         provider_label = " then ".join(
-            RESEARCH_PROVIDER_CAPABILITIES[item].label for item in configured
+            c.label for c in usable_search_connections(research)
         )
         if not configured:
             return {
@@ -1155,9 +1158,15 @@ class ResearchService:
             metadata["news_window_hours"] = news_window_hours
         checked_at = datetime.now(timezone.utc)
         research = RuntimeSettingsStore.load().research
-        configured = configured_research_providers(research)
+        configured = usable_search_connections(research)
         if provider_order is not None:
-            configured = [item for item in provider_order if item in configured]
+            # Connection names, or provider types for every connection of a type.
+            configured = [
+                connection
+                for wanted in provider_order
+                for connection in configured
+                if wanted in (connection.name, connection.type)
+            ]
         if not configured:
             self._append_usage_log(
                 {
@@ -1183,16 +1192,17 @@ class ResearchService:
             verify=shared_ssl_context(), timeout=timeout_seconds, trust_env=False
         ) as client:
             fallback_reason = initial_fallback_reason
-            for provider in configured:
+            for connection in configured:
+                provider = connection.type
                 for candidate_query in query_variants:
                     if candidate_query not in variants_tried:
                         variants_tried.append(candidate_query)
                     if provider == "tavily":
                         estimated_credits = 2 if search_depth == "advanced" else 1
-                        budget = research.tavily_monthly_credit_budget
+                        budget = connection.monthly_credit_budget
                         if (
                             budget is not None
-                            and self._tavily_credits_used_this_month()
+                            and self._tavily_credits_used_this_month(connection.name)
                             + estimated_credits
                             > budget
                         ):
@@ -1209,7 +1219,7 @@ class ResearchService:
                                 query=candidate_query,
                                 search_depth=search_depth,
                                 include_raw_content=include_raw_content,
-                                tavily_api_key=research.api_key,
+                                tavily_api_key=connection.api_key,
                                 news_window_hours=news_window_hours,
                             )
                     else:
@@ -1219,7 +1229,7 @@ class ResearchService:
                             query=candidate_query,
                             search_depth=search_depth,
                             include_raw_content=include_raw_content,
-                            searxng_base_url=research.searxng_base_url,
+                            searxng_base_url=connection.base_url,
                             news_window_hours=news_window_hours,
                         )
 
@@ -1262,6 +1272,7 @@ class ResearchService:
                     last_response = response
                     attempt = {
                         "provider": provider,
+                        "connection": connection.name,
                         "query": candidate_query,
                         "status": response.status,
                         "result_count": len(response.results),
@@ -1275,6 +1286,7 @@ class ResearchService:
                         {
                             "timestamp": datetime.now(timezone.utc).isoformat(),
                             "provider": provider,
+                            "connection": connection.name,
                             "query": candidate_query,
                             "input_query": query,
                             "title": title,
