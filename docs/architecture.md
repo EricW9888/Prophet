@@ -100,6 +100,11 @@ resumes unseen text; successful windows do not consume the failure-retry budget.
 Objects and the completed-window checkpoint commit together. Source/intent
 hashes prevent continuation against changed text, and exact repeated generated
 objects are suppressed without merging conflicting statements.
+When a window's structured output overruns the model's output limit, that
+document's window halves for its next attempt, down to `MIN_WINDOW_CHARS`, and
+keeps the narrower size in its source-text progress. Narrowing does not use a
+failure attempt. From a financial table the prompt asks for headline results
+and figures that change a view, not a row-by-row transcription.
 
 Historical investment-object and relationship reindexing use the same windows
 and retain their existing call budgets and write boundaries. A retained text
@@ -226,6 +231,18 @@ can reach the ordinary extraction workflow. Fetched text uses the document
 storage budget. Handwritten notes retain their own character limit. A source
 that exceeds the storage budget leaves its discovery receipt and other queued
 sources can still be captured.
+An earnings release is usually an exhibit, not the primary document. Up to
+`EDGAR_MAX_EXHIBITS` EX-99 exhibits are appended to the primary text as labelled
+sections, with their URLs kept in the capture metadata.
+
+Broad EDGAR feeds miss most filings by any one company, so
+`services/company_filings.py` also reads each held, watched or researched
+company's own SEC submissions list every 30 minutes. Material forms go through
+the shared intake path. On a company's first read it backfills the latest
+periodic report and earnings release from the last 200 days, with SEC's
+acceptance time as publication time, and queues only filings still inside the
+capture window. These followed-company filings form the first tier of the
+extraction queue.
 Extraction wakes again after durable progress when another attempt is ready.
 The worker alternates oldest eligible work with a publisher first pass.
 Priority turns favor publisher releases and EDGAR current reports, led by those
@@ -471,7 +488,19 @@ an unsent Research question containing bounded proposal/source excerpts and the
 full receipt link. It does not queue research, promise a later answer, accept a
 conclusion or alter a position.
 
-Account and calculated amounts also pass through `services/quantity_evidence.py`.
+Account and calculated amounts also pass through `services/quantity_evidence.py`. A
+company's reported statements come from `services/sec_financials.py`: the
+filer's own XBRL facts from SEC company facts (revenue, profit lines, EPS, cash
+flow, capital expenditure, research and development, cash and debt) for recent
+quarters, fiscal years and balances. They are in its reporting currency (US
+dollars when tagged, otherwise the currency most of its line items use; nothing
+is converted). A quarter reported only inside a cumulative period is derived by
+subtraction and marked. Margins and year-over-year growth are computed from the
+same figures, with no growth shown from a loss. The packet carries the table
+as `subject_reported_financials`, and the model is asked to quote these lines
+rather than compute them. `services/business_map.py` reads the latest annual
+report's tagged revenue breakdowns (segment, product, region, customer) the
+same way.
 The ledger, stored portfolio-risk capture and cached performance-attribution
 receipt supply immutable measurement references with value, unit, basis,
 subject, snapshot and dates. Models select these references; they cannot create
@@ -482,6 +511,15 @@ precision permits readable currency, percentages and scaled displays without
 a loose numerical tolerance. Verification retains both the canonical value and
 the display value. Legacy supplied dimensions must still match; stale or partial
 measurements and changed signs, scales or units remain unverified.
+The amounts written in an answer's text are checked by
+`audit_numeric_narrative`. A figure is supported when something Prophet holds
+says the same thing: a corroborated assertion; a measurement; a filed statement
+line, but only when the figure's clause names that line (or, if it names none,
+the nearest line named before it in the sentence); or a figure in the packet as
+the prompt showed it whose clause shares a meaning word. Matching a value alone
+is not enough. A figure right after a comparison sign is a stated condition.
+Unsupported figures are named to the reader as possibly the model's own
+arithmetic.
 Risk replay checks current holdings identity, currency, quote freshness and price
 coverage without fetching new prices. Complete valuation is distinct from having
 enough observations for a stress estimate. Holdings marks exclude cash; ledger
@@ -492,6 +530,9 @@ quote from the same instrument and exchange session. The current calculation
 links to the source receipt, uses the quote on its original session share basis,
 and still checks the ledger's corporate actions. A published daily candle takes
 precedence when available.
+The chart's research markers are evidence about the portfolio's companies (held
+now or traded in the window), placed at the information's publication time; the
+marker's detail also states when Prophet received it.
 The history service sets when a saved valuation is due for automatic refresh
 using the next exchange close. Missing latest coverage can retry at the market
 data cadence. The browser can display the saved valuation immediately and
@@ -669,7 +710,8 @@ and page/row/section references. Text-only provider recovery cannot replace a
 failed image read. Health probes and cooldowns use the same endpoint,
 credential and model identity; one model cannot clear or block a different
 model's circuit. All hosted calls still share request pacing and concurrency
-limits. NVIDIA's default image reader follows its documented
+limits. While the owner's Chat turn runs, background callers wait for a slot
+instead of competing for it, so a question is not queued behind extraction. NVIDIA's default image reader follows its documented
 [Nemotron 3.5 Super VL API](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3_5-super-vl-120b-a12b),
 and can be changed in Settings independently of the main analyst model.
 
