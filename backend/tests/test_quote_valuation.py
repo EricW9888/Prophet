@@ -34,6 +34,20 @@ def receipt(security_id, ticker="SYNQ", quantity="2", price="25"):
     }
 
 
+def test_a_provider_clock_slightly_ahead_still_prices_the_holding():
+    security_id = uuid4()
+    source = receipt(security_id)
+    observed = datetime.now(UTC) - timedelta(seconds=5)
+    source["observed_at"] = observed.isoformat()
+    # The provider's clock runs 1.7 seconds ahead of the machine's.
+    source["quoted_at"] = (observed + timedelta(seconds=1.7)).isoformat()
+
+    priced = mark(source, security_id)
+
+    assert priced["status"] != "unavailable", priced.get("issues")
+    assert priced["market_value"] is not None
+
+
 def mark(source, security_id, **changes):
     return quote_mark(
         receipt=source,
