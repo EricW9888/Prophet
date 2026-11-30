@@ -11,6 +11,8 @@ export type ModelConnection = {
   rate_per_minute: number;
   max_concurrency: number;
   private_context?: boolean;
+  /** The model this connection reads images with; blank: it does not read them. */
+  vision_model?: string;
   api_key_set?: boolean;
   api_key?: string;
 };
@@ -88,6 +90,7 @@ export default function ModelConnections({ value, onChange, mainPosition = 0, on
             <label className="text-xs text-muted">Model<input className={inputClass} value={connection.model} placeholder="provider/model-name" onChange={(e) => update(index, { model: e.target.value })} /></label>
             <label className="text-xs text-muted sm:col-span-2">Base URL<input className={inputClass} value={connection.base_url} placeholder="https://api.example.com/v1" onChange={(e) => update(index, { base_url: e.target.value })} /></label>
             <label className="text-xs text-muted sm:col-span-2">API key<input type="password" autoComplete="off" className={inputClass} value={connection.api_key ?? ""} placeholder={connection.api_key_set ? "Leave blank to keep the saved key" : "Paste the service's API key"} onChange={(e) => update(index, { api_key: e.target.value })} /></label>
+            <label className="text-xs text-muted sm:col-span-2">Image model<input className={inputClass} value={connection.vision_model ?? ""} placeholder="Blank: this connection does not read images" onChange={(e) => update(index, { vision_model: e.target.value })} /></label>
             <label className="text-xs text-muted">Requests per minute<input type="number" min={1} className={inputClass} value={connection.rate_per_minute} onChange={(e) => update(index, { rate_per_minute: Math.max(1, Number(e.target.value) || 1) })} /></label>
             <label className="text-xs text-muted">Requests at once<input type="number" min={1} className={inputClass} value={connection.max_concurrency} onChange={(e) => update(index, { max_concurrency: Math.max(1, Number(e.target.value) || 1) })} /></label>
           </div>
