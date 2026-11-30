@@ -702,6 +702,26 @@ def _failover_connections(role: str | None, public: bool = False):
     ]
 
 
+def _routes(role: str | None, public: bool) -> list:
+    """The main provider (None) and the connections for this work, in the owner's order.
+
+    The owner places the main provider anywhere in the list (``main_position``):
+    it is tried before the connection at that index. Connections that do not
+    take this kind of work, or may not receive private context, are skipped.
+    """
+    from investos.services.runtime_settings import RuntimeSettingsStore
+
+    eligible = _failover_connections(role, public)
+    if not eligible:
+        return [None]
+    runtime = RuntimeSettingsStore.load().llm
+    position = min(runtime.main_position, len(runtime.connections))
+    ahead = {id(c) for c in runtime.connections[:position]}
+    before = [c for c in eligible if id(c) in ahead]
+    after = [c for c in eligible if id(c) not in ahead]
+    return [*before, None, *after]
+
+
 def _worth_failing_over(exc: BaseException) -> bool:
     """The main provider is cooling down or rate-limited, not the request at fault."""
     if isinstance(exc, LLMProviderCooldownError):
@@ -710,26 +730,23 @@ def _worth_failing_over(exc: BaseException) -> bool:
 
 
 async def _with_failover(call, *, role: str | None, public: bool, allowed: bool = True):
-    """Run ``call(None)`` on the main provider; if it is cooling down or
-    rate-limited, run ``call(connection)`` on each extra connection that takes
-    this kind of work, in order. Each connection has its own health circuit and
-    rate limiter. Every model entry point shares this one loop."""
-    try:
-        return await call(None)
-    except Exception as exc:
-        if not allowed or not _worth_failing_over(exc):
-            raise
-        last = exc
-    for connection in _failover_connections(role, public):
-        token = active_connection.set(connection)
+    """Try the main provider (``call(None)``) and each connection that takes this
+    kind of work (``call(connection)``) in the owner's order, moving on when one
+    is cooling down or rate-limited. Each has its own health circuit and rate
+    limiter. Every model entry point shares this one loop. When failover is not
+    allowed (images, an explicit provider), only the main provider is used."""
+    last: BaseException | None = None
+    for route in _routes(role, public) if allowed else [None]:
+        token = active_connection.set(route) if route is not None else None
         try:
-            return await call(connection)
+            return await call(route)
         except Exception as exc:
-            if not _worth_failing_over(exc):
+            if not allowed or not _worth_failing_over(exc):
                 raise
             last = exc
         finally:
-            active_connection.reset(token)
+            if token is not None:
+                active_connection.reset(token)
     raise last
 
 

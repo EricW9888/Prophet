@@ -1334,6 +1334,8 @@ export type IntegrationSettings = {
     chat_model?: string;
     bulk_model?: string;
     connections?: import("@/components/ModelConnections").ModelConnection[];
+    /** The main provider's place in the list: before the connection at this index. */
+    main_position?: number;
     available_providers: Array<{
       provider: string;
       label: string;

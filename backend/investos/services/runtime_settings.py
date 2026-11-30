@@ -98,6 +98,9 @@ class LLMRuntimeSettings(BaseModel):
     bulk_model: str = ""
     api_key: str | None = settings.NVIDIA_API_KEY
     connections: list[LLMConnection] = Field(default_factory=list)
+    # Where the main provider sits in the connection list: tried before the
+    # connection at this index (0 = first, the default; #299).
+    main_position: int = Field(default=0, ge=0)
 
 
 class SearchConnection(BaseModel):
@@ -388,6 +391,9 @@ class RuntimeSettingsStore:
                     )
                     for connection in runtime.llm.connections
                 ],
+                main_position=min(
+                    runtime.llm.main_position, len(runtime.llm.connections)
+                ),
                 available_providers=[
                     capability.public_dict()
                     for capability in selectable_llm_providers(
@@ -576,6 +582,8 @@ class RuntimeSettingsStore:
         data = current.model_dump()
         if update.provider is not None:
             data["provider"] = update.provider.strip().lower()
+        if update.main_position is not None:
+            data["main_position"] = max(0, update.main_position)
         if update.hosted_base_url is not None:
             data["hosted_base_url"] = update.hosted_base_url.strip()
         if update.hosted_model is not None:
