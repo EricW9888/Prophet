@@ -6,6 +6,13 @@ from decimal import Decimal, DecimalException, InvalidOperation
 
 from investos.schemas.portfolio_risk import RiskWatchPolicy
 
+# The provider stamps a quote with its own clock and Prophet records when it
+# observed the quote with the machine's. A machine clock 1.7 seconds slow made
+# every live quote look "from the future" and left all holdings unpriced
+# (2026-11-30). A quote stamped up to this much after its observation is taken
+# as observed then; a larger gap is still a bad timestamp.
+PROVIDER_CLOCK_SKEW = timedelta(minutes=2)
+
 
 def number(value):
     if value is None or isinstance(value, bool):
@@ -64,8 +71,9 @@ def quote_mark(
         observed = datetime.fromisoformat(receipt["observed_at"])
         if quoted.tzinfo is None or observed.tzinfo is None:
             raise ValueError("Missing timezone")
-        if not quoted <= observed <= now:
+        if not observed <= now or quoted > observed + PROVIDER_CLOCK_SKEW:
             raise ValueError("Future quote or observation")
+        quoted = min(quoted, observed)
         if now - quoted > timedelta(
             hours=RiskWatchPolicy.model_fields["max_age_hours"].default
         ):
