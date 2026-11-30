@@ -1312,6 +1312,66 @@ async def test_a_connection_only_takes_the_kinds_of_work_it_lists(
     }
 
 
+async def test_a_connection_placed_above_the_main_provider_is_tried_first(
+    monkeypatch, isolated_health
+):
+    from investos.core.provider_health import hosted_runtime
+    from investos.services.runtime_settings import RuntimeSettingsStore
+
+    isolated_health.llm.connections = [
+        synthetic_connection("first"),
+        synthetic_connection("last"),
+    ]
+    isolated_health.llm.main_position = 1  # first, then the main provider, then last
+    seen = []
+
+    async def request(**kwargs):
+        seen.append(hosted_runtime(RuntimeSettingsStore.load().llm).hosted_base_url)
+        return {"ok": True}
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
+    assert await call_llm_json("system", "user", {"type": "object"}) == {"ok": True}
+    assert seen == ["https://first.example.test/v1"]
+
+    # When it is cooling down, the main provider is next, before "last".
+    async def first_limited(**kwargs):
+        url = hosted_runtime(RuntimeSettingsStore.load().llm).hosted_base_url
+        seen.append(url)
+        if url == "https://first.example.test/v1":
+            raise LLMProviderCooldownError("first is cooling down")
+        return {"ok": True}
+
+    seen.clear()
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", first_limited)
+    assert await call_llm_json("system", "user", {"type": "object"}) == {"ok": True}
+    assert seen[0] == "https://first.example.test/v1"
+    assert "last.example.test" not in seen[1]
+
+
+async def test_private_work_skips_a_connection_above_the_main_provider_that_may_not_see_it(
+    monkeypatch, isolated_health
+):
+    from investos.core.provider_health import hosted_runtime
+    from investos.services.runtime_settings import RuntimeSettingsStore
+
+    isolated_health.llm.connections = [
+        synthetic_connection("public", private_context=False)
+    ]
+    isolated_health.llm.main_position = 1
+    seen = []
+
+    async def request(**kwargs):
+        seen.append(hosted_runtime(RuntimeSettingsStore.load().llm).hosted_base_url)
+        return {"ok": True}
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
+    await call_llm_json("system", "user", {"type": "object"})
+    assert "public.example.test" not in seen[0]
+    seen.clear()
+    await call_llm_json("system", "user", {"type": "object"}, public=True)
+    assert seen == ["https://public.example.test/v1"]
+
+
 def test_saving_connections_keeps_a_blank_key_and_refuses_duplicate_names():
     from investos.schemas.integrations import (
         LLMConnectionUpdate,

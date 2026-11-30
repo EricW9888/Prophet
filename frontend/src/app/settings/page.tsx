@@ -931,7 +931,13 @@ function SettingsWorkspace() {
                   ) : null}
                 </div>
                 {settings.llm.provider === "nvidia_nim" ? (
-                  <ModelConnections value={settings.llm.connections ?? []} onChange={(connections) => updateSettings(c => ({ ...c, llm: { ...c.llm, connections }}))} />
+                  <ModelConnections
+                    value={settings.llm.connections ?? []}
+                    onChange={(connections) => updateSettings(c => ({ ...c, llm: { ...c.llm, connections }}))}
+                    mainPosition={settings.llm.main_position ?? 0}
+                    onMainPositionChange={(main_position) => updateSettings(c => ({ ...c, llm: { ...c.llm, main_position }}))}
+                    mainLabel={`Main provider: ${settings.llm.hosted_model || "not set"}`}
+                  />
                 ) : null}
               </section>
             </div>

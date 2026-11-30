@@ -197,6 +197,8 @@ class LLMIntegrationSettings(BaseModel):
     chat_model: str = ""
     bulk_model: str = ""
     connections: list[LLMConnectionView] = Field(default_factory=list)
+    # The main provider's place in the list: before the connection at this index.
+    main_position: int = 0
     available_providers: list[LLMProviderCapabilityResponse] = Field(
         default_factory=list
     )
@@ -213,6 +215,7 @@ class LLMIntegrationSettingsUpdate(BaseModel):
     chat_model: str | None = None
     bulk_model: str | None = None
     connections: list[LLMConnectionUpdate] | None = None
+    main_position: int | None = Field(default=None, ge=0)
     api_key: str | None = None
 
 

@@ -29,19 +29,58 @@ export function newConnection(existing: ModelConnection[]): ModelConnection {
   return { name: `connection-${n}`, base_url: "", model: "", roles: ["chat", "bulk", "planning"], enabled: true, rate_per_minute: 30, max_concurrency: 2, private_context: false };
 }
 
-/** Extra OpenAI-compatible connections that take over when the main provider is cooling down (#299). */
-export default function ModelConnections({ value, onChange }: { value: ModelConnection[]; onChange: (next: ModelConnection[]) => void }) {
+/**
+ * Move a connection one place while the main provider holds a place in the same list.
+ * Crossing the main provider's row moves the main provider instead of swapping two connections.
+ */
+export function movedAroundMain(value: ModelConnection[], mainPosition: number, index: number, step: -1 | 1): { connections: ModelConnection[]; mainPosition: number } {
+  if (step === -1 && index === mainPosition) return { connections: value, mainPosition: mainPosition + 1 };
+  if (step === 1 && index === mainPosition - 1) return { connections: value, mainPosition: mainPosition - 1 };
+  return { connections: moved(value, index, step), mainPosition };
+}
+
+/** Model connections, tried top to bottom with the main provider in its place (#299). */
+export default function ModelConnections({ value, onChange, mainPosition = 0, onMainPositionChange, mainLabel = "Main provider" }: {
+  value: ModelConnection[];
+  onChange: (next: ModelConnection[]) => void;
+  mainPosition?: number;
+  onMainPositionChange?: (position: number) => void;
+  mainLabel?: string;
+}) {
   const update = (index: number, patch: Partial<ModelConnection>) => onChange(value.map((c, i) => (i === index ? { ...c, ...patch } : c)));
+  const position = Math.min(Math.max(0, mainPosition), value.length);
+  const move = (index: number, step: -1 | 1) => {
+    const next = movedAroundMain(value, position, index, step);
+    if (next.mainPosition !== position) onMainPositionChange?.(next.mainPosition);
+    else onChange(next.connections);
+  };
+  const remove = (index: number) => {
+    if (index < position) onMainPositionChange?.(position - 1);
+    onChange(value.filter((_, i) => i !== index));
+  };
+  const mainRow = (
+    <div key="main" className="flex flex-wrap items-center justify-between gap-2 border border-line bg-panel-muted p-3 text-sm">
+      <span><span className="font-medium">{mainLabel}</span> <span className="text-xs text-muted">(set above; takes every kind of work, including private context)</span></span>
+      {onMainPositionChange ? (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="workspace-control" disabled={position === 0} onClick={() => onMainPositionChange(position - 1)} aria-label="Move the main provider up">Move up</button>
+          <button type="button" className="workspace-control" disabled={position === value.length} onClick={() => onMainPositionChange(position + 1)} aria-label="Move the main provider down">Move down</button>
+        </div>
+      ) : null}
+    </div>
+  );
   return (
-    <section aria-label="Extra model connections" className="space-y-3 border-t border-line pt-4">
+    <section aria-label="Model connections" className="space-y-3 border-t border-line pt-4">
       <div>
-        <h3 className="text-sm font-semibold">Extra model connections</h3>
+        <h3 className="text-sm font-semibold">Model connections, in the order they are tried</h3>
         <p className="mt-1 text-xs leading-5 text-muted">
-          When the main provider is rate-limited or cooling down, work moves to these connections from the top down, for the kinds of work each one takes. Each has its own health and request limits. The same service can be added more than once, for example with a second key.
+          Work goes to the first entry that takes it, and moves down the list when one is rate-limited or cooling down. The main provider is one of the entries; move it like the others. Each connection has its own health and request limits, and the same service can be added more than once, for example with a second key.
           Any OpenAI-compatible service works (base URL ending in <code>/v1</code>). A connection reads only public documents unless you allow it private context; allow that only for services whose terms you accept for your portfolio, mail and chats.
         </p>
       </div>
-      {value.map((connection, index) => (
+      {position === 0 ? mainRow : null}
+      {value.map((connection, index) => [
+        index === position && index > 0 ? mainRow : null,
         <fieldset key={index} className="space-y-2 border border-line p-3">
           <legend className="px-1 text-xs text-muted">Connection {index + 1}</legend>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -68,13 +107,14 @@ export default function ModelConnections({ value, onChange }: { value: ModelConn
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="inline-flex items-center gap-1.5 text-sm"><input type="checkbox" checked={connection.enabled} onChange={(e) => update(index, { enabled: e.target.checked })} />On</label>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="workspace-control" disabled={index === 0} onClick={() => onChange(moved(value, index, -1))} aria-label={`Move ${connection.name} up`}>Move up</button>
-              <button type="button" className="workspace-control" disabled={index === value.length - 1} onClick={() => onChange(moved(value, index, 1))} aria-label={`Move ${connection.name} down`}>Move down</button>
-              <button type="button" className="workspace-control" onClick={() => onChange(value.filter((_, i) => i !== index))}>Remove</button>
+              <button type="button" className="workspace-control" disabled={index === 0 && position > 0} onClick={() => move(index, -1)} aria-label={`Move ${connection.name} up`}>Move up</button>
+              <button type="button" className="workspace-control" disabled={index === value.length - 1 && position <= index} onClick={() => move(index, 1)} aria-label={`Move ${connection.name} down`}>Move down</button>
+              <button type="button" className="workspace-control" onClick={() => remove(index)}>Remove</button>
             </div>
           </div>
-        </fieldset>
-      ))}
+        </fieldset>,
+      ])}
+      {position === value.length && value.length > 0 ? mainRow : null}
       <button type="button" className="workspace-control" onClick={() => onChange([...value, newConnection(value)])}>Add connection</button>
     </section>
   );
