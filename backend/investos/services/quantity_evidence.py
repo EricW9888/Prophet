@@ -695,7 +695,9 @@ def _figure_supported(
             return True
         if named is None:
             named = lines_named(clause, lead)
-        if str(item.get("source_ref") or "") in named:
+        # A growth line binds where its base line is named ("revenue +175% YoY").
+        label = str(item.get("source_ref") or "").removesuffix(" growth")
+        if label in named:
             return True
     words = _meaning(clause, lead)
     return any(

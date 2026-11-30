@@ -127,3 +127,27 @@ def test_a_structured_record_grounds_its_value_and_catches_a_wrong_scale():
 def test_no_statements_means_no_measurements():
     assert statement_measurements({}) == []
     assert statement_measurements(None) == []
+
+
+def test_a_growth_rate_binds_where_its_line_is_named():
+    packet = {
+        "subject_id": "company",
+        "portfolio_context": {
+            "subject_reported_financials": [
+                {
+                    "line": "Revenue growth",
+                    "unit": "percent change from a year earlier",
+                    "years": [{"period_end": "2025-12-31", "value": 16.4}],
+                }
+            ]
+        },
+    }
+    measurements = statement_measurements(packet)
+
+    grounded = "Revenue grew 16.4% from a year earlier."
+    other_meaning = "The operating margin was 16.4%."
+
+    assert audit_numeric_narrative([grounded], [], measurements)["verified"]
+    assert audit_numeric_narrative([other_meaning], [], measurements)[
+        "unbound_financial_quantities"
+    ] == ["16.4%"]
