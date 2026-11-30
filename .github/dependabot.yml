@@ -25,6 +25,11 @@ updates:
       - dependency-name: "*"
         update-types:
           - version-update:semver-major
+      # 2.1's compiled layer corrupted the backend's heap on Windows (#391,
+      # #446). Stay on 2.0 until that is fixed upstream; remove this then.
+      - dependency-name: "sqlalchemy"
+        versions:
+          - ">=2.1"
 
   - package-ecosystem: npm
     directory: /frontend
