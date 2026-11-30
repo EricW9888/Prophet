@@ -192,12 +192,12 @@ async def test_refresh_records_the_table_the_packet_carries(
 
 
 def test_a_foreign_filer_reports_in_its_own_currency():
-    pesos = {
+    yen_report = {
         "facts": {
             "ifrs-full": {
                 "Revenue": {
                     "units": {
-                        "CLP": [
+                        "JPY": [
                             fact("2025-01-01", "2025-12-31", 2.7e12, "20-F"),
                             fact("2024-01-01", "2024-12-31", 2.5e12, "20-F"),
                         ]
@@ -205,16 +205,16 @@ def test_a_foreign_filer_reports_in_its_own_currency():
                 },
                 "DilutedEarningsLossPerShare": {
                     "units": {
-                        "CLP/shares": [fact("2025-01-01", "2025-12-31", 250.0, "20-F")]
+                        "JPY/shares": [fact("2025-01-01", "2025-12-31", 250.0, "20-F")]
                     }
                 },
             }
         }
     }
 
-    figures = reported_figures(pesos)
+    figures = reported_figures(yen_report)
 
-    assert {figure.currency for figure in figures} == {"CLP"}
+    assert {figure.currency for figure in figures} == {"JPY"}
     assert sorted(figure.line.key for figure in figures) == [
         "eps_diluted",
         "revenue",
@@ -228,14 +228,14 @@ def test_a_foreign_filer_reports_in_its_own_currency():
                 "subject_reported_financials": [
                     {
                         "line": "Revenue",
-                        "unit": "CLP",
+                        "unit": "JPY",
                         "years": [{"period_end": "2025-12-31", "value": 2.7e12}],
                     }
                 ]
             },
         }
     )
-    assert measured[0]["unit"] == "CLP"
+    assert measured[0]["unit"] == "JPY"
 
 
 def test_us_dollars_win_when_the_filer_reports_them():
