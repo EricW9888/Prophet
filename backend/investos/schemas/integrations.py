@@ -224,8 +224,29 @@ class ResearchProviderCapabilityResponse(BaseModel):
     is_metered: bool
 
 
+class SearchConnectionView(BaseModel):
+    name: str
+    type: Literal["searxng", "tavily"]
+    base_url: str = ""
+    api_key_set: bool = False
+    monthly_credit_budget: int | None = None
+    enabled: bool = True
+
+
+class SearchConnectionUpdate(BaseModel):
+    name: str
+    type: Literal["searxng", "tavily"]
+    base_url: str = ""
+    # Blank keeps the key saved under the same name.
+    api_key: str | None = None
+    monthly_credit_budget: int | None = Field(default=None, ge=1)
+    enabled: bool = True
+
+
 class ResearchIntegrationSettings(BaseModel):
     provider: str = "tavily"
+    # In priority order; the same provider may appear more than once.
+    connections: list[SearchConnectionView] = Field(default_factory=list)
     provider_order: list[str] = Field(default_factory=lambda: ["searxng", "tavily"])
     available_providers: list[ResearchProviderCapabilityResponse] = Field(
         default_factory=list
@@ -265,6 +286,7 @@ class ResearchUsageSnapshot(BaseModel):
 
 
 class ResearchIntegrationSettingsUpdate(BaseModel):
+    connections: list[SearchConnectionUpdate] | None = None
     provider: str | None = None
     provider_order: list[str] | None = None
     searxng_base_url: str | None = None

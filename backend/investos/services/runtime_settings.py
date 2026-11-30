@@ -20,6 +20,8 @@ from investos.core.providers import (
 from investos.core.research_providers import (
     RESEARCH_PROVIDER_CAPABILITIES,
     configured_research_providers,
+    search_connections,
+    usable_search_connections,
 )
 from investos.schemas.integrations import (
     GmailIntegrationSettings,
@@ -41,6 +43,7 @@ from investos.schemas.integrations import (
     PortfolioIntegrationSettingsUpdate,
     ResearchIntegrationSettings,
     ResearchIntegrationSettingsUpdate,
+    SearchConnectionView,
 )
 
 
@@ -97,11 +100,25 @@ class LLMRuntimeSettings(BaseModel):
     connections: list[LLMConnection] = Field(default_factory=list)
 
 
+class SearchConnection(BaseModel):
+    """One web search connection; the list order is the order they are tried."""
+
+    name: str
+    type: Literal["searxng", "tavily"]
+    base_url: str = ""
+    api_key: str | None = None
+    monthly_credit_budget: int | None = Field(default=None, ge=1)
+    enabled: bool = True
+
+
 class ResearchRuntimeSettings(BaseModel):
     provider_order: list[str] = Field(default_factory=lambda: ["searxng", "tavily"])
     searxng_base_url: str = ""
     api_key: str | None = settings.TAVILY_API_KEY
     tavily_monthly_credit_budget: int | None = None
+    # Once saved, this list replaces the four fields above (#299). None means
+    # it was never saved; an empty list means no search connection.
+    connections: list[SearchConnection] | None = None
 
 
 class OpportunityDiscoveryRuntimeSettings(BaseModel):
@@ -383,10 +400,21 @@ class RuntimeSettingsStore:
             ),
             research=ResearchIntegrationSettings(
                 provider=(
-                    configured_research_providers(runtime.research)[0]
-                    if configured_research_providers(runtime.research)
+                    usable_search_connections(runtime.research)[0].type
+                    if usable_search_connections(runtime.research)
                     else runtime.research.provider_order[0]
                 ),
+                connections=[
+                    SearchConnectionView(
+                        name=connection.name,
+                        type=connection.type,
+                        base_url=connection.base_url,
+                        api_key_set=bool((connection.api_key or "").strip()),
+                        monthly_credit_budget=connection.monthly_credit_budget,
+                        enabled=connection.enabled,
+                    )
+                    for connection in search_connections(runtime.research)
+                ],
                 provider_order=runtime.research.provider_order,
                 available_providers=[
                     capability.public_dict()
@@ -439,7 +467,7 @@ class RuntimeSettingsStore:
             research_msg = "Configure a SearXNG endpoint or Tavily API key."
         else:
             research_ready = True
-            labels = [RESEARCH_PROVIDER_CAPABILITIES[item].label for item in configured]
+            labels = [c.label for c in usable_search_connections(runtime.research)]
             research_msg = "Research discovery order: " + " then ".join(labels) + "."
         return llm_ready, llm_msg, research_ready, research_msg
 
@@ -643,6 +671,48 @@ class RuntimeSettingsStore:
             data["tavily_monthly_credit_budget"] = (
                 update.tavily_monthly_credit_budget or None
             )
+        if update.connections is not None:
+            # A blank key keeps the one saved under the same name, including a
+            # key from the settings saved before the list existed.
+            previous = {c.name: c for c in search_connections(current)}
+            names: set[str] = set()
+            connections = []
+            for item in update.connections:
+                name = item.name.strip()
+                if not name or name in names:
+                    raise ValueError("Each search connection needs a unique name.")
+                names.add(name)
+                base_url = item.base_url.strip().rstrip("/")
+                key = (item.api_key or "").strip() or (
+                    previous[name].api_key if name in previous else None
+                )
+                # An incomplete row is kept and simply not used until it has
+                # its address or key; a malformed address is an error.
+                if (
+                    item.type == "searxng"
+                    and base_url
+                    and not base_url.startswith(("https://", "http://"))
+                ):
+                    raise ValueError(
+                        f"Search connection {name!r} needs a SearXNG address "
+                        "starting with http:// or https://."
+                    )
+                connections.append(
+                    {
+                        "name": name,
+                        "type": item.type,
+                        "base_url": base_url if item.type == "searxng" else "",
+                        "api_key": key if item.type == "tavily" else None,
+                        "monthly_credit_budget": item.monthly_credit_budget or None,
+                        "enabled": item.enabled,
+                    }
+                )
+            data["connections"] = connections
+            # The list now holds everything; the single fields it replaced no
+            # longer apply, so an emptied list means no search connection.
+            data["searxng_base_url"] = ""
+            data["api_key"] = None
+            data["tavily_monthly_credit_budget"] = None
         return ResearchRuntimeSettings.model_validate(data)
 
     @staticmethod
@@ -716,8 +786,13 @@ class RuntimeSettingsStore:
             raise ValueError(
                 "Unknown research provider(s): " + ", ".join(unknown_research) + "."
             )
-        if runtime.research.searxng_base_url:
-            parsed = urlsplit(runtime.research.searxng_base_url)
+        addresses = [runtime.research.searxng_base_url] + [
+            c.base_url
+            for c in runtime.research.connections or []
+            if c.type == "searxng"
+        ]
+        for address in filter(None, addresses):
+            parsed = urlsplit(address)
             if (
                 parsed.scheme.casefold() not in {"http", "https"}
                 or not parsed.hostname
