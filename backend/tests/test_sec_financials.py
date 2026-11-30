@@ -265,3 +265,40 @@ def test_margins_are_computed_from_the_filed_figures():
     # No revenue for that quarter: no margin is invented.
     assert lines["Operating margin"]["quarters"] == []
     assert lines["Gross margin"]["years"] == []
+
+
+def test_growth_compares_each_period_with_the_same_period_a_year_earlier():
+    from investos.services.sec_financials import growth_lines
+
+    table = {
+        "Revenue": {
+            "years": [
+                {"period_end": "2025-12-31", "value": 125.0},
+                {"period_end": "2024-12-31", "value": 100.0},
+            ],
+            "quarters": [
+                {"period_end": "2025-09-30", "value": 33.0, "derived": True},
+                {"period_end": "2025-06-30", "value": 30.0},
+                {"period_end": "2024-09-30", "value": 30.0},
+            ],
+        },
+        "Net income": {
+            "years": [
+                {"period_end": "2025-12-31", "value": 10.0},
+                {"period_end": "2024-12-31", "value": -4.0},
+            ]
+        },
+    }
+
+    lines = growth_lines(table)
+
+    assert lines["Revenue growth"]["years"] == [
+        {"period_end": "2025-12-31", "value": 25.0}
+    ]
+    # Against the same quarter a year earlier, not the quarter before.
+    assert lines["Revenue growth"]["quarters"] == [
+        {"period_end": "2025-09-30", "value": 10.0, "derived": True}
+    ]
+    # From a loss there is no meaningful percentage: none is shown.
+    assert lines["Net income growth"]["years"] == []
+    assert lines["Diluted EPS growth"]["years"] == []

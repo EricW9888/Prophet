@@ -465,6 +465,7 @@ async def reported_financials(
         )
         entry[bucket].append(cell)
     table.update(margin_lines(table))
+    table.update(growth_lines(table))
     output = []
     for entry in table.values():
         for key in ("quarters", "years", "balances"):
@@ -514,4 +515,59 @@ def margin_lines(table: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
                         margin["derived"] = True
                     entry[bucket].append(margin)
         lines[label] = entry
+    return lines
+
+
+# Year-over-year growth, computed here from the same filed figures. Left to
+# the model, growth rates were its own arithmetic and could not be checked
+# against anything Prophet holds (2026-11-29).
+GROWTH = ("Revenue", "Operating income", "Net income", "Diluted EPS")
+GROWTH_UNIT = "percent change from a year earlier"
+
+
+def _year_earlier(period_end: str, cells: dict[str, float]) -> float | None:
+    """The value for the period that ended about a year before this one."""
+    end = date.fromisoformat(period_end)
+    for other, value in cells.items():
+        if abs((end - date.fromisoformat(other)).days - 365) <= 10:
+            return value
+    return None
+
+
+def growth_lines(table: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Each quarter against the same quarter a year earlier; each year against the last.
+
+    Growth from zero or from a loss has no meaningful percentage, so it is left
+    out rather than shown as a misleading number.
+    """
+    lines: dict[str, dict[str, Any]] = {}
+    for base in GROWTH:
+        source = table.get(base) or {}
+        entry: dict[str, Any] = {
+            "line": f"{base} growth",
+            "unit": GROWTH_UNIT,
+            "quarters": [],
+            "years": [],
+            "balances": [],
+        }
+        for bucket in ("quarters", "years"):
+            cells = {
+                cell["period_end"]: cell["value"]
+                for cell in source.get(bucket) or []
+                if cell.get("period_end") and cell.get("value") is not None
+            }
+            for cell in source.get(bucket) or []:
+                if not cell.get("period_end") or cell.get("value") is None:
+                    continue
+                prior = _year_earlier(cell["period_end"], cells)
+                if prior is None or prior <= 0:
+                    continue
+                growth = {
+                    "period_end": cell["period_end"],
+                    "value": round((cell["value"] / prior - 1) * 100, 1),
+                }
+                if cell.get("derived"):
+                    growth["derived"] = True
+                entry[bucket].append(growth)
+        lines[entry["line"]] = entry
     return lines
