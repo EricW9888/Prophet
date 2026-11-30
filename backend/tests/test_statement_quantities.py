@@ -110,18 +110,18 @@ def test_a_structured_record_grounds_its_value_and_catches_a_wrong_scale():
     figures = packet_figures(
         {
             "top_holdings": [
-                {"ticker": "EXA", "name": "Example Industries", "market_value": 357.42}
+                {"ticker": "EXA", "name": "Example Industries", "market_value": 412.37}
             ]
         }
     )
 
-    right = "Example Industries is held ($357.42 market value)."
-    wrong = "Example Industries is held ($357K market value)."
+    right = "Example Industries is held ($412.37 market value)."
+    wrong = "Example Industries is held ($412K market value)."
 
     assert audit_numeric_narrative([right], [], [], figures)["verified"]
     assert audit_numeric_narrative([wrong], [], [], figures)[
         "unbound_financial_quantities"
-    ] == ["$357K"]
+    ] == ["$412K"]
 
 
 def test_no_statements_means_no_measurements():
