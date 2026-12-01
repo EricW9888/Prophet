@@ -5,6 +5,8 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from hashlib import sha256
 
+from investos.core.providers import StructuredGenerationError
+
 
 class SourceTextChanged(ValueError):
     pass
@@ -28,6 +30,20 @@ def narrow_source_window(progress: dict, size: int) -> bool:
         return False
     progress["window_chars"] = narrower
     return True
+
+
+def narrow_after_overrun(progress: dict, error: BaseException, size: int) -> bool:
+    """Read less at a time when the model's answer overran its output limit.
+
+    True when the window was narrowed. The same window would overrun again, so
+    the caller keeps this progress instead of resending it. Any other failure,
+    or a window already at its floor, returns False.
+    """
+    return (
+        isinstance(error, StructuredGenerationError)
+        and error.diagnostic.get("kind") == "truncated_output"
+        and narrow_source_window(progress, size)
+    )
 
 
 def prepare_source_text(

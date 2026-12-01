@@ -24,6 +24,7 @@ from investos.services.source_text import (
     MIN_WINDOW_CHARS,
     SourceTextChanged,
     complete_source_window,
+    narrow_after_overrun,
     narrow_source_window,
     next_source_window,
     prepare_source_text,
@@ -522,6 +523,82 @@ async def test_relationship_reindex_does_not_skip_the_middle(workflow_session):
     assert result["status"] == "completed"
     assert result["source_text_coverage"]["remaining_chars"] == 0
     assert len(calls) == 3
+
+
+async def test_relationship_reindex_narrows_after_an_overrun(workflow_session):
+    session = workflow_session
+    person, company = f"Casey {uuid4().hex}", f"Helix {uuid4().hex}"
+    quote = f"{person} co-founded {company}."
+    document = DOCUMENT.replace(MIDDLE, quote)
+    evidence, item = await source_fixture(session, document)
+    sizes = []
+
+    async def model(title, text, *, public=False):
+        sizes.append(len(text))
+        if len(text) > 8000:
+            raise StructuredGenerationError("truncated_output", finish_reason="length")
+        return [relationship(person, company, quote)] if quote in text else []
+
+    worker = ExtractionWorker(session)
+    worker.extract_source_relationships = model
+    first = await worker.reindex_source_relationships(evidence.id, apply=True)
+    assert first["status"] == "window_narrowed" and first["model_calls"] == 1
+    checkpoint = evidence.metadata_json["relationship_extraction"]
+    assert checkpoint["status"] == "source_text_partial"
+    assert checkpoint["source_text_state"]["window_chars"] == 6000
+    for _ in range(8):
+        worker = ExtractionWorker(session)
+        worker.extract_source_relationships = model
+        result = await worker.reindex_source_relationships(evidence.id, apply=True)
+        if result["status"] == "completed":
+            break
+        assert result["status"] == "source_text_partial"
+    assert result["status"] == "completed"
+    assert all(size <= 8000 for size in sizes[1:])
+
+
+async def test_relevance_review_narrows_after_an_overrun(workflow_session, monkeypatch):
+    session = workflow_session
+    evidence, item, subject = await setup_source(session)
+    evidence.is_processed = True
+    item.processing_status = "processed"
+    seen = []
+    base_model = model_for(subject, seen)
+    overran = []
+
+    async def model(**kwargs):
+        if not overran:
+            overran.append(True)
+            raise StructuredGenerationError("truncated_output", finish_reason="length")
+        return await base_model(**kwargs)
+
+    monkeypatch.setattr("investos.workers.extraction.call_llm_json", model)
+    first = await worker_for(session).reassess_evidence_relevance(evidence.id)
+    assert first["reviewed"] is False
+    assert first["reason"] == "source_text_window_narrowed"
+    state = evidence.metadata_json["relevance_text_review"]["source_text_state"]
+    assert state["window_chars"] == 6000
+    for _ in range(8):
+        result = await worker_for(session).reassess_evidence_relevance(evidence.id)
+        if result["reviewed"]:
+            break
+    assert result["reviewed"]
+    assert result["source_text_coverage"]["remaining_chars"] == 0
+
+
+def test_only_an_overrun_narrows_the_window():
+    progress = prepare_source_text("x" * 20000, None)
+    overrun = StructuredGenerationError("truncated_output", finish_reason="length")
+    assert narrow_after_overrun(progress, overrun, 12000)
+    assert progress["window_chars"] == 6000
+    assert not narrow_after_overrun(progress, RuntimeError("429"), 12000)
+    assert not narrow_after_overrun(
+        progress, StructuredGenerationError("invalid_json"), 12000
+    )
+    assert progress["window_chars"] == 6000
+    while narrow_after_overrun(progress, overrun, 12000):
+        pass
+    assert progress["window_chars"] == MIN_WINDOW_CHARS
 
 
 @pytest.mark.parametrize("size,overlap", [(512, 0), (512, 128), (12000, 600)])
