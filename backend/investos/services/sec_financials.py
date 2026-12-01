@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.models.entity import Entity, Security
@@ -317,6 +317,27 @@ def period_label(figure: Figure) -> str:
     return f"{months} to {figure.end.isoformat()}"
 
 
+def _vintage_key(meta: dict) -> tuple:
+    """One filed figure: its line, period, filing and whether it was derived."""
+    return (
+        meta.get("line"),
+        meta.get("start"),
+        meta.get("end"),
+        meta.get("accession"),
+        bool(meta.get("derived")),
+    )
+
+
+def _figure_key(figure: Figure) -> tuple:
+    return (
+        figure.line.key,
+        figure.start.isoformat() if figure.start else None,
+        figure.end.isoformat(),
+        figure.accession,
+        figure.derived,
+    )
+
+
 class SecFinancialsService:
     def __init__(self, session: AsyncSession, fetch: Fetch | None = None):
         self.session = session
@@ -335,13 +356,28 @@ class SecFinancialsService:
         security = await self.session.scalar(
             select(Security).where(Security.entity_id == entity.id).limit(1)
         )
-        await self.session.execute(
-            delete(FundamentalMetric).where(
-                FundamentalMetric.entity_id == entity.id,
-                FundamentalMetric.source_kind == SOURCE_KIND,
-            )
-        )
+        # Every filed version is kept. A figure a later filing restates, or one
+        # no longer reported, is retired rather than deleted, so what Prophet
+        # held on an earlier date stays reconstructable (accession and filing
+        # date included). The packet's table reads only current rows.
+        held = {
+            _vintage_key(row.metadata_json or {}): row
+            for row in (
+                await self.session.scalars(
+                    select(FundamentalMetric).where(
+                        FundamentalMetric.entity_id == entity.id,
+                        FundamentalMetric.source_kind == SOURCE_KIND,
+                        FundamentalMetric.is_deprecated.is_(False),
+                    )
+                )
+            ).all()
+        }
+        current = set()
         for figure in figures:
+            key = _figure_key(figure)
+            current.add(key)
+            if key in held:
+                continue
             filed = datetime.combine(figure.filed, datetime.min.time(), tzinfo=UTC)
             self.session.add(
                 FundamentalMetric(
@@ -380,6 +416,13 @@ class SecFinancialsService:
                     },
                 )
             )
+        for key, row in held.items():
+            if key not in current:
+                row.is_deprecated = True
+                row.deprecated_reason = (
+                    "Superseded by a later SEC filing for the same period, "
+                    "or no longer reported."
+                )
         await self.session.commit()
         return "recorded"
 

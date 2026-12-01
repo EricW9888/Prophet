@@ -3,6 +3,8 @@
 import json
 from uuid import uuid4
 
+from sqlalchemy import func, select
+
 from investos.config import settings
 from investos.core.prompting import compact_packet_context
 from investos.models.entity import Entity, Security
@@ -183,12 +185,58 @@ async def test_refresh_records_the_table_the_packet_carries(
     )
     assert compact["portfolio_context"]["subject_reported_financials"]
 
-    # Reading again replaces the rows instead of piling them up.
+    # Reading the same filings again adds nothing.
+    stored = await session.scalar(
+        select(func.count())
+        .select_from(FundamentalMetric)
+        .where(FundamentalMetric.entity_id == company.id)
+    )
     await SecFinancialsService(session, fetch=fake_fetch).refresh_entity(
         company, security.ticker, {security.ticker: 77}
     )
     again = {row["line"]: row for row in await reported_financials(session, company.id)}
     assert len(again["Revenue"]["quarters"]) == 4
+    assert (
+        await session.scalar(
+            select(func.count())
+            .select_from(FundamentalMetric)
+            .where(FundamentalMetric.entity_id == company.id)
+        )
+        == stored
+    )
+
+    # A later filing restates the latest quarter: the table shows the new value,
+    # and the value held before is kept, retired, with its own filing.
+    restated = payload()
+    restated["facts"]["us-gaap"]["Revenues"]["units"]["USD"].append(
+        fact(
+            "2025-07-01", "2025-09-30", 14, "10-Q", "2026-09-01", "0000000002-26-000002"
+        )
+    )
+    pages[COMPANYFACTS_URL.format(cik=77)] = json.dumps(restated)
+    await SecFinancialsService(session, fetch=fake_fetch).refresh_entity(
+        company, security.ticker, {security.ticker: 77}
+    )
+    table = {row["line"]: row for row in await reported_financials(session, company.id)}
+    september = [
+        c for c in table["Revenue"]["quarters"] if c["period_end"] == "2025-09-30"
+    ]
+    assert [c["value"] for c in september] == [14]
+    retired = (
+        await session.scalars(
+            select(FundamentalMetric).where(
+                FundamentalMetric.entity_id == company.id,
+                FundamentalMetric.metric_name == "Revenue",
+                FundamentalMetric.is_deprecated.is_(True),
+            )
+        )
+    ).all()
+    assert any(
+        float(row.numeric_value) == 13
+        and row.metadata_json["end"] == "2025-09-30"
+        and row.metadata_json["accession"] == "0000000001-26-000001"
+        for row in retired
+    )
 
 
 def test_a_foreign_filer_reports_in_its_own_currency():
