@@ -1650,6 +1650,38 @@ async def test_issuer_symbol_agreement_prevents_split_evidence_and_conflicting_m
     assert await session.get(Entity, conflicting.id) is not None
 
 
+async def test_hygiene_merges_only_the_same_kind_of_record(workflow_session):
+    session = workflow_session
+    ticker = (
+        "SYK"
+        + uuid4().hex[:5].translate(str.maketrans("0123456789", "GHIJKLMNOP")).upper()
+    )
+    canonical = Entity(name=f"Fixture Kind {ticker} Corporation", entity_type="company")
+    session.add(canonical)
+    await session.flush()
+    session.add(
+        Security(
+            entity_id=canonical.id,
+            ticker=ticker,
+            asset_class="equity",
+            instrument_type="common_stock",
+        )
+    )
+    same_company = Entity(name=f"{ticker} Inc", entity_type="company")
+    bare_product = Entity(name=ticker, entity_type="product")
+    product_code = Entity(name=f"{ticker}-2316", entity_type="product")
+    session.add_all([same_company, bare_product, product_code])
+    await session.flush()
+
+    proposed = await EntityHygieneService(session)._merge_duplicate_entities(
+        dry_run=True
+    )
+    ids = {row["id"] for row in proposed}
+    assert str(same_company.id) in ids
+    assert str(bare_product.id) not in ids
+    assert str(product_code.id) not in ids
+
+
 @pytest.mark.parametrize("new_type", ["entity", "theme"])
 async def test_subject_retarget_preserves_relationship_identity_and_handles_collisions(
     workflow_session, new_type
