@@ -25,21 +25,6 @@ updates:
       - dependency-name: "*"
         update-types:
           - version-update:semver-major
-      # 2.1's compiled layer corrupted the backend's heap on Windows (#391,
-      # #446). Stay on 2.0 until that is fixed upstream; remove this then.
-      - dependency-name: "sqlalchemy"
-        versions:
-          - ">=2.1"
-      # Held while #391 tests which of these corrupts the heap.
-      - dependency-name: "asyncpg"
-        versions:
-          - ">=0.32"
-      - dependency-name: "pydantic"
-        versions:
-          - ">=2.14.4"
-      - dependency-name: "pydantic-core"
-        versions:
-          - ">=2.50.5"
 
   - package-ecosystem: npm
     directory: /frontend

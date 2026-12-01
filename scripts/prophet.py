@@ -980,10 +980,6 @@ def start(*, development: bool, open_browser: bool) -> None:
                 "PROPHET_LAUNCH_INSTANCE": instance,
                 # A native crash writes every thread's Python stack to the log.
                 "PYTHONFAULTHANDLER": "1",
-                # SQLAlchemy's compiled layer is one of the backend's heap
-                # corruptors (#391), and Windows Application Control blocks it
-                # only some of the time; pure Python makes the choice explicit.
-                "DISABLE_SQLALCHEMY_CEXT_RUNTIME": "1",
             }
 
             def start_backend() -> ChildProcess:
