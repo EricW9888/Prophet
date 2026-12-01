@@ -1691,6 +1691,39 @@ async def test_extraction_files_a_known_company_name_on_the_company(
     )
     assert not any(row["target_id"] == str(canonical.id) for row in proposed)
 
+    # A duplicate made before this rule no longer collects new evidence.
+    stale = Entity(
+        name=f"Wexford {ticker} Holdings Incorporated", entity_type="company"
+    )
+    session.add(stale)
+    await session.flush()
+    assert (
+        await ExtractionWorker(session)._get_or_create_subject(
+            stale.name, "entity", "company"
+        )
+        == canonical.id
+    )
+    # One mention calling a listed company a product does not retype it.
+    plain = Entity(name=f"Plainfield {ticker} Industries", entity_type="company")
+    session.add(plain)
+    await session.flush()
+    session.add(
+        Security(
+            entity_id=plain.id,
+            ticker=f"{ticker}P",
+            asset_class="equity",
+            instrument_type="common_stock",
+        )
+    )
+    await session.flush()
+    assert (
+        await ExtractionWorker(session)._get_or_create_subject(
+            plain.name, "entity", "product"
+        )
+        == plain.id
+    )
+    assert plain.entity_type == "company"
+
 
 async def test_hygiene_merges_only_the_same_kind_of_record(workflow_session):
     session = workflow_session

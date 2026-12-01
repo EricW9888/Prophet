@@ -2623,26 +2623,27 @@ class ExtractionWorker:
         if security is not None:
             return security.entity_id
 
+        kind = entity_type or self._fallback_entity_type(subject_name, subject_name)
+        # A listed company first: a record that merely shares this spelling is
+        # a duplicate cleanup will merge into it, so evidence goes there now.
+        listed = await self._listed_company_for(subject_name, kind)
+        if listed is not None:
+            return listed
         entity = (
             await self.session.execute(
                 select(Entity).where(Entity.name == subject_name).limit(1)
             )
         ).scalar_one_or_none()
         if entity:
-            inferred_type = entity_type or self._fallback_entity_type(
-                subject_name, subject_name
-            )
             if (
                 update_entity_type
                 and entity.entity_type == "company"
-                and inferred_type != "company"
+                and kind != "company"
+                and not self._is_listed(entity.id)
             ):
-                entity.entity_type = inferred_type
+                # A listed company is a company whatever one mention calls it.
+                entity.entity_type = kind
             return entity.id
-        kind = entity_type or self._fallback_entity_type(subject_name, subject_name)
-        listed = await self._listed_company_for(subject_name, kind)
-        if listed is not None:
-            return listed
         entity = Entity(name=subject_name, entity_type=kind)
         self.session.add(entity)
         await self.session.flush()
@@ -2670,6 +2671,11 @@ class ExtractionWorker:
         ):
             return None
         return target["entity_id"]
+
+    def _is_listed(self, entity_id: UUID) -> bool:
+        return any(
+            entry["entity_id"] == entity_id for entry in self._listed_companies or []
+        )
 
     async def _ensure_profile(
         self, subject_type: str, subject_id: UUID, summary: str
