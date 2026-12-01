@@ -93,6 +93,11 @@ class Settings(BaseSettings):
     # calls took a median 57 s and a 90th percentile of 104 s, so the general
     # 120 s limit cut off about one attempt in four, which then started over.
     EXTRACTION_LLM_TIMEOUT_SECONDS: int = 300
+    # A full analysis answer: on 2026-12-01 the provider took 151-240 s to
+    # return about 6,000 output tokens from about 89,000 input tokens. The
+    # earlier 120 s cap cut off 66% of a week's answers, which then fell back
+    # to a stored-records template.
+    REASONING_LLM_TIMEOUT_SECONDS: int = 300
     LLM_STRUCTURED_MAX_TOKENS: int = 12000
     # Global throttle for hosted LLM providers (shared across backfill + all
     # background automation jobs) to stay under provider rate quotas.

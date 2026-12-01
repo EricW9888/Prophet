@@ -2,7 +2,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import cast, desc, func, literal, or_, select, union_all
+from sqlalchemy import case, cast, desc, func, literal, or_, select, union_all
 from sqlalchemy.dialects.postgresql import REGCONFIG
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +36,51 @@ from investos.services.source_assessment_state import (
     value_assessment_available,
 )
 from investos.services.source_passages import SourcePassageService
+
+IMPORTANCE_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "trivial": 4}
+
+
+def newest_then_important(model) -> tuple:
+    """Newest day first; within a day, the more important item first.
+
+    One extraction writes a document's items in the same moment, so newest
+    first alone left a filing's boilerplate ahead of its results and guidance.
+    """
+    return (
+        func.date_trunc("day", model.created_at).desc(),
+        case(IMPORTANCE_ORDER, value=model.importance, else_=5),
+        model.created_at.desc(),
+    )
+
+
+def one_in_every(items: list, extras: list, *, every: int) -> list:
+    """Place one of extras in every slot numbered a multiple of every.
+
+    Extras left over follow at the end; with no items, extras fill in order.
+    """
+    merged: list = []
+    extras = list(extras)
+    for item in items:
+        if extras and len(merged) % every == every - 1:
+            merged.append(extras.pop(0))
+        merged.append(item)
+    return merged + extras
+
+
+def distinct_sections(*sections: list) -> list[list]:
+    """Each item once, in the first section that lists it.
+
+    A packet's sections are views of one evidence set. Repeating an item in a
+    later section spends the analyst's attention on what it has already read,
+    and a repeat under "historical" misstates its age.
+    """
+    seen: set = set()
+    result = []
+    for section in sections:
+        kept = [item for item in dict.fromkeys(section) if item not in seen]
+        seen.update(kept)
+        result.append(kept)
+    return result
 
 
 def interleave(*sequences: list) -> list:
@@ -154,7 +199,7 @@ class RetrievalService:
                         Fact.is_deprecated.is_(False),
                         Fact.target_horizon != "visionary",
                     )
-                    .order_by(Fact.created_at.desc())
+                    .order_by(*newest_then_important(Fact))
                 )
             )
             .scalars()
@@ -169,7 +214,7 @@ class RetrievalService:
                         Claim.is_deprecated.is_(False),
                         Claim.target_horizon != "visionary",
                     )
-                    .order_by(Claim.created_at.desc())
+                    .order_by(*newest_then_important(Claim))
                 )
             )
             .scalars()
@@ -202,10 +247,15 @@ class RetrievalService:
         # The kinds take turns, each newest first. Concatenating them let a
         # well-covered subject's facts fill every slot, so its claims and
         # events (announcements, guidance, disputes) never reached the packet.
+        # Long-horizon anchors take turns too. Placed first, they filled most
+        # of the slots a prompt keeps, whatever the question was about.
         direct_ids = list(
             dict.fromkeys(
-                anchors
-                + interleave(modern_fact_ids, modern_claim_ids, modern_event_ids)
+                one_in_every(
+                    interleave(modern_fact_ids, modern_claim_ids, modern_event_ids),
+                    anchors,
+                    every=4,
+                )
             )
         )[: max_depth * 3]
         connected_ids = (
@@ -213,7 +263,16 @@ class RetrievalService:
             + modern_claim_ids[:max_depth]
             + query_expansion_ids[:max_depth]
         )[: max_depth * 3]
-        historical_ids = anchors if anchors else list(reversed(direct_ids[-max_depth:]))
+        # Historical means older: the earliest evidence the newest-first direct
+        # window did not take. It used to repeat direct's own items, so the
+        # analyst read the same facts twice, once labelled as older.
+        older_ids = list(
+            reversed(interleave(modern_fact_ids, modern_claim_ids, modern_event_ids))
+        )
+        direct_ids, connected_ids, historical_ids = distinct_sections(
+            direct_ids, connected_ids, anchors + older_ids
+        )
+        historical_ids = historical_ids[:max_depth]
 
         fact_ids = visionary_fact_ids + modern_fact_ids
         claim_ids = visionary_claim_ids + modern_claim_ids
@@ -398,6 +457,9 @@ class RetrievalService:
                 for row in linked_recent
                 if row.contradiction == "contradicts_consensus"
             ][:max_depth]
+        direct_ids, connected_ids, historical_ids = distinct_sections(
+            direct_ids, connected_ids, historical_ids
+        )
         portfolio["selected_holding_evidence"] = await self._selected_holding_evidence(
             portfolio.get("holdings", []), set(direct_ids)
         )

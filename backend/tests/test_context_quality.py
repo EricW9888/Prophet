@@ -1992,9 +1992,25 @@ def test_thin_packet_timeout_respects_configured_interactive_bound(monkeypatch):
         "investos.services.reasoning.settings.LLM_TIMEOUT_SECONDS",
         120,
     )
+    monkeypatch.setattr(
+        "investos.services.reasoning.settings.REASONING_LLM_TIMEOUT_SECONDS",
+        300,
+    )
     service = ReasoningService(None)
-    assert service._interactive_timeout_seconds() == 120
+    # A full packet's long answer gets its measured limit, not the general one.
+    assert service._interactive_timeout_seconds() == 300
     assert service._interactive_timeout_seconds(thin_packet=True) == 90
+
+
+def test_packet_sections_never_repeat_an_item():
+    from investos.services.retrieval import distinct_sections
+
+    direct, connected, historical = distinct_sections(
+        ["a", "b", "c"], ["b", "d", "d"], ["c", "e", "a", "f"]
+    )
+    assert direct == ["a", "b", "c"]
+    assert connected == ["d"]
+    assert historical == ["e", "f"]
 
 
 def test_analysis_lens_prompts_reject_persona_roleplay():

@@ -279,8 +279,12 @@ class ReasoningService:
         configured = int(
             settings.LLM_TIMEOUT_SECONDS or settings.CODEX_TIMEOUT_SECONDS or 30
         )
-        upper_bound = 90 if thin_packet else 120
-        return max(30, min(configured, upper_bound))
+        if thin_packet:
+            return max(30, min(configured, 90))
+        # A full packet's answer is long; stopping before it arrives throws the
+        # analysis away. Its limit comes from measured durations, not the
+        # general request limit.
+        return max(30, int(settings.REASONING_LLM_TIMEOUT_SECONDS))
 
     def _provider_label(self) -> str:
         try:
