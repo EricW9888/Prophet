@@ -7,7 +7,7 @@ import tempfile
 import time
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
 from typing import Any, Awaitable, Callable, TypeVar
@@ -761,6 +761,22 @@ async def _with_failover(
     raise last
 
 
+def with_current_date(system_prompt: str) -> str:
+    """Tell the model today's date before anything else.
+
+    A model knows only its training years. Without the date, "latest results"
+    became "2024 2025" in research queries on 2026-12-01, and "recent" or
+    "this year" meant whatever the model last saw.
+    """
+    today = datetime.now(UTC).date().isoformat()
+    return (
+        f"Today's date is {today} (UTC). Read 'latest', 'recent', 'current' and "
+        "'this year' against it, and use its year when you name periods or write "
+        "search queries.\n\n"
+        f"{system_prompt}"
+    )
+
+
 async def call_llm_json(
     system_prompt: str,
     user_prompt: str,
@@ -1028,7 +1044,7 @@ async def _call_codex_json(
     prompt = (
         "You are the LLM layer for Prophet. "
         "Return only valid JSON that matches the provided schema.\n\n"
-        f"System instructions:\n{system_prompt}\n\n"
+        f"System instructions:\n{with_current_date(system_prompt)}\n\n"
         f"User task:\n{user_prompt}\n"
     )
     cmd = [
@@ -1109,7 +1125,7 @@ async def _call_ollama_json(
                 "system": (
                     "You are the LLM layer for Prophet. "
                     "Return only valid JSON that matches the provided schema.\n\n"
-                    f"{system_prompt}"
+                    f"{with_current_date(system_prompt)}"
                 ),
                 "prompt": user_prompt,
                 "format": schema,
@@ -1175,7 +1191,7 @@ async def _call_nvidia_json(
                 "content": (
                     "You are the LLM layer for Prophet. "
                     "Return only valid JSON that matches the provided schema.\n\n"
-                    f"{system_prompt}{schema_instruction}"
+                    f"{with_current_date(system_prompt)}{schema_instruction}"
                 ),
             },
             {
@@ -1355,7 +1371,7 @@ async def _call_nvidia_tools(
     payload = {
         "model": request_model,
         "messages": [
-            {"role": "system", "content": system_prompt},
+            {"role": "system", "content": with_current_date(system_prompt)},
             {"role": "user", "content": user_prompt},
         ],
         "tools": tools,
@@ -1474,7 +1490,7 @@ async def _call_nvidia_json_streaming(
                 "role": "system",
                 "content": (
                     f"Return only valid JSON matching schema.\n\n"
-                    f"{system_prompt}{schema_instruction}"
+                    f"{with_current_date(system_prompt)}{schema_instruction}"
                 ),
             },
             {"role": "user", "content": user_prompt},
