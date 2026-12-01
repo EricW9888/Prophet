@@ -1650,6 +1650,48 @@ async def test_issuer_symbol_agreement_prevents_split_evidence_and_conflicting_m
     assert await session.get(Entity, conflicting.id) is not None
 
 
+async def test_extraction_files_a_known_company_name_on_the_company(
+    workflow_session,
+):
+    session = workflow_session
+    ticker = (
+        "SYW"
+        + uuid4().hex[:5].translate(str.maketrans("0123456789", "GHIJKLMNOP")).upper()
+    )
+    canonical = Entity(name=f"Wexford {ticker} Holdings, Inc.", entity_type="company")
+    session.add(canonical)
+    await session.flush()
+    session.add(
+        Security(
+            entity_id=canonical.id,
+            ticker=ticker,
+            asset_class="equity",
+            instrument_type="common_stock",
+        )
+    )
+    await session.flush()
+    extractor = ExtractionWorker(session)
+
+    # The same company written another way goes to the company, not a new record.
+    for name in (f"Wexford {ticker} Holdings Inc", f"WEXFORD {ticker} HOLDINGS INC."):
+        assert (
+            await extractor._get_or_create_subject(name, "entity", "company")
+            == canonical.id
+        ), name
+    # A product with the company's name, or a code starting with its ticker,
+    # stays its own record.
+    product = await extractor._get_or_create_subject(
+        f"Wexford {ticker} Holdings", "entity", "product"
+    )
+    code = await extractor._get_or_create_subject(f"{ticker}-2316", "entity", "product")
+    assert canonical.id not in {product, code}
+    # Nothing is left for cleanup to merge.
+    proposed = await EntityHygieneService(session)._merge_duplicate_entities(
+        dry_run=True
+    )
+    assert not any(row["target_id"] == str(canonical.id) for row in proposed)
+
+
 async def test_hygiene_merges_only_the_same_kind_of_record(workflow_session):
     session = workflow_session
     ticker = (
