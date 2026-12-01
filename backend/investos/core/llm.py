@@ -205,6 +205,12 @@ def _raise_if_provider_cooling_down(provider: str, model: str | None = None) -> 
         )
 
 
+# A 429 without Retry-After. Measured on 2026-12-01: the provider accepted the
+# same request again 20-40 s later. A fixed 300 s left Chat waiting 5 minutes
+# per rate limit; repeated limits back off through the shared health record.
+RATE_LIMIT_COOLDOWN_SECONDS = 30.0
+
+
 def _open_provider_cooldown(
     provider: str, seconds: float, model: str | None = None
 ) -> None:
@@ -332,7 +338,9 @@ def retry_with_backoff(
                     if status_code == 429:
                         retry_after = _retry_after_seconds(exc)
                         cooldown_seconds = (
-                            retry_after if retry_after is not None else 300.0
+                            retry_after
+                            if retry_after is not None
+                            else RATE_LIMIT_COOLDOWN_SECONDS
                         )
                         _open_provider_cooldown(
                             provider_label, cooldown_seconds, request_model
@@ -1524,7 +1532,8 @@ async def _call_nvidia_json_streaming(
             ) as response:
                 if response.status_code == 429:
                     cooldown_seconds = (
-                        _retry_after_seconds_from_headers(response.headers) or 300.0
+                        _retry_after_seconds_from_headers(response.headers)
+                        or RATE_LIMIT_COOLDOWN_SECONDS
                     )
                     _open_provider_cooldown(
                         "nvidia_nim", cooldown_seconds, request_model
