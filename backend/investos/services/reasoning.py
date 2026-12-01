@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from time import perf_counter
 from typing import Awaitable, Callable
 from uuid import UUID
@@ -31,6 +32,8 @@ from investos.services.corroboration import CorroborationService
 from investos.services.quantity_evidence import QUANTITY_BINDING_SCHEMA, QUANTITY_RULES
 from investos.services.retrieval import RetrievalService
 from investos.services.runtime_settings import RuntimeSettingsStore
+
+logger = logging.getLogger(__name__)
 
 CURRENT_CONTEXT_RULES = (
     " When fresh_research_context is present, use its dated source summaries to "
@@ -301,6 +304,7 @@ class ReasoningService:
         try:
             runtime = RuntimeSettingsStore.load().llm
         except Exception:
+            # Best effort: only a label; a settings error surfaces where settings are read for work.
             return None
         provider = normalize_llm_provider(
             runtime.provider or settings.LLM_PROVIDER or "nvidia_nim"
@@ -1011,7 +1015,11 @@ class ReasoningService:
             result = self._prepare_reasoning_result(result)
             result["recovery_mode"] = "reduced_context"
             return self._attach_source_feedback_influence(result, recovery_context)
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "Reduced-context reasoning recovery failed: %s",
+                compact_exception_message(exc),
+            )
             return None
 
     def _prepare_reasoning_result(self, result: dict) -> dict:
@@ -1052,7 +1060,12 @@ class ReasoningService:
                 result = self._prepare_reasoning_result(result)
                 result["recovery_mode"] = f"alternate_provider:{provider}"
                 return self._attach_source_feedback_influence(result, recovery_context)
-            except Exception:
+            except Exception as exc:
+                logger.warning(
+                    "Reasoning recovery on %s failed: %s",
+                    provider,
+                    compact_exception_message(exc),
+                )
                 continue
         return None
 

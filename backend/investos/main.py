@@ -18,8 +18,21 @@ from investos.services.live_jobs import LiveJobTracker
 logger = logging.getLogger(__name__)
 
 
+def load_compiled_dependencies() -> None:
+    """Import the compiled libraries that code otherwise loads lazily.
+
+    On 2026-12-01, after an operating-system update, pandas failed halfway
+    through its first import inside a job. The process kept the broken module
+    and every price refresh failed for half an hour while the screens showed
+    the last prices as current. Imported here, such a failure stops the
+    backend at start, where the launcher restarts it and the log says why.
+    """
+    import exchange_calendars  # noqa: F401  (imports pandas and numpy)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    load_compiled_dependencies()
     # Parse the CA bundle once, off the event loop, before any client exists.
     await asyncio.to_thread(shared_ssl_context)
     automation = AutomationCoordinator()

@@ -328,6 +328,7 @@ class ArkHoldingsService:
                     await self.fetch(CSV_BASE + quote(name) + ".csv"), fund
                 )
             except Exception:
+                # Best effort: the fund publishes under several file names; the job reports a fund none of them returned.
                 continue
             if parsed and (best is None or parsed.day > best.day):
                 best = parsed

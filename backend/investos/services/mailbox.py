@@ -393,6 +393,7 @@ class GmailMailboxService:
             try:
                 await asyncio.to_thread(mailbox.logout)
             except Exception:
+                # Best effort: closing a mailbox session that may already be closed.
                 pass
 
         status = (
