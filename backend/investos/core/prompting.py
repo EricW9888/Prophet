@@ -313,6 +313,23 @@ def compact_fresh_research_context(
     return output
 
 
+# What a subject question keeps of the owner's book when the portfolio is a
+# secondary read-through: the subject's own records, and the position's place.
+SECONDARY_READ_THROUGH_KEYS = (
+    "subject_fundamental_metrics",
+    "subject_reported_financials",
+    "subject_market_setup_signals",
+    "subject_watchers",
+    "subject_peer_exposures",
+    "top_holdings",
+    "recent_transactions",
+    "performance_attribution",
+    "valuation_coverage",
+    "trusted_sources",
+    "source_feedback",
+)
+
+
 def compact_packet_context(
     packet_context: dict[str, Any],
     *,
@@ -323,10 +340,19 @@ def compact_packet_context(
     source_feedback_context = compact_source_feedback(
         portfolio_context.get("source_feedback")
     )
-    account_context_needed = (packet_context.get("research_plan") or {}).get(
-        "portfolio_context_role"
-    ) != "not_needed"
-    if account_context_needed:
+    role = (packet_context.get("research_plan") or {}).get("portfolio_context_role")
+    account_context_needed = role != "not_needed"
+    subject_question = packet_context.get("subject_type") in {"entity", "theme"}
+    if role == "secondary_read_through" and subject_question:
+        # The book matters as a read-through: how this position sits in it.
+        # Every other holding's signals, metrics and watchers were most of a
+        # company question's input (about 64% on 2026-12-01) and none of it.
+        prompt_portfolio = {
+            key: portfolio_context[key]
+            for key in SECONDARY_READ_THROUGH_KEYS
+            if key in portfolio_context
+        }
+    elif account_context_needed:
         prompt_portfolio = {
             key: value
             for key, value in portfolio_context.items()

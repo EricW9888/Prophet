@@ -2657,3 +2657,38 @@ def test_extraction_asks_what_kind_of_statement_each_claim_is():
     assert "set claim_kind: forecast = it asserts something about the future" in prompt
     assert "reported_fact = it reports what" in prompt
     assert CLAIM_KINDS == ("forecast", "assessment", "reported_fact")
+
+
+def test_a_secondary_portfolio_read_keeps_the_position_not_the_whole_book():
+    from investos.core.prompting import compact_packet_context
+
+    book = {
+        "subject_reported_financials": [{"line": "Revenue"}],
+        "subject_watchers": [{"id": "w1"}],
+        "top_holdings": [{"ticker": "SYN"}],
+        "performance_attribution": {"items": []},
+        "market_setup_signals": [{"ticker": "OTHER"}],
+        "fundamental_metrics": [{"ticker": "OTHER"}],
+        "active_watchers": [{"id": "w2"}],
+        "peer_exposures": [{"ticker": "OTHER"}],
+    }
+    packet = {
+        "subject_type": "entity",
+        "portfolio_context": book,
+        "research_plan": {"portfolio_context_role": "secondary_read_through"},
+    }
+    kept = compact_packet_context(packet)["portfolio_context"]
+    assert {"subject_reported_financials", "subject_watchers", "top_holdings"} <= set(
+        kept
+    )
+    assert "performance_attribution" in kept
+    for whole_book in (
+        "market_setup_signals",
+        "fundamental_metrics",
+        "active_watchers",
+        "peer_exposures",
+    ):
+        assert whole_book not in kept, whole_book
+    # A question where the book is the evidence keeps all of it.
+    packet["research_plan"]["portfolio_context_role"] = "primary_evidence"
+    assert set(compact_packet_context(packet)["portfolio_context"]) == set(book)
