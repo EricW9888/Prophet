@@ -853,6 +853,37 @@ def test_theme_hygiene_preserves_substantive_conclusions():
     assert ThemeHygieneService._conclusion_has_substantive_state(actual_view)
 
 
+def test_a_code_or_share_class_starting_with_a_ticker_is_not_the_issuer():
+    canonical_entries = [
+        {"ticker": "Q", "name": "Quill Instruments Inc.", "is_active_holding": False},
+        {"ticker": "QRT", "name": "Quarto Realty Trust", "is_active_holding": False},
+    ]
+
+    for label in (
+        "QRT-2316",
+        "QRT-466 (Brandname + QRT-382)",
+        "Class Q Common Stock",
+        "Q 2031 notes",
+    ):
+        assert (
+            EntityHygieneService._duplicate_entity_target_name(label, canonical_entries)
+            is None
+        ), label
+    for label, ticker in (("QRT", "QRT"), ("QRT Inc.", "QRT"), ("Q", "Q")):
+        target = EntityHygieneService._duplicate_entity_target_name(
+            label, canonical_entries
+        )
+        assert target is not None and target["ticker"] == ticker, label
+
+
+def test_only_the_same_kind_of_record_is_a_duplicate():
+    assert EntityHygieneService._same_kind("company", "Company")
+    assert EntityHygieneService._same_kind("equity_security", "equity security")
+    assert EntityHygieneService._same_kind(None, "company")
+    for other in ("product", "person", "fund", "security_class", "equity_plan"):
+        assert not EntityHygieneService._same_kind(other, "company"), other
+
+
 def test_a_fund_named_after_a_stock_is_not_merged_into_the_company():
     canonical_entries = [
         {"ticker": "MEMA", "name": "Memory Alpha Corp.", "is_active_holding": True},

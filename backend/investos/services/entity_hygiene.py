@@ -193,6 +193,48 @@ class EntityHygieneService:
         "us",
     }
 
+    # Words a company's own name can carry beside its ticker ("AMD Inc").
+    # Share-class words are not among them: "Class A Common Stock" describes
+    # a security, not the company whose ticker is "A".
+    _LEGAL_SUFFIXES = {
+        "co",
+        "company",
+        "corp",
+        "corporation",
+        "inc",
+        "incorporated",
+        "ltd",
+        "plc",
+        "the",
+    }
+
+    @classmethod
+    def _is_bare_ticker(cls, name: str | None, ticker: str) -> bool:
+        """The name is the ticker itself, perhaps with a legal suffix.
+
+        "ACR-2316" is a product code that starts with a ticker, and
+        "ABBV-466 (Skyrizi + ABBV-382)" names a drug; neither is the issuer.
+        """
+        words = re.findall(r"[a-z0-9]+", (name or "").casefold())
+        return bool(words) and all(
+            word == ticker.casefold() or word in cls._LEGAL_SUFFIXES for word in words
+        )
+
+    @staticmethod
+    def _same_kind(candidate_type: str | None, target_type: str | None) -> bool:
+        """A duplicate is the same kind of thing as the record it merges into.
+
+        A product, person, fund, share class or plan is never a duplicate of
+        a company, whatever its name shares with the company's.
+        """
+        if not candidate_type or not target_type:
+            return True
+
+        def kind(value: str) -> str:
+            return re.sub(r"[\s_-]+", " ", value).strip().casefold()
+
+        return kind(candidate_type) == kind(target_type)
+
     @staticmethod
     def _explicit_ticker_mentions(
         name: str | None, known_tickers: set[str]
@@ -259,7 +301,13 @@ class EntityHygieneService:
             if (
                 explicit_tickers
                 and ticker in explicit_tickers
-                and candidate_key in {"", canonical_key}
+                and (
+                    candidate_key == canonical_key
+                    or (
+                        candidate_key == ""
+                        and cls._is_bare_ticker(candidate_name, ticker)
+                    )
+                )
             ):
                 score = 100
                 reason = f"explicit ticker {ticker}"
@@ -1244,6 +1292,8 @@ class EntityHygieneService:
                 continue
             target = target_record["entity"]
             if target.id == entity.id:
+                continue
+            if not self._same_kind(entity.entity_type, target.entity_type):
                 continue
             linkage = await self._portfolio_linkage(entity.id)
             if sum(linkage.values()) != 0:
