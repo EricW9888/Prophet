@@ -726,16 +726,25 @@ class RiskService:
         end_quantity: float,
         transactions: list[Transaction],
     ) -> float:
+        """The quantity held before these transactions, in today's shares.
+
+        Provider price series are split-adjusted, so the quantity they multiply
+        must be on the same, current basis. A trade before a split is scaled by
+        the splits after it; the split itself changes no holding. Undoing the
+        split instead valued 1.75 pre-split shares at an adjusted price an
+        eighth of the real one (2026-12-01: an invented 21-day gain of $1,497).
+        """
         quantity = float(end_quantity)
+        later_splits = 1.0
         for transaction in reversed(transactions):
             action = str(transaction.action or "").lower()
             transaction_quantity = _to_float(transaction.quantity)
             if action == "buy":
-                quantity -= transaction_quantity
+                quantity -= transaction_quantity * later_splits
             elif action == "sell":
-                quantity += transaction_quantity
+                quantity += transaction_quantity * later_splits
             elif action == "split" and transaction_quantity > 0:
-                quantity /= transaction_quantity
+                later_splits *= transaction_quantity
         return quantity
 
     @staticmethod
