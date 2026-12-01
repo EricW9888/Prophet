@@ -424,6 +424,82 @@ async def test_historical_investment_windows_resume_within_existing_call_budget(
     )
 
 
+async def test_historical_investment_window_narrows_after_an_overrun(
+    workflow_session,
+):
+    """An overrun is kept as a narrower window, not resent next pass."""
+    session = workflow_session
+    evidence, item, subject_name = await setup_source(session)
+    evidence.is_processed = True
+    item.processing_status = "processed"
+    entity = Entity(name=subject_name, entity_type="company")
+    session.add(entity)
+    await session.flush()
+    security = Security(
+        entity_id=entity.id,
+        ticker=f"SYN{uuid4().hex[:8]}",
+        asset_class="equity",
+        instrument_type="common_stock",
+    )
+    session.add(security)
+    await session.flush()
+    subject = {
+        "entity_id": entity.id,
+        "security_id": security.id,
+        "ticker": security.ticker,
+        "name": subject_name,
+        "portfolio_relevant": True,
+    }
+    sizes = []
+
+    async def model(title, text, *, public=False):
+        sizes.append(len(text))
+        if len(text) > 8000:
+            raise StructuredGenerationError(
+                "truncated_output", finish_reason="length", max_tokens=12000
+            )
+        template = extraction_payload(subject_name)["fundamental_metrics"][0]
+        return {
+            "fundamental_metrics": [
+                {**template, "metric_name": statement}
+                for statement in (INTRO, MIDDLE, TAIL)
+                if statement in text
+            ],
+            "market_setup_signals": [],
+        }
+
+    def service():
+        result = InvestmentObjectBackfillService(session)
+        result.extraction.storage.get_object = AsyncMock(return_value=DOCUMENT.encode())
+        result.extraction.extract_investment_objects = model
+        result.market_setup._known_subject_catalog = AsyncMock(return_value=[])
+        result.market_setup._match_known_subject = lambda *args: subject
+        return result
+
+    first = await service().run(apply=True, evidence_id=evidence.id, max_model_calls=1)
+    assert first["windows_narrowed"] == 1 and first["errors"] == 0
+    checkpoint = evidence.metadata_json["investment_object_backfill"]
+    assert checkpoint["status"] == "source_text_partial"
+    assert checkpoint["source_text_state"]["window_chars"] == 6000
+
+    finished = await service().run(
+        apply=True, evidence_id=evidence.id, max_model_calls=10
+    )
+    assert finished["errors"] == 0
+    assert all(size <= 8000 for size in sizes[1:])
+    checkpoint = evidence.metadata_json["investment_object_backfill"]
+    assert checkpoint["status"] == "completed"
+    assert checkpoint["source_text_coverage"]["remaining_chars"] == 0
+    metrics = list(
+        await session.scalars(
+            select(FundamentalMetric).where(
+                FundamentalMetric.raw_evidence_id == evidence.id
+            )
+        )
+    )
+    assert {metric.metric_name for metric in metrics} == {INTRO, MIDDLE, TAIL}
+
+
 async def test_relationship_reindex_does_not_skip_the_middle(workflow_session):
     session = workflow_session
     person, company = f"Casey {uuid4().hex}", f"Helix {uuid4().hex}"

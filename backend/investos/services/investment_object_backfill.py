@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
 from investos.core.llm import compact_exception_message
+from investos.core.providers import StructuredGenerationError
 from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.fundamental import FundamentalMetric
 from investos.models.graph import Edge
@@ -19,6 +20,7 @@ from investos.services.market_setup import MarketSetupSignalService
 from investos.services.source_text import (
     SourceTextChanged,
     complete_source_window,
+    narrow_source_window,
     next_source_window,
     prepare_source_text,
     retain_new_outputs,
@@ -90,6 +92,7 @@ class InvestmentObjectBackfillService:
             "skipped_quality_gate": 0,
             "skipped_existing": 0,
             "errors": 0,
+            "windows_narrowed": 0,
             "source_text_coverage": [],
             "examples": [],
         }
@@ -194,6 +197,38 @@ class InvestmentObjectBackfillService:
                     public=await self.extraction.evidence_is_public(evidence),
                 )
             except Exception as exc:
+                if (
+                    isinstance(exc, StructuredGenerationError)
+                    and exc.diagnostic.get("kind") == "truncated_output"
+                    and narrow_source_window(
+                        progress, settings.EVIDENCE_EXTRACTION_WINDOW_CHARS
+                    )
+                ):
+                    # The same window would overrun again: read less at a time,
+                    # and keep that, so the next pass does not resend it.
+                    result["windows_narrowed"] += 1
+                    if apply:
+                        self._mark_checkpoint(
+                            evidence,
+                            status="source_text_partial",
+                            details={
+                                **{
+                                    key: value
+                                    for key, value in checkpoint.items()
+                                    if key
+                                    not in {
+                                        "extractor_version",
+                                        "completed_at",
+                                        "status",
+                                    }
+                                },
+                                "source_text_state": progress,
+                            },
+                        )
+                        await self.session.commit()
+                        if result["model_calls"] < clean_model_limit:
+                            rows.append((evidence, source_item, source))
+                    continue
                 result["errors"] += 1
                 if len(result["examples"]) < 10:
                     result["examples"].append(
