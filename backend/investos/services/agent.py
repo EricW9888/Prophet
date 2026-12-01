@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import re
 from collections import OrderedDict
 from copy import deepcopy
@@ -102,6 +103,8 @@ from investos.services.sec_industry import company_name_key
 from investos.services.shadow import ShadowService
 from investos.services.subject_alias import SubjectAliasService
 from investos.services.verification import VerificationService
+
+logger = logging.getLogger(__name__)
 
 CONVERSATION_SOURCE_NAME = "Prophet Agent Conversation"
 PORTFOLIO_SUBJECT_ID = uuid5(NAMESPACE_URL, "investos://portfolio/root")
@@ -3567,8 +3570,11 @@ class AgentService:
                         resource_type="pruning_run",
                     )
                 )
-            except Exception as e:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "The pruning run's audit record was not written: %s",
+                    compact_exception_message(exc),
+                )
 
         if orchestration.get("memory_note"):
             actions.append(
@@ -6780,7 +6786,12 @@ class AgentService:
                         f"{plan['reason']} Planned by alternate provider: {provider}."
                     )
                 return plan
-            except Exception:
+            except Exception as exc:
+                logger.warning(
+                    "Research planning on %s failed: %s",
+                    provider,
+                    compact_exception_message(exc),
+                )
                 continue
         return None
 

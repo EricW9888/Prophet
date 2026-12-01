@@ -17,6 +17,7 @@ without waiting for the next quarter.
 from __future__ import annotations
 
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -24,6 +25,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
+from investos.core.llm import compact_exception_message
 from investos.models.entity import Entity
 from investos.models.evidence import RawEvidence, ResearchDiscoveryObservation
 from investos.models.news import PublisherFeed
@@ -34,6 +36,8 @@ from investos.services.business_map import (
     BusinessMapService,
     Fetch,
 )
+
+logger = logging.getLogger(__name__)
 
 FOLLOWED_FILINGS_FEED_URL = "https://data.sec.gov/submissions/"
 FOLLOWED_FILINGS_FEED_NAME = "Followed companies' SEC filings"
@@ -240,7 +244,12 @@ class CompanyFilingIntake:
         ingestion = IngestionService(self.session)
         try:
             document = await ingestion.fetch_url_document(url)
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "Filing not captured, fetch failed for %s: %s",
+                url,
+                compact_exception_message(exc),
+            )
             return False
         title = filing_title(row["form"], name, cik)
         source = await SourceLearningService(self.session).get_or_create_source_for_url(

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import tempfile
 from dataclasses import dataclass, field
@@ -9,7 +10,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+from investos.core.llm import compact_exception_message
 from investos.services.chat_turn_state import ChatTurnState
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -130,8 +134,12 @@ class LiveJobTracker:
                         result=raw.get("result"),
                         error=raw.get("error"),
                     )
-        except Exception:
-            pass
+        except Exception as exc:
+            # Unreadable saved jobs mean in-flight Chat questions are lost.
+            logger.warning(
+                "Saved Chat jobs could not be restored: %s",
+                compact_exception_message(exc),
+            )
 
     def create_job(
         self,

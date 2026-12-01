@@ -6,6 +6,7 @@ import email
 import hashlib
 import io
 import json
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.message import Message
@@ -14,10 +15,13 @@ from uuid import UUID
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from investos.core.llm import compact_exception_message
 from investos.models.evidence import RawEvidence
 from investos.models.mailbox import MailboxReceiptIdentity
 from investos.models.portfolio import Transaction
 from investos.models.review import ReviewQueueItem
+
+logger = logging.getLogger(__name__)
 
 
 def _digest(value) -> str:
@@ -356,7 +360,12 @@ class MailboxIdentityService:
                 evidence.raw_content_ref
             )
             message = email.message_from_bytes(raw)
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "Stored email %s could not be read: %s",
+                evidence.raw_content_ref,
+                compact_exception_message(exc),
+            )
             return None
         sender = self.mailbox._decode_header(message.get("From", ""))
         subject = self.mailbox._decode_header(message.get("Subject", ""))

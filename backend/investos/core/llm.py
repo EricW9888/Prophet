@@ -413,6 +413,7 @@ def retry_with_backoff(
                             with open(log_path, "a") as f:
                                 f.write(f"[{datetime.now().isoformat()}] {msg}\n")
                     except Exception:
+                        # Best effort: an optional second copy of a warning that is already logged.
                         pass
 
                     await asyncio.sleep(delay)
@@ -1570,6 +1571,7 @@ async def _call_nvidia_json_streaming(
                                 await on_chunk(current_reasoning)
                                 last_reasoning = current_reasoning
                     except Exception:
+                        # Best effort: a malformed chunk only skips one progress preview; the full answer is validated after the stream.
                         continue
         finally:
             _limiter_for_call().release()
@@ -1641,6 +1643,7 @@ async def _call_ollama_json_streaming(
                             await on_chunk(current_reasoning)
                             last_reasoning = current_reasoning
                 except Exception:
+                    # Best effort: a malformed chunk only skips one progress preview; the full answer is validated after the stream.
                     continue
     return _validate_json_response(
         _extract_json_object(

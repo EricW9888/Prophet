@@ -1,3 +1,4 @@
+import logging
 import time
 from uuid import UUID
 
@@ -6,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
+from investos.core.llm import compact_exception_message
 from investos.core.uploads import read_upload_limited
 from investos.db import get_session
 from investos.models.knowledge_mutation import KnowledgeMutation
@@ -39,6 +41,7 @@ from investos.services.market_data import MarketDataService
 from investos.services.portfolio import PortfolioService
 from investos.services.security_catalog import SecurityCatalogService
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
 
 
@@ -113,9 +116,15 @@ async def get_portfolio_overview(
             _last_overview_refresh["at"] = now
             try:
                 await MarketDataService(session).refresh_live_prices()
-            except Exception:
-                # Never let a transient quote-provider error block the overview.
-                pass
+            except Exception as exc:
+                # A failed refresh must not block the page, and the page must
+                # not show prices that were never saved: every other screen
+                # reads the stored ones (2026-12-01: two account values).
+                await session.rollback()
+                logger.warning(
+                    "Overview price refresh failed; showing stored prices: %s",
+                    compact_exception_message(exc),
+                )
     svc = PortfolioService(session)
     return await svc.overview()
 
