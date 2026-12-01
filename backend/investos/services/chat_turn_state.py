@@ -46,6 +46,16 @@ class ChatTurnState:
             self.data["replay_blocked"] = True
             self.persist()
 
+    def allow_replay(self):
+        """A step that could act has finished and its result is recorded.
+
+        A resumed turn reuses the recorded result instead of repeating the
+        step, so what follows may wait for the provider and resume again.
+        """
+        if self.enabled and self.data.get("replay_blocked"):
+            self.data["replay_blocked"] = False
+            self.persist()
+
     def has_completed(self, name):
         return self.enabled and name in self.data.get("stages", {})
 
