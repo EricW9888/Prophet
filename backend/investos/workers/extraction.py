@@ -467,6 +467,7 @@ class ExtractionWorker:
         self.storage = storage or LocalStorage()
         self.edge_state = GraphEdgeStateService(session)
         self.background_subject_refresh = background_subject_refresh
+        self._listed_companies: list[dict] | None = None
 
     async def process_evidence(self, evidence_id: UUID) -> dict[str, object] | None:
         evidence = (
@@ -2638,14 +2639,37 @@ class ExtractionWorker:
             ):
                 entity.entity_type = inferred_type
             return entity.id
-        entity = Entity(
-            name=subject_name,
-            entity_type=entity_type
-            or self._fallback_entity_type(subject_name, subject_name),
-        )
+        kind = entity_type or self._fallback_entity_type(subject_name, subject_name)
+        listed = await self._listed_company_for(subject_name, kind)
+        if listed is not None:
+            return listed
+        entity = Entity(name=subject_name, entity_type=kind)
         self.session.add(entity)
         await self.session.flush()
         return entity.id
+
+    async def _listed_company_for(self, name: str, kind: str | None) -> UUID | None:
+        """The listed company this name already denotes, by the cleanup's own rule.
+
+        Entity cleanup merges a new record into a listed company when the two
+        are the same kind and the names match. Filing the evidence there in
+        the first place keeps it on the company now, rather than on a duplicate
+        until the next cleanup run, which then recreated the same duplicate.
+        """
+        from investos.services.entity_hygiene import EntityHygieneService
+
+        if self._listed_companies is None:
+            self._listed_companies = await EntityHygieneService(
+                self.session
+            )._canonical_security_entities()
+        target = EntityHygieneService._duplicate_entity_target_name(
+            name, self._listed_companies
+        )
+        if target is None or not EntityHygieneService._same_kind(
+            kind, target["entity"].entity_type
+        ):
+            return None
+        return target["entity_id"]
 
     async def _ensure_profile(
         self, subject_type: str, subject_id: UUID, summary: str
