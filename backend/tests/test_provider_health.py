@@ -1592,3 +1592,24 @@ async def test_tool_calls_fail_over_like_structured_calls(monkeypatch, isolated_
     # The chat prompt is private: only the connection allowed private context.
     assert seen == ["https://private-ok.example.test/v1"]
     assert active_connection.get() is None
+
+
+@pytest.mark.parametrize("status,low,high", [(429, 55, 65), (401, 299, 3601)])
+async def test_a_rate_limit_waits_a_minute_and_a_rejected_key_waits_longer(
+    monkeypatch, status, low, high
+):
+    # No Retry-After: a rate limit clears in seconds, rejected credentials do not.
+    response = httpx.Response(
+        status, request=httpx.Request("POST", "https://example.test")
+    )
+    failure = httpx.HTTPStatusError(
+        "synthetic failure", request=response.request, response=response
+    )
+    monkeypatch.setattr(
+        "investos.core.llm._call_nvidia_json", AsyncMock(side_effect=failure)
+    )
+    with pytest.raises(httpx.HTTPStatusError):
+        await call_llm_json("system", "work", {"type": "object"}, timeout_seconds=8)
+    record = ProviderHealthStore.read()
+    wait = (record.next_probe_at - datetime.now(UTC)).total_seconds()
+    assert low < wait < high, wait

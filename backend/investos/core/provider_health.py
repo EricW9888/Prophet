@@ -366,7 +366,10 @@ class ProviderHealthStore:
             required_delay = 0.0
             if isinstance(exc, httpx.HTTPStatusError):
                 required_delay = retry_after_seconds(exc.response.headers, now=now) or 0
-                if exc.response.status_code in {401, 403, 429}:
+                # Rejected credentials will not fix themselves soon. A rate
+                # limit does: without Retry-After, 429s cleared in 20-40 s on
+                # 2026-12-01, so they take the backoff below (60 s, doubling).
+                if exc.response.status_code in {401, 403}:
                     required_delay = max(required_delay, 300)
             required_until = now + timedelta(seconds=required_delay)
             if revision is not None and revision != record.revision:
