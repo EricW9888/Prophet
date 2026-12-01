@@ -532,6 +532,28 @@ def test_a_crashed_service_is_restarted_within_the_hourly_limit(tmp_path):
     assert prophet.restart_child([again], again, restarts, now=104.0 + 3600)
 
 
+def test_the_launcher_reclaims_its_window_after_a_restart(tmp_path, monkeypatch):
+    claimed = []
+    monkeypatch.setattr(prophet, "present_as_prophet", lambda: claimed.append(True))
+
+    def start_again():
+        return prophet.ChildProcess("Frontend", _Running(), tmp_path / "f.log", _Log())
+
+    crashed = prophet.ChildProcess(
+        "Frontend", _Exited(), tmp_path / "f.log", _Log(), restart=start_again
+    )
+    assert prophet.restart_child([crashed], crashed, {}, now=1.0)
+    assert claimed == [True]
+
+
+def test_presenting_as_prophet_never_raises():
+    # Without a console (CI, a service, another OS) it does what it can.
+    done = prophet.present_as_prophet()
+    assert isinstance(done, list)
+    if sys.platform != "win32":
+        assert done == []
+
+
 def test_a_service_without_a_restart_recipe_still_stops_the_launcher(tmp_path):
     crashed = prophet.ChildProcess("Backend", _Exited(), tmp_path / "b.log", _Log())
     assert not prophet.restart_child([crashed], crashed, {}, now=1.0)

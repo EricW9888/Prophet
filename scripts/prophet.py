@@ -919,6 +919,7 @@ def restart_child(
     replacement.restart = failed.restart
     children[children.index(failed)] = replacement
     restarts[failed.name] = recent + [now]
+    present_as_prophet()
     return True
 
 
@@ -949,6 +950,7 @@ def supervise(
 
 
 def start(*, development: bool, open_browser: bool) -> None:
+    present_as_prophet()
     # Worked out before any service starts: nothing slow may run between
     # "ready" and supervision, where stop requests are answered.
     hint = shortcut_hint()
@@ -1030,6 +1032,8 @@ def start(*, development: bool, open_browser: bool) -> None:
             print(
                 "Launcher ownership of both services could not be verified; stop and restart commands will be unavailable."
             )
+        # The frontend renames the shared console when it starts; take it back.
+        present_as_prophet()
         print(f"Prophet is ready at {APP_URL}")
         if hint:
             print(hint)
@@ -1134,6 +1138,102 @@ ICON_PNG = FRONTEND_DIR / "public" / "icon-512.png"
 # Windows shortcut window style 7: start minimized. The launcher stays running
 # as the supervisor, so its window must exist, but it need not be in the way.
 SHORTCUT_MINIMIZED = 7
+
+
+APP_USER_MODEL_ID = "Prophet.Launcher"
+
+
+def present_as_prophet() -> list[str]:
+    """Make this launcher's window show as Prophet, however it was started.
+
+    Started from a shortcut, from ``py``, or by an agent, the console belongs
+    to Python, and the frontend renames it "next-server" when it starts. This
+    sets the title, the window icon, and the taskbar identity (app ID, name,
+    icon and relaunch command) that Windows reads from the window's property
+    store. Best effort: anything unavailable is skipped, nothing raises.
+    """
+    if os.name != "nt":
+        return []
+    done: list[str] = []
+    try:
+        import ctypes
+        import uuid
+        from ctypes import wintypes
+
+        kernel32 = ctypes.windll.kernel32
+        user32 = ctypes.windll.user32
+        if kernel32.SetConsoleTitleW("Prophet"):
+            done.append("title")
+        hwnd = kernel32.GetConsoleWindow()
+        if not hwnd:
+            return done
+        image_icon, load_from_file, wm_seticon = 1, 0x10, 0x80
+        for size, which in ((16, 0), (32, 1)):
+            icon = user32.LoadImageW(
+                None, str(ICON_ICO), image_icon, size, size, load_from_file
+            )
+            if icon:
+                user32.SendMessageW(hwnd, wm_seticon, which, icon)
+                done.append(f"icon{size}")
+
+        class Guid(ctypes.Structure):
+            _fields_ = [("raw", ctypes.c_ubyte * 16)]
+
+        def guid(text: str) -> Guid:
+            return Guid.from_buffer_copy(uuid.UUID(text).bytes_le)
+
+        class PropertyKey(ctypes.Structure):
+            _fields_ = [("fmtid", Guid), ("pid", wintypes.DWORD)]
+
+        class PropVariant(ctypes.Structure):
+            _fields_ = [
+                ("vt", ctypes.c_ushort),
+                ("reserved", ctypes.c_ushort * 3),
+                ("value", ctypes.c_void_p),
+                ("extra", ctypes.c_void_p),
+            ]
+
+        store = ctypes.c_void_p()
+        result = ctypes.windll.shell32.SHGetPropertyStoreForWindow(
+            wintypes.HWND(hwnd),
+            ctypes.byref(guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")),
+            ctypes.byref(store),
+        )
+        if result != 0 or not store:
+            return done
+        table = ctypes.cast(
+            ctypes.cast(store, ctypes.POINTER(ctypes.c_void_p))[0],
+            ctypes.POINTER(ctypes.c_void_p),
+        )
+        set_value = ctypes.WINFUNCTYPE(
+            ctypes.c_long,
+            ctypes.c_void_p,
+            ctypes.POINTER(PropertyKey),
+            ctypes.POINTER(PropVariant),
+        )(table[6])
+        commit = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p)(table[7])
+        release = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(table[2])
+        app_user_model = "9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"
+        relaunch = f'"{sys.executable}" "{ROOT / "scripts" / "prophet.py"}" start'
+        try:
+            # The relaunch values first and the ID last, as Microsoft's sample does.
+            for pid, value in (
+                (2, relaunch),
+                (3, f"{ICON_ICO},0"),
+                (4, "Prophet"),
+                (5, APP_USER_MODEL_ID),
+            ):
+                text = ctypes.create_unicode_buffer(value)
+                variant = PropVariant(vt=31, value=ctypes.cast(text, ctypes.c_void_p))
+                key = PropertyKey(guid(app_user_model), pid)
+                if set_value(store, ctypes.byref(key), ctypes.byref(variant)) == 0:
+                    done.append(f"property{pid}")
+            commit(store)
+        finally:
+            release(store)
+    except Exception:  # Presentation must never stop Prophet from starting.
+        pass
+    return done
 
 
 def desktop_dir() -> Path:
