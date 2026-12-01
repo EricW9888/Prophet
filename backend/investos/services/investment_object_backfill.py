@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
 from investos.core.llm import compact_exception_message
-from investos.core.providers import StructuredGenerationError
 from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.fundamental import FundamentalMetric
 from investos.models.graph import Edge
@@ -20,7 +19,7 @@ from investos.services.market_setup import MarketSetupSignalService
 from investos.services.source_text import (
     SourceTextChanged,
     complete_source_window,
-    narrow_source_window,
+    narrow_after_overrun,
     next_source_window,
     prepare_source_text,
     retain_new_outputs,
@@ -197,12 +196,8 @@ class InvestmentObjectBackfillService:
                     public=await self.extraction.evidence_is_public(evidence),
                 )
             except Exception as exc:
-                if (
-                    isinstance(exc, StructuredGenerationError)
-                    and exc.diagnostic.get("kind") == "truncated_output"
-                    and narrow_source_window(
-                        progress, settings.EVIDENCE_EXTRACTION_WINDOW_CHARS
-                    )
+                if narrow_after_overrun(
+                    progress, exc, settings.EVIDENCE_EXTRACTION_WINDOW_CHARS
                 ):
                     # The same window would overrun again: read less at a time,
                     # and keep that, so the next pass does not resend it.

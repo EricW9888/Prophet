@@ -12,7 +12,6 @@ from investos.config import settings
 from investos.core.dates import parse_explicit_calendar_datetime
 from investos.core.llm import call_llm_json, compact_exception_message
 from investos.core.prompting import compact_text
-from investos.core.providers import StructuredGenerationError
 from investos.core.storage import LocalStorage
 from investos.models.catalog import SourceClaimRecord
 from investos.models.entity import Entity, Security
@@ -51,7 +50,7 @@ from investos.services.source_passages import bind_source_passage
 from investos.services.source_text import (
     SourceTextChanged,
     complete_source_window,
-    narrow_source_window,
+    narrow_after_overrun,
     next_source_window,
     prepare_source_text,
     retain_new_outputs,
@@ -698,12 +697,8 @@ class ExtractionWorker:
                 target_id=source_item.id,
                 relationship_type="processed_into",
             )
-            if (
-                isinstance(exc, StructuredGenerationError)
-                and exc.diagnostic.get("kind") == "truncated_output"
-                and narrow_source_window(
-                    progress, settings.EVIDENCE_EXTRACTION_WINDOW_CHARS
-                )
+            if narrow_after_overrun(
+                progress, exc, settings.EVIDENCE_EXTRACTION_WINDOW_CHARS
             ):
                 # The same window would overrun again: read less at a time.
                 # Narrowing is progress, not a failed attempt of the document.
@@ -1748,13 +1743,39 @@ class ExtractionWorker:
         except SourceTextChanged:
             return {**base, "status": "source_changed"}
         window_text = text_content[window["input_start"] : window["end"]]
-        extracted = {
-            "relationships": await self.extract_source_relationships(
-                evidence.title or "Untitled evidence",
-                window_text,
-                public=await self.evidence_is_public(evidence),
-            )
-        }
+        try:
+            extracted = {
+                "relationships": await self.extract_source_relationships(
+                    evidence.title or "Untitled evidence",
+                    window_text,
+                    public=await self.evidence_is_public(evidence),
+                )
+            }
+        except Exception as exc:
+            if not narrow_after_overrun(
+                progress, exc, settings.EVIDENCE_EXTRACTION_WINDOW_CHARS
+            ):
+                raise
+            coverage = source_text_coverage(progress)
+            if apply:
+                metadata = dict(evidence.metadata_json or {})
+                metadata["relationship_extraction"] = {
+                    **checkpoint,
+                    "version": SOURCE_RELATIONSHIP_EXTRACTOR_VERSION,
+                    "status": "source_text_partial",
+                    "source_text_state": progress,
+                    "source_text_coverage": coverage,
+                    "actor": "source_relationship_backfill",
+                    "recorded_at": datetime.now(UTC).isoformat(),
+                }
+                evidence.metadata_json = metadata
+                await self.session.commit()
+            return {
+                **base,
+                "model_calls": 1,
+                "status": "window_narrowed",
+                "source_text_coverage": coverage,
+            }
         complete_source_window(progress, window, extracted)
         retain_new_outputs(extracted, progress)
         payloads = extracted["relationships"]
@@ -1822,6 +1843,7 @@ class ExtractionWorker:
         if source_item is None:
             return {"reviewed": False, "reason": "source_item_not_found"}
 
+        progress = None
         try:
             text_content, representation = await self.retained_source_text(
                 evidence, source_item
@@ -1874,6 +1896,24 @@ class ExtractionWorker:
                 },
             )
         except Exception as exc:
+            if progress is not None and narrow_after_overrun(
+                progress, exc, settings.EVIDENCE_EXTRACTION_WINDOW_CHARS
+            ):
+                review = dict(evidence.metadata_json or {})
+                review["relevance_text_review"] = {
+                    "source_text_state": progress,
+                    "source_text_coverage": source_text_coverage(progress),
+                }
+                evidence.metadata_json = review
+                await self.session.commit()
+                return {
+                    "reviewed": False,
+                    "reason": "source_text_window_narrowed",
+                    "source_text_coverage": source_text_coverage(progress),
+                    "next_action": "Run the relevance review again: the answer "
+                    "overran its length limit, so this document is now read in "
+                    "smaller parts.",
+                }
             return {
                 "reviewed": False,
                 "reason": "relevance_review_deferred",
