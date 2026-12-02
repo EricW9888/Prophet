@@ -22,6 +22,8 @@ import { formatUserLabel, readableMachineText, safeFormatCurrency } from "@/lib/
 
 export default function ShadowPage() {
   const [experiments, setExperiments] = useState<ShadowExperiment[]>([]);
+  const [showSystemRuns, setShowSystemRuns] = useState(false);
+  const [linkedExperimentId, setLinkedExperimentId] = useState("");
   const [counts, setCounts] = useState<ShadowLifecycleCounts | null>(null);
   const [families, setFamilies] = useState<ShadowFamily[]>([]);
   const [familyId, setFamilyId] = useState("");
@@ -74,6 +76,7 @@ export default function ShadowPage() {
       read<ShadowFamily[]>("families", "/shadow/families", setFamilies, replace),
       read<ShadowExperiment[]>("runs", "/shadow/experiments", data => {
         const linkedId = window.location.hash.replace(/^#experiment-/, "");
+        setLinkedExperimentId(isRecordId(linkedId) ? linkedId : "");
         const missing = isRecordId(linkedId) && !data.some(item => item.id === linkedId);
         const shadowData = missing && linkedRun.current?.id === linkedId ? [linkedRun.current, ...data] : data;
         if (missing && linkedRun.current?.id !== linkedId) {
@@ -107,6 +110,15 @@ export default function ShadowPage() {
 
   useEffect(() => {
     void loadState();
+    function navigateToRun() {
+      lastLinkedRunRef.current = "";
+      const hash = window.location.hash;
+      const id = hash.startsWith("#experiment-") ? hash.slice("#experiment-".length) : "";
+      setLinkedExperimentId(isRecordId(id) ? id : "");
+      if (isRecordId(id)) void loadState({ background: true });
+    }
+    window.addEventListener("hashchange", navigateToRun);
+    return () => window.removeEventListener("hashchange", navigateToRun);
   }, [loadState]);
 
   useEffect(() => {
@@ -117,7 +129,7 @@ export default function ShadowPage() {
       element.scrollIntoView({ block: "start" });
       lastLinkedRunRef.current = hash;
     }
-  }, [experiments]);
+  }, [experiments, linkedExperimentId]);
 
   async function loadExperimentDetails(id: string, force = false) {
     if ((!force && detailedExperimentIds.current.has(id)) || loadingDetailIds.has(id)) return;
@@ -140,6 +152,7 @@ export default function ShadowPage() {
   }
 
   const hasActiveExperiment = experiments.some((experiment) =>
+    experiment.lifecycle_state !== "waiting" &&
     ["queued", "running", "pending"].includes(experiment.run_status),
   );
 
@@ -297,6 +310,11 @@ export default function ShadowPage() {
     }
   }
 
+  const systemRuns = experiments.filter((experiment) => experiment.initiated_by !== "user");
+  const visibleRuns = experiments
+    .filter((experiment) => experiment.initiated_by === "user" || showSystemRuns || experiment.id === linkedExperimentId)
+    .sort((left, right) => Number(right.initiated_by === "user") - Number(left.initiated_by === "user"));
+
   return (
     <div className="min-h-screen bg-background font-sans text-foreground">
       <AppNav active="experiments" />
@@ -313,6 +331,11 @@ export default function ShadowPage() {
           eyebrow="Paper experiments"
           title="Simulate"
           description="Run a paper copy of your portfolio, or a paper account, and compare it with the real one. Nothing here reaches a broker."
+          actions={<a href="#launch-experiment" onClick={() => {
+            const disclosure = document.querySelector<HTMLDetailsElement>("#launch-experiment details");
+            if (disclosure) disclosure.open = true;
+            disclosure?.querySelector("summary")?.focus({ preventScroll: true });
+          }} className="border border-line px-3 py-2 text-sm font-medium text-action hover:bg-panel">Launch an experiment</a>}
         />
 
         {(["lifecycle", "families", "automation", "linked"] as const).some(key => status[key]?.error) ? (
@@ -320,16 +343,14 @@ export default function ShadowPage() {
             description={"Unavailable: " + (["lifecycle", "families", "automation", "linked"] as const).filter(key => status[key]?.error).join(", ")}
             actionLabel="Retry" onAction={() => void loadState()} />
         ) : null}
-        <div className="xl:col-span-2"><ShadowLifecycleSummary counts={counts} reviewLink={false} /></div>
-        {/* The early-warning trial is an experiment; it lives with the others,
-            not on Risk (design pass 2026-12-02). */}
-        <div className="xl:col-span-2"><AdvisoryTrialPanel /></div>
-        <ShadowLabProcess />
-
         <section className="min-w-0 space-y-4 overflow-hidden">
-          <div className="flex min-h-9 items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
-            <h2 className="text-sm font-semibold text-foreground">Experiment runs</h2>
-            <span className="text-xs text-muted">{experiments.length} total</span>
+          <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+            <h2 className="text-sm font-semibold text-foreground">Your experiments</h2>
+            {systemRuns.length ? (
+              <button type="button" aria-pressed={showSystemRuns} onClick={() => setShowSystemRuns((current) => !current)} className="border border-line px-3 py-2 text-xs font-medium text-action hover:bg-panel">
+                {showSystemRuns ? "Hide" : "Show"} {systemRuns.length} system {systemRuns.length === 1 ? "run" : "runs"}
+              </button>
+            ) : null}
           </div>
           {loadedOnce && loadError ? (
             <WorkspaceState
@@ -355,14 +376,14 @@ export default function ShadowPage() {
               actionLabel="Retry"
               onAction={() => void loadState()}
             />
-          ) : experiments.length === 0 ? (
+          ) : visibleRuns.length === 0 ? (
             <WorkspaceState
               kind="empty"
-              title="No shadow experiments yet"
-              description="Use Launch a new experiment to compare a simulated portfolio path with the live book."
+              title="No experiments of your own yet"
+              description="Launch an experiment to compare a paper portfolio with your real one."
             />
           ) : (
-            experiments.map((experiment) => (
+            visibleRuns.map((experiment) => (
               <article id={`experiment-${experiment.id}`} key={experiment.id} className="min-w-0 overflow-hidden rounded-lg border border-line bg-panel p-5 [overflow-wrap:anywhere] target:border-action">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                   <div className="min-w-0">
@@ -377,7 +398,7 @@ export default function ShadowPage() {
                       disabled={runningJob !== null}
                       className="rounded-lg border border-line-strong px-4 py-2 text-sm disabled:opacity-50"
                     >
-                      {runningJob === `experiment:${experiment.id}` ? "Queueing..." : ["queued", "running", "pending"].includes(experiment.run_status) ? "Check active run" : "Start new run"}
+                      {runningJob === `experiment:${experiment.id}` ? "Queueing…" : ["queued", "running", "pending"].includes(experiment.run_status) ? "Request checkpoint" : "Start new run"}
                     </button>
                   ) : null}
                 </div>
@@ -830,7 +851,7 @@ export default function ShadowPage() {
             ))
           )}
         </section>
-        <section className="self-start space-y-6 xl:sticky xl:top-[calc(var(--app-header-height)+1rem)] xl:max-h-[calc(100vh-var(--app-header-height)-2rem)] xl:overflow-y-auto xl:pr-1">
+        <section id="launch-experiment" className="scroll-mt-[calc(var(--app-header-height)+1rem)] self-start space-y-6 xl:sticky xl:top-[calc(var(--app-header-height)+1rem)] xl:max-h-[calc(100vh-var(--app-header-height)-2rem)] xl:overflow-y-auto xl:pr-1">
 
           {/* Runs lead the page; the launch form opens on demand, or by itself when there are no runs. */}
           <DeferredDisclosure key={loadedOnce && experiments.length === 0 ? "empty" : "runs"} initiallyOpen={loadedOnce && experiments.length === 0}
@@ -992,6 +1013,10 @@ export default function ShadowPage() {
             </div>
           </details>
         </section>
+
+        <div id="early-warning-trial" className="scroll-mt-[calc(var(--app-header-height)+1rem)] xl:col-span-2"><AdvisoryTrialPanel /></div>
+        <div className="xl:col-span-2"><ShadowLifecycleSummary counts={counts} reviewLink={false} /></div>
+        <ShadowLabProcess />
 
       </main>
     </div>

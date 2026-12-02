@@ -15,10 +15,11 @@ import {
   type ShadowExperiment,
   type TimelineItem,
 } from "@/lib/api";
-import { groupIntoStories } from "@/lib/feed-stories";
+import { feedDisplayTime, groupIntoStories } from "@/lib/feed-stories";
 import { safeFormatCurrency, safeFormatSignedCurrency } from "@/lib/formatting";
 import { dayChangeTotal } from "@/lib/positions-table";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
+import { reviewRecordLink } from "@/lib/workflows";
 
 const STORIES = 5;
 const REVIEWS = 3;
@@ -102,10 +103,16 @@ export default function TodayPage() {
                 {stories.map((story) => {
                   const lead = story.items[0];
                   const source = lead.sources?.[0];
+                  const when = feedDisplayTime(lead);
                   const context = [story.subjects.slice(0, 3).join(", "), story.sourceName].filter(Boolean).join(" · ");
                   return (
                     <li key={story.key} className="py-3">
-                      {context ? <p className="text-xs text-muted">{context}</p> : null}
+                      {context || when ? (
+                        <p className="flex flex-wrap gap-x-3 text-xs text-muted">
+                          {context ? <span>{context}</span> : null}
+                          {when ? <time dateTime={lead.display_time || lead.created_at}>{lead.display_time_label} {when}</time> : null}
+                        </p>
+                      ) : null}
                       <p className="mt-1 font-medium leading-relaxed text-foreground">{lead.text}</p>
                       {story.title && story.title !== lead.text ? <p className="mt-1 truncate text-xs text-muted" title={story.title}>{story.title}</p> : null}
                       {source ? <div className="mt-2"><SourceProvenanceLinks evidenceId={source.raw_evidence_id} sourceName={source.source_name} url={source.url} urlKind={source.url_kind} compact /></div> : null}
@@ -134,12 +141,16 @@ export default function TodayPage() {
                   </p>
                   {reads.reviews.items.length ? (
                     <ol className="divide-y divide-line border-y border-line">
-                      {reads.reviews.items.slice(0, REVIEWS).map((item) => (
-                        <li key={item.id} className="py-2">
-                          <p className="text-sm font-medium text-foreground">{item.item_label}</p>
-                          {item.why_now_summary ? <p className="mt-0.5 line-clamp-2 text-xs text-muted">{item.why_now_summary}</p> : null}
-                        </li>
-                      ))}
+                      {reads.reviews.items.slice(0, REVIEWS).map((item) => {
+                        const record = reviewRecordLink(item);
+                        return (
+                          <li key={item.id} className="py-2">
+                            <p className="text-sm font-medium text-foreground">{item.item_label}</p>
+                            {item.next_action ? <p className="mt-0.5 text-xs text-muted">{item.next_action}</p> : null}
+                            {record ? <Link href={record.href} className="mt-1 inline-block text-xs text-action hover:underline">{record.label}</Link> : null}
+                          </li>
+                        );
+                      })}
                     </ol>
                   ) : null}
                 </>

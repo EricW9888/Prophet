@@ -9,7 +9,7 @@ import DeferredDisclosure from "@/components/DeferredDisclosure";
 import PageHeader from "@/components/PageHeader";
 import WorkspaceState, { WorkspaceSkeleton } from "@/components/WorkspaceState";
 import { loadMonitorSnapshot } from "@/lib/monitor";
-import { groupIntoStories } from "@/lib/feed-stories";
+import { feedDisplayTime, formatFeedCalendarDate, groupIntoStories } from "@/lib/feed-stories";
 import SourceProvenanceLinks from "@/components/SourceProvenanceLinks";
 import { apiFetch, TimelineItem, API_BASE, SourceRecord, GraphNodeDetail, GraphConnection, KnowledgeChangeSummary } from "@/lib/api";
 import { readableMachineText } from "@/lib/formatting";
@@ -29,10 +29,6 @@ function formatDateTime(value?: string | null) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleString();
-}
-
-function formatCalendarDate(value: string) {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(value));
 }
 
 function formatPropertyValue(key: string, value: unknown) {
@@ -497,6 +493,7 @@ export default function TimelinePage() {
                   <button
                     key={mode}
                     type="button"
+                    aria-pressed={feedMode === mode}
                     onClick={() => setFeedMode(mode)}
                     className={`flex-1 whitespace-nowrap rounded px-3 py-2 text-xs font-semibold sm:flex-none ${
                       feedMode === mode
@@ -562,9 +559,7 @@ export default function TimelinePage() {
                     </header>
                     <ol className="divide-y divide-line">
                       {shown.map((item) => {
-                const when = item.display_time_label === "claim reference date"
-                  ? formatCalendarDate(item.display_time)
-                  : formatDateTime(item.display_time || item.created_at);
+                const when = feedDisplayTime(item);
                 const sources = item.sources ?? [];
                 const status = item.temporal_status === "outcome_due" && item.outcome_status !== "pending"
                   ? "past target"
@@ -594,7 +589,7 @@ export default function TimelinePage() {
                           <dt className="font-semibold text-muted">Time context</dt>
                           <dd className="mt-1 leading-relaxed text-muted">{item.temporal_explanation}</dd>
                           {item.display_time !== item.created_at ? <dd className="mt-1 text-muted">Recorded {formatDateTime(item.created_at)}</dd> : null}
-                          {item.item_type === "claim" && item.valid_until ? <dd className="mt-1 text-muted">Target date: {formatCalendarDate(item.valid_until)}</dd> : null}
+                          {item.item_type === "claim" && item.valid_until ? <dd className="mt-1 text-muted">Target date: {formatFeedCalendarDate(item.valid_until)}</dd> : null}
                         </div>
                         <div>
                           <dt className="font-semibold text-muted first-letter:uppercase">{scoreLabel(item)}</dt>
@@ -641,7 +636,7 @@ export default function TimelinePage() {
                       })}
                     </ol>
                     {story.items.length > STORY_PREVIEW ? (
-                      <button type="button" className="w-full border-t border-line px-4 py-2 text-left text-xs font-medium text-action hover:underline" onClick={() => setExpandedStories((current) => { const next = new Set(current); if (next.has(story.key)) next.delete(story.key); else next.add(story.key); return next; })}>
+                      <button type="button" aria-expanded={expanded} className="w-full border-t border-line px-4 py-2 text-left text-xs font-medium text-action hover:underline" onClick={() => setExpandedStories((current) => { const next = new Set(current); if (next.has(story.key)) next.delete(story.key); else next.add(story.key); return next; })}>
                         {expanded ? "Show fewer" : `Show ${story.items.length - STORY_PREVIEW} more from this document`}
                       </button>
                     ) : null}

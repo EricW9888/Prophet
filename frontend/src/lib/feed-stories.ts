@@ -1,5 +1,19 @@
 import type { TimelineItem } from "./api";
 
+export function formatFeedCalendarDate(value: string): string {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(date)
+    : "";
+}
+
+export function feedDisplayTime(item: TimelineItem): string {
+  if (item.display_time_label === "claim reference date") return formatFeedCalendarDate(item.display_time);
+  const date = new Date(item.display_time || item.created_at);
+  if (!Number.isFinite(date.getTime())) return "";
+  return date.toLocaleString();
+}
+
 /** Timeline items grouped by their first cited document. */
 export type FeedStory = {
   key: string;
