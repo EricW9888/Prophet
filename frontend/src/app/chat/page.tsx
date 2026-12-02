@@ -1541,7 +1541,7 @@ function ChatWorkspace() {
                     ? sentence(`Talking with Prophet about ${activeConversation.subject_name ?? selectedSubjectName}`)
                     : pinnedSubject
                       ? `Research context: ${pinnedSubject.subject_name ?? pinnedSubject.subject_type}. Review the draft, then send when ready.`
-                      : "Ask a question naturally. Prophet will usually resolve the right context for you."}
+                      : "Ask about your portfolio, a company, or anything you are researching."}
                 </p>
                 {!activeSessionId && pinnedSubject && <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-muted">
                   <span>No research has been started by opening this link.</span>

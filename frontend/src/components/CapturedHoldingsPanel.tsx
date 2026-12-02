@@ -27,7 +27,7 @@ export default function CapturedHoldingsPanel({ view = "history" }: { view?: "hi
         <div className="flex items-center gap-2">
           <h2 className="font-semibold">{title}</h2>
           <HintMarker label={scenario ? "About this price scenario" : "How captured value history is built"}>
-            {scenario ? "Apply a uniform price shock when the latest capture covers every holding. Assumes unchanged positions and excludes cash. No probability or time horizon is implied."
+            {scenario ? "Apply a uniform price shock to every holding, with positions unchanged and cash excluded."
               : "Each point uses the latest complete capture for that market close, excluding cash. Changes can reflect trades as well as prices. A close with only partial captures appears as a gap. Captures without a shared price date can’t be placed on this chart."}
           </HintMarker>
         </div>

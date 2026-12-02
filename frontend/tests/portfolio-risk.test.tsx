@@ -55,7 +55,7 @@ test("missing exposure cannot render a zero-dollar risk or healthy monitoring", 
   handle = () => data;
   await render();
   assert.match(container.textContent!, /No recent successful risk check/);
-  assert.match(container.textContent!, /Missing exposure is not zero risk/);
+  assert.match(container.textContent!, /can.t be assessed \(listed below\), so the loss budget can.t be checked/);
   assert.match(container.textContent!, /SYN-B: missing quote currency/);
   assert.match(container.textContent!, /Unavailable/);
 });

@@ -554,7 +554,7 @@ export default function SourcesWorkspace() {
           ) : null}
           <SourceSection
             title="Sources Under Evaluation"
-            subtitle="Sources found through research, email, ingestion, or extraction. Their observed value is tracked separately from your trust choice."
+            subtitle="Sources found through research, email, ingestion, or extraction."
             sources={discoveredSources}
             empty="No discovered sources yet."
             onToggleTrusted={toggleTrusted}
@@ -741,7 +741,7 @@ function AddDisclosurePanel({
           <input type="datetime-local" value={form.disclosureDate} onChange={(e) => setForm((current) => ({ ...current, disclosureDate: e.target.value }))} className={inputClass} title="When the market could reasonably know about it." />
         </label>
         <input value={form.url} onChange={(e) => setForm((current) => ({ ...current, url: e.target.value }))} placeholder="Filing or tracker URL" className={`${inputClass} sm:col-span-2`} title="Source URL used for citation and recheck." />
-        <textarea value={form.summary} onChange={(e) => setForm((current) => ({ ...current, summary: e.target.value }))} rows={3} placeholder="Summary" className={`${inputClass} sm:col-span-2`} title="What happened and why it might matter to the setup. Prophet will still treat it as evidence, not a conclusion." />
+        <textarea value={form.summary} onChange={(e) => setForm((current) => ({ ...current, summary: e.target.value }))} rows={3} placeholder="Summary" className={`${inputClass} sm:col-span-2`} title="What happened and why it might matter to the setup." />
       </div>
       <button disabled={saving || !form.sourceName.trim()} className="mt-3 w-full rounded-lg bg-orange-600 px-4 py-3 text-sm font-medium text-white disabled:opacity-50">
         {saving ? "Saving..." : "Save disclosure"}

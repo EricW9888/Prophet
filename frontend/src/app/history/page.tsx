@@ -152,7 +152,7 @@ export default function HistoryPage() {
           className="mb-8"
           eyebrow="Portfolio records"
           title="Portfolio history"
-          description="Review closed positions, transactions, corrections, and how the live book changed over time without losing sight of what is still held."
+          description="Closed positions, transactions, corrections, and how your holdings changed over time."
         />
 
         <div className="mb-8 min-w-0">

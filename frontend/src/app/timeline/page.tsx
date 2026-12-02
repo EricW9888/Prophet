@@ -519,7 +519,7 @@ export default function TimelinePage() {
             ) : visibleItems.length === 0 ? (
               <div className="pl-6 text-sm text-slate-500">
                 {feedMode === "attention"
-                  ? "Nothing in the loaded research feed currently needs attention. Historical evidence remains available under History & outcomes."
+                  ? "Nothing needs your attention right now."
                   : feedMode === "history"
                     ? "No historical or outcome-scored evidence is available in the loaded feed yet."
                     : "No evidence has been processed yet."}
