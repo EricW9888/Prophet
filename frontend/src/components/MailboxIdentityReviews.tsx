@@ -21,7 +21,7 @@ type Page = { items: Summary[]; total: number; limit: number; offset: number; qu
 function reasonLabel(reason: string | null) {
   if (reason === "ambiguous_legacy_identity") return "The earlier receipt lacks a verified account and mailbox identity.";
   if (reason === "provider_message_content_changed") return "The same provider identifier was received with different content.";
-  return "Available mailbox identifiers do not establish whether this is a duplicate.";
+  return "The mailbox can’t tell whether this is a duplicate. Compare it with the ledger below.";
 }
 
 function recordedNumber(value: string) {

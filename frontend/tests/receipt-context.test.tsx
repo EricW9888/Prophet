@@ -45,7 +45,7 @@ for (const status of ["unknown", "partial", "all_text_submitted"] as const) {
     assert.ok(coverage);
     assert.match(coverage.textContent!, new RegExp(status === "partial" ? "partly inspected" : status === "unknown" ? "coverage unknown" : "All stored text submitted"));
     if (status === "partial") assert.match(coverage.textContent!, /8,000 characters remain/);
-    assert.match(coverage.textContent!, /does not prove complete fact recall/);
+    assert.match(coverage.textContent!, /Facts in it may still have been missed/);
     assert.ok(coverage.querySelector('[aria-label="What source text coverage means"]'));
   });
 }
