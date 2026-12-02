@@ -9,6 +9,9 @@ import WorkspaceState from "@/components/WorkspaceState";
 import AppNav from "@/components/AppNav";
 import PageHeader from "@/components/PageHeader";
 import ReconcilePanel from "@/components/ReconcilePanel";
+import BrokerEquityPanel from "@/components/BrokerEquityPanel";
+import CapturedHoldingsPanel from "@/components/CapturedHoldingsPanel";
+import DeferredDisclosure from "@/components/DeferredDisclosure";
 import { AutomationStatus, correctTransaction, PortfolioOverview, Position, Transaction, TransactionCorrectionRecord } from "@/lib/api";
 import { automationJobHealth } from "@/lib/automation";
 import { ArrowUpRight, ArrowDownRight, ArrowRight, History, Calendar, DollarSign, TrendingUp, ClipboardCheck, PencilLine, X } from "lucide-react";
@@ -261,6 +264,12 @@ export default function HistoryPage() {
 
         <div className="mb-8">
           <ReconcilePanel id="statement-reconcile" />
+          <DeferredDisclosure title="Broker statements and recorded valuation history" className="border border-line bg-panel p-4">
+            <div className="space-y-4">
+              <BrokerEquityPanel />
+              <CapturedHoldingsPanel />
+            </div>
+          </DeferredDisclosure>
         </div>
 
         <section className="mb-8 rounded-lg border border-line bg-panel p-5">

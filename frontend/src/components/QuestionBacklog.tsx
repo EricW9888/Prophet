@@ -36,6 +36,12 @@ export default function QuestionBacklog() {
     return apiFetch<Backlog>(`/automation/questions?view=${view}&offset=${offset}`).then(
       (result) => {
         if (version !== requestVersion.current) return false;
+        // A response of another shape is reported, not rendered: this panel
+        // shares its page with others and must not take them down.
+        if (!result || !Array.isArray(result.items) || typeof result.outcomes_last_24h !== "object" || result.outcomes_last_24h === null) {
+          setError("Research questions came back in an unexpected form.");
+          return false;
+        }
         setData(result); setError(null); return true;
       },
       (err) => { if (version === requestVersion.current) setError(err instanceof Error ? err.message : "Could not load research work"); return false; },
