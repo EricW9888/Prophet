@@ -212,3 +212,106 @@ async def test_needs_attention_is_filtered_before_the_limit(workflow_session):
     assert first and first[0].text != "Synthetic old critical result"
     history = await get_timeline(limit=50, view="history", session=session)
     assert "Synthetic old critical result" in {item.text for item in history}
+
+
+async def test_views_can_find_eligible_items_beyond_newest_rows(workflow_session):
+    from datetime import UTC, datetime, timedelta
+
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from investos.api.routes.timeline import router
+    from investos.db import get_session
+
+    session = workflow_session
+    entity = Entity(name=f"Feed backlog {uuid4().hex[:6]} Inc", entity_type="company")
+    session.add(entity)
+    await session.flush()
+    now = datetime.now(UTC)
+    past = await _fact(session, "Historical factory opening", entity)
+    past.created_at = now - timedelta(hours=3)
+    past.event_time = now - timedelta(days=30)
+    fresh = await _fact(session, "Factory shutdown announced", entity)
+    fresh.created_at = now - timedelta(hours=2)
+    fresh.event_time = now - timedelta(hours=2)
+    boilerplate = await _fact(session, "Undated boilerplate", entity)
+    boilerplate.created_at = now - timedelta(hours=1)
+    boilerplate.ingest_time = now - timedelta(days=30)
+    await session.flush()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_session] = lambda: session
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        for view, expected in (("attention", fresh.id), ("history", past.id)):
+            response = await client.get(
+                "/timeline", params={"limit": 1, "item_type": "fact", "view": view}
+            )
+            response.raise_for_status()
+            assert [item["id"] for item in response.json()] == [str(expected)]
+
+
+async def test_attention_keeps_due_claims_beyond_recent_scheduled_claims(
+    workflow_session,
+):
+    from datetime import UTC, datetime, timedelta
+
+    from investos.models.catalog import SourceClaimRecord
+    from investos.models.knowledge import Claim
+
+    session = workflow_session
+    entity = Entity(name=f"Review dates {uuid4().hex[:6]} Inc", entity_type="company")
+    session.add(entity)
+    await session.flush()
+    fact = await _fact(session, "Synthetic issuer statement", entity)
+    item = await session.get(SourceItem, fact.source_item_id)
+    now = datetime.now(UTC)
+    created_at = now - timedelta(days=30)
+    claim_ids = {}
+    for label, date in (("Due", created_at), ("Retry", created_at + timedelta(days=1))):
+        claim = Claim(
+            statement=f"{label} forecast",
+            claim_type="forecast",
+            claim_kind="forecast",
+            confidence=0.7,
+            source_item_id=item.id,
+            tier="credible_interpretation",
+            importance="high",
+            directness="primary",
+            novelty="historical",
+            contradiction_role="neutral",
+            event_time=now - timedelta(days=14),
+            valid_until=now - timedelta(days=14),
+            created_at=date,
+            ingest_time=date,
+        )
+        session.add(claim)
+        await session.flush()
+        claim_ids[label] = claim.id
+        session.add(
+            SourceClaimRecord(
+                claim_id=claim.id,
+                source_id=item.source_id,
+                claim_time=date,
+                assessment="pending",
+                next_assessment_at=(
+                    now + timedelta(days=7) if label == "Retry" else None
+                ),
+            )
+        )
+    await session.flush()
+
+    attention = await get_timeline(
+        limit=1, item_type="claim", view="attention", session=session
+    )
+    history = await get_timeline(
+        limit=1, item_type="claim", view="history", session=session
+    )
+    assert [(item.id, item.outcome_status) for item in attention] == [
+        (claim_ids["Due"], "pending")
+    ]
+    assert [(item.id, item.outcome_status) for item in history] == [
+        (claim_ids["Retry"], "retry_scheduled")
+    ]

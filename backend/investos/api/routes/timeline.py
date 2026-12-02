@@ -1,11 +1,11 @@
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.db import get_session
@@ -19,6 +19,7 @@ from investos.schemas.provenance import EvidenceSourceReferenceResponse
 from investos.services.evidence_provenance import build_evidence_source_reference
 from investos.services.followed_subjects import followed_companies
 from investos.services.knowledge_time import (
+    CURRENT_WINDOW_DAYS,
     KnowledgeTemporalContext,
     assess_knowledge_time,
     is_legacy_synthetic_event_time,
@@ -32,7 +33,7 @@ from investos.services.source_claim_policy import (
 router = APIRouter(prefix="/timeline", tags=["timeline"])
 
 
-def _display_time(item) -> tuple[datetime, str]:
+def _display_time(item, *, now: datetime | None = None) -> tuple[datetime, str]:
     event_time = _effective_event_time(item)
     if isinstance(item, Claim):
         if item.public_time is not None:
@@ -41,7 +42,7 @@ def _display_time(item) -> tuple[datetime, str]:
             return event_time, "claim reference date"
     if event_time is not None:
         # A projection dated ahead has not happened yet.
-        future = event_time > datetime.now(UTC)
+        future = event_time > (now or datetime.now(UTC))
         return event_time, "expected" if future else "happened"
     if getattr(item, "public_time", None) is not None:
         return item.public_time, "published"
@@ -84,7 +85,9 @@ def _effective_event_time(item) -> datetime | None:
     return event_time
 
 
-def _temporal_context(item, *, item_type: str) -> KnowledgeTemporalContext:
+def _temporal_context(
+    item, *, item_type: str, now: datetime | None = None
+) -> KnowledgeTemporalContext:
     text = (
         getattr(item, "statement", None)
         or getattr(item, "description", None)
@@ -97,6 +100,7 @@ def _temporal_context(item, *, item_type: str) -> KnowledgeTemporalContext:
         ingest_time=getattr(item, "ingest_time", None),
         valid_until=getattr(item, "valid_until", None),
         item_type=item_type,
+        now=now,
     )
 
 
@@ -538,6 +542,96 @@ async def get_knowledge_changes(
     )
 
 
+@dataclass(frozen=True)
+class _TimelineCandidate:
+    node: Fact | Claim | Event
+    temporal: KnowledgeTemporalContext
+    outcome: SourceClaimRecord | None
+    outcome_status: str | None
+    due_at: datetime | None
+    next_review_at: datetime | None
+
+
+async def _timeline_candidates_for_rows(
+    session: AsyncSession, rows, *, kind: str, view: str, now: datetime
+) -> list[_TimelineCandidate]:
+    claim_records = {}
+    if kind == "claim" and rows:
+        claim_records = {
+            record.claim_id: record
+            for record in await session.scalars(
+                select(SourceClaimRecord).where(
+                    SourceClaimRecord.claim_id.in_([node.id for node in rows])
+                )
+            )
+        }
+    candidates = []
+    for node in rows:
+        temporal = _temporal_context(node, item_type=kind, now=now)
+        outcome = claim_records.get(node.id)
+        due_at = source_claim_due_at(outcome, node) if outcome else None
+        next_review_at = source_claim_next_review_at(outcome, node) if outcome else None
+        outcome_status = outcome.assessment if outcome else None
+        if (
+            outcome_status == "pending"
+            and next_review_at is not None
+            and next_review_at > now
+        ):
+            outcome_status = (
+                "retry_scheduled" if next_review_at != due_at else "scheduled"
+            )
+        if _in_view(view, temporal, outcome_status):
+            candidates.append(
+                _TimelineCandidate(
+                    node, temporal, outcome, outcome_status, due_at, next_review_at
+                )
+            )
+    return candidates
+
+
+async def _load_timeline_candidates(
+    session: AsyncSession,
+    query,
+    *,
+    model,
+    kind: str,
+    view: str,
+    limit: int,
+    now: datetime,
+) -> list[_TimelineCandidate]:
+    query = query.order_by(desc(model.created_at), desc(model.id))
+    if view == "all":
+        rows = (await session.scalars(query.limit(limit))).all()
+        return await _timeline_candidates_for_rows(
+            session, rows, kind=kind, view=view, now=now
+        )
+
+    if view == "attention" and kind != "claim":
+        # A fact or event with neither a current event date nor a current
+        # publication date cannot qualify. Due claims can qualify at any age.
+        current_since = now - timedelta(days=CURRENT_WINDOW_DAYS)
+        query = query.where(
+            or_(model.event_time >= current_since, model.public_time >= current_since)
+        )
+
+    # The view predicate uses the shared temporal policy and claim outcomes.
+    # Read bounded batches until the window has enough eligible records.
+    result = await session.stream_scalars(query.execution_options(yield_per=limit))
+    candidates = []
+    try:
+        async for rows in result.partitions(limit):
+            candidates.extend(
+                await _timeline_candidates_for_rows(
+                    session, rows, kind=kind, view=view, now=now
+                )
+            )
+            if len(candidates) >= limit:
+                break
+    finally:
+        await result.close()
+    return candidates[:limit]
+
+
 @router.get("", response_model=list[TimelineItemResponse])
 async def get_timeline(
     limit: int = 50,
@@ -552,6 +646,7 @@ async def get_timeline(
     """
     if limit <= 0:
         return []
+    now = datetime.now(UTC)
     candidates = []
     followed = [entity.id for entity, _ in await followed_companies(session)]
     for kind, model in (("event", Event), ("fact", Fact), ("claim", Claim)):
@@ -571,62 +666,51 @@ async def get_timeline(
         if followed:
             # The newest items about followed companies are candidates even
             # when general intake is busier.
-            followed_rows = list(
-                await session.scalars(
-                    newest.where(model.id.in_(about_followed))
-                    .order_by(desc(model.created_at))
-                    .limit(limit)
-                )
+            followed_rows = await _load_timeline_candidates(
+                session,
+                newest.where(model.id.in_(about_followed)),
+                model=model,
+                kind=kind,
+                view=view,
+                limit=limit,
+                now=now,
             )
-            followed_ids = {node.id for node in followed_rows}
+            followed_ids = {row.node.id for row in followed_rows}
         else:
             followed_rows = []
-        general_rows = list(
-            await session.scalars(newest.order_by(desc(model.created_at)).limit(limit))
+        general_rows = await _load_timeline_candidates(
+            session, newest, model=model, kind=kind, view=view, limit=limit, now=now
         )
-        if followed:
+        if followed and general_rows:
             followed_ids |= set(
                 await session.scalars(
                     about_followed.where(
-                        Edge.source_id.in_([node.id for node in general_rows])
+                        Edge.source_id.in_([row.node.id for row in general_rows])
                     )
                 )
             )
         seen_nodes: set = set()
-        rows = []
-        for node in followed_rows + general_rows:
-            if node.id not in seen_nodes:
-                seen_nodes.add(node.id)
-                rows.append(node)
-        for node in rows:
-            temporal = _temporal_context(node, item_type=kind)
-            display_time, label = _display_time(node)
+        for row in followed_rows + general_rows:
+            node = row.node
+            if node.id in seen_nodes:
+                continue
+            seen_nodes.add(node.id)
+            display_time, label = _display_time(node, now=now)
             score = (
                 _event_signal_score(node)
                 if isinstance(node, Event) and not node.importance
-                else _fact_signal_score(node, temporal)
+                else _fact_signal_score(node, row.temporal)
             ) + (FOLLOWED_SUBJECT_BONUS if node.id in followed_ids else 0.0)
-            candidates.append((score, display_time, kind, node, label, temporal))
+            candidates.append((score, display_time, kind, label, row))
 
     # Rank before reading receipt and subject detail. Enrichment is still
     # required for the deduplication key, so stop only after enough unique rows.
     candidates.sort(key=lambda row: (row[0], row[1]), reverse=True)
-    claim_ids = [node.id for _, _, kind, node, _, _ in candidates if kind == "claim"]
-    claim_records = {}
-    if claim_ids:
-        claim_records = {
-            record.claim_id: record
-            for record in await session.scalars(
-                select(SourceClaimRecord).where(
-                    SourceClaimRecord.claim_id.in_(claim_ids)
-                )
-            )
-        }
-
     items = []
     reads = _TimelineContextReads()
     seen: set[tuple[str, str, str | None, str | None]] = set()
-    for score, display_time, kind, node, display_label, temporal in candidates:
+    for score, display_time, kind, display_label, row in candidates:
+        node, temporal = row.node, row.temporal
         event = isinstance(node, Event)
         text = (node.description or node.title) if event else node.statement
         subject, sources = await _source_context(
@@ -642,20 +726,8 @@ async def get_timeline(
         if fingerprint in seen:
             continue
         seen.add(fingerprint)
-        outcome = claim_records.get(node.id) if kind == "claim" else None
-        due_at = source_claim_due_at(outcome, node) if outcome else None
-        next_review_at = source_claim_next_review_at(outcome, node) if outcome else None
-        outcome_status = outcome.assessment if outcome else None
-        if (
-            outcome_status == "pending"
-            and next_review_at is not None
-            and next_review_at > datetime.now(UTC)
-        ):
-            outcome_status = (
-                "retry_scheduled" if next_review_at != due_at else "scheduled"
-            )
-        if not _in_view(view, temporal, outcome_status):
-            continue
+        outcome = row.outcome
+        outcome_status = row.outcome_status
         items.append(
             TimelineItemResponse(
                 id=node.id,
@@ -685,9 +757,9 @@ async def get_timeline(
                 referenced_years=list(temporal.referenced_years),
                 valid_until=node.valid_until,
                 outcome_status=outcome_status,
-                outcome_due_at=due_at,
+                outcome_due_at=row.due_at,
                 outcome_next_review_at=(
-                    next_review_at
+                    row.next_review_at
                     if outcome_status in {"pending", "scheduled", "retry_scheduled"}
                     else None
                 ),
