@@ -1336,6 +1336,8 @@ export type IntegrationSettings = {
     connections?: import("@/components/ModelConnections").ModelConnection[];
     /** The main provider's place in the list: before the connection at this index. */
     main_position?: number;
+    /** The owner's Allow local models switch; off by default. */
+    allow_local_models?: boolean;
     available_providers: Array<{
       provider: string;
       label: string;

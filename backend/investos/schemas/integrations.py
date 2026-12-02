@@ -197,6 +197,7 @@ class LLMConnectionUpdate(BaseModel):
 
 
 class LLMIntegrationSettings(BaseModel):
+    allow_local_models: bool = False
     provider: str = "nvidia_nim"
     hosted_base_url: str = "https://integrate.api.nvidia.com/v1"
     hosted_model: str = "nvidia/nemotron-3-ultra-550b-a55b"
@@ -215,6 +216,7 @@ class LLMIntegrationSettings(BaseModel):
 
 
 class LLMIntegrationSettingsUpdate(BaseModel):
+    allow_local_models: bool | None = None
     provider: str | None = None
     hosted_base_url: str | None = None
     hosted_model: str | None = None

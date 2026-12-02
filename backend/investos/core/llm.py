@@ -711,6 +711,14 @@ def _failover_connections(role: str | None, public: bool = False, images: bool =
     ]
 
 
+def local_models_allowed() -> bool:
+    """The owner's Allow local models switch (Settings), read per call so a
+    change applies without a restart."""
+    from investos.services.runtime_settings import RuntimeSettingsStore
+
+    return bool(RuntimeSettingsStore.load().llm.allow_local_models)
+
+
 def connection_provider(connection) -> str:
     """The adapter a connection's calls go to. Every OpenAI-compatible API,
     NVIDIA NIM included, uses the hosted HTTP adapter with the connection's own
@@ -727,7 +735,7 @@ def connection_usable(connection) -> bool:
     if provider == "codex_cli":
         return True
     if provider == "ollama":
-        return bool(settings.LLM_ALLOW_LOCAL_PROVIDER and connection.model)
+        return bool(local_models_allowed() and connection.model)
     return bool(connection.api_key and connection.base_url and connection.model)
 
 
@@ -923,8 +931,10 @@ def _assert_llm_provider_allowed(provider: str):
     capability = llm_provider_capability(provider)
     if capability is None:
         raise RuntimeError(f"Unsupported LLM provider: {provider}")
-    if capability.is_local and not settings.LLM_ALLOW_LOCAL_PROVIDER:
-        raise RuntimeError("Local LLM providers are disabled by policy.")
+    if capability.is_local and not local_models_allowed():
+        raise RuntimeError(
+            "Local models are off. Turn on Allow local models to use them."
+        )
     return capability
 
 
@@ -968,7 +978,7 @@ def _candidate_json_recovery_providers(
         provider
         for provider in llm_recovery_provider_ids(
             primary_provider or _runtime_llm_provider(),
-            allow_local=settings.LLM_ALLOW_LOCAL_PROVIDER,
+            allow_local=local_models_allowed(),
         )
         if provider in configured
     ]
@@ -995,8 +1005,8 @@ async def verify_llm_provider_readiness(provider: str) -> tuple[bool, str]:
     capability = llm_provider_capability(provider)
     if capability is None:
         return False, f"Unknown provider: {provider}"
-    if capability.is_local and not settings.LLM_ALLOW_LOCAL_PROVIDER:
-        return False, "Local LLM providers are disabled by policy."
+    if capability.is_local and not local_models_allowed():
+        return False, "Local models are off. Turn on Allow local models to use them."
     try:
         ProviderHealthStore.require_available(provider)
         if provider == "codex_cli":

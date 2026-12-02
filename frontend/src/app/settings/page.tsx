@@ -850,7 +850,9 @@ function SettingsWorkspace() {
                   onMainPositionChange={(main_position) => updateSettings(c => ({ ...c, llm: { ...c.llm, main_position }}))}
                   mainTitle={`Main · ${activeLlmCapability?.label ?? settings.llm.provider}`}
                   mainStatus={{ ready: Boolean(settings.llm.ready), label: settings.llm.ready ? "Ready" : (settings.llm.status_message || "Not ready") }}
-                  localAllowed={(settings.llm.available_providers ?? []).some(capability => capability.is_local)}
+                  localAllowed={Boolean(settings.llm.allow_local_models)}
+                  onLocalAllowedChange={(allow_local_models) => updateSettings(c => ({ ...c, llm: { ...c.llm, allow_local_models }}))}
+                  mainIsLocal={Boolean(activeLlmCapability?.is_local)}
                   mainFields={
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                         <Field label="Kind">

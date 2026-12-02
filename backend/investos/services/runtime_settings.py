@@ -119,6 +119,9 @@ class LLMRuntimeSettings(BaseModel):
     # Where the main provider sits in the connection list: tried before the
     # connection at this index (0 = first, the default; #299).
     main_position: int = Field(default=0, ge=0)
+    # Whether models may run on this computer (Ollama). The owner switches it
+    # in Settings; the .env value is only the starting default.
+    allow_local_models: bool = settings.LLM_ALLOW_LOCAL_PROVIDER
 
 
 class SearchConnection(BaseModel):
@@ -416,10 +419,11 @@ class RuntimeSettingsStore:
                 ),
                 available_providers=[
                     capability.public_dict()
-                    for capability in selectable_llm_providers(
-                        allow_local=settings.LLM_ALLOW_LOCAL_PROVIDER,
-                    )
+                    # Local kinds are listed too; choosing one asks for the
+                    # Allow local models switch.
+                    for capability in selectable_llm_providers(allow_local=True)
                 ],
+                allow_local_models=runtime.llm.allow_local_models,
                 api_key_set=bool(runtime.llm.api_key),
                 ready=llm_ready,
                 status_message=llm_msg,
@@ -474,9 +478,9 @@ class RuntimeSettingsStore:
         if capability is None:
             llm_ready = False
             llm_msg = f"Unknown LLM provider: {runtime.llm.provider}."
-        elif capability.is_local and not settings.LLM_ALLOW_LOCAL_PROVIDER:
+        elif capability.is_local and not runtime.llm.allow_local_models:
             llm_ready = False
-            llm_msg = "Local LLM providers are disabled by policy."
+            llm_msg = "Local models are off. Turn on Allow local models to use them."
         elif capability.requires_api_key and not runtime.llm.api_key:
             llm_ready = False
             llm_msg = "LLM API key is missing."
@@ -604,6 +608,8 @@ class RuntimeSettingsStore:
             data["provider"] = update.provider.strip().lower()
         if update.main_position is not None:
             data["main_position"] = max(0, update.main_position)
+        if update.allow_local_models is not None:
+            data["allow_local_models"] = update.allow_local_models
         if update.hosted_base_url is not None:
             data["hosted_base_url"] = update.hosted_base_url.strip()
         if update.hosted_model is not None:
@@ -800,8 +806,10 @@ class RuntimeSettingsStore:
         if capability is None:
             supported = ", ".join(LLM_PROVIDER_CAPABILITIES)
             raise ValueError(f"Unknown LLM provider. Supported providers: {supported}.")
-        if capability.is_local and not settings.LLM_ALLOW_LOCAL_PROVIDER:
-            raise ValueError("Local LLM providers are disabled by policy.")
+        if capability.is_local and not runtime.llm.allow_local_models:
+            raise ValueError(
+                "Local models are off. Turn on Allow local models to use them."
+            )
         if capability.accepts_base_url and not runtime.llm.hosted_base_url.strip():
             raise ValueError(f"A base URL is required for {capability.label}.")
         if capability.accepts_model and not runtime.llm.hosted_model.strip():
