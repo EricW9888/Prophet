@@ -69,6 +69,8 @@ def extraction_payload(subject):
                 "title": f"Event {i}",
                 "description": f"Event description {i}",
                 "event_type": "operating_update",
+                "importance": "high",
+                "tier": "hard_fact",
             }
             for i in range(7)
         ],
@@ -185,6 +187,12 @@ async def test_extraction_retains_all_generated_objects_through_database(
         assert len(stored) == len(payload[field]), (field, outcome)
         if model in {Fact, Claim}:
             assert all(row.promotion_eligible is False for row in stored)
+        if model is Event:
+            # The Feed ranks events with these, like facts (#482).
+            assert {(row.importance, row.tier) for row in stored} == {
+                ("high", "hard_fact")
+            }
+            assert all(row.directness for row in stored)
         if model is Claim:
             kinds = sorted(str(row.claim_kind) for row in stored)
             assert kinds == ["None"] + ["forecast"] * 8

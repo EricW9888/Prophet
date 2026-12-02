@@ -32,7 +32,7 @@ from investos.services.source_claim_policy import (
 router = APIRouter(prefix="/timeline", tags=["timeline"])
 
 
-def _display_time(item) -> tuple[datetime, str]:
+def _display_time(item, *, now: datetime | None = None) -> tuple[datetime, str]:
     event_time = _effective_event_time(item)
     if isinstance(item, Claim):
         if item.public_time is not None:
@@ -41,7 +41,7 @@ def _display_time(item) -> tuple[datetime, str]:
             return event_time, "claim reference date"
     if event_time is not None:
         # A projection dated ahead has not happened yet.
-        future = event_time > datetime.now(UTC)
+        future = event_time > (now or datetime.now(UTC))
         return event_time, "expected" if future else "happened"
     if getattr(item, "public_time", None) is not None:
         return item.public_time, "published"
@@ -204,17 +204,20 @@ CONTRADICTION_BONUS = {
 
 
 def _fact_signal_score(
-    item: Fact | Claim,
+    item: Fact | Claim | Event,
     temporal: KnowledgeTemporalContext | None = None,
 ) -> float:
+    """One scale for every item the Feed ranks. An event has no contradiction
+    role; its importance, directness and tier come from extraction (#482)."""
     novelty = temporal.novelty if temporal is not None else item.novelty
+    contradiction_role = getattr(item, "contradiction_role", "neutral")
     return round(
         (IMPORTANCE_SCORE.get(item.importance, 0.35) * 0.45)
         + (DIRECTNESS_SCORE.get(item.directness, 0.35) * 0.25)
         + (NOVELTY_SCORE.get(novelty, 0.2) * 0.2)
         # Disagreement matters while the news is new: an old or background
         # item that contradicts consensus no longer leads the Feed.
-        + CONTRADICTION_BONUS.get(item.contradiction_role, 0.0)
+        + CONTRADICTION_BONUS.get(contradiction_role, 0.0)
         * NOVELTY_SCORE.get(novelty, 0.2)
         + (0.1 if item.tier in {"hard_fact", "strong_derived"} else 0.0),
         3,
@@ -222,6 +225,7 @@ def _fact_signal_score(
 
 
 def _event_signal_score(item: Event) -> float:
+    """Events extracted before #482 have no importance; they keep this score."""
     return round(
         (0.8 if item.is_evolving else 0.45)
         + (
@@ -537,7 +541,7 @@ async def get_knowledge_changes(
     )
 
 
-@dataclass
+@dataclass(frozen=True)
 class _TimelineCandidate:
     node: Fact | Claim | Event
     temporal: KnowledgeTemporalContext
@@ -547,7 +551,9 @@ class _TimelineCandidate:
     next_review_at: datetime | None
 
 
-async def _timeline_candidates_for_rows(session, rows, *, kind, view, now):
+async def _timeline_candidates_for_rows(
+    session: AsyncSession, rows, *, kind: str, view: str, now: datetime
+) -> list[_TimelineCandidate]:
     claim_records = {}
     if kind == "claim" and rows:
         claim_records = {
@@ -582,7 +588,16 @@ async def _timeline_candidates_for_rows(session, rows, *, kind, view, now):
     return candidates
 
 
-async def _load_timeline_candidates(session, query, *, model, kind, view, limit, now):
+async def _load_timeline_candidates(
+    session: AsyncSession,
+    query,
+    *,
+    model,
+    kind: str,
+    view: str,
+    limit: int,
+    now: datetime,
+) -> list[_TimelineCandidate]:
     query = query.order_by(desc(model.created_at), desc(model.id))
     if view == "all":
         rows = (await session.scalars(query.limit(limit))).all()
@@ -671,10 +686,10 @@ async def get_timeline(
             if node.id in seen_nodes:
                 continue
             seen_nodes.add(node.id)
-            display_time, label = _display_time(node)
+            display_time, label = _display_time(node, now=now)
             score = (
                 _event_signal_score(node)
-                if isinstance(node, Event)
+                if isinstance(node, Event) and not node.importance
                 else _fact_signal_score(node, row.temporal)
             ) + (FOLLOWED_SUBJECT_BONUS if node.id in followed_ids else 0.0)
             candidates.append((score, display_time, kind, label, row))
@@ -711,11 +726,11 @@ async def get_timeline(
                 text=text,
                 tier="event" if event else node.tier,
                 importance=(
-                    ("high" if node.is_evolving else "medium")
+                    (node.importance or ("high" if node.is_evolving else "medium"))
                     if event
                     else node.importance
                 ),
-                directness="primary" if event else node.directness,
+                directness=(node.directness or "primary") if event else node.directness,
                 novelty=temporal.novelty,
                 contradiction_role="neutral" if event else node.contradiction_role,
                 signal_score=score,
