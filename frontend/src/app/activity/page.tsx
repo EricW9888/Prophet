@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
 import AppNav from "@/components/AppNav";
+import ModelAttemptHistory from "@/components/ModelAttemptHistory";
 import PageHeader from "@/components/PageHeader";
 import ProviderStatusLine from "@/components/ProviderStatusLine";
 import WorkspaceState, { WorkspaceSkeleton } from "@/components/WorkspaceState";
@@ -222,6 +223,7 @@ function ActivityWorkspace() {
           )}
         />
         <ProviderStatusLine />
+        <ModelAttemptHistory />
 
         {error && items.length > 0 ? (
           <WorkspaceState

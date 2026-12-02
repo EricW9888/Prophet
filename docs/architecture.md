@@ -816,6 +816,11 @@ An explicit local model must resolve to that installed model, rather than
 silently selecting another model or a cloud tag. Provider overrides use their
 own endpoint/model configuration. Local execution remains explicit opt-in.
 
+Activity groups recorded model route attempts by connection and requested model.
+The journal retains elapsed time and outcome without prompt or answer content.
+An attempt can include transport retries. Health checks are counted separately
+from work, and the journal begins when this version is deployed.
+
 ## Automation
 
 `AutomationCoordinator` starts with the FastAPI lifespan and registers the

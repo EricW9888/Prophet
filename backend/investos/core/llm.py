@@ -1,8 +1,10 @@
 import asyncio
 import json
+import logging
 import random
 import re
 import shutil
+import sys
 import tempfile
 import time
 from contextlib import asynccontextmanager
@@ -766,6 +768,13 @@ def connection_usable(connection) -> bool:
 # Which entry answered the last model call in this task: a connection's name,
 # or None for the main provider. Callers that record provenance read it.
 served_by: ContextVar[str | None] = ContextVar("llm_served_by", default=None)
+# Who answered the last model call in this task: (connection name or None for
+# the main provider, provider kind, model). Results record it as their model.
+answered_by: ContextVar[tuple[str | None, str, str | None] | None] = ContextVar(
+    "llm_answered_by", default=None
+)
+_resolved_model: ContextVar[str | None] = ContextVar("llm_resolved_model", default=None)
+MODEL_HISTORY_WRITE_TIMEOUT_SECONDS = 1.0
 
 
 def _routes(role: str | None, public: bool, images: bool = False) -> list:
@@ -796,28 +805,178 @@ def _worth_failing_over(exc: BaseException) -> bool:
 
 
 async def _with_failover(
-    call, *, role: str | None, public: bool, allowed: bool = True, images: bool = False
+    call,
+    *,
+    role: str | None,
+    public: bool,
+    allowed: bool = True,
+    images: bool = False,
+    input_chars: int | None = None,
+    model: str | None = None,
+    provider_override: str | None = None,
 ):
     """Try the main provider (``call(None)``) and each connection that takes this
     kind of work (``call(connection)``) in the owner's order, moving on when one
     is cooling down or rate-limited. Each has its own health circuit and rate
-    limiter. Every model entry point shares this one loop. When failover is not
-    allowed (images, an explicit provider), only the main provider is used."""
+    limiter. One record covers each route, including any retries within it.
+    An explicit provider bypasses the configured fallback order."""
     last: BaseException | None = None
+    caller = _calling_function()
+    recorded_role = "health_check" if _probe_call.get() else role
+    served_by.set(None)
+    answered_by.set(None)
     for route in _routes(role, public, images) if allowed else [None]:
         token = active_connection.set(route) if route is not None else None
+        resolved_token = _resolved_model.set(None)
+        started_at = datetime.now(UTC)
+        started = time.monotonic()
+        result = None
+        outcome = "cancelled"
+        identity = None
         try:
+            try:
+                identity = _route_identity(
+                    route, role, model, provider_override, images
+                )
+            except Exception as exc:
+                logging.getLogger(__name__).warning(
+                    "Model identity not recorded: %s", type(exc).__name__
+                )
             result = await call(route)
-            served_by.set(route.name if route is not None else None)
+            outcome = "ok"
             return result
         except Exception as exc:
+            outcome = _outcome_code(exc)
             if not allowed or not _worth_failing_over(exc):
                 raise
             last = exc
         finally:
-            if token is not None:
-                active_connection.reset(token)
+            try:
+                if outcome != "cancelled" and identity is not None:
+                    identity = (*identity[:2], _resolved_model.get() or identity[2])
+                    if outcome == "ok":
+                        served_by.set(identity[0])
+                        answered_by.set(identity)
+                    await _record_model_call(
+                        identity,
+                        recorded_role,
+                        caller,
+                        started_at,
+                        int((time.monotonic() - started) * 1000),
+                        outcome,
+                        input_chars,
+                        result,
+                    )
+            except Exception as exc:
+                logging.getLogger(__name__).warning(
+                    "Model identity not recorded: %s", type(exc).__name__
+                )
+            finally:
+                _resolved_model.reset(resolved_token)
+                if token is not None:
+                    active_connection.reset(token)
     raise last
+
+
+def _calling_function() -> str | None:
+    """The Prophet function that asked for this model call, e.g.
+    "services.briefing.refresh_briefing"."""
+    frame = sys._getframe(1)
+    while frame is not None:
+        module = frame.f_globals.get("__name__", "")
+        if not module.startswith(_MODEL_LAYER):
+            return f"{module.removeprefix('investos.')}.{frame.f_code.co_name}"
+        frame = frame.f_back
+    return None
+
+
+# The model layer's own wrappers, skipped when naming who asked.
+_MODEL_LAYER = (
+    "investos.core.llm",
+    "investos.core.provider_health",
+    "asyncio",
+    "contextlib",
+    "functools",
+)
+
+
+def _outcome_code(exc: BaseException) -> str:
+    """Why a model did not answer, short enough to group by."""
+    from investos.core.provider_health import provider_failure_cause
+
+    cause = provider_failure_cause(exc) or exc
+    if isinstance(cause, httpx.HTTPStatusError):
+        return f"http_{cause.response.status_code}"
+    return type(cause).__name__
+
+
+def _route_identity(
+    route, role, model, provider_override, images
+) -> tuple[str | None, str, str | None]:
+    from investos.services.runtime_settings import RuntimeSettingsStore
+
+    connection = active_connection.get()
+    adapter = (
+        connection_provider(route)
+        if route is not None
+        else normalize_llm_provider(provider_override or _runtime_llm_provider())
+    )
+    kind = connection.provider if connection is not None else adapter
+    configured = (
+        (route.vision_model if images else route.model) if route is not None else model
+    )
+    requested = model_for_role(role, configured or None)
+    if not requested and adapter == "nvidia_nim":
+        runtime = hosted_runtime(RuntimeSettingsStore.load().llm)
+        requested = runtime.hosted_model or settings.NVIDIA_MODEL
+    if not requested and adapter == "codex_cli":
+        requested = settings.CODEX_MODEL or None
+    if not requested and adapter == "ollama":
+        requested = _ollama_requested_model()
+    return (
+        connection.name if connection is not None else None,
+        kind,
+        requested,
+    )
+
+
+async def _record_model_call(
+    identity, role, caller, started_at, duration_ms, outcome, input_chars, result
+):
+    """Write one ledger row. Best effort: recording never breaks a model call."""
+    try:
+        from investos.db import async_session_maker
+        from investos.models.model_call import ModelCall
+
+        connection, provider, model = identity
+        output_chars = (
+            len(json.dumps(result, ensure_ascii=False, default=str))
+            if result is not None
+            else None
+        )
+        async with (
+            asyncio.timeout(MODEL_HISTORY_WRITE_TIMEOUT_SECONDS),
+            async_session_maker() as session,
+        ):
+            session.add(
+                ModelCall(
+                    started_at=started_at,
+                    duration_ms=duration_ms,
+                    caller=caller,
+                    role=role,
+                    connection=connection,
+                    provider=provider,
+                    model=model,
+                    outcome=outcome,
+                    input_chars=input_chars,
+                    output_chars=output_chars,
+                )
+            )
+            await session.commit()
+    except Exception as exc:  # Best effort: the call's own result stands.
+        logging.getLogger(__name__).warning(
+            "Model call not recorded: %s", type(exc).__name__
+        )
 
 
 def with_current_date(system_prompt: str) -> str:
@@ -886,6 +1045,9 @@ async def call_llm_json(
         public=public,
         allowed=not provider_override,
         images=bool(images),
+        input_chars=len(system_prompt) + len(user_prompt),
+        model=model,
+        provider_override=provider_override,
     )
 
 
@@ -1278,6 +1440,7 @@ async def _call_ollama_json(
         request_model = await _resolve_ollama_model(
             client, _ollama_requested_model(model)
         )
+        _resolved_model.set(request_model)
         response = await client.post(
             "/api/generate",
             json={
@@ -1335,6 +1498,7 @@ async def _call_nvidia_json(
         raise RuntimeError("NVIDIA NIM API key is not configured.")
 
     request_model = model or runtime.hosted_model or settings.NVIDIA_MODEL
+    _resolved_model.set(request_model)
     base_url = (runtime.hosted_base_url or settings.NVIDIA_BASE_URL).rstrip("/")
     response_format = _structured_response_format(_hosted_format_provider(), schema)
     schema_instruction = (
@@ -1481,9 +1645,16 @@ async def call_llm_tools(
             model=model if connection is None else connection.model,
             timeout_seconds=timeout_seconds,
             role=role,
+            **({"provider_override": "nvidia_nim"} if connection is not None else {}),
         )
 
-    return await _with_failover(call, role=role, public=public)
+    return await _with_failover(
+        call,
+        role=role,
+        public=public,
+        input_chars=len(system_prompt) + len(user_prompt),
+        model=model,
+    )
 
 
 @guarded_provider_call
@@ -1494,9 +1665,10 @@ async def _call_llm_tools_once(
     model: str | None = None,
     timeout_seconds: int | None = None,
     role: str | None = None,
+    provider_override: str | None = None,
 ) -> dict[str, Any]:
     model = model_for_role(role, model)
-    provider = _runtime_llm_provider()
+    provider = provider_override or _runtime_llm_provider()
     timeout = (
         timeout_seconds
         or settings.LLM_TIMEOUT_SECONDS
@@ -1533,6 +1705,7 @@ async def _call_nvidia_tools(
         raise RuntimeError("NVIDIA NIM API key is not configured for tool calling.")
 
     request_model = model or runtime.hosted_model or settings.NVIDIA_MODEL
+    _resolved_model.set(request_model)
     base_url = (runtime.hosted_base_url or settings.NVIDIA_BASE_URL).rstrip("/")
     payload = {
         "model": request_model,
@@ -1640,6 +1813,7 @@ async def _call_nvidia_json_streaming(
 
     runtime = hosted_runtime(RuntimeSettingsStore.load().llm)
     request_model = model or runtime.hosted_model or settings.NVIDIA_MODEL
+    _resolved_model.set(request_model)
     base_url = (runtime.hosted_base_url or settings.NVIDIA_BASE_URL).rstrip("/")
     response_format = _structured_response_format(_hosted_format_provider(), schema)
     schema_instruction = (
@@ -1764,6 +1938,7 @@ async def _call_ollama_json_streaming(
         request_model = await _resolve_ollama_model(
             client, _ollama_requested_model(model)
         )
+        _resolved_model.set(request_model)
         full_text = ""
         last_reasoning = ""
         generation_info = {}

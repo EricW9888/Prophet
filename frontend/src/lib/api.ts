@@ -1246,6 +1246,31 @@ export type ConnectionHealth = {
   median_latency_seconds?: number | null;
 };
 
+export type ModelAttemptSummary = {
+  hours: number;
+  models: Array<{
+    connection: string | null;
+    provider: string;
+    model: string | null;
+    calls: number;
+    answered: number;
+    health_checks: number;
+    failures: Record<string, number>;
+    median_answer_ms: number | null;
+    last_at: string | null;
+  }>;
+  recent: Array<{
+    started_at: string;
+    duration_ms: number;
+    caller: string | null;
+    role: string | null;
+    connection: string | null;
+    provider: string;
+    model: string | null;
+    outcome: string;
+  }>;
+};
+
 export type ProviderHealth = {
   connections?: ConnectionHealth[];
   admission_timeout_count?: number;

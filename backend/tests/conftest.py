@@ -21,3 +21,17 @@ def pytest_sessionstart(session):
     root = Path(directory.name)
     os.environ["RUNTIME_SETTINGS_PATH"] = str(root / "runtime.json")
     os.environ["STORAGE_DIR"] = str(root / "storage")
+
+
+@pytest.fixture(autouse=True)
+def model_calls_are_not_recorded_unless_a_test_asks(request, monkeypatch):
+    """The model-call record writes through the app's shared connection pool,
+    which cannot cross the event loops tests run on. Tests of the record
+    (``record_model_calls`` marker) keep it and give it the test's database."""
+    if request.node.get_closest_marker("record_model_calls"):
+        return
+
+    async def not_recorded(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("investos.core.llm._record_model_call", not_recorded)
