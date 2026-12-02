@@ -9,13 +9,12 @@ import ProviderStatusLine from "@/components/ProviderStatusLine";
 import SourceProvenanceLinks from "@/components/SourceProvenanceLinks";
 import { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
 import {
+  type Briefing,
   type DashboardSummary,
   type PortfolioOverview,
   type ReviewQueuePage,
   type ShadowExperiment,
-  type TimelineItem,
 } from "@/lib/api";
-import { feedDisplayTime, groupIntoStories } from "@/lib/feed-stories";
 import { safeFormatCurrency, safeFormatSignedCurrency } from "@/lib/formatting";
 import { dayChangeTotal } from "@/lib/positions-table";
 import { shadowCheckpointActivity, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
@@ -23,10 +22,12 @@ import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { reviewRecordLink } from "@/lib/workflows";
 
 const STORIES = 5;
+const KIND_LABEL = { danger: "Danger", opportunity: "Opportunity", context: "Context" } as const;
+const KIND_TONE = { danger: "text-negative", opportunity: "text-positive", context: "text-muted" } as const;
 const REVIEWS = 3;
 
 type Reads = {
-  stories: TimelineItem[] | null;
+  stories: Briefing | null;
   summary: DashboardSummary | null;
   overview: PortfolioOverview | null;
   reviews: ReviewQueuePage | null;
@@ -34,7 +35,7 @@ type Reads = {
 };
 
 const paths: Record<keyof Reads, string> = {
-  stories: "/timeline?limit=50&view=attention",
+  stories: "/briefing",
   summary: "/dashboard/summary",
   overview: "/portfolio/overview?refresh=false",
   reviews: "/review/queue/page?domain=investment",
@@ -66,7 +67,8 @@ export default function TodayPage() {
     };
   }, [refresh]);
 
-  const stories = reads.stories ? groupIntoStories(reads.stories).slice(0, STORIES) : null;
+  const briefing = reads.stories;
+  const stories = briefing ? briefing.stories.slice(0, STORIES) : null;
   const day = reads.overview ? dayChangeTotal(reads.overview.holdings ?? []) : null;
   const mine = (reads.experiments ?? []).filter((experiment) => experiment.initiated_by === "user" && !["completed", "superseded"].includes(experiment.run_status));
   const dataTasks = reads.summary?.portfolio_data_review_total ?? 0;
@@ -95,34 +97,41 @@ export default function TodayPage() {
         <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
           <section aria-labelledby="today-stories" className="min-w-0 space-y-3">
             <div className="flex items-baseline justify-between gap-3">
-              <h2 id="today-stories" className="text-lg font-semibold">Needs attention</h2>
+              <div>
+                <h2 id="today-stories" className="text-lg font-semibold">What matters now</h2>
+                {briefing ? (
+                  <p className="text-xs text-muted">
+                    {briefing.basis === "model" && briefing.generated_at
+                      ? `Ranked for your portfolio at ${new Date(briefing.generated_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+                      : "Not ranked yet: newest items that need attention, in arrival order"}
+                  </p>
+                ) : null}
+              </div>
               <Link href="/timeline" className="text-sm font-medium text-action hover:underline">Feed</Link>
             </div>
             <WorkspaceRead name="Feed" state={status.stories} retry={() => void refresh("stories")} placeholder={<WorkspaceSkeleton label="Loading Feed" rows={4} />}>
             {stories?.length ? (
               <ol className="divide-y divide-line border-y border-line">
                 {stories.map((story) => {
-                  const lead = story.items[0];
-                  const source = lead.sources?.[0];
-                  const when = feedDisplayTime(lead);
-                  const context = [story.subjects.slice(0, 3).join(", "), story.sourceName].filter(Boolean).join(" · ");
+                  const lead = story.statements[0];
+                  const when = story.when ? new Date(story.when).toLocaleDateString([], { month: "short", day: "numeric" }) : null;
+                  const context = [story.subjects.slice(0, 3).join(", "), story.source_name].filter(Boolean).join(" · ");
                   return (
                     <li key={story.key} className="py-3">
-                      {context || when ? (
-                        <p className="flex flex-wrap gap-x-3 text-xs text-muted">
-                          {context ? <span>{context}</span> : null}
-                          {when ? <time dateTime={lead.display_time || lead.created_at}>{lead.display_time_label} {when}</time> : null}
-                        </p>
-                      ) : null}
-                      <p className="mt-1 font-medium leading-relaxed text-foreground">{lead.text}</p>
-                      {story.title && story.title !== lead.text ? <p className="mt-1 truncate text-xs text-muted" title={story.title}>{story.title}</p> : null}
-                      {source ? <div className="mt-2"><SourceProvenanceLinks evidenceId={source.raw_evidence_id} sourceName={source.source_name} url={source.url} urlKind={source.url_kind} compact /></div> : null}
+                      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                        {story.kind ? <span className={`font-semibold ${KIND_TONE[story.kind]}`}>{KIND_LABEL[story.kind]}</span> : null}
+                        {context ? <span>{context}</span> : null}
+                        {when ? <span>{story.when_label} {when}</span> : null}
+                      </p>
+                      {story.why_it_matters ? <p className="mt-1 font-medium leading-relaxed text-foreground">{story.why_it_matters}</p> : null}
+                      {lead ? <p className={`mt-1 leading-relaxed ${story.why_it_matters ? "text-sm text-muted" : "font-medium text-foreground"}`}>{lead}</p> : null}
+                      {story.evidence_id ? <div className="mt-2"><SourceProvenanceLinks evidenceId={story.evidence_id} sourceName={story.source_name ?? "Source"} url={story.url ?? null} urlKind={story.url ? "evidence_item" : "unavailable"} compact /></div> : null}
                     </li>
                   );
                 })}
               </ol>
             ) : (
-              <p className="text-sm text-muted">No items in Needs attention.</p>
+              <p className="text-sm text-muted">Nothing needs your attention right now.</p>
             )}
             </WorkspaceRead>
           </section>
