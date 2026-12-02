@@ -483,7 +483,7 @@ export default function TimelinePage() {
           <PageHeader
             eyebrow="Monitoring"
             title="Research feed"
-            description="Review dated facts, claims, and events ranked by current usefulness, then open an item to inspect its sources, relevance, and connected knowledge."
+            description="What Prophet has learned, as dated facts, claims and events. Open one to see its sources and connections."
           />
 
           <section className="border-y border-slate-200 py-3 dark:border-slate-800">
@@ -492,7 +492,7 @@ export default function TimelinePage() {
                 {([
                   ["attention", "Needs attention"],
                   ["history", "History & outcomes"],
-                  ["all", "All evidence"],
+                  ["all", "Newest"],
                 ] as const).map(([mode, label]) => (
                   <button
                     key={mode}
@@ -509,7 +509,7 @@ export default function TimelinePage() {
                 ))}
               </div>
               <p className="min-w-0 text-xs leading-relaxed text-muted sm:max-w-md sm:text-right">
-                Older evidence is kept to learn from outcomes and compare with the past. The time Prophet received an item is never shown as when it happened.
+                {feedMode === "attention" ? "Ranked by what matters now." : feedMode === "history" ? "Past events and how earlier claims turned out." : "Everything, newest first."}
               </p>
             </div>
           </section>

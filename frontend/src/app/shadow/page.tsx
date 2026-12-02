@@ -7,6 +7,7 @@ import AppNav from "@/components/AppNav";
 import FloatingNotice from "@/components/FloatingNotice";
 import PageHeader from "@/components/PageHeader";
 import ShadowLifecycleSummary from "@/components/ShadowLifecycleSummary";
+import AdvisoryTrialPanel from "@/components/AdvisoryTrialPanel";
 import ShadowEquityTimeline from "@/components/ShadowEquityTimeline";
 import ShadowRunHistory from "@/components/ShadowRunHistory";
 import RecordFields from "@/components/RecordFields";
@@ -309,9 +310,9 @@ export default function ShadowPage() {
         ) : null}
         <PageHeader
           className="xl:col-span-2"
-          eyebrow="Simulation"
-          title="Shadow lab"
-          description="Run a parallel portfolio experiment from the live book, then review what changed, why, and how the result compared with the real portfolio."
+          eyebrow="Paper experiments"
+          title="Simulate"
+          description="Run a paper copy of your portfolio, or a paper account, and compare it with the real one. Nothing here reaches a broker."
         />
 
         {(["lifecycle", "families", "automation", "linked"] as const).some(key => status[key]?.error) ? (
@@ -320,6 +321,9 @@ export default function ShadowPage() {
             actionLabel="Retry" onAction={() => void loadState()} />
         ) : null}
         <div className="xl:col-span-2"><ShadowLifecycleSummary counts={counts} reviewLink={false} /></div>
+        {/* The early-warning trial is an experiment; it lives with the others,
+            not on Risk (design pass 2026-12-02). */}
+        <div className="xl:col-span-2"><AdvisoryTrialPanel /></div>
         <ShadowLabProcess />
 
         <section className="min-w-0 space-y-4 overflow-hidden">
@@ -346,7 +350,7 @@ export default function ShadowPage() {
           ) : !loadedOnce && loadError ? (
             <WorkspaceState
               kind="error"
-              title="Shadow lab is unavailable"
+              title="Simulate is unavailable"
               description={loadError}
               actionLabel="Retry"
               onAction={() => void loadState()}

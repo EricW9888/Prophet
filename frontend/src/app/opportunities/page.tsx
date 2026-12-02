@@ -369,9 +369,9 @@ export default function OpportunitiesPage() {
 
       <main className="workspace-frame py-7">
         <PageHeader
-          eyebrow="Discovery"
-          title="Opportunity queue"
-          description="Review provisional candidates from the investable universe you define, then monitor, reject, expire, or test them before they affect a view."
+          eyebrow="Research"
+          title="Ideas"
+          description="Candidates Prophet found in the companies you let it watch. Monitor one, reject it, or test it on paper before it affects a view."
           actions={(
             <>
             <button
