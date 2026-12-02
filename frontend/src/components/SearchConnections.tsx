@@ -1,5 +1,7 @@
 "use client";
 
+import ConnectionCard from "@/components/ConnectionCard";
+
 export type SearchConnection = {
   name: string;
   type: "searxng" | "tavily";
@@ -10,9 +12,9 @@ export type SearchConnection = {
   api_key?: string;
 };
 
-const TYPES: Array<[SearchConnection["type"], string]> = [
-  ["searxng", "SearXNG (free, self-hosted)"],
-  ["tavily", "Tavily (metered)"],
+const KINDS: Array<{ kind: SearchConnection["type"]; label: string; hint: string }> = [
+  { kind: "searxng", label: "SearXNG (free, self-hosted)", hint: "A search server that asks several public engines at once. Prophet's launcher runs one for you." },
+  { kind: "tavily", label: "Tavily (metered)", hint: "A paid search API with monthly credits. Needs an API key from tavily.com." },
 ];
 
 const inputClass = "w-full border border-line bg-panel px-3 py-2 text-sm text-foreground";
@@ -32,10 +34,10 @@ export function moved<T>(items: T[], index: number, step: -1 | 1): T[] {
   return next;
 }
 
-function status(connection: SearchConnection): string {
-  if (!connection.enabled) return "Off";
-  if (connection.type === "searxng") return connection.base_url.trim() ? "Ready" : "Needs an address";
-  return connection.api_key_set || connection.api_key?.trim() ? "Ready" : "Needs an API key";
+export function searchStatus(connection: SearchConnection): { ready: boolean; label: string } {
+  if (!connection.enabled) return { ready: false, label: "Off" };
+  if (connection.type === "searxng") return connection.base_url.trim() ? { ready: true, label: "Ready" } : { ready: false, label: "Needs an address" };
+  return connection.api_key_set || connection.api_key?.trim() ? { ready: true, label: "Ready" } : { ready: false, label: "Needs an API key" };
 }
 
 /** Web search connections, tried top to bottom; the same provider can be added more than once (#299). */
@@ -44,44 +46,47 @@ export default function SearchConnections({ value, onChange }: { value: SearchCo
   return (
     <section aria-label="Search connections" className="space-y-3">
       <p className="text-xs leading-5 text-muted">
-        Prophet searches with the first connection that is on and ready, and moves down the list when one finds nothing, is blocked, or has used its monthly credits. Add the same provider more than once to use several keys.
+        Prophet searches with the first connection that is on and ready, and moves down the list when one finds nothing, is blocked, or has used its monthly credits. Add the same service more than once to use several keys.
       </p>
       {value.length === 0 ? <p className="text-sm text-muted">No search connection. Prophet cannot search the web until you add one.</p> : null}
       <ol className="space-y-3">
-        {value.map((connection, index) => (
-          <li key={index} className="space-y-2 border border-line p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-muted">{index + 1}. {status(connection)}</span>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className="workspace-control" disabled={index === 0} onClick={() => onChange(moved(value, index, -1))} aria-label={`Move ${connection.name} up`}>Move up</button>
-                <button type="button" className="workspace-control" disabled={index === value.length - 1} onClick={() => onChange(moved(value, index, 1))} aria-label={`Move ${connection.name} down`}>Move down</button>
-                <button type="button" className="workspace-control" onClick={() => onChange(value.filter((_, i) => i !== index))}>Remove</button>
-              </div>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <label className="text-xs text-muted">Name<input className={inputClass} value={connection.name} onChange={(e) => update(index, { name: e.target.value })} /></label>
-              <label className="text-xs text-muted">Provider
+        {value.map((connection, index) => {
+          const kind = KINDS.find((item) => item.kind === connection.type);
+          const status = searchStatus(connection);
+          return (
+            <ConnectionCard
+              key={index}
+              position={index + 1}
+              title={`${connection.name} · ${kind?.label ?? connection.type}`}
+              status={status.label}
+              ready={status.ready}
+              enabled={connection.enabled}
+              onEnabledChange={(enabled) => update(index, { enabled })}
+              onMoveUp={index > 0 ? () => onChange(moved(value, index, -1)) : undefined}
+              onMoveDown={index < value.length - 1 ? () => onChange(moved(value, index, 1)) : undefined}
+              onRemove={() => onChange(value.filter((_, i) => i !== index))}
+              advanced={<label className="block text-xs text-muted">Name<input className={inputClass} value={connection.name} onChange={(e) => update(index, { name: e.target.value })} /></label>}
+            >
+              <label className="block text-xs text-muted">
+                Kind
                 <select className={inputClass} value={connection.type} onChange={(e) => update(index, { type: e.target.value as SearchConnection["type"] })}>
-                  {TYPES.map(([type, label]) => <option key={type} value={type}>{label}</option>)}
+                  {KINDS.map((item) => <option key={item.kind} value={item.kind}>{item.label}</option>)}
                 </select>
               </label>
+              {kind ? <p className="text-xs text-muted">{kind.hint}</p> : null}
               {connection.type === "searxng" ? (
-                <label className="text-xs text-muted sm:col-span-2">Address<input type="url" className={inputClass} value={connection.base_url} placeholder="http://127.0.0.1:8080" onChange={(e) => update(index, { base_url: e.target.value })} /></label>
+                <label className="block text-xs text-muted">Address<input type="url" className={inputClass} value={connection.base_url} placeholder="http://127.0.0.1:8080" onChange={(e) => update(index, { base_url: e.target.value })} /></label>
               ) : (
-                <>
-                  <label className="text-xs text-muted">API key<input type="password" autoComplete="off" className={inputClass} value={connection.api_key ?? ""} placeholder={connection.api_key_set ? "Leave blank to keep the saved key" : "Paste the API key"} onChange={(e) => update(index, { api_key: e.target.value })} /></label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-xs text-muted">API key<input type="password" autoComplete="off" className={inputClass} value={connection.api_key ?? ""} placeholder={connection.api_key_set ? "Saved. Leave blank to keep it" : "Paste the API key"} onChange={(e) => update(index, { api_key: e.target.value })} /></label>
                   <label className="text-xs text-muted">Monthly credit limit<input type="number" min={1} className={inputClass} value={connection.monthly_credit_budget ?? ""} placeholder="No limit" onChange={(e) => update(index, { monthly_credit_budget: e.target.value ? Math.max(1, Number(e.target.value)) : null })} /></label>
-                </>
+                </div>
               )}
-            </div>
-            <label className="inline-flex items-center gap-1.5 text-sm"><input type="checkbox" checked={connection.enabled} onChange={(e) => update(index, { enabled: e.target.checked })} />On</label>
-          </li>
-        ))}
+            </ConnectionCard>
+          );
+        })}
       </ol>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="workspace-control" onClick={() => onChange([...value, newSearchConnection(value, "searxng")])}>Add SearXNG</button>
-        <button type="button" className="workspace-control" onClick={() => onChange([...value, newSearchConnection(value, "tavily")])}>Add Tavily key</button>
-      </div>
+      <button type="button" className="workspace-control" onClick={() => onChange([...value, newSearchConnection(value, "searxng")])}>Add connection</button>
     </section>
   );
 }

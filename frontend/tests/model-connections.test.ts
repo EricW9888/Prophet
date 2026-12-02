@@ -17,3 +17,14 @@ test("moving between two connections swaps them and leaves the main provider", (
   assert.equal(next.mainPosition, 0);
   assert.deepEqual(next.connections.map((c) => c.name), ["connection-2", "connection-1"]);
 });
+
+test("each kind says what it still needs", async () => {
+  const { connectionStatus } = await import("../src/components/ModelConnections");
+  const base = newConnection([]);
+  assert.deepEqual(connectionStatus({ ...base, provider: "codex_cli" }, false), { ready: true, label: "Ready" });
+  assert.equal(connectionStatus({ ...base, provider: "ollama", model: "m" }, false).label, "Local models are turned off");
+  assert.equal(connectionStatus({ ...base, provider: "ollama", model: "m" }, true).ready, true);
+  assert.equal(connectionStatus({ ...base, provider: "nvidia_nim", base_url: "https://x.test/v1", model: "m" }, false).label, "Needs an API key");
+  assert.equal(connectionStatus({ ...base, provider: "nvidia_nim", base_url: "https://x.test/v1", model: "m", api_key_set: true }, false).ready, true);
+  assert.equal(connectionStatus({ ...base, enabled: false, provider: "codex_cli" }, true).label, "Off");
+});
