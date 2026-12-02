@@ -518,6 +518,7 @@ def test_shadow_report_preserves_discovery_profile_without_name_error():
     )
 
     assert report["opportunity_summary"] == discovery_profile
+    assert report["expected_outcome"] == {"summary": discovery_profile["expected_edge"]}
 
 
 def test_shadow_report_calls_display_zero_alpha_a_match():
@@ -545,8 +546,39 @@ def test_shadow_report_calls_display_zero_alpha_a_match():
 
     assert report["policy_assessment"].startswith("The experiment matched")
     assert report["actual_outcome"]["outperformed_baseline"] is None
+    assert report["actual_outcome"]["summary"].startswith("At the latest checkpoint")
+    assert report["expected_outcome"] == {}
     assert report["learning_summary"]["lesson_direction"] == "observed_match"
     assert "does not yet support promoting or demoting" in report["key_lesson"]
+
+
+def test_checkpoint_activity_reads_legacy_fallback_without_inventing_model_failure():
+    latest = ShadowService._latest_checkpoint_activity(
+        {
+            "checkpoint_log": [{"step_index": 2}],
+            "run_log": [
+                {"step_index": 1, "ticker": "OLDER", "order_status": "filled"},
+                {
+                    "step_index": 2,
+                    "ticker": "DEMO",
+                    "action": "hold",
+                    "order_status": "not_submitted",
+                    "rationale": "Fallback checkpoint plan kept the existing exposure.",
+                },
+                {
+                    "step_index": 2,
+                    "ticker": "TEST",
+                    "action": "hold",
+                    "order_status": "not_submitted",
+                },
+            ],
+        }
+    )
+    assert latest["plan_source"] == "fallback"
+    assert latest["plan_issue"] is None
+    assert latest["hold_decisions"] == 2
+    assert latest["paper_fills"] == 0
+    assert latest["no_orders_submitted"] is True
 
 
 def test_shadow_learning_keeps_one_run_provisional_and_validates_repetition():

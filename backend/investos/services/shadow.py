@@ -18,6 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from investos.config import settings
 from investos.core.dates import parse_iso_datetime
 from investos.core.llm import call_llm_json
+from investos.core.provider_health import (
+    BudgetBelowObservedLatency,
+    waiting_for_provider,
+)
 from investos.db import async_session_maker
 from investos.models.conclusion import ConclusionState
 from investos.models.entity import Entity, Security
@@ -70,6 +74,7 @@ from investos.services.shadow_metrics import (
 
 _EXPERIMENT_RUN_LOCKS: dict[UUID, asyncio.Lock] = {}
 _SHADOW_LEARNING_SCHEMA_VERSION = 3
+_FALLBACK_HOLD_RATIONALE = "Fallback checkpoint plan kept the existing exposure."
 
 SHADOW_GUIDANCE_SCHEMA = {
     "type": "object",
@@ -2254,6 +2259,16 @@ class ShadowService:
                     "alpha": round(shadow_return - actual_return, 6),
                     "buying_power": round(buying_power, 2),
                     "guidance_mode": guidance.get("guidance_mode"),
+                    "plan_source": (
+                        "window_closed"
+                        if deadline_reached
+                        else checkpoint_plan.get("_checkpoint_source")
+                    ),
+                    "plan_issue": (
+                        None
+                        if deadline_reached
+                        else checkpoint_plan.get("_checkpoint_issue")
+                    ),
                     "checkpoint_objective": checkpoint_plan.get("checkpoint_objective"),
                     "planned_posture": checkpoint_plan.get("planned_posture"),
                     "research_goal": checkpoint_plan.get("research_goal"),
@@ -2841,7 +2856,7 @@ class ShadowService:
                     "risk_guardrail": "Do not oversize uncertainty.",
                     "exit_or_adjustment_trigger": "Change only if new source-backed evidence, a watcher trigger, or a material price/estimate reaction changes the thesis.",
                     "active_watcher": None,
-                    "rationale": "Fallback checkpoint plan kept the existing exposure.",
+                    "rationale": _FALLBACK_HOLD_RATIONALE,
                 }
                 for item in holdings_payload[:5]
             ],
@@ -2881,6 +2896,14 @@ class ShadowService:
             import logging
 
             logging.getLogger(__name__).exception("Masked failure caught")
+            if waiting_for_provider(exc):
+                fallback["_checkpoint_issue"] = "provider_wait"
+            elif isinstance(exc, BudgetBelowObservedLatency):
+                fallback["_checkpoint_issue"] = "request_budget"
+            elif isinstance(exc, TimeoutError):
+                fallback["_checkpoint_issue"] = "timeout"
+            else:
+                fallback["_checkpoint_issue"] = "plan_unavailable"
             return fallback
 
     async def _maybe_run_shadow_research(
@@ -3975,6 +3998,46 @@ class ShadowService:
         state = self._paper_state_for_serialization(experiment)
         return self._paper_account_summary(state) if state else {}
 
+    @staticmethod
+    def _latest_checkpoint_activity(run_details: dict) -> dict | None:
+        checkpoints = run_details.get("checkpoint_log") or []
+        if not checkpoints:
+            return None
+        latest = checkpoints[-1]
+        entries = [
+            entry
+            for entry in run_details.get("run_log") or []
+            if entry.get("step_index") == latest.get("step_index")
+        ]
+        source = latest.get("plan_source")
+        if not source and any(
+            str(entry.get("rationale") or "").startswith(_FALLBACK_HOLD_RATIONALE)
+            for entry in entries
+        ):
+            source = "fallback"
+        statuses = [entry.get("order_status") for entry in entries]
+        holds = {
+            entry["ticker"]
+            for entry in entries
+            if entry.get("ticker") and entry.get("action") == "hold"
+        }
+        return {
+            "step_index": latest.get("step_index"),
+            "captured_at": latest.get("captured_at"),
+            "plan_source": source,
+            "plan_issue": latest.get("plan_issue"),
+            "hold_decisions": len(holds) if entries else None,
+            "paper_fills": (
+                statuses.count("filled") if statuses and all(statuses) else None
+            ),
+            "no_orders_submitted": bool(statuses)
+            and all(
+                status in {"not_submitted", "paper_execution_disabled"}
+                for status in statuses
+            ),
+            "research_goal": latest.get("research_goal"),
+        }
+
     async def serialize_experiment(
         self,
         experiment: ShadowExperiment,
@@ -4090,7 +4153,27 @@ class ShadowService:
                 for key in ("progress", "guidance", "observation_window")
                 if key in stored_details
             }
+        if activity := self._latest_checkpoint_activity(stored_details):
+            run_details["latest_checkpoint"] = activity
         report = deepcopy(current_state.get("report") or {})
+        if report.get("expected_outcome"):
+            edge = (context.get("discovery_profile") or {}).get("expected_edge")
+            report["expected_outcome"] = {"summary": edge} if edge else {}
+        if actual := report.get("actual_outcome"):
+            if all(
+                actual.get(key) is not None
+                for key in (
+                    "actual_portfolio_return",
+                    "shadow_portfolio_return",
+                    "alpha_vs_real_portfolio",
+                )
+            ):
+                actual["summary"] = self._actual_outcome_summary(
+                    actual_return=actual["actual_portfolio_return"],
+                    shadow_return=actual["shadow_portfolio_return"],
+                    alpha=actual["alpha_vs_real_portfolio"],
+                    final=experiment.run_status == "completed",
+                )
         if result is not None:
             metrics = result_metrics(result)
             report["outcome_summary"] = {
@@ -4104,6 +4187,7 @@ class ShadowService:
                 key: report[key]
                 for key in (
                     "opportunity_summary",
+                    "actual_outcome",
                     "policy_assessment",
                     "key_lesson",
                     "learning_summary",
@@ -4647,16 +4731,15 @@ class ShadowService:
             guidance_mode=guidance.get("guidance_mode"),
             trigger_reason=context.get("trigger_reason"),
         )
-        expected_summary = self._expected_outcome_summary(
-            guidance_mode=guidance.get("guidance_mode"),
-            shadow_return=float(result.shadow_return or 0.0),
-            alpha=alpha,
-            run_log=run_log,
-        )
+        expected_edge = discovery_profile.get("expected_edge")
         actual_summary = self._actual_outcome_summary(
             actual_return=float(result.actual_return or 0.0),
             shadow_return=float(result.shadow_return or 0.0),
             alpha=alpha,
+            final=bool(
+                (run_details.get("observation_window") or {}).get("final_captured_at")
+                or getattr(experiment, "run_status", None) == "completed"
+            ),
         )
         decision_summary = [
             {
@@ -4724,11 +4807,7 @@ class ShadowService:
                 "guidance_summary": guidance.get("guidance_summary"),
                 "objective": objective,
             },
-            "expected_outcome": {
-                "summary": expected_summary,
-                "expected_shadow_return": float(result.shadow_return or 0.0),
-                "expected_alpha_vs_baseline": alpha,
-            },
+            "expected_outcome": {"summary": expected_edge} if expected_edge else {},
             "actual_outcome": {
                 "summary": actual_summary,
                 "actual_portfolio_return": float(result.actual_return or 0.0),
@@ -5652,41 +5731,13 @@ class ShadowService:
             f"would have improved the outcome from the same live state. Trigger: {trigger_reason or 'manual review'}."
         )
 
-    def _expected_outcome_summary(
-        self,
-        *,
-        guidance_mode: str | None,
-        shadow_return: float,
-        alpha: float,
-        run_log: list[dict[str, Any]],
-    ) -> str:
-        guidance = (guidance_mode or "follow_existing_policy").replace("_", " ")
-        most_material = sorted(
-            run_log,
-            key=lambda entry: abs(float(entry.get("actual_market_value") or 0.0)),
-            reverse=True,
-        )[:3]
-        names = (
-            ", ".join(filter(None, [entry.get("ticker") for entry in most_material]))
-            or "the main held names"
-        )
-        performance_direction = self._performance_direction(alpha)
-        direction = (
-            "match"
-            if performance_direction == "matched"
-            else "outperform" if performance_direction == "outperformed" else "lag"
-        )
-        return (
-            f"The shadow expected its {guidance} policy to {direction} the real portfolio by reallocating or sizing exposure differently "
-            f"across {names}. Its projected shadow return was {shadow_return:+.2%}, implying expected alpha of {alpha:+.2%} versus the user’s portfolio baseline."
-        )
-
     def _actual_outcome_summary(
         self,
         *,
         actual_return: float,
         shadow_return: float,
         alpha: float,
+        final: bool,
     ) -> str:
         direction = self._performance_direction(alpha)
         comparison = (
@@ -5694,9 +5745,14 @@ class ShadowService:
             if direction == "matched"
             else f"by {alpha:+.2%}"
         )
+        label = "At the final checkpoint" if final else "At the latest checkpoint"
+        paper_pct, live_pct = (
+            f"{round(value * 100, 2) or 0:.2f}%"
+            for value in (shadow_return, actual_return)
+        )
         return (
-            f"In actuality, the user’s real portfolio returned {actual_return:+.2%} while the shadow finished at {shadow_return:+.2%}. "
-            f"The shadow therefore {direction} the real book {comparison}."
+            f"{label}, the paper portfolio was at {paper_pct} and the live comparison was at {live_pct}. "
+            f"Paper performance {direction} the live comparison {comparison}."
         )
 
     @staticmethod
