@@ -335,8 +335,7 @@ class EvidenceProcessingService:
                 else_=literal(timedelta(0), Interval()),
             )
         # A held, watched or researched company's own filings (its reports and
-        # earnings releases) form a first tier, oldest first. They are few a
-        # day; behind a multi-day backlog they would arrive after they matter.
+        # earnings releases) lead ordinary turns, oldest first.
         followed_filing = or_(
             RawEvidence.metadata_json["trigger"].astext == "company_filing_backfill",
             RawEvidence.metadata_json["feed_id"].astext.in_(
@@ -388,7 +387,15 @@ class EvidenceProcessingService:
                 ),
                 else_=0,
             )
-            order = (followed_tier, first_pass_priority.desc(), *order[1:])
+            dated_current_release = RawEvidence.public_time.between(
+                eligible_since, now
+            ) & (first_pass_priority >= 2)
+            order = (
+                case((dated_current_release, 0), else_=1),
+                followed_tier,
+                first_pass_priority.desc(),
+                *order[1:],
+            )
         return (
             (
                 await self.session.execute(
