@@ -164,8 +164,9 @@ class LLMProviderCapabilityResponse(BaseModel):
 
 class LLMConnectionView(BaseModel):
     name: str
-    base_url: str
-    model: str
+    provider: str = "openai_compatible"
+    base_url: str = ""
+    model: str = ""
     roles: list[str]
     enabled: bool = True
     rate_per_minute: int = 30
@@ -177,8 +178,11 @@ class LLMConnectionView(BaseModel):
 
 class LLMConnectionUpdate(BaseModel):
     name: str
-    base_url: str
-    model: str
+    provider: Literal["openai_compatible", "nvidia_nim", "codex_cli", "ollama"] = (
+        "openai_compatible"
+    )
+    base_url: str = ""
+    model: str = ""
     roles: list[Literal["chat", "bulk", "planning"]] = Field(
         default_factory=lambda: ["chat", "bulk", "planning"]
     )

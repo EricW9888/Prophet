@@ -698,19 +698,37 @@ def _failover_connections(role: str | None, public: bool = False, images: bool =
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     runtime = RuntimeSettingsStore.load().llm
-    if normalize_llm_provider(runtime.provider) != "nvidia_nim":
-        return []
     kind = role if role in ("chat", "bulk") else "planning"
     return [
         connection
         for connection in runtime.connections
         if connection.enabled
-        and connection.api_key
+        and connection_usable(connection)
         and kind in connection.roles
         and (public or connection.private_context)
         # Image work goes only to connections whose image model is named.
         and (not images or bool(connection.vision_model.strip()))
     ]
+
+
+def connection_provider(connection) -> str:
+    """The adapter a connection's calls go to. Every OpenAI-compatible API,
+    NVIDIA NIM included, uses the hosted HTTP adapter with the connection's own
+    URL, model and key."""
+    return {"codex_cli": "codex_cli", "ollama": "ollama"}.get(
+        getattr(connection, "provider", "openai_compatible"), "nvidia_nim"
+    )
+
+
+def connection_usable(connection) -> bool:
+    """Whether a connection has what its kind needs. Ollama runs models on this
+    computer, so it is used only when local models are allowed."""
+    provider = getattr(connection, "provider", "openai_compatible")
+    if provider == "codex_cli":
+        return True
+    if provider == "ollama":
+        return bool(settings.LLM_ALLOW_LOCAL_PROVIDER and connection.model)
+    return bool(connection.api_key and connection.base_url and connection.model)
 
 
 # Which entry answered the last model call in this task: a connection's name,
@@ -823,8 +841,8 @@ async def call_llm_json(
             )
         return await _call_llm_json_once(
             **request,
-            model=connection.vision_model if images else connection.model,
-            provider_override="nvidia_nim",
+            model=(connection.vision_model if images else connection.model) or None,
+            provider_override=connection_provider(connection),
             role=role,
         )
 
@@ -914,8 +932,12 @@ def _ollama_base_url() -> str:
     try:
         from investos.services.runtime_settings import RuntimeSettingsStore
 
-        runtime = RuntimeSettingsStore.load().llm
-        base_url = runtime.hosted_base_url if runtime.provider == "ollama" else None
+        connection = active_connection.get()
+        if connection is not None and connection_provider(connection) == "ollama":
+            base_url = connection.base_url
+        else:
+            runtime = RuntimeSettingsStore.load().llm
+            base_url = runtime.hosted_base_url if runtime.provider == "ollama" else None
     except Exception:
         base_url = None
     if not base_url:
@@ -1317,6 +1339,12 @@ async def call_llm_tools(
     """A tool-choosing model call, failing over like ``call_llm_json``."""
 
     async def call(connection):
+        if connection is not None and connection_provider(connection) != "nvidia_nim":
+            # Tool calling is an OpenAI-compatible request; Codex and Ollama
+            # connections are passed over for it.
+            raise LLMProviderCooldownError(
+                f"{connection.name} does not take tool calls."
+            )
         return await _call_llm_tools_once(
             system_prompt=system_prompt,
             user_prompt=user_prompt,

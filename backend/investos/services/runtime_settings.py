@@ -67,6 +67,16 @@ class GmailRuntimeSettings(GmailIntegrationSettings):
     password: str | None = None
 
 
+# The fields each kind of model connection uses. The settings screen shows
+# only these after the kind is chosen; saving checks them.
+CONNECTION_FIELDS = {
+    "openai_compatible": ("base_url", "model", "api_key"),
+    "nvidia_nim": ("base_url", "model", "api_key"),
+    "codex_cli": (),
+    "ollama": ("base_url", "model"),
+}
+
+
 class LLMConnection(BaseModel):
     """An extra OpenAI-compatible model connection (#299).
 
@@ -75,8 +85,14 @@ class LLMConnection(BaseModel):
     """
 
     name: str
-    base_url: str
-    model: str
+    # What kind of service this is, chosen from a list when it is added (the
+    # owner's 2026-11-30 decision): any OpenAI-compatible API (NVIDIA NIM is
+    # one), the Codex command line, or a local Ollama server.
+    provider: Literal["openai_compatible", "nvidia_nim", "codex_cli", "ollama"] = (
+        "openai_compatible"
+    )
+    base_url: str = ""
+    model: str = ""
     api_key: str | None = None
     roles: list[Literal["chat", "bulk", "planning"]] = Field(
         default_factory=lambda: ["chat", "bulk", "planning"]
@@ -382,6 +398,7 @@ class RuntimeSettingsStore:
                 connections=[
                     LLMConnectionView(
                         name=connection.name,
+                        provider=connection.provider,
                         base_url=connection.base_url,
                         model=connection.model,
                         roles=list(connection.roles),
@@ -607,14 +624,16 @@ class RuntimeSettingsStore:
                     raise ValueError("Each model connection needs a unique name.")
                 names.add(name)
                 base_url = item.base_url.strip().rstrip("/")
-                if (
-                    not base_url.startswith(("https://", "http://"))
-                    or not item.model.strip()
+                needs = CONNECTION_FIELDS[item.provider]
+                if "base_url" in needs and not base_url.startswith(
+                    ("https://", "http://")
                 ):
                     raise ValueError(
                         f"Model connection {name!r} needs a base URL starting with "
-                        "https:// and a model name."
+                        "https:// (or http:// for a local server)."
                     )
+                if "model" in needs and not item.model.strip():
+                    raise ValueError(f"Model connection {name!r} needs a model name.")
                 previous = existing.get(name)
                 key = (item.api_key or "").strip() or (
                     previous.api_key if previous else None
@@ -622,7 +641,8 @@ class RuntimeSettingsStore:
                 connections.append(
                     {
                         "name": name,
-                        "base_url": item.base_url.strip().rstrip("/"),
+                        "provider": item.provider,
+                        "base_url": base_url,
                         "model": item.model.strip(),
                         "api_key": key,
                         "roles": item.roles,
