@@ -8,7 +8,6 @@ import type { ReactNode } from "react";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import AppNav from "@/components/AppNav";
 import CapturedHoldingsPanel from "@/components/CapturedHoldingsPanel";
-import AdvisoryTrialPanel from "@/components/AdvisoryTrialPanel";
 import WorkspaceState from "@/components/WorkspaceState";
 import PageHeader from "@/components/PageHeader";
 import PortfolioRiskPanel from "@/components/PortfolioRiskPanel";
@@ -140,7 +139,7 @@ export default function RiskPage() {
         ) : null}
 
         <PortfolioRiskPanel />
-        <AdvisoryTrialPanel />
+        <p className="text-sm text-muted">The early-warning paper trial is in <Link href="/shadow" className="text-action underline">Simulate</Link>.</p>
 
         {status.benchmarks?.error ? (
           <WorkspaceState compact kind="degraded" title="Benchmark list unavailable" description={status.benchmarks.error} actionLabel="Retry" onAction={() => void loadState()} />

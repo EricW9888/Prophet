@@ -133,9 +133,9 @@ export default function DecisionsPage() {
       <main className="workspace-frame grid grid-cols-1 gap-8 py-8 xl:grid-cols-[0.9fr_1.1fr]">
         <PageHeader
           className="xl:col-span-2"
-          eyebrow="Learning loop"
-          title="Operating memory"
-          description="Review what Prophet concluded, what changed, how simulations and later outcomes differed, and what the system learned."
+          eyebrow="Portfolio"
+          title="Decisions"
+          description="How Prophet's calls and the claims it tracked turned out, and what changed because of them."
         />
         <div className="xl:col-span-2"><OutcomeScoreboard /></div>
         <section className="space-y-6">
