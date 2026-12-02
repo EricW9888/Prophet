@@ -636,3 +636,68 @@ async def test_partial_conversation_commit_does_not_duplicate_the_user_message(
     assert len(history.entries) == 2
     assert {entry.job_id for entry in history.entries} == {request_id}
     assert [entry.role for entry in history.entries] == ["user", "assistant"]
+
+
+def test_a_recorded_operating_step_lets_the_turn_resume_again():
+    data = ChatTurnState.initial()
+    state = ChatTurnState(data, persist=lambda: None)
+    state.block_replay()
+    assert not ChatTurnState.can_resume({"turn_state": data})
+    state.allow_replay()
+    assert ChatTurnState.can_resume({"turn_state": data})
+
+
+async def test_a_turn_that_was_not_an_operating_request_stays_resumable(
+    workflow_session, monkeypatch
+):
+    class Planned(Exception):
+        pass
+
+    monkeypatch.setattr(
+        AgentService,
+        "_classify_turn_intent",
+        AsyncMock(return_value={"route": "operate"}),
+    )
+    monkeypatch.setattr(
+        AgentService, "_maybe_operating_context_answer", AsyncMock(return_value=None)
+    )
+    monkeypatch.setattr(
+        AgentService, "_plan_question_research", AsyncMock(side_effect=Planned())
+    )
+    data = ChatTurnState.initial()
+    payload = AgentTurnRequest(
+        session_id=uuid4(),
+        message="what is the status of my paper account",
+        auto_execute=True,
+        use_session_attachments=False,
+    )
+    with pytest.raises(Planned):
+        await AgentService(workflow_session).handle_turn(
+            payload, turn_state=ChatTurnState(data, persist=lambda: None)
+        )
+    # A rate limit at this point would now wait and resume, not fail the turn.
+    assert ChatTurnState.can_resume({"turn_state": data})
+
+
+async def test_a_failed_turn_never_reports_an_empty_error(
+    workflow_session, monkeypatch
+):
+    @asynccontextmanager
+    async def same_session():
+        yield workflow_session
+
+    monkeypatch.setattr(agent_turn_jobs, "async_session_maker", same_session)
+    monkeypatch.setattr(
+        AgentService, "handle_turn", AsyncMock(side_effect=ValueError())
+    )
+    tracker = LiveJobTracker()
+    result = await create_agent_turn_job(
+        AgentTurnRequest(
+            session_id=uuid4(), message="anything", use_session_attachments=False
+        ),
+        SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(live_jobs=tracker))),
+        workflow_session,
+    )
+    record = tracker.get(result.job_id)
+    await record._task
+    assert record.status == "error" and record.error == "ValueError"

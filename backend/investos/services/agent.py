@@ -106,6 +106,8 @@ from investos.services.verification import VerificationService
 
 logger = logging.getLogger(__name__)
 
+OPERATING_ROUTER_TIMEOUT_SECONDS = 30
+
 CONVERSATION_SOURCE_NAME = "Prophet Agent Conversation"
 PORTFOLIO_SUBJECT_ID = uuid5(NAMESPACE_URL, "investos://portfolio/root")
 # Rows read when matching a model's subject hint; ranked, then six are kept.
@@ -1130,6 +1132,12 @@ class AgentService:
                 ),
                 session=self.session,
             )
+            if direct_answer is None:
+                # Not an operating request after all. Its step is recorded, so
+                # the analysis that follows can wait out a rate limit and resume
+                # (2026-12-01: two retries failed outright on a 429 and a
+                # timeout because the whole turn stayed marked unresumable).
+                state.allow_replay()
         else:
             await self._emit_progress(
                 progress_callback,
@@ -4708,7 +4716,10 @@ class AgentService:
                 system_prompt=system_prompt,
                 user_prompt=message,
                 tools=AGENT_TOOLS,
-                timeout_seconds=5,
+                # Measured 2026-12-01: the provider's quickest calls took 6-11 s,
+                # so a 5 s limit failed every time and sent operating requests
+                # down the full analysis instead.
+                timeout_seconds=OPERATING_ROUTER_TIMEOUT_SECONDS,
                 role="chat",
             )
         except Exception as e:

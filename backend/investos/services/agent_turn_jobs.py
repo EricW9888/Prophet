@@ -4,7 +4,11 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 from investos.config import settings
-from investos.core.llm import _cooldown_remaining, interactive_work
+from investos.core.llm import (
+    _cooldown_remaining,
+    compact_exception_message,
+    interactive_work,
+)
 from investos.core.provider_health import (
     ProviderHealthStore,
     probe_llm_provider,
@@ -170,7 +174,7 @@ def start_agent_turn_job(tracker, record, payload=None):
             # User cancellation is already marked; shutdown leaves a resumable job.
             pass
         except Exception as exc:
-            tracker.fail(record.id, error=str(exc))
+            tracker.fail(record.id, error=compact_exception_message(exc))
         finally:
             if record._task is asyncio.current_task():
                 record._task = None
@@ -186,4 +190,4 @@ def resume_agent_turns(tracker):
             try:
                 start_agent_turn_job(tracker, record)
             except ValueError as exc:
-                tracker.fail(record.id, error=str(exc))
+                tracker.fail(record.id, error=compact_exception_message(exc))
