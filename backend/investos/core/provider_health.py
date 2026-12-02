@@ -112,6 +112,18 @@ def retryable_provider_failure(exc: Exception) -> bool:
     )
 
 
+def describe_failure(exc: BaseException) -> str:
+    """An exception in words that are never empty. Some exceptions, such as a
+    bare TimeoutError, have no message; their type, and the type of what caused
+    them, is then the description."""
+    text = str(exc).strip() or type(exc).__name__
+    cause = exc.__cause__ or exc.__context__
+    if cause is not None and str(exc).strip() == "":
+        cause_text = str(cause).strip()
+        text += f" (caused by {type(cause).__name__}{': ' + cause_text if cause_text else ''})"
+    return text
+
+
 def waiting_for_provider(exc: BaseException | None) -> bool:
     """The work could not make its model call yet, which is not a failure of
     the work: the provider is cooling down, or Prophet's own queue for it had

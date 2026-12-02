@@ -247,6 +247,10 @@ SHADOW_DISCOVERY_SCHEMA = {
 }
 
 
+class FamilyReuseMismatch(ValueError):
+    """An experiment asked to join a family whose test it changes."""
+
+
 class ShadowService:
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -801,17 +805,37 @@ class ShadowService:
                 await self.evaluate_discovery_context(discovery_context)
             )
             if is_actionable:
-                family_state = await self._get_or_create_family_state(
-                    name=str(discovery_profile["name"]),
-                    policy_description=str(discovery_profile.get("policy") or ""),
-                    trigger_reason=str(discovery_profile.get("trigger_reason") or ""),
-                    discovery_profile=discovery_profile,
-                    subject_refs=self._discovery_subject_refs(
+                family_kwargs = {
+                    "name": str(discovery_profile["name"]),
+                    "policy_description": str(discovery_profile.get("policy") or ""),
+                    "trigger_reason": str(
+                        discovery_profile.get("trigger_reason") or ""
+                    ),
+                    "subject_refs": self._discovery_subject_refs(
                         discovery_profile=discovery_profile,
                         candidates=discovery_context["candidates"],
                     ),
-                    horizon_seconds=int(discovery_profile["horizon_days"]) * 86400,
-                )
+                    "horizon_seconds": int(discovery_profile["horizon_days"]) * 86400,
+                }
+                try:
+                    family_state = await self._get_or_create_family_state(
+                        discovery_profile=discovery_profile, **family_kwargs
+                    )
+                except FamilyReuseMismatch as mismatch:
+                    # The model proposed reusing a family but changed what it
+                    # tests. A changed test is a new family, as the check says;
+                    # the proposal is kept, and the rejected reuse is recorded.
+                    discovery_profile = {
+                        **{
+                            key: value
+                            for key, value in discovery_profile.items()
+                            if key != "existing_family_id"
+                        },
+                        "family_reuse_rejected": str(mismatch),
+                    }
+                    family_state = await self._get_or_create_family_state(
+                        discovery_profile=discovery_profile, **family_kwargs
+                    )
                 if family_state is not None and not self._family_ready_for_new_run(
                     family_state
                 ):
@@ -4824,7 +4848,7 @@ class ShadowService:
             prior = existing.identity_json or {}
             if prior.get("identity_status") == "structured":
                 if any(prior.get(key) != identity[key] for key in identity):
-                    raise ValueError(
+                    raise FamilyReuseMismatch(
                         "Reuse requires the same subject, mechanism, counterfactual and horizon. Create a distinct family for changed dimensions."
                     )
             else:
@@ -4858,7 +4882,7 @@ class ShadowService:
                         ).total_seconds()
                     )
                 ):
-                    raise ValueError(
+                    raise FamilyReuseMismatch(
                         "Legacy family reuse requires the same subject and numeric horizon."
                     )
                 if (
@@ -4866,7 +4890,7 @@ class ShadowService:
                     or identity["mechanism"]
                     or identity["counterfactual"]
                 ):
-                    raise ValueError(
+                    raise FamilyReuseMismatch(
                         "Legacy family identity needs explicit reconciliation before semantic reuse."
                     )
             return existing
