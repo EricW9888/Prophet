@@ -17,6 +17,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import AppNav from "@/components/AppNav";
+import SwitchTrack from "@/components/SwitchTrack";
 import DeferredDisclosure from "@/components/DeferredDisclosure";
 import RecordFields from "@/components/RecordFields";
 import SourceProvenanceLinks from "@/components/SourceProvenanceLinks";
@@ -1790,18 +1791,7 @@ function ChatWorkspace() {
                     title={fileContextActive ? "File questions only analyze the attached files." : "Allow Prophet to use enabled research and system actions for new turns"}
                     className="inline-flex items-center gap-2 rounded px-2 py-1.5 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-foreground disabled:cursor-wait disabled:opacity-60"
                   >
-                    <span
-                      aria-hidden="true"
-                      className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${
-                        executionActive ? "bg-emerald-600" : "bg-slate-300 dark:bg-slate-700"
-                      }`}
-                    >
-                      <span
-                        className={`absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-transform ${
-                          executionActive ? "translate-x-3" : "translate-x-0"
-                        }`}
-                      />
-                    </span>
+                    <SwitchTrack on={executionActive} />
                     Agent actions
                     <span className="w-5 text-left text-muted">{executionActive ? "On" : "Off"}</span>
                   </button>
