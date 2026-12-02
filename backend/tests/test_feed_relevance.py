@@ -434,3 +434,78 @@ async def test_needs_attention_is_your_world_and_newest_is_everything(
         item.text for item in await get_timeline(limit=50, view="all", session=session)
     }
     assert f"Shell{tag} must complete a business combination." in newest
+
+
+async def test_exposure_lifts_your_larger_holding_and_one_document_gets_three_slots(
+    workflow_session,
+):
+    """Two equal items: the one about the larger position ranks first. A
+    document with five statements takes at most three attention slots."""
+    from datetime import UTC, datetime, timedelta
+
+    from investos.api.routes.timeline import ITEMS_PER_DOCUMENT
+
+    session = workflow_session
+    tag = uuid4().hex[:6].upper()
+    big = Entity(name=f"Big{tag} Inc", entity_type="company")
+    small = Entity(name=f"Small{tag} Inc", entity_type="company")
+    session.add_all([big, small])
+    await session.flush()
+    for entity, value in ((big, 9_000), (small, 1_000)):
+        security = Security(
+            entity_id=entity.id,
+            ticker=f"{entity.name[:1]}{tag}",
+            asset_class="equity",
+            instrument_type="common_stock",
+        )
+        session.add(security)
+        await session.flush()
+        session.add(
+            Position(
+                security_id=security.id,
+                direction="long",
+                list_type="holding",
+                quantity=1,
+                market_value=value,
+            )
+        )
+    now = datetime.now(UTC)
+    about_small = await _fact(session, f"Small{tag} raised guidance.", small)
+    about_small.event_time = now - timedelta(hours=1)
+    about_big = await _fact(session, f"Big{tag} raised guidance.", big)
+    about_big.event_time = now - timedelta(hours=1)
+    first = await _fact(session, f"Big{tag} statement 0.", big)
+    first.event_time = now - timedelta(hours=2)
+    for index in range(1, 5):
+        fact = Fact(
+            statement=f"Big{tag} statement {index}.",
+            fact_type="observation",
+            source_item_id=first.source_item_id,
+            tier="hard_fact",
+            importance="high",
+            directness="primary",
+            novelty="breaking",
+            contradiction_role="neutral",
+            confidence=0.9,
+            event_time=now - timedelta(hours=2),
+        )
+        session.add(fact)
+        await session.flush()
+        session.add(
+            Edge(
+                source_type="fact",
+                source_id=fact.id,
+                target_type="entity",
+                target_id=big.id,
+                relationship_type="mentions",
+            )
+        )
+    await session.commit()
+
+    items = await get_timeline(limit=50, view="attention", session=session)
+    texts = [item.text for item in items]
+    assert texts.index(f"Big{tag} raised guidance.") < texts.index(
+        f"Small{tag} raised guidance."
+    )
+    same_document = [text for text in texts if text.startswith(f"Big{tag} statement")]
+    assert len(same_document) == ITEMS_PER_DOCUMENT
