@@ -150,6 +150,7 @@ class Settings(BaseSettings):
     CODEX_BIN: str = "codex"
     CODEX_MODEL: str | None = None
     CODEX_SANDBOX: str = "read-only"
+    CLAUDE_CODE_BIN: str = "claude"
     CODEX_TIMEOUT_SECONDS: int = 120
     AUTOMATION_ENABLED: bool = True
     AUTOMATION_POLL_SECONDS: int = 300
