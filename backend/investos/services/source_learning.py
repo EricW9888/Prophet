@@ -313,7 +313,6 @@ class SourceLearningService:
                     + "\n- ".join(excerpts[:4])
                 ),
                 schema=SOURCE_EVALUATION_SCHEMA,
-                timeout_seconds=10,
             )
         except Exception as exc:
             import logging

@@ -1668,6 +1668,9 @@ class ResearchService:
                         "normalized_query": query,
                         "effective_query": discovery.query,
                         "search_title": title,
+                        # The page's own title, as the search result gave it;
+                        # the evidence title is the research run's name.
+                        "page_title": str(candidate.get("title") or "").strip() or None,
                         "discovery_provider": provider,
                         "discovery_request_id": discovery.request_id,
                         "discovery_result_rank": rank,

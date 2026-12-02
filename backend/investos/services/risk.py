@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import delete, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -243,22 +244,28 @@ class RiskService:
                 continue
 
             end_quantity = sum(_to_float(position.quantity) for position, _, _ in rows)
+            start_price_time, start_price = dated_series[0]
+            end_price_time, end_price = dated_series[-1]
+            window_start = self._session_end(
+                start_price_time, chart.get("exchange_timezone")
+            )
+            window_transactions = self._after_window_start(
+                security_transactions, window_start
+            )
             start_quantity = self._reverse_start_quantity(
-                end_quantity, security_transactions
+                end_quantity, window_transactions
             )
             if start_quantity < -1e-8:
                 unavailable.append(ticker)
                 continue
             start_quantity = max(0.0, start_quantity)
-            start_price_time, start_price = dated_series[0]
-            end_price_time, end_price = dated_series[-1]
             values = self._modified_dietz_values(
                 start_quantity=start_quantity,
                 end_quantity=end_quantity,
                 start_price=float(start_price),
                 end_price=float(end_price),
-                transactions=security_transactions,
-                period_start=period_start,
+                transactions=window_transactions,
+                period_start=window_start,
                 period_end=as_of,
             )
             denominator_total += values["denominator"]
@@ -719,6 +726,33 @@ class RiskService:
         )
         rows = await asyncio.gather(*(fetch_one(ticker) for ticker in normalized))
         return {ticker: chart for ticker, chart in rows if chart is not None}
+
+    @staticmethod
+    def _session_end(bar_time: datetime, exchange_timezone: str | None) -> datetime:
+        """The end of the trading day a daily bar belongs to.
+
+        The provider stamps a daily bar at its session's open (14:30 UTC for a
+        New York listing) but its value is that session's close. Every trade
+        on that day, on the exchange's clock, is already in the close's
+        holdings. Without a timezone from the provider, New York is assumed."""
+        try:
+            zone = ZoneInfo(exchange_timezone or "America/New_York")
+        except (ZoneInfoNotFoundError, ValueError):
+            zone = ZoneInfo("America/New_York")
+        local_day = bar_time.astimezone(zone).date()
+        return datetime.combine(local_day + timedelta(days=1), time.min, tzinfo=zone)
+
+    @staticmethod
+    def _after_window_start(transactions: list, start_price_time: datetime) -> list:
+        """The trades inside a window that starts at its first close.
+
+        The window is valued from the first close after its nominal start, so
+        it begins there: a trade between the nominal start and that close is
+        already in the starting holdings, not a flow. Counting it as a flow
+        valued shares sold that morning at that evening's close (2026-12-02:
+        the start was $1,090 above the history chart, exactly that day's
+        sales)."""
+        return [t for t in transactions if t.executed_at > start_price_time]
 
     @classmethod
     def _reverse_start_quantity(

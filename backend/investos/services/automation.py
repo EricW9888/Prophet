@@ -19,6 +19,7 @@ from investos.core.llm import compact_exception_message
 from investos.core.provider_health import (
     LLMProviderCooldownError,
     ProviderHealthStore,
+    describe_failure,
     probe_llm_provider,
     retryable_provider_failure,
     waiting_for_provider,
@@ -303,7 +304,16 @@ class AutomationCoordinator:
         telemetry = self.telemetry[job_name]
         telemetry.last_status = status
         telemetry.provider_deferred = status == "deferred"
-        telemetry.detail = detail if detail is not None else str(error)
+        telemetry.detail = detail if detail is not None else describe_failure(error)
+        if status == "error":
+            # The traceback is the only record of where it failed (2026-12-02:
+            # two jobs failed for hours with an empty reason and no log line).
+            logger.warning(
+                "%s failed: %s",
+                job_name,
+                describe_failure(error),
+                exc_info=(type(error), error, error.__traceback__),
+            )
         self._log_job_action(
             job_name=job_name,
             status=status,
@@ -312,7 +322,9 @@ class AutomationCoordinator:
                 if status == "deferred"
                 else summary
             ),
-            metadata={"detail": str(error)} if status == "deferred" else None,
+            metadata=(
+                {"detail": describe_failure(error)} if status == "deferred" else None
+            ),
         )
 
     async def _run_provider_health_probe(self):
@@ -1070,7 +1082,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="research_loop",
                     error=exc,
-                    summary=f"Research loop failed: {exc}",
+                    summary=f"Research loop failed: {describe_failure(exc)}",
                 )
 
     async def _run_question_resolution(self) -> None:
@@ -1124,7 +1136,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="question_resolution",
                     error=exc,
-                    summary=f"Question resolution failed: {exc}",
+                    summary=f"Question resolution failed: {describe_failure(exc)}",
                 )
 
     async def _due_question(self, session, *, resolution=False):
@@ -1492,7 +1504,7 @@ class AutomationCoordinator:
             self._record_job_failure(
                 job_name="database_backup",
                 error=exc,
-                summary=f"Database backup failed: {exc}",
+                summary=f"Database backup failed: {describe_failure(exc)}",
             )
 
     async def _run_review_queue_refresh(self) -> None:
@@ -1634,7 +1646,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="integrity_audit",
                     error=exc,
-                    summary=f"Integrity audit failed: {exc}",
+                    summary=f"Integrity audit failed: {describe_failure(exc)}",
                 )
 
     async def _run_entity_hygiene(self) -> None:
@@ -1676,7 +1688,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="entity_hygiene",
                     error=exc,
-                    summary=f"Entity hygiene failed: {exc}",
+                    summary=f"Entity hygiene failed: {describe_failure(exc)}",
                 )
 
     async def _run_theme_hygiene(self) -> None:
@@ -1712,7 +1724,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="theme_hygiene",
                     error=exc,
-                    summary=f"Theme hygiene failed: {exc}",
+                    summary=f"Theme hygiene failed: {describe_failure(exc)}",
                 )
 
     async def _run_ark_trades_refresh(self) -> None:
@@ -1880,7 +1892,7 @@ class AutomationCoordinator:
             self._record_job_failure(
                 job_name="media_cleanup",
                 error=exc,
-                summary=f"Media cleanup failed: {exc}",
+                summary=f"Media cleanup failed: {describe_failure(exc)}",
             )
 
     async def _run_youtube_channel_review(self) -> None:
@@ -1915,7 +1927,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="youtube_channel_review",
                     error=exc,
-                    summary=f"YouTube channel review failed: {exc}",
+                    summary=f"YouTube channel review failed: {describe_failure(exc)}",
                 )
 
     async def _run_source_claim_assessment(self) -> None:
@@ -1973,7 +1985,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="source_claim_assessment",
                     error=exc,
-                    summary=f"Source claim assessment failed: {exc}",
+                    summary=f"Source claim assessment failed: {describe_failure(exc)}",
                 )
 
     async def _run_market_setup_assessment(self) -> None:
@@ -2023,7 +2035,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="market_setup_assessment",
                     error=exc,
-                    summary=f"Market setup assessment failed: {exc}",
+                    summary=f"Market setup assessment failed: {describe_failure(exc)}",
                 )
 
     async def _run_fundamental_freshness(self) -> None:
@@ -2051,7 +2063,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="fundamental_freshness",
                     error=exc,
-                    summary=f"Fundamental freshness refresh failed: {exc}",
+                    summary=f"Fundamental freshness refresh failed: {describe_failure(exc)}",
                 )
 
     async def _run_investment_object_backfill(self) -> None:
@@ -2089,7 +2101,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="investment_object_backfill",
                     error=exc,
-                    summary=f"Historical investment-object reindexing failed: {exc}",
+                    summary=f"Historical investment-object reindexing failed: {describe_failure(exc)}",
                 )
 
     async def _run_agent_reflection(self) -> None:
@@ -2124,7 +2136,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="agent_reflection",
                     error=exc,
-                    summary=f"Reflection cycle failed: {exc}",
+                    summary=f"Reflection cycle failed: {describe_failure(exc)}",
                 )
 
     async def _run_relation_review(self) -> None:
@@ -2158,7 +2170,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="relation_review",
                     error=exc,
-                    summary=f"Relation review failed: {exc}",
+                    summary=f"Relation review failed: {describe_failure(exc)}",
                 )
 
     async def _run_market_data_refresh(self) -> None:
@@ -2187,7 +2199,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="market_data_refresh",
                     error=exc,
-                    summary=f"Market data refresh failed: {exc}",
+                    summary=f"Market data refresh failed: {describe_failure(exc)}",
                 )
 
     async def _run_evidence_processing(self) -> None:
@@ -2281,7 +2293,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="evidence_processing",
                     error=exc,
-                    summary=f"Evidence processing failed: {exc}",
+                    summary=f"Evidence processing failed: {describe_failure(exc)}",
                 )
 
     async def _run_evidence_subject_refresh(self) -> None:
@@ -2350,7 +2362,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name=name,
                     error=exc,
-                    summary=f"Publisher subject analysis failed: {exc}",
+                    summary=f"Publisher subject analysis failed: {describe_failure(exc)}",
                 )
 
     async def _run_risk_refresh(self) -> None:
@@ -2415,7 +2427,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="risk_refresh",
                     error=exc,
-                    summary=f"Risk refresh failed: {exc}",
+                    summary=f"Risk refresh failed: {describe_failure(exc)}",
                 )
 
     async def _run_shadow_refresh(self) -> None:
@@ -2520,7 +2532,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="shadow_refresh",
                     error=exc,
-                    summary=f"Shadow refresh failed: {exc}",
+                    summary=f"Shadow refresh failed: {describe_failure(exc)}",
                 )
 
     async def _run_gmail_sync(self) -> None:
@@ -2627,7 +2639,7 @@ class AutomationCoordinator:
             self._record_job_failure(
                 job_name="brokerage_reconcile",
                 error=exc,
-                summary=f"Brokerage reconciliation failed: {exc}",
+                summary=f"Brokerage reconciliation failed: {describe_failure(exc)}",
             )
 
     async def _run_strategist_cycle(self) -> None:
@@ -2659,7 +2671,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="strategist_cycle",
                     error=exc,
-                    summary=f"Strategist cycle failed: {exc}",
+                    summary=f"Strategist cycle failed: {describe_failure(exc)}",
                 )
 
     async def _run_pattern_discovery(self) -> None:
@@ -2686,7 +2698,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="pattern_discovery",
                     error=exc,
-                    summary=f"Pattern discovery failed: {exc}",
+                    summary=f"Pattern discovery failed: {describe_failure(exc)}",
                 )
 
     async def _run_shadow_discovery(self) -> None:
@@ -2709,7 +2721,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="shadow_discovery",
                     error=exc,
-                    summary=f"Shadow discovery failed: {exc}",
+                    summary=f"Shadow discovery failed: {describe_failure(exc)}",
                 )
 
     async def _run_opportunity_discovery(self, *, resume_run_id=None) -> None:
@@ -2775,7 +2787,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="opportunity_discovery",
                     error=exc,
-                    summary=f"Opportunity discovery failed: {exc}",
+                    summary=f"Opportunity discovery failed: {describe_failure(exc)}",
                 )
 
     async def _run_watcher_loop(self) -> None:
@@ -2809,7 +2821,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="watcher_loop",
                     error=exc,
-                    summary=f"Watcher loop failed: {exc}",
+                    summary=f"Watcher loop failed: {describe_failure(exc)}",
                 )
 
     async def _run_owner_notifications(self) -> None:
@@ -2841,5 +2853,5 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="owner_notifications",
                     error=exc,
-                    summary=f"Owner notification delivery failed: {exc}",
+                    summary=f"Owner notification delivery failed: {describe_failure(exc)}",
                 )

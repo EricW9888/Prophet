@@ -148,3 +148,45 @@ def test_a_split_inside_the_window_values_the_start_on_one_basis():
     assert start_quantity * adjusted_start_price == pytest.approx(
         1.75 * 977.69, rel=1e-3
     )
+
+
+def test_the_window_starts_after_its_first_session_not_at_its_nominal_start():
+    # Shaped on 2026-12-02 from the live provider: a daily bar is stamped at
+    # the session open (14:30 UTC in New York) but holds the close. The
+    # 21-day window's nominal start fell during a trading day with sales.
+    first_bar = datetime(2026, 11, 12, 14, 30, tzinfo=UTC)
+    session_end = RiskService._session_end(first_bar, "America/New_York")
+    assert session_end == datetime(2026, 11, 13, 5, 0, tzinfo=UTC)
+    same_day_sale = _transaction(
+        action="sell",
+        quantity=0.5,
+        price=942.31,
+        executed_at=datetime(2026, 11, 12, 16, 0, tzinfo=UTC),
+    )
+    later_sale = _transaction(
+        action="sell",
+        quantity=0.25,
+        price=773.34,
+        executed_at=datetime(2026, 11, 19, 16, 0, tzinfo=UTC),
+    )
+    # The bar's stamp precedes the sale; the session's end does not.
+    assert first_bar < same_day_sale.executed_at < session_end
+    in_window = RiskService._after_window_start(
+        [same_day_sale, later_sale], session_end
+    )
+    assert in_window == [later_sale]
+    start = RiskService._reverse_start_quantity(1.0, in_window)
+    assert start == pytest.approx(1.25)
+    result = RiskService._modified_dietz_values(
+        start_quantity=start,
+        end_quantity=1.0,
+        start_price=900.0,
+        end_price=950.0,
+        transactions=in_window,
+        period_start=session_end,
+        period_end=session_end + timedelta(days=20),
+    )
+    # The starting value is what the history chart shows at that close.
+    assert result["beginning_value"] == pytest.approx(1.25 * 900.0)
+    # Without a timezone from the provider, New York is assumed.
+    assert RiskService._session_end(first_bar, None) == session_end

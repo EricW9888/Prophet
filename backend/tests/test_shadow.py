@@ -1052,3 +1052,48 @@ async def test_experiment_summary_omits_heavy_run_history():
     assert serialized["orders"] == []
     assert serialized["fills"] == []
     assert serialized["paper_positions"] == []
+
+
+@pytest.mark.asyncio
+async def test_discovery_starts_a_new_family_when_a_proposed_reuse_changes_the_test(
+    monkeypatch,
+):
+    """The model may name a family to reuse while changing what it tests. That
+    is a new family; it must not fail the discovery job every cycle."""
+    from investos.services.shadow import FamilyReuseMismatch
+
+    service = ShadowService(session=None)
+
+    async def discovery_context(*, captured_at):
+        return {"candidates": [{"ticker": "SYN"}]}
+
+    async def evaluate(context):
+        profile = {
+            "name": "Synthetic proposal",
+            "policy": "Synthetic policy",
+            "horizon_days": 7,
+            "mechanism": "changed mechanism",
+            "counterfactual": "hold",
+            "existing_family_id": str(uuid4()),
+        }
+        return profile, True, None
+
+    calls = []
+
+    async def family(**kwargs):
+        calls.append(kwargs["discovery_profile"])
+        if len(calls) == 1:
+            raise FamilyReuseMismatch("Reuse requires the same subject, mechanism")
+        return SimpleNamespace(id=uuid4())
+
+    monkeypatch.setattr(service, "_build_discovery_context", discovery_context)
+    monkeypatch.setattr(service, "evaluate_discovery_context", evaluate)
+    monkeypatch.setattr(service, "_get_or_create_family_state", family)
+    monkeypatch.setattr(service, "_discovery_subject_refs", lambda **kwargs: [])
+    # Stop after the family is chosen; the rest of the run is tested elsewhere.
+    monkeypatch.setattr(service, "_family_ready_for_new_run", lambda state: False)
+
+    assert await service.discover_and_queue_experiments() == 0
+    assert len(calls) == 2
+    assert "existing_family_id" not in calls[1]
+    assert "Reuse requires" in calls[1]["family_reuse_rejected"]

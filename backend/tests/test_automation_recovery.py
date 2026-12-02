@@ -264,3 +264,33 @@ def test_a_full_model_queue_is_waiting_not_a_failure(coordinator):
         job_name=name, error=TimeoutError("Synthetic fetch timeout"), summary="x"
     )
     assert coordinator.telemetry[name].last_status == "error"
+
+
+def test_a_failure_without_a_message_still_says_what_failed(coordinator, caplog):
+    """A bare TimeoutError has an empty message. The job must still record its
+    type, and log the traceback, rather than fail with an empty reason."""
+    import logging
+
+    from investos.core.provider_health import describe_failure
+
+    assert describe_failure(TimeoutError()) == "TimeoutError"
+    try:
+        try:
+            raise TimeoutError("synthetic slow call")
+        except TimeoutError as inner:
+            raise RuntimeError() from inner
+    except RuntimeError as wrapped:
+        assert describe_failure(wrapped) == (
+            "RuntimeError (caused by TimeoutError: synthetic slow call)"
+        )
+    name = "pattern_discovery"
+    coordinator.telemetry[name] = JobTelemetry(name, 21600)
+    with caplog.at_level(logging.WARNING, logger="investos.services.automation"):
+        try:
+            raise ValueError()
+        except ValueError as error:
+            coordinator._record_job_failure(
+                job_name=name, error=error, summary="Synthetic"
+            )
+    assert coordinator.telemetry[name].detail == "ValueError"
+    assert any(r.exc_info and r.exc_info[0] is ValueError for r in caplog.records)

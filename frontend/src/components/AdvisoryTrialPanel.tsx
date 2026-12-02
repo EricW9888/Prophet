@@ -142,8 +142,9 @@ export default function AdvisoryTrialPanel() {
             </div>
           )}
           {trial.observations.length > 0 && (
-            <ul className="space-y-2">
-              {[...trial.observations].reverse().map((caseRow) => (
+            // The latest session leads; the log is one step away (design pass
+            // 2026-12-02: thirteen session cards filled the page).
+            <ObservationList observations={[...trial.observations].reverse()} render={(caseRow) => (
                 <li key={caseRow.id} className="space-y-1 rounded border border-line p-3 text-sm">
                   <p className="font-medium">{caseRow.decision.session} · {caseRow.decision.candidate_alert ? "Paper warning recorded" : caseRow.decision.benchmark_alert ? "Benchmark warning" : "Session observed"}</p>
                   <p className="text-muted">{caseRow.decision.reason} Coverage {caseRow.decision.coverage.covered_positions}/{caseRow.decision.coverage.total_positions}.</p>
@@ -154,11 +155,25 @@ export default function AdvisoryTrialPanel() {
                     <a className="underline" href={API_BASE + path + "/receipts/" + caseRow.id} target="_blank" rel="noreferrer">Open frozen observation</a>
                   </div>
                 </li>
-              ))}
-            </ul>
+              )} />
           )}
         </>
       )}
     </section>
+  );
+}
+
+function ObservationList({ observations, render }: { observations: Observation[]; render: (row: Observation) => React.ReactNode }) {
+  const [latest, ...earlier] = observations;
+  return (
+    <div className="space-y-2">
+      <ul className="space-y-2">{render(latest)}</ul>
+      {earlier.length ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer text-xs font-medium text-muted">Earlier sessions ({earlier.length})</summary>
+          <ul className="mt-2 space-y-2">{earlier.map(render)}</ul>
+        </details>
+      ) : null}
+    </div>
   );
 }
