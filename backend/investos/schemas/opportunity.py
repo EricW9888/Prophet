@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class OpportunityUniverseMemberCreate(BaseModel):
@@ -180,6 +180,18 @@ class OpportunityCandidateResponse(BaseModel):
 class OpportunityCandidateReview(BaseModel):
     status: Literal["new", "monitoring", "rejected", "expired"]
     reason: str | None = Field(default=None, max_length=1200)
+    expected_status: Literal["new"] | None = None
+
+
+class OpportunityLeadResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    entity_id: UUID
+    ticker: str
+    title: str
+    why_now: str
+    captured_at: datetime
 
 
 class OpportunityShadowTestRequest(BaseModel):

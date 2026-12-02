@@ -3,6 +3,20 @@ import { formatUserLabel, safeFormatCurrency } from "@/lib/formatting";
 import CapturedValueChart, { type ChartEvent } from "./CapturedValueChart";
 import HintMarker from "./HintMarker";
 
+export function checkpointActionSummary(decisions: { action?: string | null; ticker?: string | null }[]) {
+  const counts = new Map<string, number>();
+  const actions: string[] = [];
+  for (const { action, ticker } of decisions) {
+    if (!action || !ticker) continue;
+    counts.set(action, (counts.get(action) ?? 0) + 1);
+    actions.push(`${formatUserLabel(action)} ${ticker}`);
+  }
+  return {
+    summary: [...counts].map(([action, count]) => `${count} ${action}${count === 1 ? "" : "s"}`).join(" · "),
+    detail: actions.join(", "),
+  };
+}
+
 export default function ShadowEquityTimeline({ experiment }: { experiment: ShadowExperiment }) {
   const details = experiment.run_details;
   const manual = experiment.execution_mode === "manual";
@@ -26,10 +40,10 @@ export default function ShadowEquityTimeline({ experiment }: { experiment: Shado
     })),
     ...(details.decision_history ?? []).flatMap((checkpoint, index): ChartEvent[] => {
       if (!checkpoint.observed_at) return [];
-      const actions = (checkpoint.decisions ?? []).flatMap((decision) => decision.action && decision.ticker ? [`${formatUserLabel(decision.action)} ${decision.ticker}`] : []);
+      const actions = checkpointActionSummary(checkpoint.decisions ?? []);
       return [{ id: `decision-${index}`, at: checkpoint.observed_at, kind: "decision",
-        label: `Checkpoint ${checkpoint.step_index}${actions.length ? ` · ${actions.join(", ")}` : " review"}`,
-        detail: checkpoint.why_now ?? checkpoint.checkpoint_objective ?? undefined,
+        label: `Checkpoint ${checkpoint.step_index}${actions.summary ? ` · ${actions.summary}` : " review"}`,
+        detail: [checkpoint.why_now ?? checkpoint.checkpoint_objective, actions.detail].filter(Boolean).join(" · ") || undefined,
       }];
     }),
   ];

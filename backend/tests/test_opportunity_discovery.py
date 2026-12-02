@@ -685,6 +685,22 @@ async def test_candidate_assumptions_are_separate_and_candidate_is_deduplicated(
                 == profile["investable_thesis"]
                 for observation in observations
             )
+            assert second.id in {lead.id for lead in await service.list_leads(limit=50)}
+            watch = Position(
+                security_id=security.id, direction="long", list_type="watchlist"
+            )
+            session.add(watch)
+            await session.flush()
+            assert second.id not in {
+                lead.id for lead in await service.list_leads(limit=50)
+            }
+            await session.delete(watch)
+            second.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+            await session.flush()
+            assert second.id not in {
+                lead.id for lead in await service.list_leads(limit=50)
+            }
+            assert second.status == "new"
     finally:
         await _cleanup_catalog(
             entity_id=entity.id,

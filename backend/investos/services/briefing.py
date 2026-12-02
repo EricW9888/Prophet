@@ -12,7 +12,6 @@ not yet ranked.
 
 from __future__ import annotations
 
-import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
 from investos.core.llm import call_llm_json
+from investos.core.prompting import hash_llm_request
 
 # Stories offered to the model, and the most it may keep.
 CANDIDATE_STORIES = 20
@@ -63,7 +63,9 @@ SYSTEM_PROMPT = (
     "data came from rank low or are left out. Keep at most "
     f"{RANKED_STORIES} stories; leave out the rest. For each kept story give kind (danger, opportunity or "
     "context) and one concrete sentence on why it matters to this investor, naming the holding or exposure. "
-    "Use only the supplied statements; do not add facts."
+    "Distinguish an observed development from its possible economic effects. "
+    "Use only supplied evidence when describing actual causation, market reaction, or what was priced in. "
+    "If a mechanism is plausible but unverified, describe it as conditional and identify the evidence gap."
 )
 
 
@@ -161,17 +163,6 @@ async def holdings_context(session: AsyncSession) -> list[dict]:
     return rows
 
 
-def candidates_hash(stories: list[BriefingStory], holdings: list[dict]) -> str:
-    payload = json.dumps(
-        {
-            "stories": [[s.key, s.statements] for s in stories],
-            "holdings": [[h["ticker"], h["weight_pct"]] for h in holdings],
-        },
-        sort_keys=True,
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
 def apply_ranking(
     stories: list[BriefingStory], ranked: list[dict]
 ) -> list[BriefingStory]:
@@ -204,17 +195,6 @@ async def refresh_briefing(session: AsyncSession) -> dict:
     """Rank the current candidates if they changed since the last ranking."""
     stories = await candidate_stories(session)
     holdings = await holdings_context(session)
-    digest = candidates_hash(stories, holdings)
-    current = read_briefing()
-    if current and current.basis == "model" and current.candidates_hash == digest:
-        return {"status": "unchanged", "stories": len(current.stories)}
-    if not stories:
-        _write(
-            Briefing(
-                basis="model", generated_at=datetime.now(UTC), candidates_hash=digest
-            )
-        )
-        return {"status": "empty", "stories": 0}
     numbered = [
         {
             "story": index,
@@ -227,11 +207,26 @@ async def refresh_briefing(session: AsyncSession) -> dict:
         }
         for index, story in enumerate(stories, 1)
     ]
+    payload = {"holdings": holdings, "stories": numbered}
+    digest = hash_llm_request(
+        label="portfolio_briefing",
+        system_prompt=SYSTEM_PROMPT,
+        user_payload={**payload, "story_keys": [story.key for story in stories]},
+        schema=BRIEFING_SCHEMA,
+    )
+    current = read_briefing()
+    if current and current.basis == "model" and current.candidates_hash == digest:
+        return {"status": "unchanged", "stories": len(current.stories)}
+    if not stories:
+        _write(
+            Briefing(
+                basis="model", generated_at=datetime.now(UTC), candidates_hash=digest
+            )
+        )
+        return {"status": "empty", "stories": 0}
     result = await call_llm_json(
         system_prompt=SYSTEM_PROMPT,
-        user_prompt=json.dumps(
-            {"holdings": holdings, "stories": numbered}, ensure_ascii=True
-        ),
+        user_prompt=json.dumps(payload, ensure_ascii=True),
         schema=BRIEFING_SCHEMA,
     )
     ranked = apply_ranking(stories, list(result.get("ranked") or []))
