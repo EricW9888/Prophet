@@ -76,7 +76,8 @@ async def request_deadline(seconds):
     except TimeoutError as exc:
         if deadline.expired() and _admission_interrupted.get():
             raise LocalAdmissionTimeout(
-                "Timed out waiting for a local model request slot."
+                "Waited too long for a free place in Prophet's queue for the "
+                "model provider."
             ) from exc
         raise
     finally:
@@ -109,6 +110,19 @@ def retryable_provider_failure(exc: Exception) -> bool:
     return isinstance(
         failure, (LLMProviderCooldownError, httpx.RequestError, TimeoutError)
     )
+
+
+def waiting_for_provider(exc: BaseException | None) -> bool:
+    """The work could not make its model call yet, which is not a failure of
+    the work: the provider is cooling down, or Prophet's own queue for it had
+    no free place before the deadline. Either cause may be wrapped."""
+    visited = set()
+    while exc is not None and id(exc) not in visited:
+        visited.add(id(exc))
+        if isinstance(exc, (LLMProviderCooldownError, LocalAdmissionTimeout)):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
 
 
 def retry_after_seconds(headers, *, now=None) -> float | None:
