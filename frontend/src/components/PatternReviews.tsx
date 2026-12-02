@@ -39,12 +39,12 @@ export function PatternReviewDetail({ trace }: { trace: ReasoningTrace }) {
       {text(hypothesis.label) && text(hypothesis.next_test) ? <Link className={button} href={patternInvestigationHref(trace)}>Draft investigation</Link> : null}
     </div>
     <p className="break-words text-sm">{formatUserLabel(text(review.detail))}{review.error_type ? ` · ${text(review.error_type)}` : ""}</p>
-    {["generating", "validating"].includes(text(review.status)) ? <p className="text-sm text-amber-500">No completion was recorded. This may be in progress or interrupted; this receipt alone does not establish that the worker is still running.</p> : null}
+    {["generating", "validating"].includes(text(review.status)) ? <p className="text-sm text-amber-500">Not finished yet: it may still be running, or it stopped.</p> : null}
     <p className="text-sm text-muted">This records a model proposal and its admission decision. Its premise, causal mechanism and investment value still need testing. Draft investigation opens an unsent question in Research.</p>
     <dl className="grid min-w-0 gap-4 md:grid-cols-2">
       {[["Observation", hypothesis.observation], ["Proposed mechanism", hypothesis.proposed_mechanism], ["Why now", hypothesis.why_now], ["What would disprove it", hypothesis.falsifier], ["Next source check", hypothesis.next_test], ["Model's summary", proposal.reasoning_summary]].filter(([, value]) => text(value)).map(([label, value]) => <div key={text(label)} className="min-w-0 border-l border-line pl-3"><dt className="text-sm text-muted">{text(label)}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm leading-6">{text(value)}</dd></div>)}
     </dl>
-    {proposal.actionable === false ? <p className="text-sm text-muted">The model reported no actionable pattern. This does not establish that the packet or market contained no useful opportunity.</p> : <p className="text-sm text-muted">Model-reported confidence: {typeof hypothesis.confidence === "number" ? hypothesis.confidence.toFixed(2) : "Not returned"} · Admission setting at capture: {typeof policy.minimum_confidence === "number" ? policy.minimum_confidence.toFixed(2) : "Unknown"}. Confidence is uncalibrated and is not a probability of profit.</p>}
+    {proposal.actionable === false ? <p className="text-sm text-muted">No actionable pattern in this run.</p> : <p className="text-sm text-muted">Model-reported confidence: {typeof hypothesis.confidence === "number" ? hypothesis.confidence.toFixed(2) : "Not returned"} · Admission setting at capture: {typeof policy.minimum_confidence === "number" ? policy.minimum_confidence.toFixed(2) : "Unknown"}. Confidence is uncalibrated and is not a probability of profit.</p>}
     <section className="space-y-3 border-t border-line pt-4">
       <h3 className="font-semibold">Captured evidence · {sources.length} signals</h3>
       <p className="text-sm text-muted">Captured {date(snapshot.captured_at)}. Observed in Prophet then; historical availability is not established. Unknown publication times remain unknown. Highlighted citations were selected by the model.</p>
@@ -96,7 +96,7 @@ export default function PatternReviews() {
   }, [selected, read]);
   const visibleTrace = trace?.id === selected ? trace : null;
   return <div className="space-y-5 py-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted">Inspect what the pattern worker proposed, including ideas it rejected. Receipts begin when this feature is installed; earlier discarded output cannot be recovered.</p><button className={button} onClick={() => { void refresh(); if (selected) void read<ReasoningTrace>("trace", `/reasoning/runs/${selected}`, setTrace); }}>Refresh</button></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted">Inspect what the pattern worker proposed, including ideas it rejected.</p><button className={button} onClick={() => { void refresh(); if (selected) void read<ReasoningTrace>("trace", `/reasoning/runs/${selected}`, setTrace); }}>Refresh</button></div>
     {status.list?.error ? <p role="alert" className="text-sm text-red-500">Could not refresh reviews: {status.list.error}</p> : null}
     {!page && !status.list?.error ? <p role="status" className="text-sm text-muted">Loading pattern reviews…</p> : null}
     <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(250px,340px)_minmax(0,1fr)]">
@@ -108,7 +108,7 @@ export default function PatternReviews() {
             {page.items.map(item => <option key={item.id} value={item.id}>{item.label || "Pattern search"} · {statusLabel(item.status)} · {date(item.created_at)}</option>)}
           </select>
         </label> : null}
-        {!page?.items.length && status.list?.ready ? <p className="text-sm text-muted">No retained pattern runs yet. Source intake and generation can run independently; no receipt does not establish that there were no opportunities.</p> : null}
+        {!page?.items.length && status.list?.ready ? <p className="text-sm text-muted">No pattern runs yet.</p> : null}
         <ul className="hidden divide-y divide-line border border-line xl:block">{page?.items.map(item => <li key={item.id}><a href={`#${item.id}`} aria-current={selected === item.id ? "true" : undefined} className={`block min-w-0 p-3 text-sm hover:bg-panel-muted ${selected === item.id ? "bg-panel-muted" : ""}`}><p className="break-words font-medium">{item.label || "Pattern search"}</p><p className="mt-1 text-muted">{statusLabel(item.status)} · {date(item.created_at)}</p><p className="mt-1 break-words text-muted">{formatUserLabel(item.detail)}</p></a></li>)}</ul>
         {page ? <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><button className={button} disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 20))}>Previous</button><span>{page.items.length ? `${page.offset + 1}–${page.offset + page.items.length}` : "0"} of {page.total}</span><button className={button} disabled={page.offset + page.items.length >= page.total} onClick={() => setOffset(offset + 20)}>Next</button></div> : null}
       </aside>

@@ -219,7 +219,7 @@ function ProcessingLifecycle({
             {textCoverage?.status === "all_text_submitted" ? "All stored text submitted for extraction" : textCoverage?.status === "partial" ? "Source text partly inspected" : "Source text coverage unknown"}
           </p>
           <HintMarker label="What source text coverage means">
-            This records which stored text was sent to the model. It does not prove complete fact recall, whole-document reconciliation, or coverage of unavailable images and source material. Historical records without a receipt remain unknown.
+            Which stored text was sent to the model. Facts in it may still have been missed, and images or material that couldn’t be fetched were not read.
           </HintMarker>
         </div>
         {textCoverage?.document_chars != null && (

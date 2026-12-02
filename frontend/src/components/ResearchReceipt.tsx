@@ -25,7 +25,7 @@ export default function ResearchReceipt({ receipt }: { receipt: AgentResearchRec
       {receipt.evidence_prepared_at ? <p className="mt-2 text-muted">Evidence assembled <time dateTime={receipt.evidence_prepared_at}>{new Date(receipt.evidence_prepared_at).toLocaleString()}</time>.</p> : null}
       {coverage.length ? (
         <div className="mt-3">
-          <p className="text-muted">Bounded searches for this answer. Candidates need source verification; a search miss does not mean there was no news.</p>
+          <p className="text-muted">Searches run for this answer. Finding nothing doesn’t mean nothing happened.</p>
           <ul aria-label="Holding search coverage" className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {coverage.map((row) => (
               <li key={row.ticker} className="flex flex-wrap justify-between gap-2 border border-line p-2">

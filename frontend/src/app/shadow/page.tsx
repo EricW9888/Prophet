@@ -672,7 +672,7 @@ export default function ShadowPage() {
                         </div>
                         <span
                           className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                          title="Safe hold fallbacks do not consume evidence wake-ups. The event remains pending for a later provider-backed checkpoint."
+                          title="Waiting for the model provider. This checkpoint runs when it responds."
                         >
                           {experiment.run_details.pending_evidence_events?.length ?? 0} pending
                         </span>
@@ -899,7 +899,7 @@ export default function ShadowPage() {
                   <p className="mt-2 text-xs text-muted">
                     {accountBasis === "clone_portfolio"
                       ? "Starts with a deterministic copy of current tracked positions and buying power."
-                      : "Starts empty with the paper cash entered above; the live portfolio remains only a research reference."}
+                      : "Starts with only the paper cash entered above."}
                   </p>
                 </div>
               ) : null}

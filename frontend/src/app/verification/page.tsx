@@ -273,7 +273,7 @@ function VerificationWorkspace() {
           <PageHeader
             eyebrow="Decision quality"
             title="Review queue"
-            description="Review investment uncertainty and portfolio data integrity. Receipt and reconciliation holds remain separate from research priorities."
+            description="Views to check, and portfolio records to confirm."
             actions={loaded ? <a href="#manual-challenge" className="workspace-control">Challenge a view</a> : undefined}
           />
         <div className="grid min-w-0 grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]">
@@ -321,7 +321,7 @@ function VerificationWorkspace() {
                   kind="empty"
                   compact
                   title={`No pending ${loadedDomain === "portfolio_data" ? "portfolio data" : loadedDomain === "investment" ? "investment" : "review"} items`}
-                  description="No reviews are currently queued in this view. This does not establish complete coverage, reconciled balances or an absence of risk."
+                  description="Nothing to review here right now."
                 />
               ) : (
                 shownEntries.map((entry) => entry.kind === "item" ? renderReviewItem(entry.item) : (
@@ -368,7 +368,7 @@ function VerificationWorkspace() {
               </select>
               <label htmlFor="challenge-text" className="block text-xs text-muted">Question to verify</label>
               <textarea id="challenge-text" disabled={running} value={challengeText} onChange={(e) => setChallengeText(e.target.value)} rows={8} className={inputClass} />
-              <p className="text-xs text-muted">Preparing a challenge does not run it. Run verification uses your configured research provider.</p>
+              <p className="text-xs text-muted">Run verification to check the view against fresh evidence. It uses your research provider.</p>
               <button disabled={running || !selectedSubjectId} className="w-full rounded-lg bg-sky-600 px-4 py-3 text-white disabled:opacity-50">
                 {running ? "Verifying..." : "Run verification"}
               </button>

@@ -71,8 +71,8 @@ export default function PortfolioRiskPanel() {
         <div className="max-w-3xl">
           <p className="text-xs text-muted">Your holdings · daily risk review</p>
           <h2 id="portfolio-risk-title" className="mt-1 text-xl font-semibold">Could a bad day exceed your loss budget?</h2>
-          <p className="mt-2 text-sm text-muted">Replay simultaneous daily moves across your current holdings to reveal shared price risk. A calm benchmark does not establish that your portfolio is safe.</p>
-          <p className="mt-2 text-sm text-muted">Historical stress can remain elevated through rising sessions. Use it to review concentration and current evidence; it does not identify when the next drop will happen.</p>
+          <p className="mt-2 text-sm text-muted">Replay simultaneous daily moves across your current holdings to reveal shared price risk.</p>
+          <p className="mt-2 text-sm text-muted">Use it to see concentration, not to time the next drop.</p>
         </div>
         <button type="button" disabled={busy} onClick={() => { void mutate("/risk/portfolio/refresh", "POST"); }} className="rounded border border-line-strong px-3 py-2 text-sm disabled:opacity-50">{busy ? "Working…" : "Check portfolio risk"}</button>
       </div>
@@ -95,7 +95,7 @@ export default function PortfolioRiskPanel() {
                 <Metric label={result.status === "ready" ? "Worst sampled move" : "Covered holdings worst sampled move"} value={money(result.worst_observed_loss ?? result.covered_worst_observed_loss)} detail={result.worst_session?.join(" → ") ?? "Insufficient matching history"} />
                 <Metric label="Coverage" value={`${result.covered_positions}/${result.total_positions} holdings`} detail={`${result.matched_returns} matching returns · ${money(result.covered_value)} covered · cash excluded`} />
               </div>
-              {result.status !== "ready" && <p className="rounded border border-amber-500/50 p-3 text-sm">Coverage is insufficient. Missing exposure is not zero risk; the budget cannot be evaluated.</p>}
+              {result.status !== "ready" && <p className="rounded border border-amber-500/50 p-3 text-sm">Some holdings can’t be assessed (listed below), so the loss budget can’t be checked yet.</p>}
               {result.issues.map(issue => <p key={issue} className="text-sm text-muted">{issue}</p>)}
               {result.excluded.length > 0 && <ul className="text-sm text-muted space-y-1">{result.excluded.map((item, index) => <li key={`${item.ticker}-${index}`}>{item.ticker}: {item.reason}</li>)}</ul>}
               {result.excluded.length > 0 && <Link href="/positions" className="inline-block text-sm underline">Review instrument identity and price coverage in Portfolio</Link>}
@@ -128,7 +128,7 @@ export default function PortfolioRiskPanel() {
           <div className="border-t border-line pt-5 space-y-3">
             <h3 className="font-semibold">Advisory loss-budget watch</h3>
             <p className="text-sm text-muted">Choose a USD loss budget for the invested holdings above. The watch alerts once when the historical stress exceeds it. It stays disarmed after triggering until you explicitly arm it again. No orders are placed.</p>
-            <p className="text-sm text-muted">A breach may reflect persistent exposure. Rearming while that exposure remains above budget can trigger again on the next check, without new deterioration.</p>
+            <p className="text-sm text-muted">If exposure is still over budget when you re-arm, the next check alerts again.</p>
             {watch && <div className="rounded border border-line p-3 text-sm space-y-1"><p className="font-medium">{watch.enabled ? "Armed" : watch.status === "triggered" ? "Triggered · rearm after review" : "Disarmed"} · {money(watch.policy.loss_budget)} budget</p><p>{watch.detail ?? "Waiting for a completed risk check."}</p><p className="text-muted">Evaluated: {date(watch.last_checked_at)}. Triggered: {date(watch.triggered_at)}.</p>{watch.assessment?.assessment_id && watch.assessment.assessment_id !== assessment?.id && <a href={`${API_BASE}/risk/portfolio/packets/${watch.assessment.assessment_id}`} className="underline">Inspect the packet used for this watch decision</a>}<p className="text-muted">{state.delivery.length ? state.delivery.map(item => `${item.status}${item.delivered_at ? ` ${date(item.delivered_at)}` : ""}`).join(" · ") : "No push delivery recorded. Device notifications require opt-in in Settings."}</p></div>}
             <form onSubmit={event => { event.preventDefault(); void mutate("/risk/portfolio/watch", "PUT", { enabled: true, loss_budget: Number(budget), max_age_hours: Number(age) }); }} className="flex flex-wrap items-end gap-3">
               <label className="text-sm">Loss budget (USD)<input aria-label="Loss budget (USD)" required type="number" min="0.01" step="0.01" value={budget} onChange={event => setBudget(event.target.value)} placeholder={watch ? String(watch.policy.loss_budget) : "Choose your budget"} className="block mt-1 w-48 rounded border border-line bg-background px-3 py-2" /></label>
@@ -136,7 +136,7 @@ export default function PortfolioRiskPanel() {
               <button disabled={busy || !Number.isFinite(Number(budget)) || Number(budget) <= 0} className="rounded bg-foreground text-background px-4 py-2 text-sm disabled:opacity-50">{watch?.status === "triggered" ? "Rearm advisory watch" : "Save and arm watch"}</button>
               {watch?.enabled && <button type="button" disabled={busy} onClick={() => { void mutate("/risk/portfolio/watch", "PUT", { ...watch.policy, enabled: false }); }} className="rounded border border-line px-4 py-2 text-sm disabled:opacity-50">Disarm</button>}
             </form>
-            <p className="text-xs text-muted">Freshness is measured in elapsed hours, including weekends. Unsupported or stale holdings prevent a budget verdict. A historical sample cannot bound tomorrow’s loss.</p>
+            <p className="text-xs text-muted">Freshness is measured in elapsed hours, including weekends. Unsupported or stale holdings prevent a budget verdict.</p>
           </div>
         </>
       )}

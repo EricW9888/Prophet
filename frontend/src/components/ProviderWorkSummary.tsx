@@ -43,7 +43,6 @@ export default function ProviderWorkSummary({ usage, operations }: { usage: Dash
     <summary className="cursor-pointer font-medium">Work completed in the last 24 hours · {usage.live_analysis_runs_24h} live analyses · {usage.cached_runs_24h} cached</summary>
     <p className="mt-3 text-slate-500">{usage.analysis_runs_24h} analysis records: {usage.live_analysis_runs_24h} live, {usage.cached_runs_24h} cached, {usage.fallback_runs_24h} fallback, {usage.deferred_runs_24h} deferred, {usage.failed_runs_24h} failed, {usage.unclassified_runs_24h} unclassified.</p>
     <p className="mt-2">Independent critiques: {usage.live_critique_runs_24h} live of {usage.critique_runs_24h} attempts. Verification records: {usage.verification_runs_24h}.</p>
-    <p className="mt-2 text-slate-500">Analysis activity and accepted investment conclusions are separate outcomes.</p>
     {operations.map(operation => <details key={`${operation.timestamp}:${operation.query}`} className="mt-3 border-t border-slate-100 pt-2 dark:border-slate-800"><summary className="cursor-pointer">{operation.summary}</summary>{operation.phases.map((phase, index) => <p key={index} className="mt-2 text-slate-500">{phase.phase}: {(phase.outcome ?? phase.status).replaceAll("_", " ")}</p>)}</details>)}
     <p className="mt-3">Provider: {health?.provider ?? "unknown"} · {health?.state.replaceAll("_", " ") ?? "checking"}.</p>
     {health?.admission_timeout_count ? <details className="mt-2">
