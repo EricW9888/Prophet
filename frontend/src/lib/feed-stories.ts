@@ -1,10 +1,6 @@
 import type { TimelineItem } from "./api";
 
-/**
- * A story: the items Prophet took from one source document, shown together
- * under that document instead of as separate cards (design pass 2026-12-02:
- * five statements about one announcement were five cards far apart).
- */
+/** Timeline items grouped by their first cited document. */
 export type FeedStory = {
   key: string;
   title: string | null;

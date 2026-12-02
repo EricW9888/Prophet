@@ -14,8 +14,9 @@ test("every route lands in exactly one section, detail pages included", () => {
     "/sources/evidence/abc": ["research", "/sources"],
     "/profile/abc": ["research", "/graph"],
     "/opportunities/patterns": ["research", "/opportunities"],
-    "/timeline": ["monitor", "/timeline"],
-    "/activity": ["monitor", "/activity"],
+    "/today": ["today", "/today"],
+    "/timeline": ["today", "/timeline"],
+    "/activity": ["today", "/activity"],
     "/verification": ["review", "/verification"],
     "/shadow": ["simulate", "/shadow"],
   };

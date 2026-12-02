@@ -4,7 +4,7 @@
  * the section of their parent page, so the location is always visible.
  */
 
-export type SectionKey = "portfolio" | "chat" | "research" | "monitor" | "review" | "simulate";
+export type SectionKey = "today" | "portfolio" | "chat" | "research" | "review" | "simulate";
 
 export type SectionPage = {
   href: string;
@@ -20,6 +20,17 @@ export type NavSection = {
 };
 
 export const NAV_SECTIONS: readonly NavSection[] = [
+  {
+    // What is happening now: the briefing, everything as it arrives, and what
+    // Prophet itself did (design pass 2026-12-02; was "Monitor").
+    key: "today",
+    label: "Today",
+    pages: [
+      { href: "/today", label: "Today" },
+      { href: "/timeline", label: "Feed" },
+      { href: "/activity", label: "Activity" },
+    ],
+  },
   {
     key: "portfolio",
     label: "Portfolio",
@@ -39,14 +50,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       { href: "/sources", label: "Sources", prefixes: ["/sources/"] },
       { href: "/graph", label: "Knowledge", prefixes: ["/profile/"] },
       { href: "/opportunities", label: "Ideas", prefixes: ["/opportunities/"] },
-    ],
-  },
-  {
-    key: "monitor",
-    label: "Monitor",
-    pages: [
-      { href: "/timeline", label: "Feed" },
-      { href: "/activity", label: "Activity" },
     ],
   },
   { key: "review", label: "Review", pages: [{ href: "/verification", label: "Review" }] },
