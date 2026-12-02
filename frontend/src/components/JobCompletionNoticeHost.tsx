@@ -93,7 +93,7 @@ export default function JobCompletionNoticeHost() {
   }
 
   return (
-    <div className="pointer-events-none fixed inset-x-3 top-16 z-40 flex justify-end">
+    <div className="pointer-events-none fixed inset-x-3 top-[calc(var(--app-header-height)+0.75rem)] z-40 flex justify-end">
       <div className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-3 border border-line-strong bg-panel px-4 py-3 shadow-xl">
         <div>
           <p role="status" className="text-sm font-medium text-foreground">{notice.message}</p>

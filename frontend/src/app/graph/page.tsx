@@ -1373,9 +1373,9 @@ function GraphWorkspace() {
         {inspector.open && showMap ? (
           <WorkspaceDivider side="right" controls="knowledge-inspector" label="Resize Knowledge inspector" width={inspector.width} defaultWidth={INSPECTOR_DEFAULT_WIDTH} onResize={inspector.setWidth} />
         ) : null}
-        <aside id="knowledge-inspector" aria-label="Knowledge inspector" hidden={!inspector.open || !showMap} className="min-w-0 space-y-3 self-start lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
+        <aside id="knowledge-inspector" aria-label="Knowledge inspector" hidden={!inspector.open || !showMap} className="min-w-0 space-y-3 self-start lg:sticky lg:top-[calc(var(--app-header-height)+1rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-2rem)] lg:overflow-y-auto">
           {activeEdge ? (
-            <section id="knowledge-connection-detail" className="min-w-0 scroll-mt-24 rounded-lg border border-line bg-panel p-4 sm:p-6">
+            <section id="knowledge-connection-detail" className="min-w-0 rounded-lg border border-line bg-panel p-4 sm:p-6">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-bold text-muted">Connection detail</h2>
@@ -1447,7 +1447,7 @@ function GraphWorkspace() {
             </section>
           ) : null}
 
-          <section id="knowledge-node-detail" className="min-w-0 scroll-mt-24 rounded-lg border border-line bg-panel p-4 sm:p-6">
+          <section id="knowledge-node-detail" className="min-w-0 rounded-lg border border-line bg-panel p-4 sm:p-6">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold text-muted">Node detail</h2>

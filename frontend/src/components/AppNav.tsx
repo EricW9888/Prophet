@@ -18,7 +18,7 @@ import ActivityIndicator from "@/components/ActivityIndicator";
 import ProphetMark from "@/components/ProphetMark";
 import { useTranslation } from "react-i18next";
 import { usePathname } from "next/navigation";
-import { type ComponentType, type SVGProps, useEffect, useState } from "react";
+import { type ComponentType, type SVGProps, useEffect, useRef, useState } from "react";
 
 import { locate, NAV_SECTIONS, type SectionKey, SETTINGS_HREF } from "@/lib/navigation";
 
@@ -91,6 +91,19 @@ export default function AppNav({ active }: { active?: NavKey }) {
   const { t, i18n } = useTranslation();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // Publish the header's real height; it wraps differently by width,
+    // language and platform, so no fixed number is right everywhere.
+    const header = headerRef.current;
+    if (!header || typeof ResizeObserver === "undefined") return;
+    const publish = () =>
+      document.documentElement.style.setProperty("--app-header-height", `${header.offsetHeight}px`);
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
   const located = locate(pathname);
   const sectionKey = located.section?.key ?? (active ? LEGACY_SECTION[active] : undefined);
   const section = NAV_SECTIONS.find((item) => item.key === sectionKey) ?? null;
@@ -116,7 +129,7 @@ export default function AppNav({ active }: { active?: NavKey }) {
   }, [mobileOpen]);
 
   return (
-    <header className="sticky inset-x-0 top-0 z-50 w-full border-b border-line bg-panel">
+    <header ref={headerRef} className="sticky inset-x-0 top-0 z-50 w-full border-b border-line bg-panel">
       <nav lang={i18n.language} aria-label="Primary" className="workspace-frame">
         <div className="flex min-w-0 items-center gap-3 py-2">
           <Link href="/" className="mr-auto inline-flex shrink-0 items-center gap-2 text-base font-semibold text-foreground transition-colors hover:text-action xl:mr-3">

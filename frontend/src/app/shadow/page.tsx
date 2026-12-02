@@ -359,7 +359,7 @@ export default function ShadowPage() {
             />
           ) : (
             experiments.map((experiment) => (
-              <article id={`experiment-${experiment.id}`} key={experiment.id} className="min-w-0 scroll-mt-24 overflow-hidden rounded-lg border border-line bg-panel p-5 [overflow-wrap:anywhere] target:border-action">
+              <article id={`experiment-${experiment.id}`} key={experiment.id} className="min-w-0 overflow-hidden rounded-lg border border-line bg-panel p-5 [overflow-wrap:anywhere] target:border-action">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -826,7 +826,7 @@ export default function ShadowPage() {
             ))
           )}
         </section>
-        <section className="self-start space-y-6 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto xl:pr-1">
+        <section className="self-start space-y-6 xl:sticky xl:top-[calc(var(--app-header-height)+1rem)] xl:max-h-[calc(100vh-var(--app-header-height)-2rem)] xl:overflow-y-auto xl:pr-1">
 
           {/* Runs lead the page; the launch form opens on demand, or by itself when there are no runs. */}
           <DeferredDisclosure key={loadedOnce && experiments.length === 0 ? "empty" : "runs"} initiallyOpen={loadedOnce && experiments.length === 0}

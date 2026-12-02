@@ -151,8 +151,8 @@ export default function DashboardOverview({ children, history }: { children?: Re
 
       <div key="dashboard-body" className="space-y-6">
 
-        {history ? <div id="portfolio-history" tabIndex={-1} className="scroll-mt-20 space-y-4">{history}</div> : null}
-        {children ? <div id="portfolio-holdings" tabIndex={-1} className="scroll-mt-20">{children}</div> : null}
+        {history ? <div id="portfolio-history" tabIndex={-1} className="space-y-4">{history}</div> : null}
+        {children ? <div id="portfolio-holdings" tabIndex={-1}>{children}</div> : null}
 
         {summary && <DeferredDisclosure title={`Research activity and system status · ${automationLabel}`} className="border border-line bg-panel p-4 md:p-5">
           <div className="mt-4 space-y-4">

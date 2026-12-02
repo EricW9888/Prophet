@@ -628,7 +628,7 @@ export default function SourcesWorkspace() {
               onFlag={flagEvidence}
             />
           </WorkspaceRead>
-          <aside className="space-y-4 xl:sticky xl:top-24 xl:self-start">
+          <aside className="space-y-4 xl:sticky xl:top-[calc(var(--app-header-height)+1rem)] xl:self-start">
             <WorkspaceRead name="flagged evidence" state={status.feedback} retry={retry}>
               <FlaggedPanel feedback={feedback} onClear={clearFeedback} />
             </WorkspaceRead>
