@@ -805,14 +805,37 @@ class OperatingStateService:
         )
         failed_count = sum(1 for status in normalized_statuses if status == "failed")
         recent_experiments: list[dict[str, object]] = []
+        shadow = ShadowService(self.session)
         for experiment in experiments:
             context = (experiment.initial_portfolio_state_json or {}).get(
                 "experiment_context"
             ) or {}
             result = result_by_experiment_id.get(experiment.id)
+            mode = context.get("execution_mode") or "autonomous"
+            account = shadow.paper_account_summary(experiment)
             recent_experiments.append(
                 {
                     "name": experiment.name,
+                    # Manual accounts never act by themselves; Chat must be
+                    # able to say so (the owner asked about one, 2026-12-01).
+                    "mode": mode,
+                    "what_mode_means": (
+                        "Manual paper account: Prophet places no orders and does "
+                        "not act on the note; it changes only when the user "
+                        "submits paper orders."
+                        if mode == "manual"
+                        else "Autonomous: Prophet proposes paper orders toward the "
+                        "policy at each checkpoint."
+                    ),
+                    "note_or_policy": context.get("operator_prompt")
+                    or experiment.policy_description,
+                    "window_start": experiment.start_point.isoformat(),
+                    "window_end": experiment.end_point.isoformat(),
+                    "paper_account": {
+                        key: account.get(key)
+                        for key in ("cash", "equity", "market_value", "position_count")
+                        if key in account
+                    },
                     "run_status": ShadowService.normalize_run_status(
                         experiment.run_status
                     ),
