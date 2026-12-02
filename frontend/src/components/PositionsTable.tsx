@@ -1,7 +1,7 @@
 "use client";
 
 import { labelText } from "@/lib/formatting";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
 import AddResearchObjectModal from "./AddResearchObjectModal";
@@ -16,11 +16,16 @@ import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { safeFormatCurrency, safeFormatPct, safeFormatSignedCurrency, safeFormatQuantity, formatUserLabel } from "@/lib/formatting";
 import { researchHref } from "@/lib/workflows";
 
-export default function PositionsTable() {
+/**
+ * One home per thing (design pass 2026-12-02):
+ * - "overview": the watchlist with prices, linking to Positions;
+ * - "positions": the full holdings table, names tracked but not held, and
+ *   ideas under consideration when there are any. Transactions live in History.
+ */
+export default function PositionsTable({ view = "positions" }: { view?: "overview" | "positions" }) {
   const [overview, setOverview] = useState<PortfolioOverview | null>(null);
   const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false);
   const [isResearchModalOpen, setIsResearchModalOpen] = useState(false);
-  const [showRecentChanges, setShowRecentChanges] = useState(false);
 
   const { read, status } = useWorkspaceReads<"ledger">();
   const loadOverview = useCallback((refresh = true, replace = true) =>
@@ -56,6 +61,16 @@ export default function PositionsTable() {
     }>{null}</WorkspaceRead>;
   }
 
+  if (view === "overview") {
+    return (
+      <PortfolioWatchlist
+        holdings={holdings}
+        tracked={watchlist}
+        footer={<Link href="/positions" className="mt-3 inline-block text-sm font-medium text-action hover:underline">All holdings, with cost and gain</Link>}
+      />
+    );
+  }
+
   return (
     <>
       <AddTransactionModal isOpen={isTransactionModalOpen} onClose={() => setIsTransactionModalOpen(false)} onSaved={() => loadOverview(false)} />
@@ -73,7 +88,7 @@ export default function PositionsTable() {
             compact
           />
         ) : null}
-        <div className="grid min-w-0 gap-6 2xl:grid-cols-[1.35fr_0.65fr]">
+        <div className="grid min-w-0 gap-6">
           <section className="min-w-0 rounded-lg border border-line bg-panel p-4 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
@@ -111,50 +126,22 @@ export default function PositionsTable() {
             )}
           </section>
 
-          <section className="space-y-6">
-            <PortfolioWatchlist holdings={holdings} tracked={watchlist} />
+          {watchlist.some((item) => !holdings.some((held) => held.security_id === item.security_id)) ? (
+            <PortfolioWatchlist holdings={[]} tracked={watchlist.filter((item) => !holdings.some((held) => held.security_id === item.security_id))} />
+          ) : null}
+          {considering.length ? (
             <SidebarList
               title="Considering"
               description="Ideas under active consideration before they become positions."
               items={considering}
-              emptyState="Nothing in active consideration yet."
+              emptyState=""
             />
-          </section>
+          ) : null}
         </div>
+        <Link href="/history" className="inline-block text-sm font-medium text-action hover:underline">
+          {(overview?.recent_transactions ?? []).length ? `Recent transactions and closed positions in History` : "Transactions in History"}
+        </Link>
 
-        <section className="grid gap-6">
-          <CollapsiblePanel
-            eyebrow="Recent book changes"
-            title={`${(overview?.recent_transactions ?? []).length} recent transactions`}
-            summary="Expand to inspect the latest trades without leaving the live book."
-            open={showRecentChanges}
-            onToggle={() => setShowRecentChanges((current) => !current)}
-          >
-            <div className="mt-4 space-y-3">
-              {(overview?.recent_transactions ?? []).length === 0 ? (
-                <p className="text-sm text-muted">No transactions yet.</p>
-              ) : (
-                overview?.recent_transactions.map((txn) => (
-                  <div key={txn.id} className="rounded-lg border border-slate-200 p-4 text-sm dark:border-slate-800">
-                    <div className="flex items-center justify-between gap-4">
-                      <p className="font-medium">{labelText(formatUserLabel(txn.action))}</p>
-                      <span className="text-xs text-slate-400">
-                        {new Date(txn.executed_at).toLocaleDateString()}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-foreground">
-                      {(txn.quantity || 0).toFixed(2)} shares
-                      {txn.price != null ? ` @ ${safeFormatCurrency(txn.price, 2)}` : ""}
-                    </p>
-                    {txn.notes ? (
-                      <p className="mt-2 text-muted">{txn.notes}</p>
-                    ) : null}
-                  </div>
-                ))
-              )}
-            </div>
-          </CollapsiblePanel>
-        </section>
       </section>
     </>
   );
@@ -267,38 +254,6 @@ function HoldingsTable({ holdings }: { holdings: Position[] }) {
       </div>
       <p className="mt-2 text-xs text-muted">Value uses recorded shares and quotes. Gain/loss uses recorded cost basis (average cost {"×"} shares).</p>
     </div>
-  );
-}
-
-function CollapsiblePanel({
-  eyebrow,
-  title,
-  summary,
-  open,
-  onToggle,
-  children,
-}: {
-  eyebrow: string;
-  title: string;
-  summary: string;
-  open: boolean;
-  onToggle: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <section className="rounded-lg border border-line bg-panel p-6">
-      <button type="button" onClick={onToggle} className="flex w-full items-start justify-between gap-4 text-left">
-        <div>
-          <p className="text-sm font-medium text-muted">{eyebrow}</p>
-          <h3 className="mt-1 text-xl font-semibold tracking-tight">{title}</h3>
-          <p className="mt-2 text-sm text-muted">{summary}</p>
-        </div>
-        <span className="rounded-none border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300">
-          {open ? "Hide" : "Expand"}
-        </span>
-      </button>
-      {open ? children : null}
-    </section>
   );
 }
 

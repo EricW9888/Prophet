@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 
 import AppNav from "@/components/AppNav";
 import PageHeader from "@/components/PageHeader";
+import ProviderStatusLine from "@/components/ProviderStatusLine";
 import WorkspaceState, { WorkspaceSkeleton } from "@/components/WorkspaceState";
 import { AgentActionLogItem, apiFetch } from "@/lib/api";
 import { activityStatus, activityTrigger, groupRepeats, type Tone } from "@/lib/activity-feed";
@@ -220,6 +221,7 @@ function ActivityWorkspace() {
             </>
           )}
         />
+        <ProviderStatusLine />
 
         {error && items.length > 0 ? (
           <WorkspaceState

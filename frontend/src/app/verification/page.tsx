@@ -5,6 +5,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
 import AppNav from "@/components/AppNav";
+import QuestionBacklog from "@/components/QuestionBacklog";
 import PageHeader from "@/components/PageHeader";
 import WorkspaceState, { WorkspaceSkeleton } from "@/components/WorkspaceState";
 import Link from "next/link";
@@ -422,6 +423,7 @@ function VerificationWorkspace() {
             </article>
           )}
         </section>
+          <QuestionBacklog />
         </aside>
         </div>
       </main>
