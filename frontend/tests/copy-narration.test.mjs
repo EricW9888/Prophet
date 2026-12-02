@@ -1,8 +1,4 @@
-// Self-narration guard (ScreenGuardian COPY_METHOD; owner, 2026-12-02: "why is
-// stuff like that in here remember screnguardian self narration"). Copy says
-// what is true for the reader; it does not defend the product ("does not
-// establish…"), describe its machinery (".env", "by policy"), or hedge about
-// itself ("Prophet will usually…"). A match here is a sentence to rewrite.
+// User-facing copy should explain the current state and the available actions.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
