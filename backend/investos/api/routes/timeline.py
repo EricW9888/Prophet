@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from investos.db import get_session
 from investos.models.catalog import SourceClaimRecord
@@ -632,6 +633,42 @@ async def _load_timeline_candidates(
     return candidates[:limit]
 
 
+RELATIONSHIP_ROLES = ("relationship_subject", "relationship_object")
+
+
+async def _your_world(session: AsyncSession, followed: list) -> set:
+    """The companies held or watched, and every company a cited relationship
+    joins to one of them. "Needs attention" is limited to these; discoveries
+    beyond them are ranked in Ideas (design pass 2026-12-02: an unrelated
+    shell company's routine deadline outranked news about holdings)."""
+    if not followed:
+        return set()
+    mine = aliased(Edge)
+    other = aliased(Edge)
+    shared = (
+        select(mine.source_id)
+        .join(Claim, Claim.id == mine.source_id)
+        .where(
+            mine.source_type == "claim",
+            mine.target_type == "entity",
+            mine.relationship_type.in_(RELATIONSHIP_ROLES),
+            mine.target_id.in_(followed),
+            Claim.is_deprecated.is_(False),
+        )
+    )
+    related = await session.scalars(
+        select(other.target_id)
+        .where(
+            other.source_type == "claim",
+            other.target_type == "entity",
+            other.relationship_type.in_(RELATIONSHIP_ROLES),
+            other.source_id.in_(shared),
+        )
+        .distinct()
+    )
+    return set(followed) | set(related)
+
+
 @router.get("", response_model=list[TimelineItemResponse])
 async def get_timeline(
     limit: int = 50,
@@ -649,10 +686,22 @@ async def get_timeline(
     now = datetime.now(UTC)
     candidates = []
     followed = [entity.id for entity, _ in await followed_companies(session)]
+    # With nothing followed yet, everything stays eligible.
+    world = await _your_world(session, followed) if view == "attention" else set()
     for kind, model in (("event", Event), ("fact", Fact), ("claim", Claim)):
         if item_type not in (None, kind):
             continue
         newest = select(model).where(model.is_deprecated.is_(False))
+        if world:
+            newest = newest.where(
+                model.id.in_(
+                    select(Edge.source_id).where(
+                        Edge.source_type == kind,
+                        Edge.target_type == "entity",
+                        Edge.target_id.in_(world),
+                    )
+                )
+            )
         about_followed = (
             select(Edge.source_id)
             .where(
