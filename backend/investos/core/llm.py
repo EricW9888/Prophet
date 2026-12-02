@@ -485,6 +485,20 @@ def _enforce_json_collection_bounds(value: Any, schema: dict[str, Any]) -> Any:
     return value
 
 
+def _hosted_format_provider() -> str:
+    """Whose JSON request format the hosted adapter uses for this call.
+
+    NVIDIA NIM is asked for a JSON object, as NVIDIA documents. A Gemini or
+    other OpenAI-compatible connection is asked for a JSON schema, the form
+    OpenAI and Google document (aistudio.google.com/docs/openai, read
+    2026-12-02); Google's page does not document the object form."""
+    connection = active_connection.get()
+    kind = getattr(connection, "provider", None) if connection is not None else None
+    if kind in ("gemini", "openai_compatible"):
+        return "openai_compatible"
+    return "nvidia_nim"
+
+
 def _structured_response_format(
     provider: str, schema: dict[str, Any]
 ) -> dict[str, Any]:
@@ -1322,7 +1336,7 @@ async def _call_nvidia_json(
 
     request_model = model or runtime.hosted_model or settings.NVIDIA_MODEL
     base_url = (runtime.hosted_base_url or settings.NVIDIA_BASE_URL).rstrip("/")
-    response_format = _structured_response_format("nvidia_nim", schema)
+    response_format = _structured_response_format(_hosted_format_provider(), schema)
     schema_instruction = (
         "\n\nReturn a JSON object matching this schema exactly:\n"
         f"{json.dumps(schema, ensure_ascii=False)}"
@@ -1627,7 +1641,7 @@ async def _call_nvidia_json_streaming(
     runtime = hosted_runtime(RuntimeSettingsStore.load().llm)
     request_model = model or runtime.hosted_model or settings.NVIDIA_MODEL
     base_url = (runtime.hosted_base_url or settings.NVIDIA_BASE_URL).rstrip("/")
-    response_format = _structured_response_format("nvidia_nim", schema)
+    response_format = _structured_response_format(_hosted_format_provider(), schema)
     schema_instruction = (
         "\n\nReturn a JSON object matching this schema exactly:\n"
         f"{json.dumps(schema, ensure_ascii=False)}"

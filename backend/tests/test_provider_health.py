@@ -1778,3 +1778,48 @@ def test_gemini_and_claude_code_connections_need_only_their_own_fields():
                 connections=[LLMConnectionUpdate(name="g", provider="gemini")]
             ),
         )
+
+
+async def test_a_gemini_connection_is_asked_for_a_json_schema_not_a_json_object(
+    monkeypatch, isolated_health
+):
+    """Google documents JSON-schema output for its OpenAI-compatible endpoint,
+    not the object form NVIDIA uses."""
+    from investos.services.runtime_settings import LLMConnection
+
+    open_health()
+    isolated_health.llm.connections = [
+        LLMConnection(
+            name="gemini",
+            provider="gemini",
+            base_url="https://synthetic.test/v1beta/openai",
+            model="synthetic-gemini",
+            api_key="synthetic-key",
+            private_context=True,
+        )
+    ]
+    sent = []
+
+    async def capture(*, client, base_url, api_key, payload, timeout_seconds=None):
+        sent.append((base_url, payload))
+        return '{"ok": true}'
+
+    monkeypatch.setattr("investos.core.llm._nvidia_chat_json_text", capture)
+    schema = {
+        "type": "object",
+        "properties": {"ok": {"type": "boolean"}},
+        "required": ["ok"],
+    }
+    assert await call_llm_json("system", "user", schema) == {"ok": True}
+    base_url, payload = sent[0]
+    assert base_url == "https://synthetic.test/v1beta/openai"
+    assert payload["response_format"]["type"] == "json_schema"
+    assert payload["response_format"]["json_schema"]["schema"] == schema
+
+
+def test_nvidia_keeps_the_json_object_form():
+    from investos.core.llm import _hosted_format_provider, _structured_response_format
+
+    assert _structured_response_format(_hosted_format_provider(), {})["type"] == (
+        "json_object"
+    )
