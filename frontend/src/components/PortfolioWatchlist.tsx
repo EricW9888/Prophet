@@ -6,9 +6,13 @@ import { ArrowDown, ArrowUp, GripVertical } from "lucide-react";
 import type { Position } from "@/lib/api";
 import { researchHref } from "@/lib/workflows";
 import { watchlistRows } from "@/lib/watchlist";
+import { safeFormatCurrency, safeFormatPct } from "@/lib/formatting";
 import { useWorkspacePreference } from "@/lib/workspace-preference";
 
-export default function PortfolioWatchlist({ holdings, tracked }: { holdings: Position[]; tracked: Position[] }) {
+/** The owner's watchlist: holdings join it automatically and he orders it
+ * (2026-11-10, "holdings should automatically be in watchlist js rearrange
+ * later"). Each row shows what a broker watchlist shows: price and day change. */
+export default function PortfolioWatchlist({ holdings, tracked, footer }: { holdings: Position[]; tracked: Position[]; footer?: React.ReactNode }) {
   const preference = useWorkspacePreference("watchlist-order");
   const [editing, setEditing] = useState(false);
   const [announcement, setAnnouncement] = useState("");
@@ -29,15 +33,14 @@ export default function PortfolioWatchlist({ holdings, tracked }: { holdings: Po
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="font-semibold">Watchlist <span className="ml-1 text-sm font-normal text-muted">{rows.length}</span></h2>
-          <p className="mt-1 text-xs text-muted">{holdingCount} from holdings · {rows.length - holdingCount} additional tracked</p>
+          <p className="mt-1 text-xs text-muted">{holdingCount} held{rows.length > holdingCount ? ` · ${rows.length - holdingCount} tracked` : ""}</p>
         </div>
         {rows.length > 1 && <button type="button" className="workspace-control" aria-pressed={editing} onClick={() => setEditing(!editing)}>{editing ? "Done" : "Reorder"}</button>}
       </div>
-      <p className="mt-2 text-xs text-muted">Open holdings appear automatically. Reordering only changes this view.</p>
       {editing && preference.value && <button type="button" className="mt-2 text-xs text-action underline" onClick={() => { preference.write(""); setAnnouncement("Default order restored."); }}>Restore default order</button>}
       <span className="sr-only" role="status">{announcement}</span>
       {rows.length ? <ol className="mt-3 divide-y divide-line border-y border-line">
-        {rows.map(({ position, holding, tracked: explicit }, index) => {
+        {rows.map(({ position, holding }, index) => {
           const label = position.ticker ?? position.entity_name ?? "Security";
           return <li key={position.security_id} className="flex items-center gap-2 py-2"
             onDragOver={(event) => { if (editing && event.dataTransfer.types.includes("application/x-prophet-watchlist")) event.preventDefault(); }}
@@ -55,7 +58,9 @@ export default function PortfolioWatchlist({ holdings, tracked }: { holdings: Po
               <Link href={researchHref({ subject_id: position.id, subject_type: "position", subject_name: label })} className="font-medium text-action hover:underline">{label}</Link>
               {position.entity_name && position.entity_name !== label && <p className="truncate text-xs text-muted" title={position.entity_name}>{position.entity_name}</p>}
             </div>
-            <span className="shrink-0 text-xs text-muted">{holding ? explicit ? "Held · Tracked" : "Held" : "Tracked"}</span>
+            {!holding ? <span className="shrink-0 text-xs text-muted">Tracked</span> : null}
+            <span className="w-20 shrink-0 text-right text-sm tabular-nums">{safeFormatCurrency(position.current_price ?? null, 2)}</span>
+            <span className={`w-20 shrink-0 text-right text-xs tabular-nums ${position.valuation?.day_change_pct == null ? "text-muted" : position.valuation.day_change_pct >= 0 ? "text-positive" : "text-negative"}`}>{safeFormatPct(position.valuation?.day_change_pct ?? null)}</span>
             {editing && <div className="flex shrink-0 gap-1">
               <button className="workspace-control px-1.5 disabled:opacity-35" type="button" disabled={index === 0} aria-label={`Move ${label} up`} onClick={() => move(index, index - 1)}><ArrowUp size={14} /></button>
               <button className="workspace-control px-1.5 disabled:opacity-35" type="button" disabled={index === rows.length - 1} aria-label={`Move ${label} down`} onClick={() => move(index, index + 1)}><ArrowDown size={14} /></button>
@@ -63,6 +68,7 @@ export default function PortfolioWatchlist({ holdings, tracked }: { holdings: Po
           </li>;
         })}
       </ol> : <p className="mt-3 text-sm text-muted">Add a holding or track a name to get started.</p>}
+      {footer}
     </section>
   );
 }
