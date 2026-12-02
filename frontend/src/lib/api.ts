@@ -144,6 +144,22 @@ export type PortfolioOverview = {
   build_series: PortfolioBuildPoint[];
 };
 
+/** What matters now, ranked relative to the portfolio (services/briefing.py). */
+export type BriefingStory = {
+  key: string;
+  title?: string | null;
+  source_name?: string | null;
+  url?: string | null;
+  evidence_id?: string | null;
+  subjects: string[];
+  statements: string[];
+  when?: string | null;
+  when_label?: string | null;
+  kind?: "danger" | "opportunity" | "context" | null;
+  why_it_matters?: string | null;
+};
+export type Briefing = { basis: "model" | "recall"; generated_at?: string | null; stories: BriefingStory[] };
+
 export type TimelineItem = {
   id: string;
   item_type: "fact" | "claim" | "event";

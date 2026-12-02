@@ -142,6 +142,7 @@ class AutomationCoordinator:
             "research_loop",
             "question_resolution",
             "relation_review",
+            "briefing_refresh",
             "agent_reflection",
             "shadow_discovery",
             "opportunity_discovery",
@@ -452,6 +453,9 @@ class AutomationCoordinator:
             "question_resolution", self._run_question_resolution, 3600, True
         )
         self._register_job("relation_review", self._run_relation_review, 1800, True)
+        # What matters now, ranked relative to the portfolio; skips the model
+        # when the candidates have not changed.
+        self._register_job("briefing_refresh", self._run_briefing_refresh, 900, True)
         self._register_job("agent_reflection", self._run_agent_reflection, 900, True)
         self._register_job(
             "shadow_refresh",
@@ -2137,6 +2141,23 @@ class AutomationCoordinator:
                     job_name="agent_reflection",
                     error=exc,
                     summary=f"Reflection cycle failed: {describe_failure(exc)}",
+                )
+
+    async def _run_briefing_refresh(self) -> None:
+        from investos.services.briefing import refresh_briefing
+
+        telemetry = self.telemetry["briefing_refresh"]
+        telemetry.last_run_at = datetime.now(UTC)
+        async with async_session_maker() as session:
+            try:
+                result = await refresh_briefing(session)
+                telemetry.last_status = "ok"
+                telemetry.detail = ", ".join(f"{k}={v}" for k, v in result.items())
+            except Exception as exc:
+                self._record_job_failure(
+                    job_name="briefing_refresh",
+                    error=exc,
+                    summary=f"Briefing ranking failed: {describe_failure(exc)}",
                 )
 
     async def _run_relation_review(self) -> None:
