@@ -5,7 +5,7 @@ export default function QuantityEvidence({check}: {check: Record<string, unknown
   const issues = Array.isArray(check?.issues) ? check.issues.map(String) : [];
   return <details className="mt-2 border-l-2 border-current/20 pl-3 text-xs">
     <summary className="cursor-pointer font-medium">{check?.verified === true ? `${measurements.length} recorded numerical measurement${measurements.length === 1 ? "" : "s"} matched` : "Numerical evidence needs review"}</summary>
-    {!check ? <p className="mt-2">No numerical verification was saved for this historical claim. A cited field alone does not verify an amount.</p> : null}
+    {!check ? <p className="mt-2">No numerical verification was saved for this historical claim.</p> : null}
     {issues.length ? <p className="mt-2">{issues.map(formatUserLabel).join(" · ")}</p> : null}
     {measurements.map((item, index) => <div key={`${item.measurement_ref}-${index}`} className="mt-3 space-y-1 border-t border-current/15 pt-2">
       <p className="font-medium break-words">{String(item.value)} {String(item.unit ?? "")}</p>

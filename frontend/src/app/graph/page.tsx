@@ -528,7 +528,7 @@ function GraphWorkspace() {
         { signal: controller.signal },
       )
         .then((results) => { if (!controller.signal.aborted) setSettledSearch({ query, results, error: null }); })
-        .catch(() => { if (!controller.signal.aborted) setSettledSearch({ query, results: [], error: "Knowledge search could not finish. Change the query to retry; this is not an empty-result check." }); });
+        .catch(() => { if (!controller.signal.aborted) setSettledSearch({ query, results: [], error: "Knowledge search could not finish, so this is not a “no results”. Try again or change the query." }); });
     }, 250);
     return () => {
       window.clearTimeout(timeout);
@@ -1208,7 +1208,7 @@ function GraphWorkspace() {
             {showMap && (graphView?.unconnectedCount ?? 0) > 0 ? <label className="mt-3 flex items-center gap-2 text-sm text-muted">
               <input type="checkbox" checked={showUnconnectedNodes} onChange={event => setShowUnconnectedNodes(event.target.checked)} />
               Show {graphView?.unconnectedCount} records without connections in this view
-              <HintMarker label="Records without visible connections">These records remain in Browse and search. Selecting one opens its own neighborhood. A missing connection in this bounded view does not prove that the record has no stored relationships.</HintMarker>
+              <HintMarker label="Records without visible connections">This view shows part of each record’s connections. Select a record to see all of them.</HintMarker>
             </label> : null}
 
             {graphStats ? (

@@ -290,7 +290,7 @@ export default function PushNotificationSettings() {
         <summary className="cursor-pointer text-muted">Background delivery setup</summary>
         <p className="mt-2 text-muted">Install Prophet to the Home Screen on iPhone or iPad and open it over HTTPS. The Prophet host must stay running.</p>
         {!status.enabled ? <p className="mt-2 text-muted">Notifications are disabled on the Prophet host.</p> : <>
-          <p className="mt-2 text-muted">{status.ready ? "Sender setup is ready." : "This host’s Web Push sender needs an email or HTTPS site origin for the push service. Alerts while open work without this setup."}</p>
+          <p className="mt-2 text-muted">{status.ready ? "Sender setup is ready." : "This host’s Web Push sender needs an email or HTTPS site origin for the push service. Alerts still show while Prophet is open."}</p>
           {contactForm}
           {status.configuration_error && <details className="mt-2 text-xs text-muted"><summary className="cursor-pointer">Host setup details</summary><p className="mt-2">{status.configuration_error}</p></details>}
           {!activePush && activeForeground && status.ready && pushNotificationsSupported() && <button type="button" disabled={busy} onClick={() => void enable()} className="workspace-control mt-3">Enable background delivery</button>}
