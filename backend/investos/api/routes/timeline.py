@@ -705,7 +705,13 @@ async def get_timeline(
 
     # Rank before reading receipt and subject detail. Enrichment is still
     # required for the deduplication key, so stop only after enough unique rows.
-    candidates.sort(key=lambda row: (row[0], row[1]), reverse=True)
+    # "all" is the Newest view: the order Prophet received items, so new
+    # arrivals are always on top (2026-12-02: a ranked "all" put an afternoon
+    # filing's boilerplate first and intake looked stopped).
+    if view == "all":
+        candidates.sort(key=lambda row: row[4].node.created_at, reverse=True)
+    else:
+        candidates.sort(key=lambda row: (row[0], row[1]), reverse=True)
     items = []
     reads = _TimelineContextReads()
     seen: set[tuple[str, str, str | None, str | None]] = set()

@@ -198,10 +198,8 @@ async def test_needs_attention_is_filtered_before_the_limit(workflow_session):
     await session.flush()
 
     everything = await get_timeline(limit=50, view="all", session=session)
-    texts = [item.text for item in everything]
-    assert texts.index("Synthetic old critical result") < texts.index(
-        "Synthetic breaking development"
-    )
+    texts = {item.text for item in everything}
+    assert {"Synthetic old critical result", "Synthetic breaking development"} <= texts
     attention = await get_timeline(limit=50, view="attention", session=session)
     shown = {item.text: item for item in attention}
     assert "Synthetic breaking development" in shown
@@ -315,3 +313,33 @@ async def test_attention_keeps_due_claims_beyond_recent_scheduled_claims(
     assert [(item.id, item.outcome_status) for item in history] == [
         (claim_ids["Retry"], "retry_scheduled")
     ]
+
+
+async def test_the_newest_view_puts_the_latest_arrival_first(workflow_session):
+    """A low-ranked item that arrived last leads the Newest view, so intake
+    can never look stopped behind an older high-ranked one."""
+    from datetime import UTC, datetime, timedelta
+
+    session = workflow_session
+    entity = Entity(name=f"Feed newest {uuid4().hex[:6]} Inc", entity_type="company")
+    session.add(entity)
+    await session.flush()
+    older = await _fact(
+        session, "Synthetic older critical statement", entity, "critical"
+    )
+    older.created_at = datetime.now(UTC) - timedelta(hours=6)
+    newer = await _fact(session, "Synthetic newer minor statement", entity, "low")
+    newer.created_at = datetime.now(UTC)
+    await session.flush()
+
+    newest = await get_timeline(limit=50, view="all", session=session)
+    texts = [item.text for item in newest]
+    assert texts.index("Synthetic newer minor statement") < texts.index(
+        "Synthetic older critical statement"
+    )
+    scores = {item.text: item.signal_score for item in newest}
+    # The older item outranks the newer one, yet arrives second.
+    assert (
+        scores["Synthetic older critical statement"]
+        > scores["Synthetic newer minor statement"]
+    )
