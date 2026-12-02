@@ -24,7 +24,7 @@ from investos.core.providers import (
 
 
 def test_local_llm_is_not_an_implicit_recovery_provider(monkeypatch):
-    monkeypatch.setattr("investos.core.llm.settings.LLM_ALLOW_LOCAL_PROVIDER", False)
+    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: False)
     monkeypatch.setattr("investos.core.llm.settings.LLM_RECOVERY_PROVIDERS", "")
 
     providers = _candidate_json_recovery_providers("nvidia_nim")
@@ -34,7 +34,7 @@ def test_local_llm_is_not_an_implicit_recovery_provider(monkeypatch):
 
 
 def test_codex_recovery_requires_explicit_configuration(monkeypatch):
-    monkeypatch.setattr("investos.core.llm.settings.LLM_ALLOW_LOCAL_PROVIDER", False)
+    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: False)
     monkeypatch.setattr(
         "investos.core.llm.settings.LLM_RECOVERY_PROVIDERS", "codex-cli"
     )
@@ -43,7 +43,7 @@ def test_codex_recovery_requires_explicit_configuration(monkeypatch):
 
 
 def test_local_llm_recovery_requires_explicit_opt_in(monkeypatch):
-    monkeypatch.setattr("investos.core.llm.settings.LLM_ALLOW_LOCAL_PROVIDER", True)
+    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: True)
     monkeypatch.setattr("investos.core.llm.settings.LLM_RECOVERY_PROVIDERS", "ollama")
 
     providers = _candidate_json_recovery_providers("nvidia_nim")
@@ -353,9 +353,9 @@ async def test_local_stream_rejects_a_truncated_json_object_and_uses_model_proto
 
 @pytest.mark.asyncio
 async def test_local_provider_is_blocked_at_the_call_boundary(monkeypatch):
-    monkeypatch.setattr("investos.core.llm.settings.LLM_ALLOW_LOCAL_PROVIDER", False)
+    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: False)
 
-    with pytest.raises(RuntimeError, match="disabled by policy"):
+    with pytest.raises(RuntimeError, match="Local models are off"):
         await call_llm_json(
             system_prompt="Return JSON.",
             user_prompt="Test.",

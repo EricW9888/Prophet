@@ -1658,9 +1658,9 @@ def test_an_ollama_connection_is_used_only_when_local_models_are_allowed(monkeyp
     local = LLMConnection(
         name="local", provider="ollama", base_url="http://127.0.0.1:11434", model="m"
     )
-    monkeypatch.setattr("investos.core.llm.settings.LLM_ALLOW_LOCAL_PROVIDER", False)
+    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: False)
     assert not connection_usable(local)
-    monkeypatch.setattr("investos.core.llm.settings.LLM_ALLOW_LOCAL_PROVIDER", True)
+    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: True)
     assert connection_usable(local)
     assert connection_usable(LLMConnection(name="codex", provider="codex_cli"))
     assert not connection_usable(

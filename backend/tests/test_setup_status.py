@@ -179,22 +179,35 @@ def test_runtime_validation_allows_partial_hosted_llm_setup_without_key():
     RuntimeSettingsStore._validate(runtime)
 
 
-def test_runtime_validation_rejects_local_provider_without_policy_opt_in(monkeypatch):
-    monkeypatch.setattr(
-        "investos.services.runtime_settings.settings.LLM_ALLOW_LOCAL_PROVIDER",
-        False,
-    )
+def test_runtime_validation_rejects_local_provider_until_the_owner_allows_it():
     runtime = RuntimeSettings(
         llm=LLMRuntimeSettings(
             provider="ollama",
             hosted_base_url="http://localhost:11434",
             hosted_model="local-model",
             api_key=None,
+            allow_local_models=False,
         )
     )
 
-    with pytest.raises(ValueError, match="disabled by policy"):
+    with pytest.raises(ValueError, match="Local models are off"):
         RuntimeSettingsStore._validate(runtime)
+    allowed = runtime.model_copy(
+        update={"llm": runtime.llm.model_copy(update={"allow_local_models": True})}
+    )
+    RuntimeSettingsStore._validate(allowed)
+
+
+def test_the_allow_local_models_switch_is_saved_from_settings():
+    from investos.schemas.integrations import LLMIntegrationSettingsUpdate
+
+    current = LLMRuntimeSettings(allow_local_models=False)
+    saved = RuntimeSettingsStore._update_llm(
+        current, LLMIntegrationSettingsUpdate(allow_local_models=True)
+    )
+    assert saved.allow_local_models is True
+    kept = RuntimeSettingsStore._update_llm(saved, LLMIntegrationSettingsUpdate())
+    assert kept.allow_local_models is True
 
 
 def test_opportunity_discovery_runtime_update_is_partial_and_bounded():

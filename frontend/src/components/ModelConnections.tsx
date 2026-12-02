@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 
 import ConnectionCard from "@/components/ConnectionCard";
+import SwitchTrack from "@/components/SwitchTrack";
 import { moved } from "@/components/SearchConnections";
 
 export type ModelConnectionKind = "nvidia_nim" | "openai_compatible" | "codex_cli" | "ollama";
@@ -27,7 +28,7 @@ export const CONNECTION_KINDS: Array<{ kind: ModelConnectionKind; label: string;
   { kind: "nvidia_nim", label: "NVIDIA NIM", hint: "NVIDIA's hosted models. Needs an API key from build.nvidia.com." },
   { kind: "openai_compatible", label: "Any OpenAI-compatible API", hint: "Any service whose API follows OpenAI's (base URL usually ends in /v1)." },
   { kind: "codex_cli", label: "Codex (command line)", hint: "Uses the Codex command line installed and signed in on this computer. No key here." },
-  { kind: "ollama", label: "Ollama (models on this computer)", hint: "Runs models locally through an Ollama server." },
+  { kind: "ollama", label: "Ollama (models on this computer)", hint: "Runs models on this computer through an Ollama server, using its processor and graphics card." },
 ];
 
 const NVIDIA_URL = "https://integrate.api.nvidia.com/v1";
@@ -60,7 +61,7 @@ export function connectionStatus(connection: ModelConnection, localAllowed: bool
   if (!connection.enabled) return { ready: false, label: "Off" };
   if (kind === "codex_cli") return { ready: true, label: "Ready" };
   if (kind === "ollama") {
-    if (!localAllowed) return { ready: false, label: "Local models are turned off" };
+    if (!localAllowed) return { ready: false, label: "Local models off" };
     return connection.model.trim() ? { ready: true, label: "Ready" } : { ready: false, label: "Needs a model" };
   }
   if (!connection.base_url.trim()) return { ready: false, label: "Needs a base URL" };
@@ -84,6 +85,8 @@ export default function ModelConnections({
   mainFields,
   mainAdvanced,
   localAllowed,
+  onLocalAllowedChange,
+  mainIsLocal = false,
 }: {
   value: ModelConnection[];
   onChange: (next: ModelConnection[]) => void;
@@ -94,7 +97,21 @@ export default function ModelConnections({
   mainFields: ReactNode;
   mainAdvanced?: ReactNode;
   localAllowed: boolean;
+  onLocalAllowedChange?: (allowed: boolean) => void;
+  mainIsLocal?: boolean;
 }) {
+  const localSwitch = onLocalAllowedChange ? (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={localAllowed}
+      onClick={() => onLocalAllowedChange(!localAllowed)}
+      className="inline-flex items-center gap-2 text-sm text-foreground"
+    >
+      <SwitchTrack on={localAllowed} />
+      Allow local models
+    </button>
+  ) : null;
   const update = (index: number, patch: Partial<ModelConnection>) => onChange(value.map((c, i) => (i === index ? { ...c, ...patch } : c)));
   const position = Math.min(Math.max(0, mainPosition), value.length);
   const total = value.length + 1;
@@ -126,6 +143,7 @@ export default function ModelConnections({
     >
       <p className="text-xs text-muted">The main connection takes every kind of work, including private context, and sets the models for quick replies and for reading documents.</p>
       {mainFields}
+      {mainIsLocal ? localSwitch : null}
     </ConnectionCard>
   );
 
@@ -178,15 +196,13 @@ export default function ModelConnections({
           <select className={inputClass} value={kind} onChange={(e) => setKind(index, e.target.value as ModelConnectionKind)}>
             {CONNECTION_KINDS.map((item) => (
               <option key={item.kind} value={item.kind}>
-                {item.label}{item.kind === "ollama" && !localAllowed ? ", turned off here" : ""}
+                {item.label}
               </option>
             ))}
           </select>
         </label>
         {hint ? <p className="text-xs text-muted">{hint}</p> : null}
-        {kind === "ollama" && !localAllowed ? (
-          <p className="text-xs text-caution">Prophet does not run local models on this computer. Set <code>LLM_ALLOW_LOCAL_PROVIDER=true</code> in Prophet&apos;s <code>.env</code> and restart to allow it.</p>
-        ) : null}
+        {kind === "ollama" ? localSwitch : null}
         {kind === "nvidia_nim" || kind === "openai_compatible" ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-xs text-muted sm:col-span-2">API key<input type="password" autoComplete="off" className={inputClass} value={connection.api_key ?? ""} placeholder={connection.api_key_set ? "Saved. Leave blank to keep it" : "Paste the service's API key"} onChange={(e) => update(index, { api_key: e.target.value })} /></label>
