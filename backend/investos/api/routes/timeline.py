@@ -5,12 +5,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, or_, select
+from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from investos.db import get_session
 from investos.models.catalog import SourceClaimRecord
+from investos.models.entity import Security
 from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.graph import Edge
 from investos.models.knowledge import Claim, Event, Fact
@@ -693,12 +694,27 @@ async def get_timeline(
             continue
         newest = select(model).where(model.is_deprecated.is_(False))
         if world:
+            # Other listed companies' news is not yours unless a relationship
+            # ties them to your world; the market, policy and economy are
+            # (2026-12-02: limiting attention to your world also dropped
+            # market-wide news with no link to a holding). An item stays when
+            # any subject is in your world, is not a listed issuer, or is a
+            # theme.
+            issuers = select(Security.entity_id).where(Security.entity_id.is_not(None))
             newest = newest.where(
                 model.id.in_(
                     select(Edge.source_id).where(
                         Edge.source_type == kind,
-                        Edge.target_type == "entity",
-                        Edge.target_id.in_(world),
+                        or_(
+                            and_(
+                                Edge.target_type == "entity",
+                                or_(
+                                    Edge.target_id.in_(world),
+                                    Edge.target_id.not_in(issuers),
+                                ),
+                            ),
+                            Edge.target_type == "theme",
+                        ),
                     )
                 )
             )
