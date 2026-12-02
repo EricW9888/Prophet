@@ -243,22 +243,25 @@ class RiskService:
                 continue
 
             end_quantity = sum(_to_float(position.quantity) for position, _, _ in rows)
+            start_price_time, start_price = dated_series[0]
+            end_price_time, end_price = dated_series[-1]
+            window_transactions = self._after_window_start(
+                security_transactions, start_price_time
+            )
             start_quantity = self._reverse_start_quantity(
-                end_quantity, security_transactions
+                end_quantity, window_transactions
             )
             if start_quantity < -1e-8:
                 unavailable.append(ticker)
                 continue
             start_quantity = max(0.0, start_quantity)
-            start_price_time, start_price = dated_series[0]
-            end_price_time, end_price = dated_series[-1]
             values = self._modified_dietz_values(
                 start_quantity=start_quantity,
                 end_quantity=end_quantity,
                 start_price=float(start_price),
                 end_price=float(end_price),
-                transactions=security_transactions,
-                period_start=period_start,
+                transactions=window_transactions,
+                period_start=start_price_time,
                 period_end=as_of,
             )
             denominator_total += values["denominator"]
@@ -719,6 +722,18 @@ class RiskService:
         )
         rows = await asyncio.gather(*(fetch_one(ticker) for ticker in normalized))
         return {ticker: chart for ticker, chart in rows if chart is not None}
+
+    @staticmethod
+    def _after_window_start(transactions: list, start_price_time: datetime) -> list:
+        """The trades inside a window that starts at its first close.
+
+        The window is valued from the first close after its nominal start, so
+        it begins there: a trade between the nominal start and that close is
+        already in the starting holdings, not a flow. Counting it as a flow
+        valued shares sold that morning at that evening's close (2026-12-02:
+        the start was $1,090 above the history chart, exactly that day's
+        sales)."""
+        return [t for t in transactions if t.executed_at > start_price_time]
 
     @classmethod
     def _reverse_start_quantity(
