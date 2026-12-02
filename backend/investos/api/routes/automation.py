@@ -29,6 +29,105 @@ async def provider_health():
     return {**ProviderHealthStore.public_status(), "connections": connection_statuses()}
 
 
+@router.get("/model-calls")
+async def model_calls(hours: int = 24, session: AsyncSession = Depends(get_session)):
+    """What each model did: per connection and model, the calls in the last
+    ``hours``, how many answered, why the rest did not, and typical time; with
+    the latest attempts."""
+    from datetime import UTC, datetime, timedelta
+
+    from investos.models.model_call import ModelCall
+
+    window_hours = max(1, min(hours, 24 * 30))
+    since = datetime.now(UTC) - timedelta(hours=window_hours)
+    health_check = func.coalesce(ModelCall.role == "health_check", False)
+    rows = (
+        await session.execute(
+            select(
+                ModelCall.connection,
+                ModelCall.provider,
+                ModelCall.model,
+                health_check,
+                ModelCall.outcome,
+                func.count(),
+                func.percentile_cont(0.5).within_group(ModelCall.duration_ms),
+                func.max(ModelCall.started_at),
+            )
+            .where(ModelCall.started_at >= since)
+            .group_by(
+                ModelCall.connection,
+                ModelCall.provider,
+                ModelCall.model,
+                health_check,
+                ModelCall.outcome,
+            )
+        )
+    ).all()
+    models: dict = {}
+    for (
+        connection,
+        provider,
+        model,
+        is_check,
+        outcome,
+        count,
+        median_ms,
+        last_at,
+    ) in rows:
+        entry = models.setdefault(
+            (connection, provider, model),
+            {
+                "connection": connection,
+                "provider": provider,
+                "model": model,
+                "calls": 0,
+                "answered": 0,
+                "health_checks": 0,
+                "failures": {},
+                "median_answer_ms": None,
+                "last_at": None,
+            },
+        )
+        if is_check:
+            entry["health_checks"] += count
+        else:
+            entry["calls"] += count
+            if outcome == "ok":
+                entry["answered"] = count
+                entry["median_answer_ms"] = (
+                    None if median_ms is None else int(median_ms)
+                )
+            else:
+                entry["failures"][outcome] = count
+        if last_at and (entry["last_at"] is None or last_at > entry["last_at"]):
+            entry["last_at"] = last_at
+    recent = (
+        await session.scalars(
+            select(ModelCall)
+            .where(ModelCall.started_at >= since)
+            .order_by(ModelCall.started_at.desc(), ModelCall.id)
+            .limit(25)
+        )
+    ).all()
+    return {
+        "hours": window_hours,
+        "models": sorted(models.values(), key=lambda item: -item["calls"]),
+        "recent": [
+            {
+                "started_at": call.started_at,
+                "duration_ms": call.duration_ms,
+                "caller": call.caller,
+                "role": call.role,
+                "connection": call.connection,
+                "provider": call.provider,
+                "model": call.model,
+                "outcome": call.outcome,
+            }
+            for call in recent
+        ],
+    }
+
+
 @router.post("/provider-health/connections/{name}/probe")
 async def probe_connection_health(name: str):
     status = await probe_connection(name)

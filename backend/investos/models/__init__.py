@@ -47,6 +47,7 @@ from .lesson import Lesson, LessonObservation
 from .mailbox import MailboxReceiptIdentity
 from .market_calendar import MarketCalendar, MarketSessionObservation
 from .market_setup import MarketSetupSignal
+from .model_call import ModelCall
 from .news import PublisherFeed
 from .notification import (
     PushNotificationDelivery,
@@ -91,6 +92,7 @@ __all__ = [
     "ChatAttachment",
     "PublisherFeed",
     "EvidenceTranslation",
+    "ModelCall",
     "Base",
     "TimestampMixin",
     "utcnow",

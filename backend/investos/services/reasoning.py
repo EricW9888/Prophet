@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from investos.config import settings
 from investos.core.llm import (
     LLMProviderCooldownError,
+    answered_by,
     available_llm_json_recovery_providers,
     call_llm_json,
     compact_exception_message,
@@ -350,6 +351,11 @@ class ReasoningService:
             return f"{provider}_invalid_response"
         return f"{provider}_failed"
 
+    @staticmethod
+    def _answering_model() -> str | None:
+        answer = answered_by.get()
+        return answer[2] if answer is not None else None
+
     def _model_used_label(self, result: dict | None = None) -> str:
         if (result or {}).get("is_fallback"):
             reason = str(
@@ -357,6 +363,9 @@ class ReasoningService:
             ).strip()
             return f"fallback:{reason}"
         provider = self._provider_label()
+        answer = answered_by.get()
+        if answer is not None and answer[1] != provider:
+            return answer[1]
         mode = str((result or {}).get("recovery_mode") or "").strip()
         if mode.startswith("alternate_provider:"):
             return f"{provider}->{mode.removeprefix('alternate_provider:')}"
@@ -424,6 +433,7 @@ class ReasoningService:
                 evidence_packet_id=packet.id,
                 run_type="analysis",
                 model_used="cache_hit:previous_analysis",
+                model_version=cached_run.model_version,
                 prompt_hash=prompt_hash,
                 input_tokens=0,
                 output_tokens=0,
@@ -439,6 +449,7 @@ class ReasoningService:
 
             ProviderHealthStore.require_available()
             started_at = perf_counter()
+            answered_by.set(None)
             result = await self._reason_with_llm(
                 prompt_context,
                 system_prompt=system_prompt,
@@ -454,6 +465,9 @@ class ReasoningService:
                 evidence_packet_id=packet.id,
                 run_type="analysis",
                 model_used=self._model_used_label(result),
+                model_version=(
+                    None if result.get("is_fallback") else self._answering_model()
+                ),
                 prompt_hash=prompt_hash,
                 input_tokens=input_tokens,
                 output_tokens=estimate_tokens_from_payload(result),
@@ -687,6 +701,7 @@ class ReasoningService:
         )
         critique_payload = {"packet_context": compact_packet_context(packet_context)}
         try:
+            answered_by.set(None)
             critique = await call_llm_json(
                 system_prompt=system_prompt,
                 user_prompt=json_dumps(critique_payload),
@@ -704,6 +719,8 @@ class ReasoningService:
                 "The independent review contains unverified numerical claims.",
             ]
         review = {
+            "model_used": self._model_used_label(),
+            "model_version": self._answering_model(),
             "candidate_stance": critique["candidate_stance"],
             "confidence_band": critique["confidence_band"],
             "summary": critique["independent_summary"],
@@ -724,7 +741,7 @@ class ReasoningService:
         self.session.add(
             CritiqueRun(
                 reasoning_run_id=run.id,
-                model_used=self._provider_label(),
+                model_used=self._model_used_label(),
                 critique_text=critique["independent_summary"],
                 issues_found=critique["issues_found"],
                 severity=critique["severity"],

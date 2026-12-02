@@ -1992,7 +1992,7 @@ function ReasoningTraceCard({ trace }: { trace?: ReasoningTrace }) {
     <div className="space-y-3 rounded-lg border border-slate-200 px-3 py-3 text-sm dark:border-slate-800">
       <div className="flex flex-wrap gap-2 text-xs">
         <span className="rounded-none border border-slate-200 px-2 py-1 dark:border-slate-800">{formatUserLabel(trace.run_type)}</span>
-        <span className="rounded-none border border-slate-200 px-2 py-1 dark:border-slate-800">{formatModelUsedLabel(trace.model_used)}</span>
+        <span className="rounded-none border border-slate-200 px-2 py-1 dark:border-slate-800">{formatModelUsedLabel(trace.model_used)}{trace.model_version ? ` · ${trace.model_version}` : ""}</span>
         <span className="rounded-none border border-slate-200 px-2 py-1 dark:border-slate-800">{trace.input_tokens ?? 0} in</span>
         <span className="rounded-none border border-slate-200 px-2 py-1 dark:border-slate-800">{trace.output_tokens ?? 0} out</span>
         <span className="rounded-none border border-slate-200 px-2 py-1 dark:border-slate-800">{trace.duration_ms ?? 0}ms</span>
@@ -2288,7 +2288,7 @@ function ActualProcessSummary({
               Technical trace
             </summary>
             <p className="mt-1">
-              execution {formatModelUsedLabel(trace.model_used)} · {trace.duration_ms ?? 0}ms · {trace.input_tokens ?? 0} in · {trace.output_tokens ?? 0} out
+              execution {formatModelUsedLabel(trace.model_used)}{trace.model_version ? ` · ${trace.model_version}` : ""} · {trace.duration_ms ?? 0}ms · {trace.input_tokens ?? 0} in · {trace.output_tokens ?? 0} out
             </p>
           </details>
         ) : null}
