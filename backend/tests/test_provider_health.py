@@ -1613,3 +1613,83 @@ async def test_a_rate_limit_waits_a_minute_and_a_rejected_key_waits_longer(
     record = ProviderHealthStore.read()
     wait = (record.next_probe_at - datetime.now(UTC)).total_seconds()
     assert low < wait < high, wait
+
+
+async def test_a_codex_connection_takes_work_when_the_main_provider_cools_down(
+    monkeypatch, isolated_health
+):
+    from investos.services.runtime_settings import LLMConnection
+
+    open_health()
+    isolated_health.llm.connections = [
+        LLMConnection(name="codex", provider="codex_cli", private_context=True)
+    ]
+    seen = []
+
+    async def codex(**kwargs):
+        seen.append(kwargs.get("model"))
+        return {"ok": True}
+
+    async def hosted(**kwargs):
+        raise AssertionError("a Codex connection must not use the HTTP adapter")
+
+    monkeypatch.setattr("investos.core.llm._call_codex_json", codex)
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", hosted)
+    monkeypatch.setattr(
+        "investos.core.llm._assert_llm_provider_allowed",
+        lambda provider: type("C", (), {"supports_streaming": False})(),
+    )
+    assert await call_llm_json("system", "user", {"type": "object"}) == {"ok": True}
+    assert seen == [None]  # no model named: Codex uses its own default
+
+
+def test_connections_do_not_depend_on_which_provider_is_main(isolated_health):
+    from investos.core.llm import _failover_connections
+
+    isolated_health.llm.provider = "codex_cli"
+    isolated_health.llm.connections = [synthetic_connection()]
+    assert [c.name for c in _failover_connections("chat", public=True)] == ["backup"]
+
+
+def test_an_ollama_connection_is_used_only_when_local_models_are_allowed(monkeypatch):
+    from investos.core.llm import connection_usable
+    from investos.services.runtime_settings import LLMConnection
+
+    local = LLMConnection(
+        name="local", provider="ollama", base_url="http://127.0.0.1:11434", model="m"
+    )
+    monkeypatch.setattr("investos.core.llm.settings.LLM_ALLOW_LOCAL_PROVIDER", False)
+    assert not connection_usable(local)
+    monkeypatch.setattr("investos.core.llm.settings.LLM_ALLOW_LOCAL_PROVIDER", True)
+    assert connection_usable(local)
+    assert connection_usable(LLMConnection(name="codex", provider="codex_cli"))
+    assert not connection_usable(
+        synthetic_connection().model_copy(update={"api_key": None})
+    )
+
+
+def test_saving_checks_only_the_fields_each_kind_uses():
+    from investos.schemas.integrations import (
+        LLMConnectionUpdate,
+        LLMIntegrationSettingsUpdate,
+    )
+    from investos.services.runtime_settings import (
+        LLMRuntimeSettings,
+        RuntimeSettingsStore,
+    )
+
+    current = LLMRuntimeSettings()
+    codex = LLMIntegrationSettingsUpdate(
+        connections=[LLMConnectionUpdate(name="codex", provider="codex_cli")]
+    )
+    saved = RuntimeSettingsStore._update_llm(current, codex)
+    assert saved.connections[0].provider == "codex_cli"
+    no_model = LLMIntegrationSettingsUpdate(
+        connections=[
+            LLMConnectionUpdate(
+                name="local", provider="ollama", base_url="http://127.0.0.1:11434"
+            )
+        ]
+    )
+    with pytest.raises(ValueError):
+        RuntimeSettingsStore._update_llm(current, no_model)
