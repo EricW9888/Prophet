@@ -360,8 +360,18 @@ async def test_needs_attention_is_your_world_and_newest_is_everything(
     held = Entity(name=f"Held{tag} Inc", entity_type="company")
     supplier = Entity(name=f"Supplier{tag} Inc", entity_type="company")
     stranger = Entity(name=f"Shell{tag} Acquisition Corp", entity_type="company")
-    session.add_all([held, supplier, stranger])
+    regulator = Entity(name=f"Central bank {tag}", entity_type="central_bank")
+    session.add_all([held, supplier, stranger, regulator])
     await session.flush()
+    # The unrelated company is a listed issuer; the central bank is not.
+    session.add(
+        Security(
+            entity_id=stranger.id,
+            ticker=f"S{tag}",
+            asset_class="equity",
+            instrument_type="common_stock",
+        )
+    )
     security = Security(
         entity_id=held.id,
         ticker=f"H{tag}",
@@ -405,6 +415,7 @@ async def test_needs_attention_is_your_world_and_newest_is_everything(
         (held, f"Held{tag} expects a plant to open."),
         (supplier, f"Supplier{tag} expects a price increase."),
         (stranger, f"Shell{tag} must complete a business combination."),
+        (regulator, f"Central bank {tag} will decide on rates."),
     ):
         fact = await _fact(session, text, entity, "critical")
         fact.event_time = soon
@@ -417,6 +428,8 @@ async def test_needs_attention_is_your_world_and_newest_is_everything(
     assert f"Held{tag} expects a plant to open." in attention
     assert f"Supplier{tag} expects a price increase." in attention
     assert f"Shell{tag} must complete a business combination." not in attention
+    # Market-wide news stays, with or without a link to a holding.
+    assert f"Central bank {tag} will decide on rates." in attention
     newest = {
         item.text for item in await get_timeline(limit=50, view="all", session=session)
     }
