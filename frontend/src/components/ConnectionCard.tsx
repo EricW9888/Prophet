@@ -18,6 +18,9 @@ export default function ConnectionCard({
   title,
   status,
   ready,
+  statusTone,
+  statusDetail,
+  statusAction,
   enabled,
   onEnabledChange,
   onMoveUp,
@@ -30,6 +33,9 @@ export default function ConnectionCard({
   title: string;
   status: string;
   ready: boolean;
+  statusTone?: "positive" | "negative" | "caution" | "muted";
+  statusDetail?: string;
+  statusAction?: ReactNode;
   enabled?: boolean;
   onEnabledChange?: (enabled: boolean) => void;
   onMoveUp?: () => void;
@@ -38,6 +44,8 @@ export default function ConnectionCard({
   children: ReactNode;
   advanced?: ReactNode;
 }) {
+  const tone = statusTone ?? (ready ? "positive" : "caution");
+  const statusClass = { positive: "text-positive", negative: "text-negative", caution: "text-caution", muted: "text-muted" }[tone];
   return (
     <li className="border border-line bg-panel">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-2.5">
@@ -45,7 +53,11 @@ export default function ConnectionCard({
           {position}
         </span>
         <span className="min-w-[10rem] flex-1 truncate text-sm font-semibold text-foreground">{title}</span>
-        <span className={`text-xs font-medium ${ready ? "text-positive" : "text-caution"}`}>{status}</span>
+        <div className="flex flex-col text-xs" role={statusTone ? "status" : undefined}>
+          <span className={`font-medium ${statusClass}`}>{status}</span>
+          {statusDetail ? <span className="text-muted">{statusDetail}</span> : null}
+        </div>
+        {statusAction}
         {onEnabledChange ? (
           <button
             type="button"

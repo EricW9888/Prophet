@@ -225,11 +225,17 @@ class ProviderHealthStore:
         elif provider == "codex_cli":
             identity += [settings.CODEX_BIN, settings.CODEX_MODEL]
         elif provider == "ollama":
+            connection = active_connection.get()
             identity += [
                 (
-                    runtime.hosted_base_url
-                    if runtime.provider == "ollama"
-                    else settings.OLLAMA_BASE_URL
+                    connection.base_url
+                    if connection is not None
+                    and getattr(connection, "provider", None) == "ollama"
+                    else (
+                        runtime.hosted_base_url
+                        if runtime.provider == "ollama"
+                        else settings.OLLAMA_BASE_URL
+                    )
                 ),
                 model
                 or (
@@ -632,8 +638,18 @@ def guarded_provider_call(function):
     return guarded
 
 
+def _connection_provider(connection) -> str:
+    """The adapter a connection's calls go to; its health is checked there too
+    (2026-12-02: every connection was checked as NVIDIA, so an Ollama
+    connection, having no key, showed "waiting for configuration" forever)."""
+    from investos.core.llm import connection_provider
+
+    return connection_provider(connection)
+
+
 def connection_statuses():
     """Health of each enabled extra connection, read under its own identity."""
+    from investos.core.llm import connection_usable
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     statuses = []
@@ -642,18 +658,26 @@ def connection_statuses():
             continue
         token = active_connection.set(connection)
         try:
-            status = ProviderHealthStore.public_status("nvidia_nim", connection.model)
+            status = ProviderHealthStore.public_status(
+                _connection_provider(connection), connection.model or None
+            )
         finally:
             active_connection.reset(token)
         latencies = sorted(status.get("recent_latency_seconds") or [])
         statuses.append(
             {
                 "name": connection.name,
+                "kind": getattr(connection, "provider", "openai_compatible"),
                 "model": connection.model,
-                "state": status.get("state"),
+                "state": (
+                    status.get("state")
+                    if connection_usable(connection)
+                    else "waiting_for_config"
+                ),
                 "failure_code": status.get("failure_code"),
                 "next_probe_at": status.get("next_probe_at"),
                 "last_success_at": status.get("last_success_at"),
+                "last_probe_success_at": status.get("last_probe_success_at"),
                 "median_latency_seconds": (
                     latencies[len(latencies) // 2] if latencies else None
                 ),
@@ -664,6 +688,7 @@ def connection_statuses():
 
 async def probe_connection(name):
     """Probe one extra connection; returns its status, or None if unknown."""
+    from investos.core.llm import connection_usable
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     connection = next(
@@ -672,11 +697,15 @@ async def probe_connection(name):
     )
     if connection is None or not connection.enabled:
         return None
-    token = active_connection.set(connection)
-    try:
-        await probe_llm_provider(provider="nvidia_nim", model=connection.model)
-    finally:
-        active_connection.reset(token)
+    if connection_usable(connection):
+        token = active_connection.set(connection)
+        try:
+            await probe_llm_provider(
+                provider=_connection_provider(connection),
+                model=connection.model or None,
+            )
+        finally:
+            active_connection.reset(token)
     return next((s for s in connection_statuses() if s["name"] == name), None)
 
 

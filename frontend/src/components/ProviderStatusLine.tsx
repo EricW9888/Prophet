@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { apiFetch, type DashboardSummary, type ProviderHealth } from "@/lib/api";
+import type { ConnectionHealth, DashboardSummary, ProviderHealth } from "@/lib/api";
 import ProviderWorkSummary from "@/components/ProviderWorkSummary";
+import { WorkspaceRead } from "@/components/WorkspaceState";
+import { useWorkspaceReads } from "@/lib/workspace-reads";
 
 const PROVIDER_NAMES: Record<string, string> = {
   nvidia_nim: "NVIDIA NIM",
   codex_cli: "Codex",
+  claude_code: "Claude Code",
   ollama: "Ollama",
   openai_compatible: "the model service",
 };
@@ -22,6 +25,7 @@ export function failureWords(code?: string | null): string {
   const status = /^http_(\d{3})$/.exec(code)?.[1];
   if (status === "429") return "it is rate-limiting requests";
   if (status === "401" || status === "403") return "the API key was rejected";
+  if (status === "404") return "the service could not find the model or endpoint";
   if (status && status.startsWith("5")) return `it returns server errors (${status})`;
   return "it is not responding";
 }
@@ -32,42 +36,70 @@ function clock(value?: string | null) {
   return Number.isNaN(date.getTime()) ? null : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+type StatusTone = "positive" | "negative" | "caution" | "muted";
+type ModelHealth = Pick<ConnectionHealth, "state" | "failure_code" | "next_probe_at" | "last_success_at" | "last_probe_success_at">;
+
+export function describeModelHealth(health: ModelHealth): { label: string; tone: StatusTone; detail?: string } {
+  const answered = clock(health.last_success_at);
+  const passed = clock(health.last_probe_success_at);
+  const retry = clock(health.next_probe_at);
+  switch (health.state) {
+    case "healthy":
+      return { label: "Working", tone: "positive", detail: answered ? `Last answered ${answered}` : undefined };
+    case "recovering":
+      return { label: "Test passed", tone: "caution", detail: passed ? `Passed at ${passed}. Waiting for a new work result.` : "Waiting for a new work result." };
+    case "open":
+      return { label: `Unavailable (${failureWords(health.failure_code)})`, tone: "negative", detail: retry ? `Next check ${retry}` : undefined };
+    case "probing":
+      return { label: "Checking connection…", tone: "muted" };
+    case "waiting_for_config":
+      return { label: "Needs configuration", tone: "caution" };
+    case "storage_unavailable":
+      return { label: "Health record unavailable", tone: "caution" };
+    default:
+      return { label: "Not checked yet", tone: "muted" };
+  }
+}
+
 /** Why model work is waiting, in one line, with the detail one step away. */
 export function providerStatusSentence(health: ProviderHealth): { paused: boolean; text: string } {
   const name = PROVIDER_NAMES[health.provider ?? ""] ?? health.provider ?? "The model provider";
-  if (health.state === "healthy" || health.state === "recovering") {
-    return { paused: false, text: `${name} is responding.` };
-  }
-  if (health.state === "unobserved") return { paused: false, text: `${name} has not been checked yet.` };
-  const why = failureWords(health.failure_code);
-  const since = clock(health.last_success_at);
-  const next = clock(health.next_probe_at);
+  const status = describeModelHealth(health);
+  const alternateWorking = health.connections?.some(connection => connection.state === "healthy");
   return {
-    paused: true,
-    text: `Analysis is paused: ${name} is unavailable (${why})${since ? ` since ${since}` : ""}. Waiting work resumes by itself${next ? `; next check ${next}` : ""}.`,
+    paused: status.tone === "negative" && !alternateWorking,
+    text: [
+      `Main model · ${name} · ${status.label}`,
+      status.detail,
+      status.tone === "negative" && alternateWorking ? "Other connections can serve eligible work." : null,
+    ].filter(Boolean).join(" · "),
   };
 }
 
 export default function ProviderStatusLine({ compact = false }: { compact?: boolean }) {
   const [health, setHealth] = useState<ProviderHealth | null>(null);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const { read, status } = useWorkspaceReads<"provider" | "summary">();
+  const refresh = useCallback((replace = true) => read<ProviderHealth>(
+    "provider", "/automation/provider-health", setHealth, replace,
+  ), [read]);
   useEffect(() => {
-    let active = true;
     const load = () => {
-      void apiFetch<ProviderHealth>("/automation/provider-health").then((next) => { if (active) setHealth(next); }, () => undefined);
+      void refresh(false);
       if (!compact) {
-        void apiFetch<DashboardSummary>("/dashboard/summary").then((next) => { if (active) setSummary(next); }, () => undefined);
+        void read<DashboardSummary>("summary", "/dashboard/summary", setSummary, false);
       }
     };
     load();
     const timer = window.setInterval(() => { if (!document.hidden) load(); }, 30000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [compact]);
-  if (!health) return null;
-  const status = providerStatusSentence(health);
+    return () => window.clearInterval(timer);
+  }, [compact, read, refresh]);
+  const display = health ? providerStatusSentence(health) : null;
   return (
-    <section aria-label="Model provider" className={`border ${compact ? "px-3 py-2" : "mb-6 p-4"} ${status.paused ? "border-caution" : "border-line"}`}>
-      <p className={`text-sm font-medium ${status.paused ? "text-caution" : "text-foreground"}`} role="status">{status.text}</p>
+    <section aria-label="Model provider" className={`border ${compact ? "px-3 py-2" : "mb-6 p-4"} ${display?.paused ? "border-caution" : "border-line"}`}>
+      <WorkspaceRead name="model health" state={status.provider} retry={() => void refresh()} placeholder={<p role="status" className="text-sm text-muted">Checking model health…</p>}>
+        {display ? <p className={`text-sm font-medium ${display.paused ? "text-caution" : "text-foreground"}`} role="status">{display.text}</p> : null}
+      </WorkspaceRead>
       {summary ? <div className="mt-3"><ProviderWorkSummary usage={summary.llm_usage} operations={summary.recent_research_actions} /></div> : null}
     </section>
   );

@@ -1236,11 +1236,13 @@ export type DashboardSummary = {
 
 export type ConnectionHealth = {
   name: string;
+  kind?: string | null;
   model: string;
   state?: string | null;
   failure_code?: string | null;
   next_probe_at?: string | null;
   last_success_at?: string | null;
+  last_probe_success_at?: string | null;
   median_latency_seconds?: number | null;
 };
 
@@ -1262,6 +1264,7 @@ export type ProviderHealth = {
   next_probe_at?: string | null;
   lease_until?: string | null;
   last_success_at?: string | null;
+  last_probe_success_at?: string | null;
 };
 
 export type AgentActionLogEntry = {
