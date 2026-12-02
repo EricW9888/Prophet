@@ -6,7 +6,7 @@ import ConnectionCard from "@/components/ConnectionCard";
 import SwitchTrack from "@/components/SwitchTrack";
 import { moved } from "@/components/SearchConnections";
 
-export type ModelConnectionKind = "nvidia_nim" | "openai_compatible" | "codex_cli" | "ollama";
+export type ModelConnectionKind = "nvidia_nim" | "gemini" | "openai_compatible" | "codex_cli" | "claude_code" | "ollama";
 
 export type ModelConnection = {
   name: string;
@@ -26,12 +26,17 @@ export type ModelConnection = {
 
 export const CONNECTION_KINDS: Array<{ kind: ModelConnectionKind; label: string; hint: string }> = [
   { kind: "nvidia_nim", label: "NVIDIA NIM", hint: "NVIDIA's hosted models. Needs an API key from build.nvidia.com." },
+  { kind: "gemini", label: "Google Gemini", hint: "Gemini models with a key from Google AI Studio. On Google's free tier, Google may use and review what Prophet sends; a paid key is not used that way." },
   { kind: "openai_compatible", label: "Any OpenAI-compatible API", hint: "Any service whose API follows OpenAI's (base URL usually ends in /v1)." },
   { kind: "codex_cli", label: "Codex (command line)", hint: "Uses the Codex command line installed and signed in on this computer. No key here." },
+  { kind: "claude_code", label: "Claude Code (command line)", hint: "Uses the Claude Code command line signed in on this computer, and your Claude plan's usage. No key here." },
   { kind: "ollama", label: "Ollama (models on this computer)", hint: "Runs models on this computer through an Ollama server, using its processor and graphics card." },
 ];
 
 const NVIDIA_URL = "https://integrate.api.nvidia.com/v1";
+const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/";
+const COMMAND_LINE_KINDS: ModelConnectionKind[] = ["codex_cli", "claude_code"];
+const HTTP_KINDS: ModelConnectionKind[] = ["nvidia_nim", "gemini", "openai_compatible"];
 const WORK: Array<[string, string]> = [
   ["chat", "Quick replies"],
   ["bulk", "Reading documents"],
@@ -59,7 +64,7 @@ export function movedAroundMain(value: ModelConnection[], mainPosition: number, 
 export function connectionStatus(connection: ModelConnection, localAllowed: boolean): { ready: boolean; label: string } {
   const kind = connection.provider ?? "openai_compatible";
   if (!connection.enabled) return { ready: false, label: "Off" };
-  if (kind === "codex_cli") return { ready: true, label: "Ready" };
+  if (COMMAND_LINE_KINDS.includes(kind)) return { ready: true, label: "Ready" };
   if (kind === "ollama") {
     if (!localAllowed) return { ready: false, label: "Local models off" };
     return connection.model.trim() ? { ready: true, label: "Ready" } : { ready: false, label: "Needs a model" };
@@ -127,7 +132,7 @@ export default function ModelConnections({
   const setKind = (index: number, kind: ModelConnectionKind) =>
     update(index, {
       provider: kind,
-      base_url: kind === "nvidia_nim" ? NVIDIA_URL : kind === "ollama" ? "http://127.0.0.1:11434" : kind === "codex_cli" ? "" : value[index].base_url,
+      base_url: kind === "nvidia_nim" ? NVIDIA_URL : kind === "gemini" ? GEMINI_URL : kind === "ollama" ? "http://127.0.0.1:11434" : COMMAND_LINE_KINDS.includes(kind) ? "" : value[index].base_url,
     });
 
   const mainCard = (
@@ -182,7 +187,7 @@ export default function ModelConnections({
               <input type="checkbox" className="mt-1" checked={Boolean(connection.private_context)} onChange={(e) => update(index, { private_context: e.target.checked })} />
               <span>May receive private context <span className="text-xs text-muted">(your portfolio, mail, chats and what you research). Off: it only reads public documents such as filings and news.</span></span>
             </label>
-            {kind !== "codex_cli" ? (
+            {!COMMAND_LINE_KINDS.includes(kind) ? (
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-xs text-muted">Requests per minute<input type="number" min={1} className={inputClass} value={connection.rate_per_minute} onChange={(e) => update(index, { rate_per_minute: Math.max(1, Number(e.target.value) || 1) })} /></label>
                 <label className="text-xs text-muted">Requests at once<input type="number" min={1} className={inputClass} value={connection.max_concurrency} onChange={(e) => update(index, { max_concurrency: Math.max(1, Number(e.target.value) || 1) })} /></label>
@@ -203,12 +208,12 @@ export default function ModelConnections({
         </label>
         {hint ? <p className="text-xs text-muted">{hint}</p> : null}
         {kind === "ollama" ? localSwitch : null}
-        {kind === "nvidia_nim" || kind === "openai_compatible" ? (
+        {HTTP_KINDS.includes(kind) ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-xs text-muted sm:col-span-2">API key<input type="password" autoComplete="off" className={inputClass} value={connection.api_key ?? ""} placeholder={connection.api_key_set ? "Saved. Leave blank to keep it" : "Paste the service's API key"} onChange={(e) => update(index, { api_key: e.target.value })} /></label>
-            <label className="text-xs text-muted">Model<input className={inputClass} value={connection.model} placeholder="provider/model-name" onChange={(e) => update(index, { model: e.target.value })} /></label>
+            <label className="text-xs text-muted">Model<input className={inputClass} value={connection.model} placeholder={kind === "gemini" ? "gemini-2.5-flash" : "provider/model-name"} onChange={(e) => update(index, { model: e.target.value })} /></label>
             <label className="text-xs text-muted">Image model<input className={inputClass} value={connection.vision_model ?? ""} placeholder="Blank: does not read images" onChange={(e) => update(index, { vision_model: e.target.value })} /></label>
-            <label className="text-xs text-muted sm:col-span-2">Base URL<input className={inputClass} value={connection.base_url} placeholder={kind === "nvidia_nim" ? NVIDIA_URL : "https://api.example.com/v1"} onChange={(e) => update(index, { base_url: e.target.value })} /></label>
+            <label className="text-xs text-muted sm:col-span-2">Base URL<input className={inputClass} value={connection.base_url} placeholder={kind === "nvidia_nim" ? NVIDIA_URL : kind === "gemini" ? GEMINI_URL : "https://api.example.com/v1"} onChange={(e) => update(index, { base_url: e.target.value })} /></label>
           </div>
         ) : null}
         {kind === "ollama" ? (
@@ -217,8 +222,8 @@ export default function ModelConnections({
             <label className="text-xs text-muted">Address<input className={inputClass} value={connection.base_url} placeholder="http://127.0.0.1:11434" onChange={(e) => update(index, { base_url: e.target.value })} /></label>
           </div>
         ) : null}
-        {kind === "codex_cli" ? (
-          <label className="block text-xs text-muted">Model (optional)<input className={inputClass} value={connection.model} placeholder="Codex's default" onChange={(e) => update(index, { model: e.target.value })} /></label>
+        {COMMAND_LINE_KINDS.includes(kind) ? (
+          <label className="block text-xs text-muted">Model (optional)<input className={inputClass} value={connection.model} placeholder={kind === "claude_code" ? "Claude Code's default" : "Codex's default"} onChange={(e) => update(index, { model: e.target.value })} /></label>
         ) : null}
       </ConnectionCard>,
     );

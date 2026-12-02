@@ -106,6 +106,17 @@ LLM_PROVIDER_CAPABILITIES: dict[str, LLMProviderCapability] = {
         supports_streaming=False,
         recovery_priority=10,
     ),
+    "claude_code": LLMProviderCapability(
+        provider="claude_code",
+        label="Claude Code (command line)",
+        # The command line runs here; the model runs at Anthropic.
+        is_local=False,
+        requires_api_key=False,
+        accepts_model=True,
+        accepts_base_url=False,
+        supports_streaming=False,
+        recovery_priority=15,
+    ),
     "ollama": LLMProviderCapability(
         provider="ollama",
         label="Ollama (Local)",

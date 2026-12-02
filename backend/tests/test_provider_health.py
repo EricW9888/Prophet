@@ -1693,3 +1693,85 @@ def test_saving_checks_only_the_fields_each_kind_uses():
     )
     with pytest.raises(ValueError):
         RuntimeSettingsStore._update_llm(current, no_model)
+
+
+def test_claude_code_answer_comes_from_structured_output():
+    from investos.core.llm import ClaudeCodeFailedError, _claude_code_result
+
+    # The shape a real `claude -p --output-format json --json-schema` call
+    # returned on 2026-12-02 (fields trimmed).
+    ok = '{"type": "result", "subtype": "success", "is_error": false, "result": "", "structured_output": {"ok": true}}'
+    assert _claude_code_result(ok) == {"ok": True}
+    declined = '{"type": "result", "subtype": "success", "is_error": false, "result": "I cannot."}'
+    with pytest.raises(ClaudeCodeFailedError):
+        _claude_code_result(declined)
+    failed = '{"type": "result", "subtype": "error_max_structured_output_retries", "is_error": true}'
+    with pytest.raises(ClaudeCodeFailedError):
+        _claude_code_result(failed)
+
+
+async def test_a_claude_code_connection_runs_the_cli_without_tools_or_settings(
+    monkeypatch, isolated_health
+):
+    from types import SimpleNamespace
+
+    from investos.services.runtime_settings import LLMConnection
+
+    open_health()
+    isolated_health.llm.connections = [
+        LLMConnection(name="claude", provider="claude_code", private_context=True)
+    ]
+    seen = {}
+
+    async def fake_run(*cmd, input=None, timeout=None, cwd=None):
+        seen.update(cmd=list(cmd), input=input, cwd=cwd)
+        return SimpleNamespace(
+            returncode=0,
+            stdout=b'{"is_error": false, "structured_output": {"ok": true}}',
+            stderr=b"",
+        )
+
+    monkeypatch.setattr("investos.core.llm.run_process", fake_run)
+    assert await call_llm_json("system", "user", {"type": "object"}) == {"ok": True}
+    cmd = seen["cmd"]
+    assert cmd[cmd.index("--tools") + 1] == ""
+    assert "--strict-mcp-config" in cmd and "--no-session-persistence" in cmd
+    assert cmd[cmd.index("--setting-sources") + 1] == "local"
+    assert seen["input"] == b"user"
+    # Never the checkout, whose hooks and MCP servers would load.
+    assert "prophet-claude-code" in seen["cwd"]
+
+
+def test_gemini_and_claude_code_connections_need_only_their_own_fields():
+    from investos.schemas.integrations import (
+        LLMConnectionUpdate,
+        LLMIntegrationSettingsUpdate,
+    )
+    from investos.services.runtime_settings import (
+        LLMRuntimeSettings,
+        RuntimeSettingsStore,
+    )
+
+    saved = RuntimeSettingsStore._update_llm(
+        LLMRuntimeSettings(),
+        LLMIntegrationSettingsUpdate(
+            connections=[
+                LLMConnectionUpdate(name="claude", provider="claude_code"),
+                LLMConnectionUpdate(
+                    name="gemini",
+                    provider="gemini",
+                    base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+                    model="synthetic-gemini-model",
+                    api_key="synthetic-key",
+                ),
+            ]
+        ),
+    )
+    assert [c.provider for c in saved.connections] == ["claude_code", "gemini"]
+    with pytest.raises(ValueError):
+        RuntimeSettingsStore._update_llm(
+            LLMRuntimeSettings(),
+            LLMIntegrationSettingsUpdate(
+                connections=[LLMConnectionUpdate(name="g", provider="gemini")]
+            ),
+        )

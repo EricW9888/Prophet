@@ -632,6 +632,14 @@ async def _call_llm_json_once(
                 model=model,
                 timeout_seconds=timeout,
             )
+        if provider == "claude_code":
+            return await _call_claude_code_json(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                schema=schema,
+                model=model,
+                timeout_seconds=timeout,
+            )
         if provider == "ollama":
             return await _call_ollama_json(
                 system_prompt=system_prompt,
@@ -723,16 +731,18 @@ def connection_provider(connection) -> str:
     """The adapter a connection's calls go to. Every OpenAI-compatible API,
     NVIDIA NIM included, uses the hosted HTTP adapter with the connection's own
     URL, model and key."""
-    return {"codex_cli": "codex_cli", "ollama": "ollama"}.get(
-        getattr(connection, "provider", "openai_compatible"), "nvidia_nim"
-    )
+    return {
+        "codex_cli": "codex_cli",
+        "claude_code": "claude_code",
+        "ollama": "ollama",
+    }.get(getattr(connection, "provider", "openai_compatible"), "nvidia_nim")
 
 
 def connection_usable(connection) -> bool:
     """Whether a connection has what its kind needs. Ollama runs models on this
     computer, so it is used only when local models are allowed."""
     provider = getattr(connection, "provider", "openai_compatible")
-    if provider == "codex_cli":
+    if provider in ("codex_cli", "claude_code"):
         return True
     if provider == "ollama":
         return bool(local_models_allowed() and connection.model)
@@ -1030,6 +1040,18 @@ async def verify_llm_provider_readiness(provider: str) -> tuple[bool, str]:
                 f"{_summarize_process_stderr(process.stderr.decode(errors='ignore'))}"
             )
 
+        if provider == "claude_code":
+            executable = shutil.which(settings.CLAUDE_CODE_BIN)
+            if executable is None:
+                return False, "The Claude Code command line is not installed here."
+            process = await run_process(executable, "--version", timeout=10)
+            if process.returncode == 0:
+                return True, "Claude Code is ready."
+            return False, (
+                f"Claude Code returned {process.returncode}: "
+                f"{_summarize_process_stderr(process.stderr.decode(errors='ignore'))}"
+            )
+
         if provider == "ollama":
             async with httpx.AsyncClient(
                 verify=shared_ssl_context(), base_url=_ollama_base_url(), timeout=5
@@ -1139,6 +1161,95 @@ async def _call_codex_json(
     except Exception as exc:
         raise RuntimeError(
             "Codex CLI returned non-JSON output. "
+            f"stdout_chars={len(stdout_text)} stderr={_summarize_process_stderr(stderr_text)}"
+        ) from exc
+
+
+class ClaudeCodeFailedError(RuntimeError):
+    """The Claude Code command line exited with an error or reported one."""
+
+
+def _claude_code_result(stdout_text: str) -> dict[str, Any]:
+    """The schema-checked answer from `claude -p --output-format json
+    --json-schema`, which arrives in `structured_output`. Its absence is a
+    failure, for example a declined request (code.claude.com/docs/en/headless,
+    read 2026-12-02; verified with a real call the same day)."""
+    envelope = json.loads(stdout_text)
+    if not isinstance(envelope, dict):
+        raise ClaudeCodeFailedError("Claude Code returned no result object.")
+    if envelope.get("is_error"):
+        raise ClaudeCodeFailedError(
+            f"Claude Code reported an error ({envelope.get('subtype') or 'unknown'})."
+        )
+    structured = envelope.get("structured_output")
+    if not isinstance(structured, dict):
+        raise ClaudeCodeFailedError(
+            f"Claude Code returned no structured answer ({envelope.get('subtype') or 'unknown'})."
+        )
+    return structured
+
+
+def _claude_code_workdir() -> Path:
+    """An empty folder to run the command line in. A `-p` call loads the
+    hooks, settings and MCP servers of the folder it starts in; Prophet's
+    checkout has its own, which must not run on every model call."""
+    folder = Path(tempfile.gettempdir()) / "prophet-claude-code"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+async def _call_claude_code_json(
+    *,
+    system_prompt: str,
+    user_prompt: str,
+    schema: dict[str, Any],
+    model: str | None,
+    timeout_seconds: int,
+) -> dict[str, Any]:
+    """One answer from the Claude Code command line signed in on this
+    computer. No tools, no MCP servers, no project or user settings: it
+    answers from what it is given and touches nothing here. The session is not
+    saved. `--bare` is not used because it skips the signed-in login."""
+    cmd = [
+        settings.CLAUDE_CODE_BIN,
+        "-p",
+        "--output-format",
+        "json",
+        "--json-schema",
+        json.dumps(schema),
+        "--system-prompt",
+        with_current_date(system_prompt),
+        "--tools",
+        "",
+        "--disallowedTools",
+        "mcp__*",
+        "--strict-mcp-config",
+        "--setting-sources",
+        "local",
+        "--no-session-persistence",
+    ]
+    if model:
+        cmd.extend(["--model", model])
+    process = await run_process(
+        *cmd,
+        input=user_prompt.encode("utf-8"),
+        timeout=timeout_seconds,
+        cwd=str(_claude_code_workdir()),
+    )
+    stdout_text = process.stdout.decode("utf-8", errors="ignore")
+    stderr_text = process.stderr.decode("utf-8", errors="ignore")
+    if process.returncode != 0:
+        raise ClaudeCodeFailedError(
+            f"Claude Code exited with {process.returncode}: "
+            f"{_summarize_process_stderr(stderr_text)}"
+        )
+    try:
+        return _claude_code_result(stdout_text)
+    except ClaudeCodeFailedError:
+        raise
+    except Exception as exc:
+        raise RuntimeError(
+            "Claude Code returned output that is not the expected JSON. "
             f"stdout_chars={len(stdout_text)} stderr={_summarize_process_stderr(stderr_text)}"
         ) from exc
 
