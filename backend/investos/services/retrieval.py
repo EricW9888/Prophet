@@ -1064,7 +1064,7 @@ class RetrievalService:
                         "type": "event",
                         "text": event.description or event.title,
                         "tier": "event",
-                        "importance": "medium",
+                        "importance": event.importance or "medium",
                         "horizon": getattr(event, "target_horizon", "strategic"),
                         "created_at": event.created_at.isoformat(),
                         "source": event_sources[0] if event_sources else None,

@@ -241,12 +241,13 @@ company's own SEC submissions list every 30 minutes. Material forms go through
 the shared intake path. On a company's first read it backfills the latest
 periodic report and earnings release from the last 200 days, with SEC's
 acceptance time as publication time, and queues only filings still inside the
-capture window. These followed-company filings form the first tier of the
-extraction queue.
+capture window. These followed-company filings lead ordinary extraction turns.
 Extraction wakes again after durable progress when another attempt is ready.
 The worker alternates oldest eligible work with a publisher first pass.
 Priority turns favor publisher releases and EDGAR current reports, led by those
-discovered and captured within two feed polls. Both stay eligible for priority
+discovered and captured within two feed polls. A release with a publication
+date inside the news lookback can take a priority turn during a followed-company
+filing backlog. Both stay eligible for priority
 within the news lookback through capture delays or model outages. Other newly
 discovered and captured publisher documents can take spare priority turns.
 Oldest-first turns continue to advance the full queue and eligible retries.
@@ -265,6 +266,12 @@ subject analysis worker runs the ordinary coverage, accepted view and
 paper-experiment workflow while extraction can advance another source.
 Both stages share provider admission. Direct ingestion still returns its
 subject analysis synchronously when requested.
+When unseen extractions fill the strategic planner's preview, it keeps a turn
+for the oldest unseen extraction and gives a turn to a recently published
+source with high or critical assertions. The rest are selected by extraction
+recency. Within each document the preview ranks active assertions using their
+recorded importance and reports how many were available. The ranking is a
+cue for investigation and leaves source verification to the normal workflow.
 Recently checked publisher summaries with a publication or feed update time in
 the current window enter the normal broad portfolio question's fresh context.
 Market-wide chat questions use the same dated publisher and market sources

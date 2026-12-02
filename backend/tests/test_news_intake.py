@@ -1114,6 +1114,27 @@ async def test_issuer_current_report_keeps_priority_during_a_filing_backlog(
         await queue.next_due_evidence(prefer_recent_publisher=True)
     ).id == new_story.id
 
+    # The scheduled publisher turn must still exist during a followed-company
+    # backfill. Ordinary turns continue working through the followed filings.
+    followed = records[urls[0]]
+    followed.metadata_json = {
+        **(followed.metadata_json or {}),
+        "trigger": "company_filing_backfill",
+    }
+    new_story.public_time = now - timedelta(minutes=25)
+    await session.flush()
+    assert (await queue.next_due_evidence()).id == followed.id
+    assert (
+        await queue.next_due_evidence(prefer_recent_publisher=True)
+    ).id == new_story.id
+
+    for date in (None, now + timedelta(minutes=10), now - timedelta(days=90)):
+        new_story.public_time = date
+        await session.flush()
+        assert (
+            await queue.next_due_evidence(prefer_recent_publisher=True)
+        ).id == followed.id
+
 
 async def test_current_context_counts_each_publisher_url_once_before_the_read_limit(
     workflow_session,

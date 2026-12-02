@@ -6,8 +6,10 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
+from investos.config import settings
 from investos.models.evidence import EvidenceProcessingState
-from investos.models.knowledge import Fact
+from investos.models.knowledge import Event, Fact
+from investos.models.knowledge_mutation import KnowledgeMutation
 from investos.services.agent import AgentService
 from investos.services.agent_action_log import AgentActionLogService
 from investos.services.operating_state import OperatingStateService
@@ -24,7 +26,15 @@ async def test_new_unheld_news_reaches_planner_with_original_qualification(
     session = workflow_session
     subject = f"Helix Delivery {uuid4().hex}"
     quote = f"{subject}'s operating license has not been granted."
-    text = f"Earlier report: approval granted. Correction: {quote}"
+    routine_details = [
+        f"The notice gives {subject}'s mailing address.",
+        f"{subject} names a contact for the notice.",
+        f"{subject} publishes the notice without a fee.",
+        f"The notice provides an index to {subject}'s other reports.",
+    ]
+    text = " ".join(
+        [f"Earlier report: approval granted. Correction: {quote}", *routine_details]
+    )
     evidence, item = await source_fixture(session, text)
     evidence.source_item_type = "news"
     evidence.url = "https://example.test/license-correction"
@@ -34,8 +44,23 @@ async def test_new_unheld_news_reaches_planner_with_original_qualification(
     item.processing_status = "extraction_pending"
     await session.flush()
     payload = extraction_payload(subject)
+    fact_fields = payload["facts"][0]
     payload["facts"] = [
-        {**payload["facts"][0], "statement": quote, "supporting_quote": quote}
+        {
+            **fact_fields,
+            "statement": quote,
+            "supporting_quote": quote,
+            "importance": "critical",
+        },
+        *[
+            {
+                **fact_fields,
+                "statement": detail,
+                "supporting_quote": detail,
+                "importance": "low",
+            }
+            for detail in routine_details
+        ],
     ]
     for kind in ("events", "claims", "fundamental_metrics", "market_setup_signals"):
         payload[kind] = []
@@ -73,6 +98,8 @@ async def test_new_unheld_news_reaches_planner_with_original_qualification(
     assert change["source_item_type"] == "news"
     assert change["public_time"] == evidence.public_time.isoformat()
     assert change["observed_at"] != change["public_time"]
+    assert change["assertions_available"] == len(routine_details) + 1
+    assert len(change["assertions"]) == 3
     assertion = change["assertions"][0]
     assert assertion["source_passage"]["quote_selector"]["exact"] == quote
     assert "Correction:" in assertion["source_passage"]["quote_selector"]["prefix"]
@@ -175,6 +202,88 @@ async def test_new_unheld_news_reaches_planner_with_original_qualification(
     quiet = await AgentService(session).run_strategic_planning_cycle()
     assert quiet["detail"] == "no_material_planning_signal"
     assert len(captured) == 2
+
+
+async def test_fresh_material_source_reaches_planner_during_extraction_backlog(
+    workflow_session, monkeypatch
+):
+    session = workflow_session
+    now = datetime.now(UTC)
+    monkeypatch.setattr(settings, "NEWS_INTAKE_LOOKBACK_HOURS", 24)
+
+    async def document(
+        label, *, minutes_old, published, importance=None, deprecated=False
+    ):
+        evidence, item = await source_fixture(session, label)
+        evidence.url = f"https://example.test/{label}"
+        evidence.public_time = published
+        session.add(
+            EvidenceProcessingState(
+                raw_evidence_id=evidence.id,
+                extraction_status="completed",
+                extraction_completed_at=now - timedelta(minutes=minutes_old),
+                persisted_object_count=1,
+            )
+        )
+        if importance is not None:
+            event = Event(
+                title=label,
+                event_type="operating_update",
+                importance=importance,
+                is_deprecated=deprecated,
+            )
+            session.add(event)
+            await session.flush()
+            session.add(
+                KnowledgeMutation(
+                    node_type="event",
+                    change_type="created",
+                    node_id=event.id,
+                    source_id=item.id,
+                    source_type="source_item",
+                )
+            )
+        return str(evidence.id)
+
+    recent_publication = now - timedelta(hours=3)
+    oldest = await document("oldest", minutes_old=120, published=None)
+    material = await document(
+        "current-supplier-change",
+        minutes_old=80,
+        published=recent_publication,
+        importance="high",
+    )
+    controls = [
+        await document(
+            label,
+            minutes_old=90,
+            published=published,
+            importance="critical",
+            deprecated=deprecated,
+        )
+        for label, published, deprecated in (
+            ("historical-release", now - timedelta(days=9), False),
+            ("undated-release", None, False),
+            ("future-release", now + timedelta(hours=5), False),
+            ("withdrawn-release", recent_publication, True),
+        )
+    ]
+    for age in reversed(range(12)):
+        newest = await document(
+            f"routine-{age}", minutes_old=age, published=recent_publication
+        )
+    await session.flush()
+
+    operating = OperatingStateService(session)
+    preview = await operating._recent_evidence_changes(include_unseen=True)
+    ids = [row["evidence_id"] for row in preview]
+    assert len(ids) == 5
+    assert ids[0] == oldest
+    assert material in ids
+    assert newest in ids
+    assert not set(controls).intersection(ids)
+    material_row = next(row for row in preview if row["evidence_id"] == material)
+    assert material_row["assertions"][0]["importance"] == "high"
 
 
 async def test_planner_drains_unseen_extractions_without_acknowledging_deferral(
