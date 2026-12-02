@@ -818,8 +818,8 @@ function SettingsWorkspace() {
                     <Search className="h-6 w-6 text-muted" />
                   </div>
                   <div>
-                    <h2 className="text-xl font-semibold">Research Connectivity</h2>
-                    <p className="text-sm text-slate-500">Configure how Prophet searches the broader web.</p>
+                    <h2 className="text-xl font-semibold">Web search</h2>
+                    <p className="text-sm text-slate-500">The search services Prophet looks things up with, tried in order.</p>
                   </div>
                 </div>
 
@@ -838,107 +838,113 @@ function SettingsWorkspace() {
                     <Zap className="h-6 w-6 text-muted" />
                   </div>
                   <div>
-                    <h2 className="text-xl font-semibold">Extraction & Intelligence</h2>
-                    <p className="text-sm text-slate-500">The LLM brain used for data extraction and research analysis.</p>
+                    <h2 className="text-xl font-semibold">Models</h2>
+                    <p className="text-sm text-slate-500">The AI services Prophet reads, researches and answers with, tried in order.</p>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-                  <Field label="Intelligence Provider">
-                    <select
-                      value={settings.llm.provider}
-                      onChange={e => {
-                        const p = e.target.value;
-                        updateSettings(c => {
-                          const capability = (c.llm.available_providers ?? []).find(
-                            item => item.provider === p,
-                          );
-                          return {
-                            ...c,
-                            llm: {
-                              ...c.llm,
-                              provider: p,
-                              hosted_model: capability?.default_model ?? "",
-                              hosted_base_url: capability?.default_base_url ?? "",
-                            },
-                          };
-                        });
-                      }}
-                      className={inputClass}
-                    >
-                      {(settings.llm.available_providers ?? []).map(capability => (
-                        <option key={capability.provider} value={capability.provider}>
-                          {capability.label}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
+                <ModelConnections
+                  value={settings.llm.connections ?? []}
+                  onChange={(connections) => updateSettings(c => ({ ...c, llm: { ...c.llm, connections }}))}
+                  mainPosition={settings.llm.main_position ?? 0}
+                  onMainPositionChange={(main_position) => updateSettings(c => ({ ...c, llm: { ...c.llm, main_position }}))}
+                  mainTitle={`Main · ${activeLlmCapability?.label ?? settings.llm.provider}`}
+                  mainStatus={{ ready: Boolean(settings.llm.ready), label: settings.llm.ready ? "Ready" : (settings.llm.status_message || "Not ready") }}
+                  localAllowed={(settings.llm.available_providers ?? []).some(capability => capability.is_local)}
+                  mainFields={
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <Field label="Kind">
+                          <select
+                            value={settings.llm.provider}
+                            onChange={e => {
+                              const p = e.target.value;
+                              updateSettings(c => {
+                                const capability = (c.llm.available_providers ?? []).find(
+                                  item => item.provider === p,
+                                );
+                                return {
+                                  ...c,
+                                  llm: {
+                                    ...c.llm,
+                                    provider: p,
+                                    hosted_model: capability?.default_model ?? "",
+                                    hosted_base_url: capability?.default_base_url ?? "",
+                                  },
+                                };
+                              });
+                            }}
+                            className={inputClass}
+                          >
+                            {(settings.llm.available_providers ?? []).map(capability => (
+                              <option key={capability.provider} value={capability.provider}>
+                                {capability.label}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
 
-                  {activeLlmCapability?.requires_api_key && (
-                    <Field label={`API Key ${settings.llm.api_key_set ? "(set)" : ""}`}>
-                      <input
-                        type="password"
-                        value={llmApiKey}
-                        onChange={e => {
-                          markDirty();
-                          setLlmApiKey(e.target.value);
-                        }}
-                        className={inputClass}
-                        placeholder={settings.llm.api_key_set ? "Leave blank to keep current" : "Paste provider API key"}
-                      />
-                      <SecretStatus saved={settings.llm.api_key_set} pending={Boolean(llmApiKey.trim())} />
-                    </Field>
-                  )}
+                        {activeLlmCapability?.requires_api_key && (
+                          <Field label="API key">
+                            <input
+                              type="password"
+                              value={llmApiKey}
+                              onChange={e => {
+                                markDirty();
+                                setLlmApiKey(e.target.value);
+                              }}
+                              className={inputClass}
+                              placeholder={settings.llm.api_key_set ? "Leave blank to keep current" : "Paste provider API key"}
+                            />
+                            <SecretStatus saved={settings.llm.api_key_set} pending={Boolean(llmApiKey.trim())} />
+                          </Field>
+                        )}
 
-                  {activeLlmCapability?.accepts_model && (
-                    <Field label={activeLlmCapability.is_local ? "Local Model Tag" : "Model Identifier"}>
-                      <input
-                        value={settings.llm.hosted_model}
-                        onChange={e => updateSettings(c => ({ ...c, llm: { ...c.llm, hosted_model: e.target.value }}))}
-                        className={inputClass}
-                        placeholder={activeLlmCapability.default_model || "Provider model identifier"}
-                      />
-                    </Field>
-                  )}
+                        {activeLlmCapability?.accepts_model && (
+                          <Field label={activeLlmCapability.is_local ? "Local model tag" : "Model"}>
+                            <input
+                              value={settings.llm.hosted_model}
+                              onChange={e => updateSettings(c => ({ ...c, llm: { ...c.llm, hosted_model: e.target.value }}))}
+                              className={inputClass}
+                              placeholder={activeLlmCapability.default_model || "Provider model identifier"}
+                            />
+                          </Field>
+                        )}
 
-                  {activeLlmCapability?.accepts_base_url && (
-                    <Field label={activeLlmCapability.is_local ? "Local Provider Endpoint" : "Base URL"}>
-                      <input
-                        value={settings.llm.hosted_base_url}
-                        onChange={e => updateSettings(c => ({ ...c, llm: { ...c.llm, hosted_base_url: e.target.value }}))}
-                        className={inputClass}
-                        placeholder={activeLlmCapability.default_base_url || "Provider endpoint"}
-                      />
-                    </Field>
-                  )}
-                  {activeLlmCapability?.supports_images ? (
-                    <Field label="Image and PDF reader">
-                      <input value={settings.llm.vision_model ?? ""} onChange={e => updateSettings(c => ({ ...c, llm: { ...c.llm, vision_model: e.target.value }}))} className={inputClass} placeholder={activeLlmCapability.default_vision_model || "Vision model identifier"} />
-                      <p className="mt-1 text-xs text-muted">Reads uploaded images and PDF page graphics. Leave blank to use the provider default. The main model answers using those provisional observations.</p>
-                    </Field>
-                  ) : null}
-                  {activeLlmCapability?.accepts_model ? (
-                    <>
-                      <Field label="Model for quick replies">
-                        <input value={settings.llm.chat_model ?? ""} onChange={e => updateSettings(c => ({ ...c, llm: { ...c.llm, chat_model: e.target.value }}))} className={inputClass} placeholder="Same as the main model" />
-                        <p className="mt-1 text-xs text-muted">Short interactive steps, such as understanding a chat message or planning a quick lookup. A faster model here keeps chat responsive. Leave blank to use the main model.</p>
-                      </Field>
-                      <Field label="Model for reading documents">
-                        <input value={settings.llm.bulk_model ?? ""} onChange={e => updateSettings(c => ({ ...c, llm: { ...c.llm, bulk_model: e.target.value }}))} className={inputClass} placeholder="Same as the main model" />
-                        <p className="mt-1 text-xs text-muted">Extracting facts and relationships from filings, articles and transcripts, the largest share of model work. Leave blank to use the main model.</p>
-                      </Field>
-                    </>
-                  ) : null}
-                </div>
-                {settings.llm.provider === "nvidia_nim" ? (
-                  <ModelConnections
-                    value={settings.llm.connections ?? []}
-                    onChange={(connections) => updateSettings(c => ({ ...c, llm: { ...c.llm, connections }}))}
-                    mainPosition={settings.llm.main_position ?? 0}
-                    onMainPositionChange={(main_position) => updateSettings(c => ({ ...c, llm: { ...c.llm, main_position }}))}
-                    mainLabel={`Main provider: ${settings.llm.hosted_model || "not set"}`}
-                  />
-                ) : null}
+                        {activeLlmCapability?.accepts_base_url && (
+                          <Field label={activeLlmCapability.is_local ? "Address" : "Base URL"}>
+                            <input
+                              value={settings.llm.hosted_base_url}
+                              onChange={e => updateSettings(c => ({ ...c, llm: { ...c.llm, hosted_base_url: e.target.value }}))}
+                              className={inputClass}
+                              placeholder={activeLlmCapability.default_base_url || "Provider endpoint"}
+                            />
+                          </Field>
+                        )}
+                    </div>
+                  }
+                  mainAdvanced={
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        {activeLlmCapability?.supports_images ? (
+                          <Field label="Image and PDF reader">
+                            <input value={settings.llm.vision_model ?? ""} onChange={e => updateSettings(c => ({ ...c, llm: { ...c.llm, vision_model: e.target.value }}))} className={inputClass} placeholder={activeLlmCapability.default_vision_model || "Vision model identifier"} />
+                            <p className="mt-1 text-xs text-muted">Reads uploaded images and PDF page graphics. Leave blank to use the provider default. The main model answers using those provisional observations.</p>
+                          </Field>
+                        ) : null}
+                        {activeLlmCapability?.accepts_model ? (
+                          <>
+                            <Field label="Model for quick replies">
+                              <input value={settings.llm.chat_model ?? ""} onChange={e => updateSettings(c => ({ ...c, llm: { ...c.llm, chat_model: e.target.value }}))} className={inputClass} placeholder="Same as the main model" />
+                              <p className="mt-1 text-xs text-muted">Short interactive steps, such as understanding a chat message or planning a quick lookup. A faster model here keeps chat responsive. Leave blank to use the main model.</p>
+                            </Field>
+                            <Field label="Model for reading documents">
+                              <input value={settings.llm.bulk_model ?? ""} onChange={e => updateSettings(c => ({ ...c, llm: { ...c.llm, bulk_model: e.target.value }}))} className={inputClass} placeholder="Same as the main model" />
+                              <p className="mt-1 text-xs text-muted">Extracting facts and relationships from filings, articles and transcripts, the largest share of model work. Leave blank to use the main model.</p>
+                            </Field>
+                          </>
+                        ) : null}
+                    </div>
+                  }
+                />
               </section>
             </div>
           )}
@@ -1005,14 +1011,13 @@ function SettingsWorkspace() {
             description={loadError ?? "Prophet could not load the required integration settings."}
             actionLabel="Retry" onAction={() => void loadState()} />
         )}
+        <FloatingSaveBar
+          isDirty={isDirty}
+          saving={saving}
+          onSave={handleSave}
+          onDiscard={handleDiscard}
+        />
       </main>
-
-      <FloatingSaveBar
-        isDirty={isDirty}
-        saving={saving}
-        onSave={handleSave}
-        onDiscard={handleDiscard}
-      />
 
       {showLogs && (
         <LiveLogConsole onClose={() => setShowLogs(false)} />

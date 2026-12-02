@@ -1,6 +1,6 @@
 "use client";
 
-import { Save, RotateCcw } from "lucide-react";
+import { RotateCcw, Save } from "lucide-react";
 
 interface FloatingSaveBarProps {
   isDirty: boolean;
@@ -9,39 +9,36 @@ interface FloatingSaveBarProps {
   saving?: boolean;
 }
 
+/**
+ * Save and discard for unsaved settings. It sits at the end of the page's
+ * content and sticks to the bottom of the window while there is more to
+ * scroll, so it takes its own space and never covers the last field (the
+ * owner, 2026-12-01, on the bar floating over the model settings). Place it
+ * as the last child of the page's scrolling content.
+ */
 export default function FloatingSaveBar({ isDirty, onSave, onDiscard, saving }: FloatingSaveBarProps) {
   if (!isDirty) return null;
 
   return (
-    <div className={`fixed bottom-4 left-1/2 z-[100] w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 transform transition-all duration-300 sm:bottom-8 ${isDirty ? "translate-y-0 opacity-100" : "translate-y-12 opacity-0 pointer-events-none"}`}>
-      <div className="flex flex-col gap-3 rounded-lg border border-line bg-white/95 px-4 py-3 shadow-lg backdrop-blur-xl sm:flex-row sm:items-center sm:gap-4 dark:bg-slate-950/95">
-        <div className="flex items-center gap-3 sm:border-r sm:border-slate-100 sm:pr-4 dark:sm:border-slate-800">
-          <div className="h-2 w-2 animate-pulse rounded-full bg-muted" />
-          <p className="text-sm font-medium text-foreground">
-            Unsaved changes
-          </p>
-        </div>
-
-        <div className="flex items-center justify-end gap-2">
-          <button
-            onClick={onDiscard}
-            disabled={saving}
-            className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-900"
-          >
-            <RotateCcw className="h-4 w-4" />
+    <div role="region" aria-label="Unsaved changes" className="sticky bottom-0 z-40 mt-6 border-t border-line bg-panel py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-caution" />
+          Unsaved changes
+        </p>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={onDiscard} disabled={saving} className="workspace-control inline-flex items-center gap-2">
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
             Discard
           </button>
           <button
+            type="button"
             onClick={onSave}
             disabled={saving}
-            className="flex items-center gap-2 rounded-lg bg-sky-600 px-5 py-2 text-sm font-bold text-white shadow-lg shadow-sky-500/20 hover:bg-sky-500 active:scale-95 transition-all disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-md bg-action px-4 py-2 text-sm font-semibold text-background hover:bg-action-strong disabled:opacity-50"
           >
-            {saving ? (
-              <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-            ) : (
-              <Save className="h-4 w-4" />
-            )}
-            {saving ? "Saving..." : "Save Changes"}
+            {saving ? <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-background border-t-transparent" /> : <Save className="h-4 w-4" aria-hidden="true" />}
+            {saving ? "Saving…" : "Save changes"}
           </button>
         </div>
       </div>

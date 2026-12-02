@@ -419,8 +419,8 @@ export default function ShadowPage() {
                       if (isOpen !== expandedZones.has(key)) toggleZone(key);
                     }}
                   >
-                    <summary className="cursor-pointer text-xs font-bold text-slate-500">
-                      Operator guidance
+                    <summary className="cursor-pointer text-xs font-bold text-muted">
+                      {experiment.execution_mode === "manual" ? "Account note (Prophet does not act on it)" : "Operator guidance"}
                     </summary>
                     <p className="mt-3 whitespace-pre-wrap text-sm text-muted">
                       {experiment.operator_prompt}
@@ -931,7 +931,7 @@ export default function ShadowPage() {
                 <p className="text-slate-500">Reuse the family when only the wording changes. Different mechanisms, counterfactuals or horizons create separate tests.</p>
               </div> : null}
               <div>
-                <label className="block text-xs font-medium text-muted">{autoRun ? "Policy prompt" : "Account note"}</label>
+                <label className="block text-xs font-medium text-muted">{autoRun ? "Policy prompt" : "Account note (for you; Prophet does not act on it)"}</label>
                 <textarea
                   value={operatorPrompt}
                   onChange={(e) => setOperatorPrompt(e.target.value)}
@@ -1440,7 +1440,20 @@ function ShadowLabProcess() {
 }
 
 function ExperimentJourney({ experiment }: { experiment: ShadowExperiment }) {
-  if (experiment.execution_mode === "manual") return null;
+  if (experiment.execution_mode === "manual") {
+    // A manual account never acts by itself; say so where the stage of an
+    // autonomous run would be (the owner, 2026-12-01, waited on one).
+    const orders = experiment.orders?.length ?? 0;
+    return (
+      <section className="mt-5 border-y border-line py-4">
+        <p className="text-sm font-semibold text-foreground">Manual paper account: waiting for your orders</p>
+        <p className="mt-1 text-sm text-muted">
+          Prophet places no orders here and does not act on the account note. It changes only when you submit an order in the paper order ticket below.
+          {" "}{orders === 0 ? "No orders yet." : `${orders} order${orders === 1 ? "" : "s"} so far.`} For Prophet to trade toward a goal by itself, start an Autonomous run.
+        </p>
+      </section>
+    );
+  }
   const normalized = experiment.run_status === "pending" ? "queued" : experiment.run_status;
   const activeIndex =
     normalized === "completed"

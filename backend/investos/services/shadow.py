@@ -3946,6 +3946,11 @@ class ShadowService:
                 await self.session.commit()
         return updated_positions
 
+    def paper_account_summary(self, experiment: ShadowExperiment) -> dict[str, Any]:
+        """Cash, equity and positions of the experiment's paper account now."""
+        state = self._paper_state_for_serialization(experiment)
+        return self._paper_account_summary(state) if state else {}
+
     async def serialize_experiment(
         self,
         experiment: ShadowExperiment,

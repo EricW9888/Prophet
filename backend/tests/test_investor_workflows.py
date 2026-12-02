@@ -1945,3 +1945,32 @@ async def test_archiving_a_chat_is_reversible_and_a_new_turn_brings_it_back(
     assert renamed.archived is True and renamed.title == "Weekly check"
     await save("And today?")
     assert listed(await service.list_conversations()).archived is False
+
+
+async def test_chat_is_told_a_manual_account_waits_for_the_users_orders(
+    workflow_session,
+):
+    from investos.services.operating_state import OperatingStateService
+
+    service = ShadowService(workflow_session)
+    await service.create_experiment(
+        ShadowExperimentCreate(
+            name="Synthetic manual account",
+            policy_description="Synthetic goal",
+            operator_prompt="Synthetic goal for the note",
+            auto_run=False,
+            account_basis="cash_only",
+            starting_cash=10_000,
+        )
+    )
+    payload = await OperatingStateService(workflow_session).shadow_status_payload()
+    row = next(
+        item
+        for item in payload["recent_experiments"]
+        if item["name"] == "Synthetic manual account"
+    )
+    assert row["mode"] == "manual"
+    assert "places no orders" in row["what_mode_means"]
+    assert row["note_or_policy"] == "Synthetic goal for the note"
+    assert row["paper_account"]["cash"] == 10_000
+    assert row["window_start"] < row["window_end"]

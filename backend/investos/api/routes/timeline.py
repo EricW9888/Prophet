@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -40,12 +40,37 @@ def _display_time(item) -> tuple[datetime, str]:
         if event_time is not None:
             return event_time, "claim reference date"
     if event_time is not None:
-        return event_time, "happened"
+        # A projection dated ahead has not happened yet.
+        future = event_time > datetime.now(UTC)
+        return event_time, "expected" if future else "happened"
     if getattr(item, "public_time", None) is not None:
         return item.public_time, "published"
     if getattr(item, "ingest_time", None) is not None:
         return item.ingest_time, "ingested"
     return item.created_at, "recorded"
+
+
+OPEN_OUTCOMES = {"pending", "scheduled", "retry_scheduled"}
+
+
+def _in_view(view: str, temporal: KnowledgeTemporalContext, outcome: str | None):
+    """Which Feed view an item belongs to.
+
+    Needs attention: an outcome review is due, or the item is current,
+    scheduled or breaking. An item without a date is not news by that fact
+    alone; it is shown there only when it is breaking.
+    """
+    if view == "all":
+        return True
+    past = temporal.status in {"historical", "outcome_due"}
+    resolved = outcome is not None and outcome not in OPEN_OUTCOMES
+    if view == "history":
+        return past or resolved
+    if outcome == "pending":
+        return True
+    if past or resolved:
+        return False
+    return temporal.status != "undated" or temporal.novelty == "breaking"
 
 
 def _effective_event_time(item) -> datetime | None:
@@ -517,9 +542,14 @@ async def get_knowledge_changes(
 async def get_timeline(
     limit: int = 50,
     item_type: Optional[str] = None,  # fact|claim|event
+    view: Literal["all", "attention", "history"] = "all",
     session: AsyncSession = Depends(get_session),
 ):
-    """Returns a unified timeline of recent knowledge extracted from evidence."""
+    """Returns a unified timeline of recent knowledge extracted from evidence.
+
+    ``view`` filters before ``limit``, so a view is never limited to whatever
+    happened to rank in the first page of everything.
+    """
     if limit <= 0:
         return []
     candidates = []
@@ -624,6 +654,8 @@ async def get_timeline(
             outcome_status = (
                 "retry_scheduled" if next_review_at != due_at else "scheduled"
             )
+        if not _in_view(view, temporal, outcome_status):
+            continue
         items.append(
             TimelineItemResponse(
                 id=node.id,

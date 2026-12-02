@@ -1,9 +1,15 @@
 "use client";
 
+import type { ReactNode } from "react";
+
+import ConnectionCard from "@/components/ConnectionCard";
 import { moved } from "@/components/SearchConnections";
+
+export type ModelConnectionKind = "nvidia_nim" | "openai_compatible" | "codex_cli" | "ollama";
 
 export type ModelConnection = {
   name: string;
+  provider?: ModelConnectionKind;
   base_url: string;
   model: string;
   roles: string[];
@@ -17,18 +23,25 @@ export type ModelConnection = {
   api_key?: string;
 };
 
-const KINDS: Array<[string, string]> = [
+export const CONNECTION_KINDS: Array<{ kind: ModelConnectionKind; label: string; hint: string }> = [
+  { kind: "nvidia_nim", label: "NVIDIA NIM", hint: "NVIDIA's hosted models. Needs an API key from build.nvidia.com." },
+  { kind: "openai_compatible", label: "Any OpenAI-compatible API", hint: "Any service whose API follows OpenAI's (base URL usually ends in /v1)." },
+  { kind: "codex_cli", label: "Codex (command line)", hint: "Uses the Codex command line installed and signed in on this computer. No key here." },
+  { kind: "ollama", label: "Ollama (models on this computer)", hint: "Runs models locally through an Ollama server." },
+];
+
+const NVIDIA_URL = "https://integrate.api.nvidia.com/v1";
+const WORK: Array<[string, string]> = [
   ["chat", "Quick replies"],
   ["bulk", "Reading documents"],
   ["planning", "Everything else"],
 ];
-
 const inputClass = "w-full border border-line bg-panel px-3 py-2 text-sm text-foreground";
 
 export function newConnection(existing: ModelConnection[]): ModelConnection {
   let n = existing.length + 1;
   while (existing.some((c) => c.name === `connection-${n}`)) n += 1;
-  return { name: `connection-${n}`, base_url: "", model: "", roles: ["chat", "bulk", "planning"], enabled: true, rate_per_minute: 30, max_concurrency: 2, private_context: false };
+  return { name: `connection-${n}`, provider: "openai_compatible", base_url: "", model: "", roles: ["chat", "bulk", "planning"], enabled: true, rate_per_minute: 30, max_concurrency: 2, private_context: false };
 }
 
 /**
@@ -41,16 +54,50 @@ export function movedAroundMain(value: ModelConnection[], mainPosition: number, 
   return { connections: moved(value, index, step), mainPosition };
 }
 
-/** Model connections, tried top to bottom with the main provider in its place (#299). */
-export default function ModelConnections({ value, onChange, mainPosition = 0, onMainPositionChange, mainLabel = "Main provider" }: {
+/** Whether a connection has what its kind needs, in the words shown beside it. */
+export function connectionStatus(connection: ModelConnection, localAllowed: boolean): { ready: boolean; label: string } {
+  const kind = connection.provider ?? "openai_compatible";
+  if (!connection.enabled) return { ready: false, label: "Off" };
+  if (kind === "codex_cli") return { ready: true, label: "Ready" };
+  if (kind === "ollama") {
+    if (!localAllowed) return { ready: false, label: "Local models are turned off" };
+    return connection.model.trim() ? { ready: true, label: "Ready" } : { ready: false, label: "Needs a model" };
+  }
+  if (!connection.base_url.trim()) return { ready: false, label: "Needs a base URL" };
+  if (!connection.model.trim()) return { ready: false, label: "Needs a model" };
+  if (!connection.api_key_set && !connection.api_key?.trim()) return { ready: false, label: "Needs an API key" };
+  return { ready: true, label: "Ready" };
+}
+
+function kindLabel(kind: ModelConnectionKind | undefined) {
+  return CONNECTION_KINDS.find((item) => item.kind === (kind ?? "openai_compatible"))?.label ?? "Connection";
+}
+
+/** Model connections, tried top to bottom, the main provider one of them (#299). */
+export default function ModelConnections({
+  value,
+  onChange,
+  mainPosition = 0,
+  onMainPositionChange,
+  mainTitle,
+  mainStatus,
+  mainFields,
+  mainAdvanced,
+  localAllowed,
+}: {
   value: ModelConnection[];
   onChange: (next: ModelConnection[]) => void;
   mainPosition?: number;
   onMainPositionChange?: (position: number) => void;
-  mainLabel?: string;
+  mainTitle: string;
+  mainStatus: { ready: boolean; label: string };
+  mainFields: ReactNode;
+  mainAdvanced?: ReactNode;
+  localAllowed: boolean;
 }) {
   const update = (index: number, patch: Partial<ModelConnection>) => onChange(value.map((c, i) => (i === index ? { ...c, ...patch } : c)));
   const position = Math.min(Math.max(0, mainPosition), value.length);
+  const total = value.length + 1;
   const move = (index: number, step: -1 | 1) => {
     const next = movedAroundMain(value, position, index, step);
     if (next.mainPosition !== position) onMainPositionChange?.(next.mainPosition);
@@ -60,64 +107,114 @@ export default function ModelConnections({ value, onChange, mainPosition = 0, on
     if (index < position) onMainPositionChange?.(position - 1);
     onChange(value.filter((_, i) => i !== index));
   };
-  const mainRow = (
-    <div key="main" className="flex flex-wrap items-center justify-between gap-2 border border-line bg-panel-muted p-3 text-sm">
-      <span><span className="font-medium">{mainLabel}</span> <span className="text-xs text-muted">(set above; takes every kind of work, including private context)</span></span>
-      {onMainPositionChange ? (
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="workspace-control" disabled={position === 0} onClick={() => onMainPositionChange(position - 1)} aria-label="Move the main provider up">Move up</button>
-          <button type="button" className="workspace-control" disabled={position === value.length} onClick={() => onMainPositionChange(position + 1)} aria-label="Move the main provider down">Move down</button>
-        </div>
-      ) : null}
-    </div>
+  const setKind = (index: number, kind: ModelConnectionKind) =>
+    update(index, {
+      provider: kind,
+      base_url: kind === "nvidia_nim" ? NVIDIA_URL : kind === "ollama" ? "http://127.0.0.1:11434" : kind === "codex_cli" ? "" : value[index].base_url,
+    });
+
+  const mainCard = (
+    <ConnectionCard
+      key="main"
+      position={position + 1}
+      title={mainTitle}
+      status={mainStatus.label}
+      ready={mainStatus.ready}
+      onMoveUp={onMainPositionChange && position > 0 ? () => onMainPositionChange(position - 1) : undefined}
+      onMoveDown={onMainPositionChange && position < value.length ? () => onMainPositionChange(position + 1) : undefined}
+      advanced={mainAdvanced}
+    >
+      <p className="text-xs text-muted">The main connection takes every kind of work, including private context, and sets the models for quick replies and for reading documents.</p>
+      {mainFields}
+    </ConnectionCard>
   );
-  return (
-    <section aria-label="Model connections" className="space-y-3 border-t border-line pt-4">
-      <div>
-        <h3 className="text-sm font-semibold">Model connections, in the order they are tried</h3>
-        <p className="mt-1 text-xs leading-5 text-muted">
-          Work goes to the first entry that takes it, and moves down the list when one is rate-limited or cooling down. The main provider is one of the entries; move it like the others. Each connection has its own health and request limits, and the same service can be added more than once, for example with a second key.
-          Any OpenAI-compatible service works (base URL ending in <code>/v1</code>). A connection reads only public documents unless you allow it private context; allow that only for services whose terms you accept for your portfolio, mail and chats.
-        </p>
-      </div>
-      {position === 0 ? mainRow : null}
-      {value.map((connection, index) => [
-        index === position && index > 0 ? mainRow : null,
-        <fieldset key={index} className="space-y-2 border border-line p-3">
-          <legend className="px-1 text-xs text-muted">Connection {index + 1}</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <label className="text-xs text-muted">Name<input className={inputClass} value={connection.name} onChange={(e) => update(index, { name: e.target.value })} /></label>
-            <label className="text-xs text-muted">Model<input className={inputClass} value={connection.model} placeholder="provider/model-name" onChange={(e) => update(index, { model: e.target.value })} /></label>
-            <label className="text-xs text-muted sm:col-span-2">Base URL<input className={inputClass} value={connection.base_url} placeholder="https://api.example.com/v1" onChange={(e) => update(index, { base_url: e.target.value })} /></label>
-            <label className="text-xs text-muted sm:col-span-2">API key<input type="password" autoComplete="off" className={inputClass} value={connection.api_key ?? ""} placeholder={connection.api_key_set ? "Leave blank to keep the saved key" : "Paste the service's API key"} onChange={(e) => update(index, { api_key: e.target.value })} /></label>
-            <label className="text-xs text-muted sm:col-span-2">Image model<input className={inputClass} value={connection.vision_model ?? ""} placeholder="Blank: this connection does not read images" onChange={(e) => update(index, { vision_model: e.target.value })} /></label>
-            <label className="text-xs text-muted">Requests per minute<input type="number" min={1} className={inputClass} value={connection.rate_per_minute} onChange={(e) => update(index, { rate_per_minute: Math.max(1, Number(e.target.value) || 1) })} /></label>
-            <label className="text-xs text-muted">Requests at once<input type="number" min={1} className={inputClass} value={connection.max_concurrency} onChange={(e) => update(index, { max_concurrency: Math.max(1, Number(e.target.value) || 1) })} /></label>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-            <span className="text-xs text-muted">Takes:</span>
-            {KINDS.map(([kind, label]) => (
-              <label key={kind} className="inline-flex items-center gap-1.5">
-                <input type="checkbox" checked={connection.roles.includes(kind)} onChange={(e) => update(index, { roles: e.target.checked ? [...connection.roles, kind] : connection.roles.filter((r) => r !== kind) })} />
-                {label}
-              </label>
+
+  const cards: ReactNode[] = [];
+  value.forEach((connection, index) => {
+    if (index === position) cards.push(mainCard);
+    const kind = connection.provider ?? "openai_compatible";
+    const status = connectionStatus(connection, localAllowed);
+    const hint = CONNECTION_KINDS.find((item) => item.kind === kind)?.hint;
+    const listIndex = index < position ? index : index + 1;
+    cards.push(
+      <ConnectionCard
+        key={`connection-${index}`}
+        position={listIndex + 1}
+        title={`${connection.name} · ${kindLabel(kind)}`}
+        status={status.label}
+        ready={status.ready}
+        enabled={connection.enabled}
+        onEnabledChange={(enabled) => update(index, { enabled })}
+        onMoveUp={listIndex > 0 ? () => move(index, -1) : undefined}
+        onMoveDown={listIndex < total - 1 ? () => move(index, 1) : undefined}
+        onRemove={() => remove(index)}
+        advanced={
+          <>
+            <label className="block text-xs text-muted">Name<input className={inputClass} value={connection.name} onChange={(e) => update(index, { name: e.target.value })} /></label>
+            <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              <legend className="mb-1 text-xs text-muted">Takes</legend>
+              {WORK.map(([work, label]) => (
+                <label key={work} className="inline-flex items-center gap-1.5">
+                  <input type="checkbox" checked={connection.roles.includes(work)} onChange={(e) => update(index, { roles: e.target.checked ? [...connection.roles, work] : connection.roles.filter((r) => r !== work) })} />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+            <label className="flex items-start gap-1.5 text-sm">
+              <input type="checkbox" className="mt-1" checked={Boolean(connection.private_context)} onChange={(e) => update(index, { private_context: e.target.checked })} />
+              <span>May receive private context <span className="text-xs text-muted">(your portfolio, mail, chats and what you research). Off: it only reads public documents such as filings and news.</span></span>
+            </label>
+            {kind !== "codex_cli" ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-xs text-muted">Requests per minute<input type="number" min={1} className={inputClass} value={connection.rate_per_minute} onChange={(e) => update(index, { rate_per_minute: Math.max(1, Number(e.target.value) || 1) })} /></label>
+                <label className="text-xs text-muted">Requests at once<input type="number" min={1} className={inputClass} value={connection.max_concurrency} onChange={(e) => update(index, { max_concurrency: Math.max(1, Number(e.target.value) || 1) })} /></label>
+              </div>
+            ) : null}
+          </>
+        }
+      >
+        <label className="block text-xs text-muted">
+          Kind
+          <select className={inputClass} value={kind} onChange={(e) => setKind(index, e.target.value as ModelConnectionKind)}>
+            {CONNECTION_KINDS.map((item) => (
+              <option key={item.kind} value={item.kind}>
+                {item.label}{item.kind === "ollama" && !localAllowed ? ", turned off here" : ""}
+              </option>
             ))}
+          </select>
+        </label>
+        {hint ? <p className="text-xs text-muted">{hint}</p> : null}
+        {kind === "ollama" && !localAllowed ? (
+          <p className="text-xs text-caution">Prophet does not run local models on this computer. Set <code>LLM_ALLOW_LOCAL_PROVIDER=true</code> in Prophet&apos;s <code>.env</code> and restart to allow it.</p>
+        ) : null}
+        {kind === "nvidia_nim" || kind === "openai_compatible" ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-xs text-muted sm:col-span-2">API key<input type="password" autoComplete="off" className={inputClass} value={connection.api_key ?? ""} placeholder={connection.api_key_set ? "Saved. Leave blank to keep it" : "Paste the service's API key"} onChange={(e) => update(index, { api_key: e.target.value })} /></label>
+            <label className="text-xs text-muted">Model<input className={inputClass} value={connection.model} placeholder="provider/model-name" onChange={(e) => update(index, { model: e.target.value })} /></label>
+            <label className="text-xs text-muted">Image model<input className={inputClass} value={connection.vision_model ?? ""} placeholder="Blank: does not read images" onChange={(e) => update(index, { vision_model: e.target.value })} /></label>
+            <label className="text-xs text-muted sm:col-span-2">Base URL<input className={inputClass} value={connection.base_url} placeholder={kind === "nvidia_nim" ? NVIDIA_URL : "https://api.example.com/v1"} onChange={(e) => update(index, { base_url: e.target.value })} /></label>
           </div>
-          <label className="flex items-start gap-1.5 text-sm">
-            <input type="checkbox" className="mt-1" checked={Boolean(connection.private_context)} onChange={(e) => update(index, { private_context: e.target.checked })} />
-            <span>May receive private context <span className="text-xs text-muted">(your portfolio, mail, chats and what you research). Off: it only reads public documents such as filings and news.</span></span>
-          </label>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-1.5 text-sm"><input type="checkbox" checked={connection.enabled} onChange={(e) => update(index, { enabled: e.target.checked })} />On</label>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className="workspace-control" disabled={index === 0 && position > 0} onClick={() => move(index, -1)} aria-label={`Move ${connection.name} up`}>Move up</button>
-              <button type="button" className="workspace-control" disabled={index === value.length - 1 && position <= index} onClick={() => move(index, 1)} aria-label={`Move ${connection.name} down`}>Move down</button>
-              <button type="button" className="workspace-control" onClick={() => remove(index)}>Remove</button>
-            </div>
+        ) : null}
+        {kind === "ollama" ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-xs text-muted">Model<input className={inputClass} value={connection.model} placeholder="llama3.1:8b" onChange={(e) => update(index, { model: e.target.value })} /></label>
+            <label className="text-xs text-muted">Address<input className={inputClass} value={connection.base_url} placeholder="http://127.0.0.1:11434" onChange={(e) => update(index, { base_url: e.target.value })} /></label>
           </div>
-        </fieldset>,
-      ])}
-      {position === value.length && value.length > 0 ? mainRow : null}
+        ) : null}
+        {kind === "codex_cli" ? (
+          <label className="block text-xs text-muted">Model (optional)<input className={inputClass} value={connection.model} placeholder="Codex's default" onChange={(e) => update(index, { model: e.target.value })} /></label>
+        ) : null}
+      </ConnectionCard>,
+    );
+  });
+  if (position >= value.length) cards.push(mainCard);
+
+  return (
+    <section aria-label="Model connections" className="space-y-3">
+      <p className="text-xs leading-5 text-muted">
+        Work goes to the first connection that takes it and moves down the list when one is rate-limited, cooling down or off. Add the same service more than once to use several keys.
+      </p>
+      <ol className="space-y-3">{cards}</ol>
       <button type="button" className="workspace-control" onClick={() => onChange([...value, newConnection(value)])}>Add connection</button>
     </section>
   );

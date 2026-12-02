@@ -276,6 +276,10 @@ const DIRECTNESS_WORDS: Record<string, string> = {
 export default function TimelinePage() {
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [feedMode, setFeedMode] = useState<"attention" | "history" | "all">("attention");
+  // The server filters each view before its limit; the ref keeps the
+  // 15-second refresh on the view on screen.
+  const feedModeRef = useRef(feedMode);
+  const [feedReload, setFeedReload] = useState(0);
   const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -308,17 +312,20 @@ export default function TimelinePage() {
     }
   }
 
-  const loadTimeline = useCallback(async () => {
+  const loadTimeline = useCallback(async (): Promise<void> => {
     if (refreshInFlight.current) return;
     refreshInFlight.current = true;
+    const mode = feedModeRef.current;
     if (!hasLoadedFeed.current) {
       setLoading(true);
     }
     try {
       const snapshot = await loadMonitorSnapshot(
-        () => apiFetch<TimelineItem[]>("/timeline?limit=50"),
+        () => apiFetch<TimelineItem[]>(`/timeline?limit=50&view=${mode}`),
         () => apiFetch<KnowledgeChangeSummary>("/timeline/knowledge-changes?limit=12"),
         (items) => {
+          // A view chosen while this request ran replaces it below.
+          if (mode !== feedModeRef.current) return;
           setItems(items);
           hasLoadedFeed.current = true;
           setFeedLoaded(true);
@@ -334,7 +341,18 @@ export default function TimelinePage() {
       refreshInFlight.current = false;
       setLoading(false);
     }
+    if (mode !== feedModeRef.current) setFeedReload((count) => count + 1);
   }, []);
+
+  useEffect(() => {
+    if (feedModeRef.current === feedMode) return;
+    feedModeRef.current = feedMode;
+    void loadTimeline();
+  }, [feedMode, loadTimeline]);
+
+  useEffect(() => {
+    if (feedReload) void loadTimeline();
+  }, [feedReload, loadTimeline]);
 
   useEffect(() => {
     void loadTimeline();
@@ -412,13 +430,8 @@ export default function TimelinePage() {
     return "timeline priority";
   };
 
-  const visibleItems = items.filter((item) => {
-    const past = ["historical", "outcome_due"].includes(item.temporal_status);
-    const resolvedOutcome = item.outcome_status && !["pending", "scheduled", "retry_scheduled"].includes(item.outcome_status);
-    if (feedMode === "history") return past || Boolean(resolvedOutcome);
-    if (feedMode === "attention") return item.outcome_status === "pending" || (!past && !resolvedOutcome);
-    return true;
-  });
+  // The server returns only the chosen view's items (timeline.py, _in_view).
+  const visibleItems = items;
 
   const connectedWeb = selectedNode?.connections.slice(0, 10) ?? [];
   const groupedConnections = connectedWeb.reduce<Record<string, GraphConnection[]>>((groups, connection) => {
