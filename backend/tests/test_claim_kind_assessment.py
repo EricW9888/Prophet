@@ -109,7 +109,9 @@ async def test_claim_with_outcome_evidence_stays_due_during_provider_deferral(
     service._portfolio_claim_relevance = AsyncMock(return_value={})
     service._source_claim_assessment_bundle = AsyncMock(return_value=data)
     service._record_claim_assessment_attempt = AsyncMock()
-    service._run_source_claim_followup_research = AsyncMock()
+    service._run_source_claim_followup_research = AsyncMock(
+        return_value={"started": False}
+    )
     monkeypatch.setattr(
         source_module,
         "call_llm_json",
@@ -119,8 +121,9 @@ async def test_claim_with_outcome_evidence_stays_due_during_provider_deferral(
     result = await service.assess_due_source_claims(research_missing_evidence=True)
 
     assert result["due"] == 1
+    assert result["research_attempted"] == 0
+    assert result["proposed"] == result["applied"] == 0
     assert result["provider_deferred"]
-    assert result["proposed"] == result["applied"] == result["research_attempted"] == 0
     assert result["results"][0]["follow_up_evidence_count"] == 1
     service._record_claim_assessment_attempt.assert_not_awaited()
     service._run_source_claim_followup_research.assert_not_awaited()

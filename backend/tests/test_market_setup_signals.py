@@ -181,7 +181,7 @@ async def test_market_setup_with_outcome_evidence_stays_due_during_provider_defe
     )
     service = MarketSetupSignalService(session)
     service._record_assessment_attempt = AsyncMock()
-    service._run_outcome_followup_research = AsyncMock()
+    service._run_outcome_followup_research = AsyncMock(return_value={"started": False})
     monkeypatch.setattr(
         SourceService,
         "follow_up_graph_evidence",
@@ -195,8 +195,9 @@ async def test_market_setup_with_outcome_evidence_stays_due_during_provider_defe
     result = await service.assess_due_signals(research_missing_evidence=True)
 
     assert result["due"] == 1
+    assert result["research_attempted"] == 0
+    assert result["proposed"] == result["applied"] == 0
     assert result["provider_deferred"]
-    assert result["proposed"] == result["applied"] == result["research_attempted"] == 0
     assert result["results"][0]["follow_up_evidence_count"] == 1
     service._record_assessment_attempt.assert_not_awaited()
     service._run_outcome_followup_research.assert_not_awaited()
