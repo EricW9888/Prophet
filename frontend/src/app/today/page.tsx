@@ -18,6 +18,7 @@ import {
 import { feedDisplayTime, groupIntoStories } from "@/lib/feed-stories";
 import { safeFormatCurrency, safeFormatSignedCurrency } from "@/lib/formatting";
 import { dayChangeTotal } from "@/lib/positions-table";
+import { shadowCheckpointActivity, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { reviewRecordLink } from "@/lib/workflows";
 
@@ -168,14 +169,21 @@ export default function TodayPage() {
                 <p className="text-sm text-muted">No active experiments.</p>
               ) : (
                 <ol className="divide-y divide-line border-y border-line">
-                  {mine.map((experiment) => (
-                    <li key={experiment.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
-                      <Link href={`/shadow#experiment-${experiment.id}`} className="text-sm font-medium text-action hover:underline">{experiment.name}</Link>
-                      <span className="text-xs text-muted">
-                        {experiment.execution_mode === "manual" ? "Manual · waiting for your paper orders" : `Autonomous · ${(experiment.lifecycle_state || experiment.run_status).replaceAll("_", " ")}`}
-                      </span>
-                    </li>
-                  ))}
+                  {mine.map((experiment) => {
+                    const checkpoint = experiment.run_details.latest_checkpoint;
+                    const activity = shadowCheckpointActivity(checkpoint);
+                    return (
+                      <li key={experiment.id} className="space-y-1 py-2">
+                        <Link href={`/shadow#experiment-${experiment.id}`} className="text-sm font-medium text-action hover:underline">{experiment.name}</Link>
+                        {activity ? (
+                          <p className="text-xs text-muted">
+                            {checkpoint?.plan_source === "fallback" ? "Fallback checkpoint · " : "Latest checkpoint · "}{activity}
+                          </p>
+                        ) : null}
+                        <p className="text-xs text-muted">{shadowCheckpointStatus(experiment)}</p>
+                      </li>
+                    );
+                  })}
                 </ol>
               )}
               </WorkspaceRead>

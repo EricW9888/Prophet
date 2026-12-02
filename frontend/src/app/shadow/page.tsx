@@ -17,6 +17,7 @@ import WorkspaceState from "@/components/WorkspaceState";
 import { API_BASE, apiFetch, AutomationStatus, ShadowExperiment, ShadowFamily, ShadowLifecycleCounts } from "@/lib/api";
 import { isRecordId } from "@/lib/workflows";
 import { formatUserLabel, readableMachineText, safeFormatCurrency } from "@/lib/formatting";
+import { shadowCheckpointActivity, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
 
 
 
@@ -1456,18 +1457,14 @@ function ExperimentJourney({ experiment }: { experiment: ShadowExperiment }) {
   const live = experiment.report?.actual_outcome?.actual_portfolio_return;
   const paper = experiment.report?.actual_outcome?.shadow_portfolio_return;
   const final = experiment.run_status === "completed";
-  const due = ["due", "overdue", "running", "queued"].includes(experiment.lifecycle_state);
+  const nextStatus = shadowCheckpointStatus(experiment);
   const failureLabels: Record<string, string> = {
     timeout: "The model analysis timed out.",
     provider_wait: "Prophet was waiting for the model provider.",
     request_budget: "The request time limit was too short for the available model.",
   };
   const failure = failureLabels[checkpoint?.plan_issue ?? ""] ?? "No validated analysis plan was available.";
-  const activity = checkpoint ? [
-    checkpoint.hold_decisions != null ? `${checkpoint.hold_decisions} hold decisions` : null,
-    checkpoint.no_orders_submitted ? "No paper orders submitted" : null,
-    checkpoint.paper_fills != null ? `${checkpoint.paper_fills} paper fills` : null,
-  ].filter(Boolean).join(" · ") : "";
+  const activity = shadowCheckpointActivity(checkpoint);
 
   return (
     <section className="mt-4 space-y-3 border-y border-line py-4 text-sm">
@@ -1490,12 +1487,10 @@ function ExperimentJourney({ experiment }: { experiment: ShadowExperiment }) {
           {final ? "Final comparison" : "Returns so far"} · Paper {formatPct(paper)} · Live {formatPct(live)}
         </p>
       ) : null}
-      {due ? (
-        <p className="text-muted">{experiment.lifecycle_state === "overdue" ? "The observation window ended. The final valuation is due." : "A checkpoint is ready to run."}</p>
-      ) : experiment.lifecycle_state === "waiting" && progress?.next_checkpoint_at ? (
-        <p className="text-muted">Next scheduled check · {formatDate(progress.next_checkpoint_at)}. New relevant evidence can bring it forward.</p>
-      ) : experiment.lifecycle_state === "waiting" ? (
-        <p className="text-muted">Starts · {formatDate(experiment.start_point)}</p>
+      {!final && ["waiting", "due", "overdue", "queued", "running", "failed"].includes(experiment.lifecycle_state) ? (
+        <p className="text-muted">
+          {nextStatus}{experiment.lifecycle_state === "waiting" && progress?.next_checkpoint_at ? ". New relevant evidence can bring it forward." : ""}
+        </p>
       ) : null}
     </section>
   );
