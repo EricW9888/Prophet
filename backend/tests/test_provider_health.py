@@ -1881,6 +1881,31 @@ async def test_a_service_error_does_not_replay_visible_stream_output(
     assert emitted == ["first progress update"]
 
 
+async def test_scheduler_admits_a_ready_backup_only_for_eligible_context(
+    monkeypatch, isolated_health
+):
+    from investos.core.llm import model_route_available
+    from investos.core.provider_health import probe_connection
+    from investos.services.automation import AutomationCoordinator
+
+    open_health()
+    backup = synthetic_connection(private_context=False)
+    isolated_health.llm.connections = [backup]
+
+    async def generate(**kwargs):
+        assert kwargs["model"] == backup.model
+        return {"ok": True}
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", generate)
+    assert (await probe_connection(backup.name))["state"] == "recovering"
+    assert model_route_available(role="bulk", public=True, observed=True)
+    assert not model_route_available(role="bulk", observed=True)
+    coordinator = AutomationCoordinator()
+    assert coordinator._provider_defers("research_loop")
+    backup.private_context = True
+    assert not coordinator._provider_defers("research_loop")
+
+
 async def test_an_ollama_connection_is_checked_against_ollama_not_nvidia(
     monkeypatch, isolated_health
 ):

@@ -798,6 +798,32 @@ def _routes(role: str | None, public: bool, images: bool = False) -> list:
     return [*before, None, *after]
 
 
+def model_route_available(
+    *, role: str | None = None, public: bool = False, observed: bool = False
+) -> bool:
+    """Check the same role and privacy eligibility used for actual requests."""
+    for connection in _routes(role, public):
+        token = active_connection.set(connection)
+        try:
+            model = model_for_role(
+                role, connection.model if connection is not None else None
+            )
+            if connection is None and model is None:
+                health = ProviderHealthStore.public_status()
+            else:
+                provider = (
+                    connection_provider(connection) if connection is not None else None
+                )
+                health = ProviderHealthStore.public_status(provider, model)
+        finally:
+            active_connection.reset(token)
+        if (
+            not observed or health["state"] != "unobserved"
+        ) and ProviderHealthStore.can_admit_work(health):
+            return True
+    return False
+
+
 def _worth_failing_over(exc: Exception) -> bool:
     """Retry another route for provider unavailability, not rejected input."""
     cause = provider_failure_cause(exc)

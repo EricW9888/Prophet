@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
 from investos.core.dates import parse_iso_datetime
-from investos.core.llm import call_llm_json
+from investos.core.llm import call_llm_json, model_route_available
 from investos.core.provider_health import (
     BudgetBelowObservedLatency,
     waiting_for_provider,
@@ -1735,7 +1735,8 @@ class ShadowService:
             )
 
             try:
-                ProviderHealthStore.require_available()
+                if not model_route_available():
+                    ProviderHealthStore.require_available()
             except LLMProviderCooldownError:
                 # Deterministic paper maintenance and deadline closure continue;
                 # an unavailable model cannot consume a policy checkpoint.

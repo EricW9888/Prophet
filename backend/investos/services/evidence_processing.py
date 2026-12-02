@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import (
     Interval,
     String,
+    and_,
     case,
     cast,
     func,
@@ -29,6 +30,7 @@ from investos.models.evidence import (
     SourceItem,
 )
 from investos.models.news import PublisherFeed
+from investos.models.source import Source
 from investos.services.company_filings import FOLLOWED_FILINGS_FEED_URL
 from investos.services.edgar_intake import (
     edgar_items_administrative,
@@ -41,6 +43,32 @@ from investos.services.edgar_intake import (
 # leadership change) is read this much ahead of same-age work.
 MATERIAL_8K_ADVANCE = timedelta(hours=24)
 from investos.services.source_text import source_text_coverage
+
+PUBLIC_SOURCE_TYPES = frozenset(
+    {
+        "web_research",
+        "official",
+        "news",
+        "analyst",
+        "x_account",
+        "filing",
+        "youtube",
+        "ownership_tracker",
+    }
+)
+EXTRACTION_TARGET_FIELDS = (
+    "subject_name",
+    "subject_type",
+    "research_question",
+    "question_text",
+)
+
+
+def has_extraction_target(metadata: dict) -> bool:
+    return any(
+        str(metadata.get(field) or "").strip() for field in EXTRACTION_TARGET_FIELDS
+    )
+
 
 MEDIA_EVIDENCE_TYPES = {
     "manual_transcript",
@@ -291,7 +319,11 @@ class EvidenceProcessingService:
         return ExtractionClaim(True, "claimed", state)
 
     async def next_due_evidence(
-        self, *, model_available: bool = True, prefer_recent_publisher: bool = False
+        self,
+        *,
+        model_available: bool = True,
+        prefer_recent_publisher: bool = False,
+        public_only: bool = False,
     ) -> RawEvidence | None:
         """Select eligible work, optionally favoring timely publisher first passes."""
 
@@ -396,6 +428,29 @@ class EvidenceProcessingService:
                 first_pass_priority.desc(),
                 *order[1:],
             )
+        no_model_needed = or_(
+            RawEvidence.source_item_type == "conversation_turn",
+            RawEvidence.metadata_json["skip_extraction"].as_boolean().is_(True),
+        )
+        model_eligible = true() if model_available else no_model_needed
+        if model_available and public_only:
+            model_eligible = or_(
+                no_model_needed,
+                and_(
+                    RawEvidence.source_id.in_(
+                        select(Source.id).where(
+                            Source.source_type.in_(PUBLIC_SOURCE_TYPES)
+                        )
+                    ),
+                    *(
+                        func.trim(
+                            func.coalesce(RawEvidence.metadata_json[field].astext, "")
+                        )
+                        == ""
+                        for field in EXTRACTION_TARGET_FIELDS
+                    ),
+                ),
+            )
         return (
             (
                 await self.session.execute(
@@ -406,16 +461,7 @@ class EvidenceProcessingService:
                     )
                     .where(RawEvidence.is_processed.is_(False))
                     .where(RawEvidence.raw_content_ref.is_not(None))
-                    .where(
-                        true()
-                        if model_available
-                        else or_(
-                            RawEvidence.source_item_type == "conversation_turn",
-                            RawEvidence.metadata_json["skip_extraction"]
-                            .as_boolean()
-                            .is_(True),
-                        )
-                    )
+                    .where(model_eligible)
                     .where(
                         or_(
                             EvidenceProcessingState.id.is_(None),
