@@ -39,7 +39,11 @@ def build_evidence_source_reference(
         origin_kind=origin["origin_kind"],
         origin_label=origin["origin_label"],
         origin_detail=origin["origin_detail"],
-        title=raw_evidence.title,
+        # A page captured by research is named by its own title; the evidence
+        # title is the research run's question (2026-12-02: Feed stories read
+        # "Auto research: …" instead of the article).
+        title=str((raw_evidence.metadata_json or {}).get("page_title") or "").strip()
+        or raw_evidence.title,
         url=url,
         url_kind=url_kind,
         author=raw_evidence.author,
