@@ -155,7 +155,6 @@ class RelationReviewService:
                 ensure_ascii=True,
             ),
             schema=RELATION_REVIEW_SCHEMA,
-            timeout_seconds=25,
         )
 
         target_map = {target.key: target for target in targets}

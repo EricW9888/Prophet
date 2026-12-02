@@ -680,7 +680,6 @@ class SourceService:
                 ),
                 user_prompt=json.dumps(prompt_payload, ensure_ascii=True, default=str),
                 schema=SOURCE_CLAIM_ASSESSMENT_SCHEMA,
-                timeout_seconds=12,
             )
         except Exception as exc:
             return {
