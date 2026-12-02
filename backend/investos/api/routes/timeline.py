@@ -1,11 +1,11 @@
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.db import get_session
@@ -19,6 +19,7 @@ from investos.schemas.provenance import EvidenceSourceReferenceResponse
 from investos.services.evidence_provenance import build_evidence_source_reference
 from investos.services.followed_subjects import followed_companies
 from investos.services.knowledge_time import (
+    CURRENT_WINDOW_DAYS,
     KnowledgeTemporalContext,
     assess_knowledge_time,
     is_legacy_synthetic_event_time,
@@ -603,6 +604,14 @@ async def _load_timeline_candidates(
         rows = (await session.scalars(query.limit(limit))).all()
         return await _timeline_candidates_for_rows(
             session, rows, kind=kind, view=view, now=now
+        )
+
+    if view == "attention" and kind != "claim":
+        # A fact or event with neither a current event date nor a current
+        # publication date cannot qualify. Due claims can qualify at any age.
+        current_since = now - timedelta(days=CURRENT_WINDOW_DAYS)
+        query = query.where(
+            or_(model.event_time >= current_since, model.public_time >= current_since)
         )
 
     # The view predicate uses the shared temporal policy and claim outcomes.
