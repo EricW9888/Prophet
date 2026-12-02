@@ -92,6 +92,23 @@ def test_concentrated_portfolio_stress_preserves_simultaneous_moves():
     assert 0 < decision["uniform_reduction_to_budget_pct"] < 100
 
 
+def test_frozen_risk_packet_never_bridges_a_known_missing_session():
+    packet = frozen_packet()
+    for snapshot in packet["snapshots"].values():
+        missing = snapshot["daily_observations"].pop(-2)
+        snapshot["missing_completed_sessions"] = [missing["timestamp"]]
+
+    frozen = freeze_packet(packet)
+    for snapshot in frozen["snapshots"].values():
+        assert snapshot["missing_completed_sessions"] == [missing["timestamp"]]
+        assert snapshot["return_1d_pct"] is None
+
+    result = evaluate_packet(frozen)
+    assert result["valuation_complete"]
+    assert result["matched_returns"] == 58
+    assert all(position["return_1d_pct"] is None for position in result["positions"])
+
+
 @pytest.mark.parametrize("kind", ["rising", "quiet"])
 def test_non_event_controls_do_not_invent_selling(kind):
     result = evaluate_packet(frozen_packet(**{kind: True}))

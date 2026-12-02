@@ -550,7 +550,9 @@ class MarketDataService:
         observations = [
             {
                 "timestamp": datetime.fromtimestamp(timestamp, tz=UTC),
-                "close": float(close),
+                "close": (
+                    self._finite_number(closes[index]) if index < len(closes) else None
+                ),
                 "open": (
                     self._finite_number(opens[index]) if index < len(opens) else None
                 ),
@@ -577,8 +579,7 @@ class MarketDataService:
                     else self._finite_number(volumes[index])
                 ),
             }
-            for index, (timestamp, close) in enumerate(zip(timestamps, closes))
-            if close is not None
+            for index, timestamp in enumerate(timestamps)
         ]
         snapshot = self.build_signal_snapshot(
             ticker=ticker,
@@ -844,14 +845,13 @@ class MarketDataService:
         ticker: str,
         observations: list[dict[str, object]],
         cutoff: datetime | None = None,
+        missing_completed_sessions: list[datetime] | None = None,
     ) -> dict[str, object]:
         """Compute generic observable tape features; leave interpretation to the analyst."""
-        clean = [
+        available = [
             item
             for item in observations
             if isinstance(item.get("timestamp"), datetime)
-            and MarketDataService._finite_number(item.get("close")) is not None
-            and float(item["close"]) > 0
             and (
                 cutoff is None
                 or all(
@@ -870,13 +870,37 @@ class MarketDataService:
                 )
             )
         ]
+        clean = [
+            item
+            for item in available
+            if (MarketDataService._finite_number(item.get("close")) or 0) > 0
+        ]
         clean.sort(key=lambda item: item["timestamp"])
+        priced_at = {item["timestamp"] for item in clean}
+        missing = sorted(
+            {
+                bar_time
+                for bar_time in missing_completed_sessions or ()
+                if cutoff is None or bar_time <= cutoff
+            }.union(item["timestamp"] for item in available)
+            - priced_at
+        )
+        gap_evidence = (
+            {
+                "missing_completed_sessions": [
+                    bar_time.isoformat() for bar_time in missing
+                ]
+            }
+            if missing
+            else {}
+        )
         if not clean:
             return {
                 "ticker": ticker.upper(),
                 "as_of": None,
                 "signal_ref": None,
                 "observations": 0,
+                **gap_evidence,
             }
 
         raw_closes = [float(item["close"]) for item in clean]
@@ -892,15 +916,23 @@ class MarketDataService:
         )
         current = closes[-1]
         as_of = clean[-1]["timestamp"]
+        close_by_time = {item["timestamp"]: close for item, close in zip(clean, closes)}
+        sessions = sorted(
+            priced_at.union(bar_time for bar_time in missing if bar_time < as_of)
+        )
+        session_closes = [close_by_time.get(bar_time) for bar_time in sessions]
+        recent_closes = session_closes[-21:]
         daily_returns = [
-            (closes[index] / closes[index - 1]) - 1.0
-            for index in range(1, len(closes))
-            if closes[index - 1] > 0
+            (close / previous) - 1.0
+            for previous, close in zip(recent_closes, recent_closes[1:])
+            if previous is not None and close is not None
         ]
+        volume_sessions = set(sessions[-21:-1])
         recent_volumes = [
             float(item["volume"])
-            for item in clean[-21:-1]
-            if MarketDataService._finite_number(item.get("volume")) is not None
+            for item in clean
+            if item["timestamp"] in volume_sessions
+            and MarketDataService._finite_number(item.get("volume")) is not None
             and float(item["volume"]) >= 0
         ]
         current_volume = MarketDataService._finite_number(clean[-1].get("volume"))
@@ -909,14 +941,20 @@ class MarketDataService:
         )
 
         def period_return(lookback: int) -> float | None:
-            if len(closes) <= lookback or closes[-lookback - 1] <= 0:
-                return None
-            return round(((current / closes[-lookback - 1]) - 1.0) * 100.0, 3)
+            previous = (
+                session_closes[-lookback - 1]
+                if len(session_closes) > lookback
+                else None
+            )
+            return round(((current / previous) - 1.0) * 100.0, 3) if previous else None
 
         def moving_average(window: int) -> float | None:
-            if len(closes) < window:
+            available_closes = [
+                close for close in session_closes[-window:] if close is not None
+            ]
+            if len(available_closes) < window:
                 return None
-            return round(sum(closes[-window:]) / window, 4)
+            return round(sum(available_closes) / window, 4)
 
         high = max(closes)
         volatility = None
@@ -953,6 +991,7 @@ class MarketDataService:
             "latest_volume_vs_prior_20d": volume_ratio,
             "volume_comparison_observations": len(recent_volumes),
             "volume_window": "latest_completed_session_vs_prior_up_to_20_sessions",
+            **gap_evidence,
             "daily_observations": [
                 {
                     key: value.isoformat() if isinstance(value, datetime) else value

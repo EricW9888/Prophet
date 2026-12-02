@@ -110,7 +110,17 @@ def freeze_packet(packet: dict) -> dict:
             else []
         )
         features = MarketDataService.build_signal_snapshot(
-            ticker=ticker, observations=observations, cutoff=cutoff
+            ticker=ticker,
+            observations=observations,
+            cutoff=cutoff,
+            missing_completed_sessions=(
+                [
+                    clock(value)
+                    for value in snapshot.get("missing_completed_sessions", [])
+                ]
+                if acquired
+                else None
+            ),
         )
         frozen["snapshots"][ticker] = {
             **{key: value for key, value in snapshot.items() if key in metadata},
@@ -203,6 +213,9 @@ def evaluate_packet(packet: dict, *, max_age_hours: int = 96) -> dict:
             )
             continue
         returns = {}
+        missing_sessions = [
+            clock(value) for value in snapshot.get("missing_completed_sessions", [])
+        ]
         tape = MarketDataService.build_signal_snapshot(
             ticker=ticker,
             observations=[
@@ -222,13 +235,20 @@ def evaluate_packet(packet: dict, *, max_age_hours: int = 96) -> dict:
                 for bar in bars
             ],
             cutoff=cutoff,
+            missing_completed_sessions=missing_sessions,
         )
         # Include the preceding date in the key: a missing session must not turn
         # a two-session change into a matching one-session observation.
         for previous, current in zip(bars, bars[1:]):
+            previous_time = clock(previous["timestamp"])
+            current_time = clock(current["timestamp"])
+            if any(
+                previous_time < missing < current_time for missing in missing_sessions
+            ):
+                continue
             key = (
-                clock(previous["timestamp"]).date().isoformat(),
-                clock(current["timestamp"]).date().isoformat(),
+                previous_time.date().isoformat(),
+                current_time.date().isoformat(),
             )
             returns[key] = current["adjusted_close"] / previous["adjusted_close"] - 1
         eligible.append(
