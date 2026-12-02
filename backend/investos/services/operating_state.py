@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import desc, func, or_, select, tuple_, update
+from sqlalchemy import and_, case, desc, func, or_, select, tuple_, union_all, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
@@ -44,6 +44,31 @@ from investos.services.source_assessment_state import (
     trust_assessment_available,
     value_assessment_available,
 )
+
+
+def _active_source_assertions(source_ids):
+    mutation = KnowledgeMutation
+    return union_all(
+        *[
+            select(
+                model.id.label("node_id"),
+                mutation.source_id,
+                func.coalesce(model.importance, "medium").label("importance"),
+                func.max(mutation.created_at).label("recorded_at"),
+            )
+            .join(
+                mutation,
+                and_(mutation.node_id == model.id, mutation.node_type == node_type),
+            )
+            .where(
+                mutation.source_id.in_(source_ids),
+                mutation.change_type == "created",
+                model.is_deprecated.is_(False),
+            )
+            .group_by(model.id, model.importance, mutation.source_id)
+            for node_type, model in (("fact", Fact), ("claim", Claim), ("event", Event))
+        ]
+    ).subquery()
 
 
 class OperatingStateService:
@@ -1022,6 +1047,8 @@ class OperatingStateService:
     async def _recent_evidence_changes(
         self, limit: int = 5, *, include_unseen: bool = False
     ) -> list[dict]:
+        from investos.services.retrieval import IMPORTANCE_ORDER, RetrievalService
+
         state = EvidenceProcessingState
         eligible = (
             select(RawEvidence, SourceItem, state)
@@ -1044,9 +1071,8 @@ class OperatingStateService:
         )
         rows_by_id = {}
         if include_unseen and limit:
-            cutoff = datetime.now(UTC) - timedelta(
-                hours=settings.NEWS_INTAKE_LOOKBACK_HOURS
-            )
+            now = datetime.now(UTC)
+            cutoff = now - timedelta(hours=settings.NEWS_INTAKE_LOOKBACK_HOURS)
             unseen = eligible.where(
                 state.extraction_completed_at >= cutoff,
                 state.planning_seen_extraction_at.is_distinct_from(
@@ -1066,6 +1092,41 @@ class OperatingStateService:
                 ).first()
                 if oldest is not None:
                     rows_by_id[oldest[0].id] = oldest
+                if limit > 2:
+                    # Give a recent dated source a turn even if newer extractions
+                    # arrived first. The other slots keep their ordinary orders.
+                    fresh = unseen.where(
+                        RawEvidence.id.not_in(list(rows_by_id)),
+                        RawEvidence.url.is_not(None),
+                        RawEvidence.public_time.between(cutoff, now),
+                    )
+                    active = _active_source_assertions(
+                        fresh.with_only_columns(SourceItem.id)
+                    )
+                    priority = (
+                        select(
+                            active.c.source_id,
+                            func.min(
+                                case(IMPORTANCE_ORDER, value=active.c.importance)
+                            ).label("importance_rank"),
+                        )
+                        .where(active.c.importance.in_(("critical", "high")))
+                        .group_by(active.c.source_id)
+                        .subquery()
+                    )
+                    material = (
+                        await self.session.execute(
+                            fresh.join(priority, priority.c.source_id == SourceItem.id)
+                            .order_by(
+                                priority.c.importance_rank,
+                                RawEvidence.public_time.desc(),
+                                *newest_order,
+                            )
+                            .limit(1)
+                        )
+                    ).first()
+                    if material is not None:
+                        rows_by_id[material[0].id] = material
             for row in newest:
                 rows_by_id.setdefault(row[0].id, row)
         if len(rows_by_id) < limit:
@@ -1079,45 +1140,47 @@ class OperatingStateService:
         rows = list(rows_by_id.values())[:limit]
         if not rows:
             return []
-        ranked = (
-            select(
-                KnowledgeMutation.node_id,
-                KnowledgeMutation.source_id,
-                func.row_number()
-                .over(
-                    partition_by=KnowledgeMutation.source_id,
-                    order_by=(
-                        KnowledgeMutation.created_at.desc(),
-                        KnowledgeMutation.id,
+        # Select before loading full passages and source context. Superseded
+        # assertions must not use a slot, and one assertion can have multiple
+        # audit entries for the same source.
+        active = _active_source_assertions([item.id for _, item, _ in rows])
+        ranked = select(
+            active.c.node_id,
+            active.c.source_id,
+            func.count().over(partition_by=active.c.source_id).label("available"),
+            func.row_number()
+            .over(
+                partition_by=active.c.source_id,
+                order_by=(
+                    case(
+                        IMPORTANCE_ORDER,
+                        value=active.c.importance,
+                        else_=len(IMPORTANCE_ORDER),
                     ),
-                )
-                .label("ordinal"),
+                    active.c.recorded_at.desc(),
+                    active.c.node_id,
+                ),
             )
-            .where(
-                KnowledgeMutation.source_id.in_([item.id for _, item, _ in rows]),
-                KnowledgeMutation.change_type == "created",
-                KnowledgeMutation.node_type.in_(("fact", "claim", "event")),
-            )
-            .subquery()
-        )
+            .label("ordinal"),
+        ).subquery()
         references = (
             await self.session.execute(
-                select(ranked.c.node_id, ranked.c.source_id)
+                select(ranked.c.node_id, ranked.c.source_id, ranked.c.available)
                 .where(ranked.c.ordinal <= 3)
                 .order_by(ranked.c.source_id, ranked.c.ordinal)
             )
         ).all()
         # Use the same provenance and stale-quotation checks as ordinary retrieval.
-        from investos.services.retrieval import RetrievalService
-
         nodes = {
             str(node["id"]): jsonable_encoder(node)
             for node in await RetrievalService(self.session)._load_nodes(
-                [node_id for node_id, _ in references]
+                [node_id for node_id, _, _ in references]
             )
         }
         by_source = {}
-        for node_id, source_id in references:
+        available_by_source = {}
+        for node_id, source_id, available in references:
+            available_by_source[source_id] = available
             if str(node_id) in nodes:
                 by_source.setdefault(source_id, []).append(nodes[str(node_id)])
         return [
@@ -1139,6 +1202,7 @@ class OperatingStateService:
                     state.extraction_completed_at or state.updated_at
                 ).isoformat(),
                 "assertions": by_source.get(item.id, []),
+                "assertions_available": available_by_source.get(item.id, 0),
                 "preview_is_exhaustive": False,
                 "interpretation_is_verified": False,
             }

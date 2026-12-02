@@ -265,6 +265,12 @@ subject analysis worker runs the ordinary coverage, accepted view and
 paper-experiment workflow while extraction can advance another source.
 Both stages share provider admission. Direct ingestion still returns its
 subject analysis synchronously when requested.
+When unseen extractions fill the strategic planner's preview, it keeps a turn
+for the oldest unseen extraction and gives a turn to a recently published
+source with high or critical assertions. The rest are selected by extraction
+recency. Within each document the preview ranks active assertions using their
+recorded importance and reports how many were available. The ranking is a
+cue for investigation and leaves source verification to the normal workflow.
 Recently checked publisher summaries with a publication or feed update time in
 the current window enter the normal broad portfolio question's fresh context.
 Market-wide chat questions use the same dated publisher and market sources
