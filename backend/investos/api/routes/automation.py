@@ -40,9 +40,9 @@ async def probe_connection_health(name: str):
 
 
 @router.post("/provider-health/probe")
-async def probe_provider_health(request: Request):
+async def probe_provider_health(request: Request, only_main: bool = False):
     coordinator = getattr(request.app.state, "automation", None)
-    if coordinator is not None and coordinator.enabled:
+    if not only_main and coordinator is not None and coordinator.enabled:
         await coordinator.run_job("provider_health_probe")
         return ProviderHealthStore.public_status()
     return await probe_llm_provider()

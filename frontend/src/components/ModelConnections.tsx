@@ -1,10 +1,15 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import ConnectionCard from "@/components/ConnectionCard";
+import { describeModelHealth } from "@/components/ProviderStatusLine";
 import SwitchTrack from "@/components/SwitchTrack";
 import { moved } from "@/components/SearchConnections";
+import { apiFetch, type ConnectionHealth, type ProviderHealth } from "@/lib/api";
+import { API_PROXY_TIMEOUT_MS } from "@/lib/request-timeouts";
+import { useWorkspaceReads } from "@/lib/workspace-reads";
 
 export type ModelConnectionKind = "nvidia_nim" | "gemini" | "openai_compatible" | "codex_cli" | "claude_code" | "ollama";
 
@@ -92,6 +97,7 @@ export default function ModelConnections({
   localAllowed,
   onLocalAllowedChange,
   mainIsLocal = false,
+  settingsSaved,
 }: {
   value: ModelConnection[];
   onChange: (next: ModelConnection[]) => void;
@@ -104,7 +110,70 @@ export default function ModelConnections({
   localAllowed: boolean;
   onLocalAllowedChange?: (allowed: boolean) => void;
   mainIsLocal?: boolean;
+  settingsSaved: boolean;
 }) {
+  const [snapshot, setSnapshot] = useState<{ health: ProviderHealth; checkedAt: number } | null>(null);
+  const health = snapshot?.health;
+  const [testing, setTesting] = useState<string | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
+  const { read, status: healthRead } = useWorkspaceReads<"health">();
+  const refreshHealth = useCallback((replace = true) => read<ProviderHealth>(
+    "health", "/automation/provider-health", (data) => setSnapshot({ health: data, checkedAt: Date.now() }), replace,
+  ), [read]);
+  useEffect(() => {
+    if (!settingsSaved) return;
+    void refreshHealth();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refreshHealth(false);
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [refreshHealth, settingsSaved]);
+
+  async function testConnection(name: string | null) {
+    const key = name === null ? "main" : `extra:${name}`;
+    setTesting(key);
+    setTestError(null);
+    try {
+      const path = name === null
+        ? "/automation/provider-health/probe?only_main=true"
+        : `/automation/provider-health/connections/${encodeURIComponent(name)}/probe`;
+      await apiFetch(path, { method: "POST" }, API_PROXY_TIMEOUT_MS);
+    } catch {
+      setTestError(key);
+    } finally {
+      await refreshHealth();
+      setTesting(null);
+    }
+  }
+
+  function statusProps(config: { ready: boolean; label: string }, record: ProviderHealth | ConnectionHealth | null, name: string | null) {
+    const key = name === null ? "main" : `extra:${name}`;
+    const status = !config.ready
+      ? { label: config.label, tone: config.label === "Off" ? "muted" as const : "caution" as const }
+      : !settingsSaved
+        ? { label: "Save settings to check", tone: "muted" as const }
+        : healthRead.health?.error
+          ? { label: "Could not load connection health", tone: "caution" as const }
+          : record
+            ? describeModelHealth(record)
+            : { label: healthRead.health?.ready ? "Connection health unavailable" : "Loading health…", tone: "muted" as const };
+    const retryAt = record?.next_probe_at ? Date.parse(record.next_probe_at) : null;
+    const canTest = config.ready && settingsSaved && !healthRead.health?.error && record && (
+      record.state === "unobserved" || (record.state === "open" && (retryAt == null || retryAt <= (snapshot?.checkedAt ?? 0)))
+    );
+    return {
+      status: testing === key ? "Testing connection…" : status.label,
+      ready: config.ready,
+      statusTone: status.tone,
+      statusDetail: testError === key && settingsSaved ? "The test request could not complete. Check again shortly." : "detail" in status ? status.detail : undefined,
+      statusAction: canTest || testing === key ? (
+        <button type="button" className="workspace-control" disabled={testing !== null} aria-label={`Test ${name ?? "main model"}`} onClick={() => void testConnection(name)}>
+          {testing === key ? "Testing…" : "Test"}
+        </button>
+      ) : undefined,
+    };
+  }
+
   const localSwitch = onLocalAllowedChange ? (
     <button
       type="button"
@@ -140,8 +209,7 @@ export default function ModelConnections({
       key="main"
       position={position + 1}
       title={mainTitle}
-      status={mainStatus.label}
-      ready={mainStatus.ready}
+      {...statusProps(mainStatus, health ?? null, null)}
       onMoveUp={onMainPositionChange && position > 0 ? () => onMainPositionChange(position - 1) : undefined}
       onMoveDown={onMainPositionChange && position < value.length ? () => onMainPositionChange(position + 1) : undefined}
       advanced={mainAdvanced}
@@ -157,6 +225,7 @@ export default function ModelConnections({
     if (index === position) cards.push(mainCard);
     const kind = connection.provider ?? "openai_compatible";
     const status = connectionStatus(connection, localAllowed);
+    const record = health?.connections?.find((item) => item.name === connection.name && item.model === connection.model && (!item.kind || item.kind === kind)) ?? null;
     const hint = CONNECTION_KINDS.find((item) => item.kind === kind)?.hint;
     const listIndex = index < position ? index : index + 1;
     cards.push(
@@ -164,8 +233,7 @@ export default function ModelConnections({
         key={`connection-${index}`}
         position={listIndex + 1}
         title={`${connection.name} · ${kindLabel(kind)}`}
-        status={status.label}
-        ready={status.ready}
+        {...statusProps(status, record, connection.name)}
         enabled={connection.enabled}
         onEnabledChange={(enabled) => update(index, { enabled })}
         onMoveUp={listIndex > 0 ? () => move(index, -1) : undefined}

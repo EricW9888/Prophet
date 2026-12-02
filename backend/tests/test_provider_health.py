@@ -1823,3 +1823,50 @@ def test_nvidia_keeps_the_json_object_form():
     assert _structured_response_format(_hosted_format_provider(), {})["type"] == (
         "json_object"
     )
+
+
+async def test_an_ollama_connection_is_checked_against_ollama_not_nvidia(
+    monkeypatch, isolated_health
+):
+    """An Ollama connection has no key; checked as NVIDIA it showed "waiting
+    for configuration" forever and was never tested."""
+    from investos.core.provider_health import connection_statuses, probe_connection
+    from investos.services.runtime_settings import LLMConnection
+
+    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: True)
+    isolated_health.llm.connections = [
+        LLMConnection(
+            name="local",
+            provider="ollama",
+            base_url="http://127.0.0.1:59999",
+            model="synthetic-local",
+            private_context=True,
+        )
+    ]
+    [status] = connection_statuses()
+    assert status["kind"] == "ollama"
+    assert status["state"] != "waiting_for_config"
+
+    called = []
+
+    async def ollama(**kwargs):
+        called.append(kwargs.get("model"))
+        return {"ok": True}
+
+    async def hosted(**kwargs):
+        raise AssertionError("an Ollama connection must not be probed through NVIDIA")
+
+    monkeypatch.setattr("investos.core.llm._call_ollama_json", ollama)
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", hosted)
+    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: False)
+    disabled = await probe_connection("local")
+    assert disabled["state"] == "waiting_for_config"
+    assert called == []
+
+    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: True)
+    result = await probe_connection("local")
+    assert called == ["synthetic-local"]
+    # A good probe reopens it; real work then confirms it (existing design).
+    assert result["state"] == "recovering"
+    assert result["last_probe_success_at"] is not None
+    assert result["last_success_at"] is None

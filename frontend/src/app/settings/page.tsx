@@ -844,6 +844,7 @@ function SettingsWorkspace() {
                 </div>
 
                 <ModelConnections
+                  settingsSaved={!isDirty && !saving}
                   value={settings.llm.connections ?? []}
                   onChange={(connections) => updateSettings(c => ({ ...c, llm: { ...c.llm, connections }}))}
                   mainPosition={settings.llm.main_position ?? 0}
