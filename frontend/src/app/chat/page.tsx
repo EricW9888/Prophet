@@ -1753,41 +1753,9 @@ function ChatWorkspace() {
 
           <div className="shrink-0 border-t border-line bg-background/90 px-4 py-3 backdrop-blur sm:px-6">
             {linkedReport ? <button type="button" className="workspace-control" onClick={() => setOpenReport(linkedReport)}>Open autonomous review</button> : <form onSubmit={handleSubmit} className="w-full" onPointerDownCapture={() => {conversationChosenRef.current = true;}} onKeyDownCapture={(event) => {if (event.key !== "Tab") conversationChosenRef.current = true;}} onDragOver={(event) => {if (event.dataTransfer.types.includes("Files")) event.preventDefault();}} onDrop={(event) => {if (event.dataTransfer.files.length) {event.preventDefault(); conversationChosenRef.current = true; fileInputs.addFiles(event.dataTransfer.files);}}}>
-              <div className="mb-2 flex min-h-8 items-center justify-between gap-3">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={executionActive}
-                  disabled={!allowActionsLoaded || fileContextActive}
-                  onClick={() => setAllowActions((current) => !current)}
-                  title={fileContextActive ? "File questions only analyze the attached files." : "Allow Prophet to use enabled research and system actions for new turns"}
-                  className="inline-flex items-center gap-2 rounded border border-line bg-panel px-2.5 py-1.5 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-foreground disabled:cursor-wait disabled:opacity-60"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${
-                      executionActive ? "bg-emerald-600" : "bg-slate-300 dark:bg-slate-700"
-                    }`}
-                  >
-                    <span
-                      className={`absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-transform ${
-                        executionActive ? "translate-x-3" : "translate-x-0"
-                      }`}
-                    />
-                  </span>
-                  Agent actions
-                  <span className="w-5 text-left text-muted">{executionActive ? "On" : "Off"}</span>
-                </button>
-                <div className="ml-auto flex items-center gap-2">
-                  <AttachmentButton files={fileInputs} disabled={isTyping} />
-                </div>
-                {activeJob && isActiveTurnJob(activeJob) ? (
-                  <button type="button" onClick={() => { const pane = messagesScrollRef.current; if (pane) pane.scrollTop = pane.scrollHeight; }} className="truncate text-xs text-muted hover:text-foreground" aria-label="Back to current work">{chatActivity(activeJob, jobConnectionError).label} · Current work</button>
-                ) : null}
-              </div>
               {sessionAttachments.length ? <label className="mb-2 flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={useSessionAttachments} disabled={isTyping} onChange={(event) => setUseSessionAttachments(event.target.checked)} /> Include files from this chat: {sessionAttachments.map((file) => file.name).join(", ")}</label> : null}
               <AttachmentDrafts files={fileInputs} />
-              <div className="relative">
+              <div className="rounded-lg border border-line-strong bg-panel transition-[border-color,box-shadow] focus-within:border-action focus-within:ring-2 focus-within:ring-action/20">
                 <textarea
                   ref={composerRef}
                   value={input}
@@ -1807,21 +1775,55 @@ function ChatWorkspace() {
                   }}
                   placeholder="Tell Prophet what you think, what changed, or what to analyze next..."
                   rows={1}
-                  className="min-h-[64px] w-full resize-none overflow-y-auto rounded-lg border border-slate-300 bg-white py-4 pl-5 pr-20 outline-none transition-[border-color,box-shadow,height] focus:border-sky-500 focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="block max-h-[40dvh] min-h-[3.25rem] w-full resize-none overflow-y-auto border-0 bg-transparent px-4 pt-3 pb-1 text-base outline-none placeholder:text-muted"
                 />
-                {isTyping ? <button
-                  type="button"
-                  aria-label={stoppingJobId ? "Stopping response" : activeJobId ? "Stop response" : "Sending question"}
-                  title={activeJobId ? "Stop this response" : "Sending question"}
-                  disabled={!activeJobId || Boolean(stoppingJobId)}
-                  onClick={() => { if (activeJobId) void cancelJob(activeJobId); }}
-                  className="absolute bottom-2.5 right-2.5 inline-flex h-10 w-10 items-center justify-center border border-line-strong bg-panel text-foreground hover:bg-panel-muted disabled:opacity-60"
-                >{!activeJobId || stoppingJobId ? <ActivityIndicator state="working" /> : <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />}</button> : <button
-                  type="submit"
-                  aria-label="Send message"
-                  disabled={fileInputs.blocked || Boolean(activeJob && isActiveTurnJob(activeJob)) || !input.trim()}
-                  className="absolute bottom-2.5 right-2.5 inline-flex h-10 w-10 items-center justify-center bg-foreground text-background hover:opacity-80 disabled:opacity-40"
-                ><ArrowUp className="h-4 w-4" aria-hidden="true" /></button>}
+                <div className="flex min-h-11 items-center gap-1 px-2 pb-2">
+                  <div className="flex items-center">
+                    <AttachmentButton files={fileInputs} disabled={isTyping} />
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={executionActive}
+                    disabled={!allowActionsLoaded || fileContextActive}
+                    onClick={() => setAllowActions((current) => !current)}
+                    title={fileContextActive ? "File questions only analyze the attached files." : "Allow Prophet to use enabled research and system actions for new turns"}
+                    className="inline-flex items-center gap-2 rounded px-2 py-1.5 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-foreground disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${
+                        executionActive ? "bg-emerald-600" : "bg-slate-300 dark:bg-slate-700"
+                      }`}
+                    >
+                      <span
+                        className={`absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-transform ${
+                          executionActive ? "translate-x-3" : "translate-x-0"
+                        }`}
+                      />
+                    </span>
+                    Agent actions
+                    <span className="w-5 text-left text-muted">{executionActive ? "On" : "Off"}</span>
+                  </button>
+                  <div className="ml-auto flex min-w-0 items-center gap-2">
+                    {activeJob && isActiveTurnJob(activeJob) ? (
+                      <button type="button" onClick={() => { const pane = messagesScrollRef.current; if (pane) pane.scrollTop = pane.scrollHeight; }} className="truncate text-xs text-muted hover:text-foreground" aria-label="Back to current work">{chatActivity(activeJob, jobConnectionError).label} · Current work</button>
+                    ) : null}
+                    {isTyping ? <button
+                      type="button"
+                      aria-label={stoppingJobId ? "Stopping response" : activeJobId ? "Stop response" : "Sending question"}
+                      title={activeJobId ? "Stop this response" : "Sending question"}
+                      disabled={!activeJobId || Boolean(stoppingJobId)}
+                      onClick={() => { if (activeJobId) void cancelJob(activeJobId); }}
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-line-strong bg-panel text-foreground hover:bg-panel-muted disabled:opacity-60"
+                    >{!activeJobId || stoppingJobId ? <ActivityIndicator state="working" /> : <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />}</button> : <button
+                      type="submit"
+                      aria-label="Send message"
+                      disabled={fileInputs.blocked || Boolean(activeJob && isActiveTurnJob(activeJob)) || !input.trim()}
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center bg-foreground text-background hover:opacity-80 disabled:opacity-40"
+                    ><ArrowUp className="h-4 w-4" aria-hidden="true" /></button>}
+                  </div>
+                </div>
               </div>
             </form>}
           </div>
