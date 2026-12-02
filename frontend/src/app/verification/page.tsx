@@ -353,7 +353,7 @@ function VerificationWorkspace() {
               Manual challenges test an accepted view against fresh evidence. They need a research profile for a company, position, or theme, and none exists yet. The queue on the left does not depend on them.
             </p>
           ) : (
-            <form id="manual-challenge" onSubmit={runVerification} className="scroll-mt-24 rounded-lg border border-line bg-panel p-6  space-y-4">
+            <form id="manual-challenge" onSubmit={runVerification} className="rounded-lg border border-line bg-panel p-6  space-y-4">
               <h2 className="text-sm font-bold text-muted">Manual challenge</h2>
               <p className="text-sm text-muted">{selectedSubjectId ? `Subject: ${selectedSubjectName || selectedSubjectType}. Review the question before running verification.` : "Choose the subject you want to verify."}</p>
               <label htmlFor="challenge-subject" className="block text-xs text-muted">Subject</label>

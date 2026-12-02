@@ -7,7 +7,7 @@ export default function DesktopAppSettings() {
   const { standalone, canInstall, state, install } = useProphetInstall();
   const installed = state === "accepted" || state === "installed";
   return (
-    <section id="desktop-window" className="mb-5 flex scroll-mt-20 flex-wrap items-start justify-between gap-3 border border-line bg-panel p-4">
+    <section id="desktop-window" className="mb-5 flex flex-wrap items-start justify-between gap-3 border border-line bg-panel p-4">
       <div className="flex max-w-2xl items-start gap-3">
         <Monitor size={18} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
         <div>

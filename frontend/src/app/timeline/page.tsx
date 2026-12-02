@@ -611,7 +611,7 @@ export default function TimelinePage() {
           </section>
         </section>
 
-        <aside className="space-y-6 xl:sticky xl:top-24 self-start xl:max-h-[calc(100vh-7rem)] xl:overflow-y-auto xl:pr-1">
+        <aside className="space-y-6 xl:sticky xl:top-[calc(var(--app-header-height)+1rem)] self-start xl:max-h-[calc(100vh-var(--app-header-height)-2rem)] xl:overflow-y-auto xl:pr-1">
           <DeferredDisclosure title="Knowledge change log" className="border border-line bg-panel p-4">
           <section>
             <div className="flex items-start justify-between gap-4">

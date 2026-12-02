@@ -17,7 +17,7 @@ export default function FloatingNotice({
       : "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/90 dark:text-red-200";
 
   return (
-    <div className="fixed inset-x-4 top-20 z-50 flex justify-center pointer-events-none">
+    <div className="fixed inset-x-4 top-[calc(var(--app-header-height)+0.75rem)] z-50 flex justify-center pointer-events-none">
       <div
         className={`pointer-events-auto flex w-full max-w-2xl items-start justify-between gap-4 rounded-lg border px-4 py-3 shadow-xl backdrop-blur ${toneClass}`}
         role="status"
