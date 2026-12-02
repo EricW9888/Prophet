@@ -225,11 +225,17 @@ class ProviderHealthStore:
         elif provider == "codex_cli":
             identity += [settings.CODEX_BIN, settings.CODEX_MODEL]
         elif provider == "ollama":
+            connection = active_connection.get()
             identity += [
                 (
-                    runtime.hosted_base_url
-                    if runtime.provider == "ollama"
-                    else settings.OLLAMA_BASE_URL
+                    connection.base_url
+                    if connection is not None
+                    and getattr(connection, "provider", None) == "ollama"
+                    else (
+                        runtime.hosted_base_url
+                        if runtime.provider == "ollama"
+                        else settings.OLLAMA_BASE_URL
+                    )
                 ),
                 model
                 or (
@@ -632,6 +638,15 @@ def guarded_provider_call(function):
     return guarded
 
 
+def _connection_provider(connection) -> str:
+    """The adapter a connection's calls go to; its health is checked there too
+    (2026-12-02: every connection was checked as NVIDIA, so an Ollama
+    connection, having no key, showed "waiting for configuration" forever)."""
+    from investos.core.llm import connection_provider
+
+    return connection_provider(connection)
+
+
 def connection_statuses():
     """Health of each enabled extra connection, read under its own identity."""
     from investos.services.runtime_settings import RuntimeSettingsStore
@@ -642,13 +657,16 @@ def connection_statuses():
             continue
         token = active_connection.set(connection)
         try:
-            status = ProviderHealthStore.public_status("nvidia_nim", connection.model)
+            status = ProviderHealthStore.public_status(
+                _connection_provider(connection), connection.model or None
+            )
         finally:
             active_connection.reset(token)
         latencies = sorted(status.get("recent_latency_seconds") or [])
         statuses.append(
             {
                 "name": connection.name,
+                "kind": getattr(connection, "provider", "openai_compatible"),
                 "model": connection.model,
                 "state": status.get("state"),
                 "failure_code": status.get("failure_code"),
@@ -674,7 +692,10 @@ async def probe_connection(name):
         return None
     token = active_connection.set(connection)
     try:
-        await probe_llm_provider(provider="nvidia_nim", model=connection.model)
+        await probe_llm_provider(
+            provider=_connection_provider(connection),
+            model=connection.model or None,
+        )
     finally:
         active_connection.reset(token)
     return next((s for s in connection_statuses() if s["name"] == name), None)
