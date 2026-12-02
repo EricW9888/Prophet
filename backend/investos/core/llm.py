@@ -28,6 +28,7 @@ from investos.core.provider_health import (
     hosted_runtime,
     model_for_role,
     observe_local_admission,
+    provider_failure_cause,
     retry_after_seconds,
     retryable_provider_failure,
 )
@@ -797,11 +798,14 @@ def _routes(role: str | None, public: bool, images: bool = False) -> list:
     return [*before, None, *after]
 
 
-def _worth_failing_over(exc: BaseException) -> bool:
-    """The main provider is cooling down or rate-limited, not the request at fault."""
-    if isinstance(exc, LLMProviderCooldownError):
+def _worth_failing_over(exc: Exception) -> bool:
+    """Retry another route for provider unavailability, not rejected input."""
+    cause = provider_failure_cause(exc)
+    if isinstance(cause, LLMProviderCooldownError):
         return True
-    return isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429
+    return isinstance(cause, httpx.HTTPStatusError) and retryable_provider_failure(
+        cause
+    )
 
 
 async def _with_failover(
@@ -814,18 +818,31 @@ async def _with_failover(
     input_chars: int | None = None,
     model: str | None = None,
     provider_override: str | None = None,
+    timeout_seconds: int | None = None,
+    can_retry: Callable[[], bool] | None = None,
 ):
     """Try the main provider (``call(None)``) and each connection that takes this
     kind of work (``call(connection)``) in the owner's order, moving on when one
     is cooling down or rate-limited. Each has its own health circuit and rate
     limiter. One record covers each route, including any retries within it.
     An explicit provider bypasses the configured fallback order."""
-    last: BaseException | None = None
+    last: Exception | None = None
+    budget = (
+        timeout_seconds
+        or settings.LLM_TIMEOUT_SECONDS
+        or settings.CODEX_TIMEOUT_SECONDS
+    )
+    deadline = time.monotonic() + budget
     caller = _calling_function()
     recorded_role = "health_check" if _probe_call.get() else role
     served_by.set(None)
     answered_by.set(None)
     for route in _routes(role, public, images) if allowed else [None]:
+        attempt_timeout = timeout_seconds
+        if last is not None:
+            attempt_timeout = int(deadline - time.monotonic())
+            if attempt_timeout < 1:
+                raise last
         token = active_connection.set(route) if route is not None else None
         resolved_token = _resolved_model.set(None)
         started_at = datetime.now(UTC)
@@ -842,12 +859,16 @@ async def _with_failover(
                 logging.getLogger(__name__).warning(
                     "Model identity not recorded: %s", type(exc).__name__
                 )
-            result = await call(route)
+            result = await call(route, attempt_timeout)
             outcome = "ok"
             return result
         except Exception as exc:
             outcome = _outcome_code(exc)
-            if not allowed or not _worth_failing_over(exc):
+            if (
+                not allowed
+                or (can_retry is not None and not can_retry())
+                or not _worth_failing_over(exc)
+            ):
                 raise
             last = exc
         finally:
@@ -1012,29 +1033,40 @@ async def call_llm_json(
     ``public`` says the prompt holds only public material; without it, only
     connections allowed private context are tried.
 
-    The main provider is tried first. If it is cooling down or rate-limited,
-    each enabled connection that takes this kind of work is tried in order,
-    each with its own health circuit and rate limiter.
+    Eligible connections are tried in the configured order. A provider-side
+    failure can move work to the next route within the caller's time budget.
     """
+    emitted = False
+
+    async def forward_chunk(chunk: str) -> None:
+        nonlocal emitted
+        if on_chunk is not None:
+            emitted = True
+            await on_chunk(chunk)
+
     request = dict(
         system_prompt=system_prompt,
         user_prompt=user_prompt,
         schema=schema,
-        timeout_seconds=timeout_seconds,
-        on_chunk=on_chunk,
+        on_chunk=forward_chunk if on_chunk is not None else None,
         images=images,
     )
 
-    async def call(connection):
+    async def call(connection, attempt_timeout):
         if connection is None:
             return await _call_llm_json_once(
-                **request, model=model, provider_override=provider_override, role=role
+                **request,
+                model=model,
+                provider_override=provider_override,
+                role=role,
+                timeout_seconds=attempt_timeout,
             )
         return await _call_llm_json_once(
             **request,
             model=(connection.vision_model if images else connection.model) or None,
             provider_override=connection_provider(connection),
             role=role,
+            timeout_seconds=attempt_timeout,
         )
 
     # An explicit provider choice is not overridden. Image work fails over only
@@ -1048,6 +1080,8 @@ async def call_llm_json(
         input_chars=len(system_prompt) + len(user_prompt),
         model=model,
         provider_override=provider_override,
+        timeout_seconds=timeout_seconds,
+        can_retry=lambda: not emitted,
     )
 
 
@@ -1631,7 +1665,7 @@ async def call_llm_tools(
 ) -> dict[str, Any]:
     """A tool-choosing model call, failing over like ``call_llm_json``."""
 
-    async def call(connection):
+    async def call(connection, attempt_timeout):
         if connection is not None and connection_provider(connection) != "nvidia_nim":
             # Tool calling is an OpenAI-compatible request; Codex and Ollama
             # connections are passed over for it.
@@ -1643,7 +1677,7 @@ async def call_llm_tools(
             user_prompt=user_prompt,
             tools=tools,
             model=model if connection is None else connection.model,
-            timeout_seconds=timeout_seconds,
+            timeout_seconds=attempt_timeout,
             role=role,
             **({"provider_override": "nvidia_nim"} if connection is not None else {}),
         )
@@ -1654,6 +1688,7 @@ async def call_llm_tools(
         public=public,
         input_chars=len(system_prompt) + len(user_prompt),
         model=model,
+        timeout_seconds=timeout_seconds,
     )
 
 
