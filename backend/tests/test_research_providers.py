@@ -854,6 +854,8 @@ async def test_direct_source_page_is_ingested_with_discovery_provenance(monkeypa
     )
     assert payload.metadata_json["discovery_result_rank"] == 1
     assert payload.metadata_json["provider_attempts"][0]["status"] == "ok"
+    # The page keeps its own title beside the research run's name.
+    assert payload.metadata_json["page_title"] == "Memory report"
 
 
 def test_runtime_validation_rejects_invalid_searxng_endpoint():
