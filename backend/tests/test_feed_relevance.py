@@ -343,3 +343,81 @@ async def test_the_newest_view_puts_the_latest_arrival_first(workflow_session):
         scores["Synthetic older critical statement"]
         > scores["Synthetic newer minor statement"]
     )
+
+
+async def test_needs_attention_is_your_world_and_newest_is_everything(
+    workflow_session,
+):
+    """A held company and one a cited relationship joins to it are in Needs
+    attention; an unrelated company's critical deadline is not, though Newest
+    still shows it."""
+    from datetime import UTC, datetime, timedelta
+
+    from investos.models.knowledge import Claim
+
+    session = workflow_session
+    tag = uuid4().hex[:6].upper()
+    held = Entity(name=f"Held{tag} Inc", entity_type="company")
+    supplier = Entity(name=f"Supplier{tag} Inc", entity_type="company")
+    stranger = Entity(name=f"Shell{tag} Acquisition Corp", entity_type="company")
+    session.add_all([held, supplier, stranger])
+    await session.flush()
+    security = Security(
+        entity_id=held.id,
+        ticker=f"H{tag}",
+        asset_class="equity",
+        instrument_type="common_stock",
+    )
+    session.add(security)
+    await session.flush()
+    session.add(
+        Position(
+            security_id=security.id, direction="long", list_type="holding", quantity=1
+        )
+    )
+    # A cited relationship: the supplier supplies the held company.
+    relation = await _fact(session, f"Synthetic relation {tag}", supplier)
+    claim = Claim(
+        statement=f"Supplier{tag} supplies Held{tag}.",
+        claim_type="relationship",
+        source_item_id=relation.source_item_id,
+        tier="credible_interpretation",
+        importance="medium",
+        directness="primary",
+        novelty="confirming",
+        contradiction_role="neutral",
+        confidence=0.8,
+    )
+    session.add(claim)
+    await session.flush()
+    for role, entity in (("subject", supplier), ("object", held)):
+        session.add(
+            Edge(
+                source_type="claim",
+                source_id=claim.id,
+                target_type="entity",
+                target_id=entity.id,
+                relationship_type=f"relationship_{role}",
+            )
+        )
+    soon = datetime.now(UTC) + timedelta(days=200)
+    for entity, text in (
+        (held, f"Held{tag} expects a plant to open."),
+        (supplier, f"Supplier{tag} expects a price increase."),
+        (stranger, f"Shell{tag} must complete a business combination."),
+    ):
+        fact = await _fact(session, text, entity, "critical")
+        fact.event_time = soon
+    await session.commit()
+
+    attention = {
+        item.text
+        for item in await get_timeline(limit=50, view="attention", session=session)
+    }
+    assert f"Held{tag} expects a plant to open." in attention
+    assert f"Supplier{tag} expects a price increase." in attention
+    assert f"Shell{tag} must complete a business combination." not in attention
+    newest = {
+        item.text for item in await get_timeline(limit=50, view="all", session=session)
+    }
+    assert f"Shell{tag} must complete a business combination." in newest
