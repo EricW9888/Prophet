@@ -178,9 +178,14 @@ class LLMConnectionView(BaseModel):
 
 class LLMConnectionUpdate(BaseModel):
     name: str
-    provider: Literal["openai_compatible", "nvidia_nim", "codex_cli", "ollama"] = (
-        "openai_compatible"
-    )
+    provider: Literal[
+        "openai_compatible",
+        "nvidia_nim",
+        "gemini",
+        "codex_cli",
+        "claude_code",
+        "ollama",
+    ] = "openai_compatible"
     base_url: str = ""
     model: str = ""
     roles: list[Literal["chat", "bulk", "planning"]] = Field(
