@@ -16,6 +16,7 @@ from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.graph import Edge
 from investos.models.knowledge import Claim, Event, Fact
 from investos.models.knowledge_mutation import KnowledgeMutation
+from investos.models.portfolio import Position
 from investos.models.source import Source
 from investos.schemas.provenance import EvidenceSourceReferenceResponse
 from investos.services.evidence_provenance import build_evidence_source_reference
@@ -175,6 +176,13 @@ class KnowledgeChangeSummaryResponse(BaseModel):
 # Measured 2026-11-28: 0.15 puts 14 of the top 20 on followed companies and
 # keeps 6 critical items about others; 0.2 or more pushed every other out.
 FOLLOWED_SUBJECT_BONUS = 0.15
+# Your money in an item's subject, as a share of your holdings, raises its
+# rank: a third of that share, so the largest position (about 35% today) lifts
+# a routine item by about one importance step (medium to high: 0.1125).
+EXPOSURE_WEIGHT = 1 / 3
+# Attention shows at most this many items from one source document, the same
+# number a story shows; one press release cannot crowd out other news.
+ITEMS_PER_DOCUMENT = 3
 
 IMPORTANCE_SCORE = {
     "critical": 1.0,
@@ -670,6 +678,64 @@ async def _your_world(session: AsyncSession, followed: list) -> set:
     return set(followed) | set(related)
 
 
+async def _exposure_by_entity(session: AsyncSession) -> dict:
+    """Each subject's share of the money you hold: a holding's own share, and
+    for a company a cited relationship ties to it, the holding's share times
+    that relationship's confidence."""
+    rows = (
+        await session.execute(
+            select(Security.entity_id, func.sum(Position.market_value))
+            .join(Position, Position.security_id == Security.id)
+            .where(Position.list_type == "holding", Security.entity_id.is_not(None))
+            .group_by(Security.entity_id)
+        )
+    ).all()
+    values = {entity: float(value or 0) for entity, value in rows}
+    total = sum(value for value in values.values() if value > 0)
+    if total <= 0:
+        return {}
+    exposure = {entity: value / total for entity, value in values.items() if value > 0}
+    mine = aliased(Edge)
+    other = aliased(Edge)
+    related = await session.execute(
+        select(mine.target_id, other.target_id, func.max(other.confidence))
+        .join(other, other.source_id == mine.source_id)
+        .join(Claim, Claim.id == mine.source_id)
+        .where(
+            mine.source_type == "claim",
+            other.source_type == "claim",
+            mine.target_type == "entity",
+            other.target_type == "entity",
+            mine.relationship_type.in_(RELATIONSHIP_ROLES),
+            other.relationship_type.in_(RELATIONSHIP_ROLES),
+            mine.target_id.in_(list(exposure)),
+            other.target_id != mine.target_id,
+            Claim.is_deprecated.is_(False),
+        )
+        .group_by(mine.target_id, other.target_id)
+    )
+    for held, entity, confidence in related.all():
+        share = exposure[held] * max(0.0, min(1.0, float(confidence or 0.0)))
+        if share > exposure.get(entity, 0.0):
+            exposure[entity] = share
+    return exposure
+
+
+async def _subjects_by_node(session: AsyncSession, kind: str, node_ids: list) -> dict:
+    subjects: dict = {}
+    if not node_ids:
+        return subjects
+    for node_id, entity_id in await session.execute(
+        select(Edge.source_id, Edge.target_id).where(
+            Edge.source_type == kind,
+            Edge.target_type == "entity",
+            Edge.source_id.in_(node_ids),
+        )
+    ):
+        subjects.setdefault(node_id, set()).add(entity_id)
+    return subjects
+
+
 @router.get("", response_model=list[TimelineItemResponse])
 async def get_timeline(
     limit: int = 50,
@@ -689,6 +755,7 @@ async def get_timeline(
     followed = [entity.id for entity, _ in await followed_companies(session)]
     # With nothing followed yet, everything stays eligible.
     world = await _your_world(session, followed) if view == "attention" else set()
+    exposure = await _exposure_by_entity(session) if view != "all" else {}
     for kind, model in (("event", Event), ("fact", Fact), ("claim", Claim)):
         if item_type not in (None, kind):
             continue
@@ -755,17 +822,34 @@ async def get_timeline(
                 )
             )
         seen_nodes: set = set()
+        subjects = (
+            await _subjects_by_node(
+                session,
+                kind,
+                [row.node.id for row in followed_rows + general_rows],
+            )
+            if exposure
+            else {}
+        )
         for row in followed_rows + general_rows:
             node = row.node
             if node.id in seen_nodes:
                 continue
             seen_nodes.add(node.id)
             display_time, label = _display_time(node, now=now)
+            item_exposure = max(
+                (exposure.get(entity, 0.0) for entity in subjects.get(node.id, ())),
+                default=0.0,
+            )
             score = (
-                _event_signal_score(node)
-                if isinstance(node, Event) and not node.importance
-                else _fact_signal_score(node, row.temporal)
-            ) + (FOLLOWED_SUBJECT_BONUS if node.id in followed_ids else 0.0)
+                (
+                    _event_signal_score(node)
+                    if isinstance(node, Event) and not node.importance
+                    else _fact_signal_score(node, row.temporal)
+                )
+                + (FOLLOWED_SUBJECT_BONUS if node.id in followed_ids else 0.0)
+                + EXPOSURE_WEIGHT * item_exposure
+            )
             candidates.append((score, display_time, kind, label, row))
 
     # Rank before reading receipt and subject detail. Enrichment is still
@@ -780,6 +864,7 @@ async def get_timeline(
     items = []
     reads = _TimelineContextReads()
     seen: set[tuple[str, str, str | None, str | None]] = set()
+    per_document: dict = {}
     for score, display_time, kind, display_label, row in candidates:
         node, temporal = row.node, row.temporal
         event = isinstance(node, Event)
@@ -796,7 +881,16 @@ async def get_timeline(
         fingerprint = (kind, text.strip().lower(), subject, source_name)
         if fingerprint in seen:
             continue
+        document = source.raw_evidence_id if source else None
+        if (
+            view == "attention"
+            and document is not None
+            and per_document.get(document, 0) >= ITEMS_PER_DOCUMENT
+        ):
+            continue
         seen.add(fingerprint)
+        if document is not None:
+            per_document[document] = per_document.get(document, 0) + 1
         outcome = row.outcome
         outcome_status = row.outcome_status
         items.append(
