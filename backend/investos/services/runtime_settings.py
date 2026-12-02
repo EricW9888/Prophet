@@ -72,7 +72,12 @@ class GmailRuntimeSettings(GmailIntegrationSettings):
 CONNECTION_FIELDS = {
     "openai_compatible": ("base_url", "model", "api_key"),
     "nvidia_nim": ("base_url", "model", "api_key"),
+    # Google serves Gemini through an OpenAI-compatible endpoint
+    # (aistudio.google.com/docs/openai, read 2026-12-02).
+    "gemini": ("base_url", "model", "api_key"),
     "codex_cli": (),
+    # The Claude Code command line, signed in on this computer.
+    "claude_code": (),
     "ollama": ("base_url", "model"),
 }
 
@@ -88,9 +93,14 @@ class LLMConnection(BaseModel):
     # What kind of service this is, chosen from a list when it is added (the
     # owner's 2026-11-30 decision): any OpenAI-compatible API (NVIDIA NIM is
     # one), the Codex command line, or a local Ollama server.
-    provider: Literal["openai_compatible", "nvidia_nim", "codex_cli", "ollama"] = (
-        "openai_compatible"
-    )
+    provider: Literal[
+        "openai_compatible",
+        "nvidia_nim",
+        "gemini",
+        "codex_cli",
+        "claude_code",
+        "ollama",
+    ] = "openai_compatible"
     base_url: str = ""
     model: str = ""
     api_key: str | None = None

@@ -28,3 +28,10 @@ test("each kind says what it still needs", async () => {
   assert.equal(connectionStatus({ ...base, provider: "nvidia_nim", base_url: "https://x.test/v1", model: "m", api_key_set: true }, false).ready, true);
   assert.equal(connectionStatus({ ...base, enabled: false, provider: "codex_cli" }, true).label, "Off");
 });
+
+test("command-line kinds need no key; Gemini needs one like any API", async () => {
+  const { connectionStatus } = await import("../src/components/ModelConnections");
+  const base = newConnection([]);
+  assert.equal(connectionStatus({ ...base, provider: "claude_code" }, false).ready, true);
+  assert.equal(connectionStatus({ ...base, provider: "gemini", base_url: "https://g.test/v1", model: "m" }, false).label, "Needs an API key");
+});
