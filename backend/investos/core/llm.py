@@ -1189,15 +1189,6 @@ def _claude_code_result(stdout_text: str) -> dict[str, Any]:
     return structured
 
 
-def _claude_code_workdir() -> Path:
-    """An empty folder to run the command line in. A `-p` call loads the
-    hooks, settings and MCP servers of the folder it starts in; Prophet's
-    checkout has its own, which must not run on every model call."""
-    folder = Path(tempfile.gettempdir()) / "prophet-claude-code"
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
-
-
 async def _call_claude_code_json(
     *,
     system_prompt: str,
@@ -1230,12 +1221,15 @@ async def _call_claude_code_json(
     ]
     if model:
         cmd.extend(["--model", model])
-    process = await run_process(
-        *cmd,
-        input=user_prompt.encode("utf-8"),
-        timeout=timeout_seconds,
-        cwd=str(_claude_code_workdir()),
-    )
+    # A fresh directory prevents settings or hooks from a previous call
+    # or the Prophet checkout from being loaded.
+    with tempfile.TemporaryDirectory(prefix="prophet-claude-code-") as workdir:
+        process = await run_process(
+            *cmd,
+            input=user_prompt.encode("utf-8"),
+            timeout=timeout_seconds,
+            cwd=workdir,
+        )
     stdout_text = process.stdout.decode("utf-8", errors="ignore")
     stderr_text = process.stderr.decode("utf-8", errors="ignore")
     if process.returncode != 0:

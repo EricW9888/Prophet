@@ -1713,6 +1713,7 @@ def test_claude_code_answer_comes_from_structured_output():
 async def test_a_claude_code_connection_runs_the_cli_without_tools_or_settings(
     monkeypatch, isolated_health
 ):
+    from pathlib import Path
     from types import SimpleNamespace
 
     from investos.services.runtime_settings import LLMConnection
@@ -1724,6 +1725,7 @@ async def test_a_claude_code_connection_runs_the_cli_without_tools_or_settings(
     seen = {}
 
     async def fake_run(*cmd, input=None, timeout=None, cwd=None):
+        assert not list(Path(cwd).iterdir())
         seen.update(cmd=list(cmd), input=input, cwd=cwd)
         return SimpleNamespace(
             returncode=0,
@@ -1740,6 +1742,7 @@ async def test_a_claude_code_connection_runs_the_cli_without_tools_or_settings(
     assert seen["input"] == b"user"
     # Never the checkout, whose hooks and MCP servers would load.
     assert "prophet-claude-code" in seen["cwd"]
+    assert not Path(seen["cwd"]).exists()
 
 
 def test_gemini_and_claude_code_connections_need_only_their_own_fields():
