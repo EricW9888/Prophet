@@ -2,10 +2,12 @@
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
 
+from investos.core.provider_health import LLMProviderCooldownError
 from investos.services import source as source_module
 from investos.services.source import SourceService
 
@@ -88,3 +90,37 @@ async def test_assessment_fills_only_a_missing_claim_kind(
 
     assert data["claim"].claim_kind == expected
     assert "claim_kind" in prompts[0]["schema"]["required"]
+
+
+async def test_claim_with_outcome_evidence_stays_due_during_provider_deferral(
+    monkeypatch,
+):
+    data = bundle("forecast")
+    record, claim = data["record"], data["claim"]
+    session = Mock()
+    session.execute = AsyncMock(
+        side_effect=[
+            Mock(**{"scalar_one.return_value": 0}),
+            Mock(**{"all.return_value": [(record, claim)]}),
+            Mock(**{"all.return_value": []}),
+        ]
+    )
+    service = SourceService(session)
+    service._portfolio_claim_relevance = AsyncMock(return_value={})
+    service._source_claim_assessment_bundle = AsyncMock(return_value=data)
+    service._record_claim_assessment_attempt = AsyncMock()
+    service._run_source_claim_followup_research = AsyncMock()
+    monkeypatch.setattr(
+        source_module,
+        "call_llm_json",
+        AsyncMock(side_effect=LLMProviderCooldownError("synthetic cooldown")),
+    )
+
+    result = await service.assess_due_source_claims(research_missing_evidence=True)
+
+    assert result["due"] == 1
+    assert result["provider_deferred"]
+    assert result["proposed"] == result["applied"] == result["research_attempted"] == 0
+    assert result["results"][0]["follow_up_evidence_count"] == 1
+    service._record_claim_assessment_attempt.assert_not_awaited()
+    service._run_source_claim_followup_research.assert_not_awaited()
