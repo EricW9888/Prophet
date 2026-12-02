@@ -1,15 +1,30 @@
-import type { ProfileListItem, ReviewQueueItem } from "./api";
+import type { BriefingStory, ProfileListItem, ReviewQueueItem } from "./api";
 
 export type ResearchSubject = { subject_id: string; subject_type: string; subject_name?: string };
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isRecordId = (value: string | null | undefined): value is string => Boolean(value && uuidPattern.test(value));
 const subjectTypes = new Set(["entity", "position", "theme", "portfolio"]);
 
-export function researchHref(subject: ResearchSubject, question = "") {
-  const params = new URLSearchParams({ subject_id: subject.subject_id, subject_type: subject.subject_type });
-  if (subject.subject_name) params.set("subject_name", subject.subject_name);
+export function researchHref(subject: ResearchSubject | null, question = "") {
+  const params = new URLSearchParams();
+  if (subject) {
+    params.set("subject_id", subject.subject_id);
+    params.set("subject_type", subject.subject_type);
+    if (subject.subject_name) params.set("subject_name", subject.subject_name);
+  }
   if (question) params.set("q", question);
-  return `/chat?${params}`;
+  return question || subject ? `/chat?${params}` : "/chat";
+}
+
+export function briefingResearchHref(story: Pick<BriefingStory, "title" | "statements" | "source_name" | "url" | "when" | "when_label">) {
+  const source = [story.source_name, story.when && `${story.when_label || "dated"} ${story.when}`, story.url].filter(Boolean).join(" · ");
+  const quotedEvidence = story.statements.map((text) => `> ${text}`).join("\n>\n");
+  return researchHref(null, [
+    `Investigate this briefing item${story.title ? `: ${story.title}` : "."}`,
+    source,
+    quotedEvidence,
+    "Verify what happened and when using the original source and independent evidence. Explain the economic mechanism and what could disprove it. Tell me whether there is anything to research, track, or review next, and why.",
+  ].filter(Boolean).join("\n\n"));
 }
 
 export function readResearchEntry(params: URLSearchParams) {

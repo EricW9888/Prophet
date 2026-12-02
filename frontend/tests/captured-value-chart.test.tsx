@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import BrokerEquityPanel from "../src/components/BrokerEquityPanel";
 import CapturedHoldingsPanel from "../src/components/CapturedHoldingsPanel";
 import CapturedValueChart from "../src/components/CapturedValueChart";
+import { checkpointActionSummary } from "../src/components/ShadowEquityTimeline";
 import type { CapturedHoldingsValue } from "../src/lib/api";
 
 let root: Root;
@@ -53,6 +54,13 @@ function feed(rows: CapturedHoldingsValue[]) {
 async function click(button: HTMLButtonElement) {
   await act(async () => button.click());
 }
+
+test("a checkpoint with many holds retains a short readout and the individual decisions", () => {
+  const decisions = Array.from({ length: 18 }, (_, index) => ({ action: "hold", ticker: `SYN${index + 1}` }));
+  const actions = checkpointActionSummary(decisions);
+  assert.equal(actions.summary, "18 holds");
+  assert.match(actions.detail, /^Hold SYN1, .*Hold SYN18$/);
+});
 
 test("a partial portfolio capture breaks the line rather than plotting a false loss", async () => {
   feed([capture(20, 3000), capture(21, null), capture(22, 3200)]);

@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readResearchEntry, researchHref, researchTurnContext, reviewRecordLink, reviewSubject, reviewResearchQuestion, reviewChallengeHref, selectReviewContext } from "../src/lib/workflows.ts";
+import { briefingResearchHref, readResearchEntry, researchHref, researchTurnContext, reviewRecordLink, reviewSubject, reviewResearchQuestion, reviewChallengeHref, selectReviewContext } from "../src/lib/workflows.ts";
 
 const subject = { subject_id: "11111111-1111-4111-8111-111111111111", subject_type: "entity", subject_name: "Synthetic A & B" };
 const profile = "22222222-2222-4222-8222-222222222222";
 const session = "33333333-3333-4333-8333-333333333333";
+
+test("asking about a briefing carries the source and original statement into an unsent question", () => {
+  const url = briefingResearchHref({ title: "Test licensing change", statements: ["The regulator shortened the license."], source_name: "Regulator", url: "https://example.test/decision", when: "2026-08-02", when_label: "published" });
+  const entry = readResearchEntry(new URL(url, "http://localhost").searchParams);
+  assert.equal(entry.hasEntry, true);
+  assert.equal(entry.subject, null);
+  assert.match(entry.question, /Regulator · published 2026-08-02 · https:\/\/example.test\/decision/);
+  assert.match(entry.question, /> The regulator shortened the license\./);
+});
 
 test("a concern travels from its profile into an unsent draft with exact subject identity", () => {
   const question = "What changed? Compare +12% with −3%. [source 1]";
