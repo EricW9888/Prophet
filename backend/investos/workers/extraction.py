@@ -153,6 +153,8 @@ EXTRACTION_SCHEMA = {
                     "title": {"type": "string"},
                     "description": {"type": "string"},
                     "event_type": {"type": "string"},
+                    "importance": {"type": "string"},
+                    "tier": {"type": "string"},
                     "event_time_raw": {"type": ["string", "null"]},
                     "target_horizon": {
                         "type": "string",
@@ -167,6 +169,8 @@ EXTRACTION_SCHEMA = {
                     "title",
                     "description",
                     "event_type",
+                    "importance",
+                    "tier",
                     "event_time_raw",
                     "target_horizon",
                     "horizon_reasoning",
@@ -835,6 +839,9 @@ class ExtractionWorker:
                 title=payload["title"],
                 description=payload["description"],
                 event_type=payload["event_type"],
+                importance=payload.get("importance"),
+                directness=evidence_directness,
+                tier=payload.get("tier"),
                 event_time=event_time,
                 public_time=evidence.public_time,
                 ingest_time=evidence.ingest_time,
@@ -2253,7 +2260,7 @@ class ExtractionWorker:
             "evidence can confirm or refute (targets, predictions, expected outcomes); assessment = a judgment or "
             "opinion about the present (a valuation view, a quality judgment); reported_fact = it reports what "
             "someone did or said, or what is the case now (an announcement, who holds an office). "
-            "Use importance from: critical, high, medium, low, judged by whether the item could change an investment view "
+            "For every event, fact and claim, use importance from: critical, high, medium, low, judged by whether the item could change an investment view "
             "of its subject: critical = would change a view or force action now (results against expectations, guidance "
             "changes, mergers or acquisitions, regulatory or legal action with financial consequence, insolvency, CEO or "
             "CFO changes); high = a material input to a view (large contracts, product or pricing economics, significant "

@@ -176,17 +176,20 @@ CONTRADICTION_BONUS = {
 
 
 def _fact_signal_score(
-    item: Fact | Claim,
+    item: Fact | Claim | Event,
     temporal: KnowledgeTemporalContext | None = None,
 ) -> float:
+    """One scale for every item the Feed ranks. An event has no contradiction
+    role; its importance, directness and tier come from extraction (#482)."""
     novelty = temporal.novelty if temporal is not None else item.novelty
+    contradiction_role = getattr(item, "contradiction_role", "neutral")
     return round(
         (IMPORTANCE_SCORE.get(item.importance, 0.35) * 0.45)
         + (DIRECTNESS_SCORE.get(item.directness, 0.35) * 0.25)
         + (NOVELTY_SCORE.get(novelty, 0.2) * 0.2)
         # Disagreement matters while the news is new: an old or background
         # item that contradicts consensus no longer leads the Feed.
-        + CONTRADICTION_BONUS.get(item.contradiction_role, 0.0)
+        + CONTRADICTION_BONUS.get(contradiction_role, 0.0)
         * NOVELTY_SCORE.get(novelty, 0.2)
         + (0.1 if item.tier in {"hard_fact", "strong_derived"} else 0.0),
         3,
@@ -194,6 +197,7 @@ def _fact_signal_score(
 
 
 def _event_signal_score(item: Event) -> float:
+    """Events extracted before #482 have no importance; they keep this score."""
     return round(
         (0.8 if item.is_evolving else 0.45)
         + (
@@ -569,7 +573,7 @@ async def get_timeline(
             display_time, label = _display_time(node)
             score = (
                 _event_signal_score(node)
-                if isinstance(node, Event)
+                if isinstance(node, Event) and not node.importance
                 else _fact_signal_score(node, temporal)
             ) + (FOLLOWED_SUBJECT_BONUS if node.id in followed_ids else 0.0)
             candidates.append((score, display_time, kind, node, label, temporal))
@@ -627,11 +631,11 @@ async def get_timeline(
                 text=text,
                 tier="event" if event else node.tier,
                 importance=(
-                    ("high" if node.is_evolving else "medium")
+                    (node.importance or ("high" if node.is_evolving else "medium"))
                     if event
                     else node.importance
                 ),
-                directness="primary" if event else node.directness,
+                directness=(node.directness or "primary") if event else node.directness,
                 novelty=temporal.novelty,
                 contradiction_role="neutral" if event else node.contradiction_role,
                 signal_score=score,

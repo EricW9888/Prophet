@@ -116,3 +116,61 @@ def test_a_contradiction_counts_fully_only_while_the_news_is_new():
     )
     # The gap is the novelty term plus most of the contradiction bonus.
     assert fresh - old > 0.25
+
+
+async def test_a_fresh_material_event_outranks_an_old_critical_fact(
+    workflow_session,
+):
+    """Events share the facts' scale once extraction rates them (#482);
+    events from before keep their old score."""
+    from datetime import UTC, datetime, timedelta
+
+    from investos.api.routes.timeline import _event_signal_score
+    from investos.models.knowledge import Event
+
+    session = workflow_session
+    entity = Entity(name=f"Feed event {uuid4().hex[:6]} Inc", entity_type="company")
+    session.add(entity)
+    await session.flush()
+    old = await _fact(session, "Synthetic old critical figure", entity, "critical")
+    old.event_time = datetime(2020, 3, 31, tzinfo=UTC)
+    old.novelty = "historical"
+    now = datetime.now(UTC)
+    rated = Event(
+        title="Synthetic acquisition announced",
+        description="Synthetic acquisition announced",
+        event_type="acquisition",
+        event_time=now - timedelta(hours=1),
+        public_time=now - timedelta(hours=1),
+        importance="critical",
+        directness="primary",
+        tier="hard_fact",
+    )
+    legacy = Event(
+        title="Synthetic legacy event",
+        description="Synthetic legacy event",
+        event_type="filing",
+        event_time=now - timedelta(hours=1),
+    )
+    session.add_all([rated, legacy])
+    await session.flush()
+    for event in (rated, legacy):
+        session.add(
+            Edge(
+                source_type="event",
+                source_id=event.id,
+                target_type="entity",
+                target_id=entity.id,
+                relationship_type="mentions",
+            )
+        )
+    await session.flush()
+
+    items = await get_timeline(limit=50, session=session)
+    order = [item.text for item in items]
+    assert order.index("Synthetic acquisition announced") < order.index(
+        "Synthetic old critical figure"
+    )
+    shown = {item.text: item for item in items}
+    assert shown["Synthetic acquisition announced"].importance == "critical"
+    assert shown["Synthetic legacy event"].signal_score == _event_signal_score(legacy)
