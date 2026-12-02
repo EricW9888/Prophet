@@ -148,3 +148,41 @@ def test_a_split_inside_the_window_values_the_start_on_one_basis():
     assert start_quantity * adjusted_start_price == pytest.approx(
         1.75 * 977.69, rel=1e-3
     )
+
+
+def test_the_window_starts_at_its_first_close_not_its_nominal_start():
+    # Shaped on 2026-12-02: the 21-day window's nominal start fell during a
+    # trading day with sales, and its first price was that day's close.
+    nominal_start = datetime(2026, 11, 12, 14, 50, tzinfo=UTC)
+    first_close = datetime(2026, 11, 12, 21, 0, tzinfo=UTC)
+    same_day_sale = _transaction(
+        action="sell",
+        quantity=0.5,
+        price=942.31,
+        executed_at=datetime(2026, 11, 12, 16, 0, tzinfo=UTC),
+    )
+    later_sale = _transaction(
+        action="sell",
+        quantity=0.25,
+        price=773.34,
+        executed_at=datetime(2026, 11, 19, 16, 0, tzinfo=UTC),
+    )
+    assert nominal_start < same_day_sale.executed_at < first_close
+    in_window = RiskService._after_window_start(
+        [same_day_sale, later_sale], first_close
+    )
+    assert in_window == [later_sale]
+    # One share held at the end: one and a quarter at that close, not 1.75.
+    start = RiskService._reverse_start_quantity(1.0, in_window)
+    assert start == pytest.approx(1.25)
+    result = RiskService._modified_dietz_values(
+        start_quantity=start,
+        end_quantity=1.0,
+        start_price=900.0,
+        end_price=950.0,
+        transactions=in_window,
+        period_start=first_close,
+        period_end=first_close + timedelta(days=20),
+    )
+    # The starting value is what the history chart shows at that close.
+    assert result["beginning_value"] == pytest.approx(1.25 * 900.0)
