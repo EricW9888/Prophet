@@ -715,6 +715,16 @@ export type ShadowExperiment = {
     paper_starting_cash?: number;
   };
   run_details: {
+    latest_checkpoint?: {
+      step_index?: number | null;
+      captured_at?: string | null;
+      plan_source?: string | null;
+      plan_issue?: string | null;
+      hold_decisions?: number | null;
+      paper_fills?: number | null;
+      no_orders_submitted?: boolean;
+      research_goal?: string | null;
+    } | null;
     performance_observations?: Array<{ captured_at?: string | null; equity: number }>;
     performance_invalidated_reason?: string | null;
     manual_equity_marks?: Array<{

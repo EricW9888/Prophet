@@ -394,29 +394,32 @@ export default function ShadowPage() {
                   </div>
                   {experiment.execution_mode !== "manual" ? (
                     <button
-                      onClick={() => void rerunExperiment(experiment.id)}
+                      onClick={() => {
+                        if (experiment.lifecycle_state === "waiting") void loadState();
+                        else void rerunExperiment(experiment.id);
+                      }}
                       disabled={runningJob !== null}
                       className="rounded-lg border border-line-strong px-4 py-2 text-sm disabled:opacity-50"
                     >
-                      {runningJob === `experiment:${experiment.id}` ? "Queueing…" : ["queued", "running", "pending"].includes(experiment.run_status) ? "Request checkpoint" : "Start new run"}
+                      {runningJob === `experiment:${experiment.id}` ? "Queueing…" : experiment.lifecycle_state === "waiting" ? "Refresh status" : ["queued", "running", "pending"].includes(experiment.run_status) ? "Request checkpoint" : "Start new run"}
                     </button>
                   ) : null}
                 </div>
 
                 <ExperimentJourney experiment={experiment} />
-                <ExperimentSetup experiment={experiment} />
-
-                <ExperimentOutcomeSummary experiment={experiment} />
-
                 <details className="mt-3 min-w-0 border border-line p-3" onToggle={(event) => { if (event.currentTarget.open) void loadExperimentDetails(experiment.id, true); }}>
-                  <summary className="cursor-pointer text-sm font-semibold">Paper equity and actions</summary>
-                  {detailedIds.has(experiment.id) ? <ShadowEquityTimeline experiment={experiment} /> : null}
+                  <summary className="cursor-pointer text-sm font-semibold">Checkpoint decisions and paper equity</summary>
+                  {detailedIds.has(experiment.id) ? <>
+                    <LatestCheckpointDecisions experiment={experiment} />
+                    <ShadowEquityTimeline experiment={experiment} />
+                  </> : null}
                   {loadingDetailIds.has(experiment.id) ? <p className="mt-2 text-xs text-muted" role="status">Loading retained checkpoints…</p> : (
                     <button type="button" className="workspace-control mt-3" onClick={() => void loadExperimentDetails(experiment.id, true)}>
                       {detailedIds.has(experiment.id) ? "Reload checkpoints" : "Load checkpoints"}
                     </button>
                   )}
                 </details>
+                <ExperimentSetup experiment={experiment} />
                 <ShadowRunHistory experiment={experiment} experiments={experiments} loadDetails={(id) => loadExperimentDetails(id, true)} refresh={() => loadState()} />
 
                 {experiment.execution_mode === "manual" ? (
@@ -462,35 +465,6 @@ export default function ShadowPage() {
                 {experiment.skip_reason ? (
                   <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
                     {experiment.skip_reason}
-                  </div>
-                ) : null}
-
-                {experiment.run_status === "queued" ? (
-                  <div className="mt-4 rounded-lg border border-line bg-panel-muted p-4 text-sm text-foreground">
-                    This shadow run is queued. Prophet has cloned the current portfolio state and will begin the live experiment on the next shadow refresh cycle.
-                  </div>
-                ) : null}
-
-                {experiment.run_status === "running" ? (
-                  <div className="mt-4 rounded-lg border border-line bg-panel-muted p-4 text-sm text-foreground">
-                    {(() => {
-                      const progress = experiment.run_details?.progress ?? {};
-                      const stepCount = progress.step_count ?? 0;
-                      const targetSteps = progress.target_steps ?? 0;
-                      return `This shadow run is active and evolving in parallel with the live portfolio. It has recorded ${stepCount} of ${targetSteps || "?"} planned checkpoints so far.`;
-                    })()}
-                  </div>
-                ) : null}
-
-                {experiment.execution_mode === "manual" ? (
-                  <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-300">
-                    This is a user-directed paper account. Orders use current quotes, configured slippage and buying-power checks; they never route to a real broker.
-                  </div>
-                ) : null}
-
-                {experiment.run_status === "failed" ? (
-                  <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">
-                    This shadow run failed before completion. Review the stored reason below and re-run once the issue is resolved.
                   </div>
                 ) : null}
 
@@ -1470,107 +1444,100 @@ function ShadowLabProcess() {
 
 function ExperimentJourney({ experiment }: { experiment: ShadowExperiment }) {
   if (experiment.execution_mode === "manual") {
-    // A manual account never acts by itself; say so where the stage of an
-    // autonomous run would be (the owner, 2026-12-01, waited on one).
-    const orders = experiment.orders?.length ?? 0;
     return (
-      <section className="mt-5 border-y border-line py-4">
-        <p className="text-sm font-semibold text-foreground">Manual paper account: waiting for your orders</p>
-        <p className="mt-1 text-sm text-muted">
-          Prophet places no orders here and does not act on the account note. It changes only when you submit an order in the paper order ticket below.
-          {" "}{orders === 0 ? "No orders yet." : `${orders} order${orders === 1 ? "" : "s"} so far.`} For Prophet to trade toward a goal by itself, start an Autonomous run.
-        </p>
-      </section>
+      <p className="mt-4 border-t border-line pt-3 text-sm text-muted">
+        Manual paper account. Open the paper order ticket below to place an order.
+      </p>
     );
   }
-  const normalized = experiment.run_status === "pending" ? "queued" : experiment.run_status;
-  const activeIndex =
-    normalized === "completed"
-      ? 4
-      : normalized === "running"
-        ? 3
-        : normalized === "failed" || normalized === "skipped" || normalized === "superseded"
-          ? 2
-          : 1;
-  const labels = ["Snapshot", "Policy", "Paper path", "Checkpoints", "Review"];
-  const progress = experiment.run_details?.progress ?? {};
-  const statusDetail =
-    normalized === "completed"
-      ? `Comparison complete${experiment.result ? ` · ${formatPct(experiment.result.alpha)} versus the live book` : ""}`
-      : normalized === "running"
-        ? `${progress.step_count ?? 0} of ${progress.target_steps ?? "?"} checkpoints${progress.next_checkpoint_at ? ` · next ${formatDate(progress.next_checkpoint_at)}` : ""}`
-        : normalized === "failed" || normalized === "skipped" || normalized === "superseded"
-          ? `Stopped at the paper path · ${experiment.skip_reason ?? describeStatus(normalized)}`
-          : "Starting portfolio and policy stored · waiting for the first checkpoint";
+
+  const checkpoint = experiment.run_details.latest_checkpoint;
+  const progress = experiment.run_details.progress;
+  const live = experiment.report?.actual_outcome?.actual_portfolio_return;
+  const paper = experiment.report?.actual_outcome?.shadow_portfolio_return;
+  const final = experiment.run_status === "completed";
+  const due = ["due", "overdue", "running", "queued"].includes(experiment.lifecycle_state);
+  const failureLabels: Record<string, string> = {
+    timeout: "The model analysis timed out.",
+    provider_wait: "Prophet was waiting for the model provider.",
+    request_budget: "The request time limit was too short for the available model.",
+  };
+  const failure = failureLabels[checkpoint?.plan_issue ?? ""] ?? "No validated analysis plan was available.";
+  const activity = checkpoint ? [
+    checkpoint.hold_decisions != null ? `${checkpoint.hold_decisions} hold decisions` : null,
+    checkpoint.no_orders_submitted ? "No paper orders submitted" : null,
+    checkpoint.paper_fills != null ? `${checkpoint.paper_fills} paper fills` : null,
+  ].filter(Boolean).join(" · ") : "";
 
   return (
-    <section className="mt-5 border-y border-slate-200 py-4 dark:border-slate-800">
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-xs font-semibold text-muted">Current experiment stage<span className="font-normal text-foreground sm:hidden">: {labels[activeIndex]}</span></p>
-        <p className="text-xs text-muted">{statusDetail}</p>
+    <section className="mt-4 space-y-3 border-y border-line py-4 text-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 className="font-semibold">{final ? "Final checkpoint" : "Latest checkpoint"}</h3>
+        {checkpoint?.captured_at ? (
+          <p className="text-xs text-muted">
+            {formatDate(checkpoint.captured_at)}
+            {progress?.target_steps ? ` · ${checkpoint.step_index ?? progress.step_count} of ${progress.target_steps}` : ""}
+          </p>
+        ) : null}
       </div>
-      <ol className="mt-4 grid grid-cols-5 gap-1" aria-label="Experiment progress">
-        {labels.map((label, index) => {
-          const reached = index <= activeIndex;
-          const current = index === activeIndex;
-          return (
-            <li key={label} className="min-w-0">
-              <div className={`h-1.5 w-full ${reached ? "bg-sky-500" : "bg-slate-200 dark:bg-slate-800"}`} />
-              <p
-                className={`mt-2 hidden text-xs leading-4 [overflow-wrap:normal] sm:block ${
-                  current
-                    ? "font-semibold text-action-strong"
-                    : reached
-                      ? "text-foreground"
-                      : "text-slate-400 dark:text-slate-600"
-                }`}
-              >
-                {label}
-              </p>
-            </li>
-          );
-        })}
-      </ol>
+      {checkpoint?.plan_source === "fallback" ? <p className="text-caution">{failure} New decisions defaulted to hold.</p> : null}
+      {checkpoint?.plan_source === "window_closed" ? <p>The planned paper window ended. This checkpoint recorded closing values.</p> : null}
+      {activity ? <p>{activity}</p> : null}
+      {!checkpoint ? <p className="text-muted">{progress?.step_count ? "Open the stored checkpoints for details." : "No checkpoint recorded yet."}</p> : null}
+      {checkpoint?.research_goal ? <p className="text-muted">Research question · {checkpoint.research_goal}</p> : null}
+      {paper != null && live != null ? (
+        <p className="text-muted">
+          {final ? "Final comparison" : "Returns so far"} · Paper {formatPct(paper)} · Live {formatPct(live)}
+        </p>
+      ) : null}
+      {due ? (
+        <p className="text-muted">{experiment.lifecycle_state === "overdue" ? "The observation window ended. The final valuation is due." : "A checkpoint is ready to run."}</p>
+      ) : experiment.lifecycle_state === "waiting" && progress?.next_checkpoint_at ? (
+        <p className="text-muted">Next scheduled check · {formatDate(progress.next_checkpoint_at)}. New relevant evidence can bring it forward.</p>
+      ) : experiment.lifecycle_state === "waiting" ? (
+        <p className="text-muted">Starts · {formatDate(experiment.start_point)}</p>
+      ) : null}
     </section>
   );
 }
 
-function ExperimentOutcomeSummary({ experiment }: { experiment: ShadowExperiment }) {
-  const objective = experiment.report?.policy_summary?.objective;
-  const expected = experiment.report?.expected_outcome;
-  const actual = experiment.report?.actual_outcome;
-  if (!objective && !expected?.summary && !actual?.summary) return null;
+function LatestCheckpointDecisions({ experiment }: { experiment: ShadowExperiment }) {
+  const latest = experiment.run_details.latest_checkpoint;
+  const entries = experiment.run_details.run_log?.filter(
+    (entry) => entry.step_index != null && entry.step_index === latest?.step_index,
+  ) ?? [];
+  if (!entries.length) return null;
+  const holds = new Map<string, string[]>();
+  const otherDecisions = entries.filter((entry) => {
+    if (entry.action !== "hold" || entry.order_status !== "not_submitted") return true;
+    const names = holds.get(entry.rationale) ?? [];
+    if (!names.includes(entry.ticker)) names.push(entry.ticker);
+    holds.set(entry.rationale, names);
+    return false;
+  });
 
   return (
-    <section className="mt-4 grid gap-4 border-t border-slate-200 pt-4 dark:border-slate-800 lg:grid-cols-3">
-      {objective ? (
-        <div className="border-l-2 border-slate-300 pl-3 dark:border-slate-700">
-          <p className="text-xs font-medium text-muted">Objective</p>
-          <p className="mt-2 text-sm leading-6 text-foreground">{readableMachineText(objective)}</p>
-        </div>
-      ) : null}
-      {expected?.summary ? (
-        <div className="border-l-2 border-amber-400 pl-3">
-          <p className="text-xs font-medium text-caution">Expected outcome</p>
-          <p className="mt-2 text-sm leading-6 text-foreground">{readableMachineText(expected.summary)}</p>
-          {expected.expected_alpha_vs_baseline != null ? (
-            <p className="mt-2 text-xs text-muted">
-              Expected edge {formatPct(expected.expected_alpha_vs_baseline)}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-      {actual?.summary ? (
-        <div className="border-l-2 border-emerald-500 pl-3">
-          <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">Observed outcome</p>
-          <p className="mt-2 text-sm leading-6 text-foreground">{readableMachineText(actual.summary)}</p>
-          {actual.alpha_vs_real_portfolio != null ? (
-            <p className="mt-2 text-xs text-muted">
-              Observed edge {formatPct(actual.alpha_vs_real_portfolio)}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
+    <section className="my-4">
+      <h4 className="mb-2 font-medium">What the latest checkpoint recorded</h4>
+      <ul className="divide-y divide-line border-y border-line text-sm">
+        {[...holds].map(([reason, names]) => (
+          <li key={reason} className="space-y-1 py-2">
+            <p className="font-medium">Hold · {names.join(", ")}</p>
+            {reason ? <p className="text-muted">{readableMachineText(reason)}</p> : null}
+          </li>
+        ))}
+        {otherDecisions.map((entry, index) => (
+          <li key={`${entry.ticker}-${index}`} className="grid gap-x-3 gap-y-1 py-2 sm:grid-cols-[7rem_minmax(0,1fr)]">
+            <span className="font-medium">{entry.ticker} · {labelText(entry.action)}</span>
+            <div className="min-w-0 text-muted">
+              <p>{readableMachineText(entry.rationale)}</p>
+              {entry.order_status && entry.order_status !== "not_submitted" ? (
+                <p className="mt-1 text-xs">Paper broker · {labelText(entry.order_status)}{entry.order_status === "filled" ? ` · ${entry.quantity} shares` : ""}</p>
+              ) : null}
+            </div>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -1612,24 +1579,6 @@ function StatusBadge({ status }: { status: string }) {
       ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
       : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
   return <span className={`rounded px-2 py-1 text-xs font-medium ${className}`}>{normalized}</span>;
-}
-
-function describeStatus(status: string) {
-  const normalized = status === "pending" ? "queued" : status;
-  switch (normalized) {
-    case "queued":
-      return "queued for execution";
-    case "running":
-      return "actively evaluating the cloned portfolio";
-    case "completed":
-      return "completed and available for review";
-    case "failed":
-      return "failed before completion";
-    case "skipped":
-      return "skipped because the run could not proceed";
-    default:
-      return normalized;
-  }
 }
 
 function ShadowComparisonChart({ experiment }: { experiment: ShadowExperiment }) {
