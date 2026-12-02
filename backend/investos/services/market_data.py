@@ -429,6 +429,9 @@ class MarketDataService:
             "current_price": None if current_price is None else float(current_price),
             "series": series,
             "adjusted_series": adjusted_series,
+            # A daily bar is stamped at its session's open but holds the close;
+            # its session is the bar's date on the exchange's own clock.
+            "exchange_timezone": meta.get("exchangeTimezoneName"),
         }
 
     async def fetch_signal_snapshot(
