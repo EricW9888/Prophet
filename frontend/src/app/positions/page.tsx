@@ -12,7 +12,7 @@ export default function PositionsPage() {
       <main className="workspace-frame space-y-6 py-6">
         <PageHeader
           title="Positions"
-          description="Inspect holdings and tracked names, record transactions, and reconcile the ledger."
+          description="Inspect holdings, record transactions, and reconcile the ledger."
           actions={<Link href="/verification?domain=portfolio_data" className="workspace-control">Portfolio data review</Link>}
         />
 

@@ -66,8 +66,8 @@ export default function DashboardOverview({ children, history }: { children?: Re
             value={summary ? String(summary.review_queue_total ?? summary.review_queue?.length ?? 0) : undefined}
             detail={summary
               ? (summary.portfolio_data_review_total
-                ? `Also ${summary.portfolio_data_review_total.toLocaleString()} brokerage emails to match, one task in Review`
-                : "No brokerage emails waiting to be matched")
+                ? `Also ${summary.portfolio_data_review_total.toLocaleString()} portfolio records to verify`
+                : "No portfolio records awaiting verification")
               : undefined}
             href="/verification"
           />
