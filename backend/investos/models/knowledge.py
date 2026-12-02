@@ -28,6 +28,11 @@ class Event(TimestampMixin, Base):
     )
     is_deprecated: Mapped[bool] = mapped_column(Boolean, default=False)
     deprecated_reason: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    # The Feed ranks events with the same inputs as facts (#482). NULL on
+    # events extracted before these existed.
+    importance: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    directness: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    tier: Mapped[Optional[str]] = mapped_column(String, nullable=True)
 
     # Horizon columns
     target_horizon: Mapped[str] = mapped_column(
