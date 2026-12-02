@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from investos.services.market_data import MarketDataService
@@ -163,6 +164,44 @@ def test_market_signal_snapshot_does_not_invent_data_for_empty_series():
         "signal_ref": None,
         "observations": 0,
     }
+
+
+@pytest.mark.asyncio
+async def test_provider_null_close_does_not_turn_two_sessions_into_one():
+    start = datetime.now(UTC) - timedelta(days=12)
+    sessions = [start + timedelta(days=index) for index in range(7)]
+    closes = [100, 101, 102, 103, 104, None, 106]
+    payload = {
+        "chart": {
+            "result": [
+                {
+                    "timestamp": [int(session.timestamp()) for session in sessions],
+                    "indicators": {
+                        "quote": [{"close": closes}],
+                        "adjclose": [{"adjclose": closes}],
+                    },
+                    "meta": {
+                        "symbol": "SYN",
+                        "currency": "USD",
+                        "exchangeTimezoneName": "UTC",
+                    },
+                }
+            ]
+        },
+    }
+    transport = httpx.MockTransport(lambda _request: httpx.Response(200, json=payload))
+    async with httpx.AsyncClient(transport=transport) as client:
+        snapshot = await MarketDataService(None)._fetch_signal_snapshot(
+            "SYN", range_value="1mo", cutoff=None, known_sessions=[], client=client
+        )
+
+    assert snapshot["current_price"] == 106
+    assert snapshot["observations"] == 6
+    assert snapshot["return_1d_pct"] is None
+    assert snapshot["return_5d_pct"] == pytest.approx(4.95)
+    assert snapshot["missing_completed_sessions"] == [
+        sessions[-2].replace(microsecond=0).isoformat()
+    ]
 
 
 def test_price_direction_matches_volume_session_even_after_longer_drawdown():
