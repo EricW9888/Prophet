@@ -116,3 +116,41 @@ def test_a_contradiction_counts_fully_only_while_the_news_is_new():
     )
     # The gap is the novelty term plus most of the contradiction bonus.
     assert fresh - old > 0.25
+
+
+async def test_needs_attention_is_filtered_before_the_limit(workflow_session):
+    """Breaking news ranked below older critical facts still fills the
+    attention view; an undated, non-breaking item is not attention; a
+    projection dated ahead is labelled expected, not happened."""
+    from datetime import UTC, datetime, timedelta
+
+    session = workflow_session
+    entity = Entity(name=f"Feed view {uuid4().hex[:6]} Inc", entity_type="company")
+    session.add(entity)
+    await session.flush()
+    old = await _fact(session, "Synthetic old critical result", entity, "critical")
+    old.event_time = datetime(2020, 3, 31, tzinfo=UTC)
+    old.novelty = "historical"
+    news = await _fact(session, "Synthetic breaking development", entity, "medium")
+    news.event_time = datetime.now(UTC) - timedelta(hours=2)
+    undated = await _fact(session, "Synthetic undated risk wording", entity, "high")
+    undated.novelty = "confirming"
+    ahead = await _fact(session, "Synthetic projection for next year", entity, "high")
+    ahead.event_time = datetime.now(UTC) + timedelta(days=200)
+    await session.flush()
+
+    everything = await get_timeline(limit=50, view="all", session=session)
+    texts = [item.text for item in everything]
+    assert texts.index("Synthetic old critical result") < texts.index(
+        "Synthetic breaking development"
+    )
+    attention = await get_timeline(limit=50, view="attention", session=session)
+    shown = {item.text: item for item in attention}
+    assert "Synthetic breaking development" in shown
+    assert "Synthetic old critical result" not in shown
+    assert "Synthetic undated risk wording" not in shown
+    assert shown["Synthetic projection for next year"].display_time_label == "expected"
+    first = await get_timeline(limit=1, view="attention", session=session)
+    assert first and first[0].text != "Synthetic old critical result"
+    history = await get_timeline(limit=50, view="history", session=session)
+    assert "Synthetic old critical result" in {item.text for item in history}
