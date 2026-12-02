@@ -1,0 +1,188 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+
+import AppNav from "@/components/AppNav";
+import PageHeader from "@/components/PageHeader";
+import ProviderStatusLine from "@/components/ProviderStatusLine";
+import SourceProvenanceLinks from "@/components/SourceProvenanceLinks";
+import { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
+import {
+  type DashboardSummary,
+  type PortfolioOverview,
+  type ReviewQueuePage,
+  type ShadowExperiment,
+  type TimelineItem,
+} from "@/lib/api";
+import { feedDisplayTime, groupIntoStories } from "@/lib/feed-stories";
+import { safeFormatCurrency, safeFormatSignedCurrency } from "@/lib/formatting";
+import { dayChangeTotal } from "@/lib/positions-table";
+import { useWorkspaceReads } from "@/lib/workspace-reads";
+import { reviewRecordLink } from "@/lib/workflows";
+
+const STORIES = 5;
+const REVIEWS = 3;
+
+type Reads = {
+  stories: TimelineItem[] | null;
+  summary: DashboardSummary | null;
+  overview: PortfolioOverview | null;
+  reviews: ReviewQueuePage | null;
+  experiments: ShadowExperiment[] | null;
+};
+
+const paths: Record<keyof Reads, string> = {
+  stories: "/timeline?limit=50&view=attention",
+  summary: "/dashboard/summary",
+  overview: "/portfolio/overview?refresh=false",
+  reviews: "/review/queue/page?domain=investment",
+  experiments: "/shadow/experiments",
+};
+
+export default function TodayPage() {
+  const [reads, setReads] = useState<Reads>({ stories: null, summary: null, overview: null, reviews: null, experiments: null });
+  const { read, status } = useWorkspaceReads<keyof Reads>();
+  const refresh = useCallback(<K extends keyof Reads>(key: K, replace = true) => (
+    read<NonNullable<Reads[K]>>(key, paths[key], (data) => setReads((current) => ({ ...current, [key]: data })), replace)
+  ), [read]);
+
+  useEffect(() => {
+    const load = () => {
+      if (document.hidden) return;
+      void refresh("stories", false);
+      void refresh("summary", false);
+      void refresh("overview", false);
+      void refresh("reviews", false);
+      void refresh("experiments", false);
+    };
+    void load();
+    const timer = window.setInterval(load, 60000);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, [refresh]);
+
+  const stories = reads.stories ? groupIntoStories(reads.stories).slice(0, STORIES) : null;
+  const day = reads.overview ? dayChangeTotal(reads.overview.holdings ?? []) : null;
+  const mine = (reads.experiments ?? []).filter((experiment) => experiment.initiated_by === "user" && !["completed", "superseded"].includes(experiment.run_status));
+  const dataTasks = reads.summary?.portfolio_data_review_total ?? 0;
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <AppNav />
+      <main className="workspace-frame space-y-6 py-8">
+        <PageHeader title="Today" />
+        <ProviderStatusLine compact />
+
+        <section aria-labelledby="today-account" className="flex flex-wrap items-baseline gap-x-6 gap-y-1 border-y border-line py-3">
+          <h2 id="today-account" className="text-sm font-semibold">Estimated account value</h2>
+          <WorkspaceRead name="account value" state={status.summary} retry={() => void refresh("summary")} placeholder={<span className="text-sm text-muted">Loading estimate…</span>}>
+            <span className="text-lg font-semibold tabular-nums">{safeFormatCurrency(reads.summary?.total_value, 2)}</span>
+          </WorkspaceRead>
+          {day?.covered ? (
+            <span className="text-sm text-muted">
+              <span className={`font-medium tabular-nums ${day.total >= 0 ? "text-positive" : "text-negative"}`}>{safeFormatSignedCurrency(day.total)}</span>
+              {` holdings day change${day.covered < day.count ? ` · ${day.covered}/${day.count} covered` : ""}${status.overview?.error ? " · last loaded" : ""}`}
+            </span>
+          ) : status.overview?.error ? <span className="text-sm text-muted">Holdings change unavailable.</span> : null}
+          <Link href="/" className="ml-auto text-sm font-medium text-action hover:underline">Portfolio</Link>
+        </section>
+
+        <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+          <section aria-labelledby="today-stories" className="min-w-0 space-y-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 id="today-stories" className="text-lg font-semibold">Needs attention</h2>
+              <Link href="/timeline" className="text-sm font-medium text-action hover:underline">Feed</Link>
+            </div>
+            <WorkspaceRead name="Feed" state={status.stories} retry={() => void refresh("stories")} placeholder={<WorkspaceSkeleton label="Loading Feed" rows={4} />}>
+            {stories?.length ? (
+              <ol className="divide-y divide-line border-y border-line">
+                {stories.map((story) => {
+                  const lead = story.items[0];
+                  const source = lead.sources?.[0];
+                  const when = feedDisplayTime(lead);
+                  const context = [story.subjects.slice(0, 3).join(", "), story.sourceName].filter(Boolean).join(" · ");
+                  return (
+                    <li key={story.key} className="py-3">
+                      {context || when ? (
+                        <p className="flex flex-wrap gap-x-3 text-xs text-muted">
+                          {context ? <span>{context}</span> : null}
+                          {when ? <time dateTime={lead.display_time || lead.created_at}>{lead.display_time_label} {when}</time> : null}
+                        </p>
+                      ) : null}
+                      <p className="mt-1 font-medium leading-relaxed text-foreground">{lead.text}</p>
+                      {story.title && story.title !== lead.text ? <p className="mt-1 truncate text-xs text-muted" title={story.title}>{story.title}</p> : null}
+                      {source ? <div className="mt-2"><SourceProvenanceLinks evidenceId={source.raw_evidence_id} sourceName={source.source_name} url={source.url} urlKind={source.url_kind} compact /></div> : null}
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : (
+              <p className="text-sm text-muted">No items in Needs attention.</p>
+            )}
+            </WorkspaceRead>
+          </section>
+
+          <div className="min-w-0 space-y-6">
+            <section aria-labelledby="today-review" className="space-y-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 id="today-review" className="text-lg font-semibold">Waiting for you</h2>
+                <Link href="/verification" className="text-sm font-medium text-action hover:underline">Review</Link>
+              </div>
+              <WorkspaceRead name="Review" state={status.reviews} retry={() => void refresh("reviews")}>
+              {reads.reviews ? (
+                <>
+                  <p className="text-sm text-muted">
+                    {reads.reviews.total} {reads.reviews.total === 1 ? "view" : "views"} to check
+                    {dataTasks ? <> · <Link href="/verification?domain=portfolio_data" className="font-medium text-action underline">{dataTasks.toLocaleString()} portfolio records to verify</Link></> : null}
+                  </p>
+                  {reads.reviews.items.length ? (
+                    <ol className="divide-y divide-line border-y border-line">
+                      {reads.reviews.items.slice(0, REVIEWS).map((item) => {
+                        const record = reviewRecordLink(item);
+                        return (
+                          <li key={item.id} className="py-2">
+                            <p className="text-sm font-medium text-foreground">{item.item_label}</p>
+                            {item.next_action ? <p className="mt-0.5 text-xs text-muted">{item.next_action}</p> : null}
+                            {record ? <Link href={record.href} className="mt-1 inline-block text-xs text-action hover:underline">{record.label}</Link> : null}
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  ) : null}
+                </>
+              ) : null}
+              </WorkspaceRead>
+            </section>
+
+            <section aria-labelledby="today-experiments" className="space-y-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 id="today-experiments" className="text-lg font-semibold">Your experiments</h2>
+                <Link href="/shadow" className="text-sm font-medium text-action hover:underline">Simulate</Link>
+              </div>
+              <WorkspaceRead name="experiments" state={status.experiments} retry={() => void refresh("experiments")}>
+              {mine.length === 0 ? (
+                <p className="text-sm text-muted">No active experiments.</p>
+              ) : (
+                <ol className="divide-y divide-line border-y border-line">
+                  {mine.map((experiment) => (
+                    <li key={experiment.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+                      <Link href={`/shadow#experiment-${experiment.id}`} className="text-sm font-medium text-action hover:underline">{experiment.name}</Link>
+                      <span className="text-xs text-muted">
+                        {experiment.execution_mode === "manual" ? "Manual · waiting for your paper orders" : `Autonomous · ${(experiment.lifecycle_state || experiment.run_status).replaceAll("_", " ")}`}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              </WorkspaceRead>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

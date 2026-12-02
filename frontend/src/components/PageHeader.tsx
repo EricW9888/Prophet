@@ -9,7 +9,7 @@ export default function PageHeader({
   className = "",
 }: {
   title: string;
-  description: string;
+  description?: string;
   eyebrow?: string;
   actions?: ReactNode;
   className?: string;
@@ -25,7 +25,7 @@ export default function PageHeader({
         <h1 className={`${eyebrow ? "mt-1.5" : ""} text-2xl font-semibold text-foreground sm:text-3xl`}>
           {title}
         </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-muted">{description}</p>
+        {description ? <p className="mt-2 max-w-3xl text-sm leading-6 text-muted">{description}</p> : null}
       </div>
       {actions ? (
         <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:shrink-0">{actions}</div>

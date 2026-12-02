@@ -139,7 +139,7 @@ export default function RiskPage() {
         ) : null}
 
         <PortfolioRiskPanel />
-        <p className="text-sm text-muted">The early-warning paper trial is in <Link href="/shadow" className="text-action underline">Simulate</Link>.</p>
+        <p className="text-sm text-muted">Open the <Link href="/shadow#early-warning-trial" className="text-action underline">early-warning paper trial</Link>.</p>
 
         {status.benchmarks?.error ? (
           <WorkspaceState compact kind="degraded" title="Benchmark list unavailable" description={status.benchmarks.error} actionLabel="Retry" onAction={() => void loadState()} />

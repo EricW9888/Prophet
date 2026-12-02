@@ -7,10 +7,10 @@ import {
   FlaskConical,
   Menu,
   MessageSquare,
-  Radar,
   RefreshCw,
   Settings,
   X,
+  Sunrise,
 } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import WorkspaceWorkIndicator from "@/components/WorkspaceWorkIndicator";
@@ -43,7 +43,7 @@ const SECTION_ICONS: Record<SectionKey, NavIcon> = {
   portfolio: BriefcaseBusiness,
   chat: MessageSquare,
   research: BookOpenText,
-  monitor: Radar,
+  today: Sunrise,
   review: ClipboardCheck,
   simulate: FlaskConical,
 };
@@ -52,7 +52,7 @@ const SECTION_ICONS: Record<SectionKey, NavIcon> = {
 const LEGACY_SECTION: Partial<Record<NavKey, SectionKey>> = {
   portfolio: "portfolio", history: "portfolio", risk: "portfolio", positions: "portfolio", decisions: "portfolio",
   research: "chat", knowledge: "research", sources: "research", opportunities: "research",
-  timeline: "monitor", activity: "monitor", review: "review", experiments: "simulate",
+  timeline: "today", activity: "today", review: "review", experiments: "simulate",
 };
 
 function NavigationIcon({ icon: Icon }: { icon: NavIcon }) {

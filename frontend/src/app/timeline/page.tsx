@@ -9,6 +9,7 @@ import DeferredDisclosure from "@/components/DeferredDisclosure";
 import PageHeader from "@/components/PageHeader";
 import WorkspaceState, { WorkspaceSkeleton } from "@/components/WorkspaceState";
 import { loadMonitorSnapshot } from "@/lib/monitor";
+import { feedDisplayTime, formatFeedCalendarDate, groupIntoStories } from "@/lib/feed-stories";
 import SourceProvenanceLinks from "@/components/SourceProvenanceLinks";
 import { apiFetch, TimelineItem, API_BASE, SourceRecord, GraphNodeDetail, GraphConnection, KnowledgeChangeSummary } from "@/lib/api";
 import { readableMachineText } from "@/lib/formatting";
@@ -28,10 +29,6 @@ function formatDateTime(value?: string | null) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleString();
-}
-
-function formatCalendarDate(value: string) {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(value));
 }
 
 function formatPropertyValue(key: string, value: unknown) {
@@ -273,9 +270,13 @@ const DIRECTNESS_WORDS: Record<string, string> = {
   tertiary: "third-hand",
 };
 
+/** Statements shown per story before "Show more". */
+const STORY_PREVIEW = 3;
+
 export default function TimelinePage() {
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [feedMode, setFeedMode] = useState<"attention" | "history" | "all">("attention");
+  const [expandedStories, setExpandedStories] = useState<Set<string>>(() => new Set());
   // The server filters each view before its limit; the ref keeps the
   // 15-second refresh on the view on screen.
   const feedModeRef = useRef(feedMode);
@@ -492,6 +493,7 @@ export default function TimelinePage() {
                   <button
                     key={mode}
                     type="button"
+                    aria-pressed={feedMode === mode}
                     onClick={() => setFeedMode(mode)}
                     className={`flex-1 whitespace-nowrap rounded px-3 py-2 text-xs font-semibold sm:flex-none ${
                       feedMode === mode
@@ -525,27 +527,50 @@ export default function TimelinePage() {
                     : "No evidence has been processed yet."}
               </div>
             ) : (
-              visibleItems.map((item) => {
-                const when = item.display_time_label === "claim reference date"
-                  ? formatCalendarDate(item.display_time)
-                  : formatDateTime(item.display_time || item.created_at);
+              groupIntoStories(visibleItems).map((story) => {
+                const lead = story.items[0];
+                const document = lead.sources?.[0];
+                const expanded = expandedStories.has(story.key);
+                const shown = expanded ? story.items : story.items.slice(0, STORY_PREVIEW);
+                return (
+                  <article key={story.key} className="relative ml-6 border border-line bg-panel md:ml-8">
+                    <span aria-hidden="true" className="absolute -left-[29px] top-5 h-2.5 w-2.5 rounded-full bg-action md:-left-[37px]" />
+                    <header className="border-b border-line px-4 py-3">
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                        {story.subjects.length ? <span className="text-action">{story.subjects.slice(0, 3).join(", ")}{story.subjects.length > 3 ? ` +${story.subjects.length - 3}` : ""}</span> : null}
+                        {story.sourceName ? <><span aria-hidden="true">·</span><span>{story.sourceName}</span></> : null}
+                        <span aria-hidden="true">·</span>
+                        <span>{story.items.length} {story.items.length === 1 ? "item" : "items"}</span>
+                      </p>
+                      {story.title ? <h3 className="mt-1 text-sm font-semibold text-foreground">{story.title}</h3> : null}
+                      {document ? (
+                        <div className="mt-2">
+                          <SourceProvenanceLinks
+                            evidenceId={document.raw_evidence_id}
+                            sourceName={document.source_name}
+                            sourceType={document.source_type}
+                            url={document.url}
+                            urlKind={document.url_kind}
+                            compact
+                            showUnavailable
+                          />
+                        </div>
+                      ) : <p className="mt-1 text-xs text-muted">No source receipt attached</p>}
+                    </header>
+                    <ol className="divide-y divide-line">
+                      {shown.map((item) => {
+                const when = feedDisplayTime(item);
                 const sources = item.sources ?? [];
-                const primary = sources[0];
                 const status = item.temporal_status === "outcome_due" && item.outcome_status !== "pending"
                   ? "past target"
                   : item.temporal_status.replaceAll("_", " ");
                 const outcome = outcomeLabel(item.outcome_status);
-                return (
-                  <article key={item.id} className={`relative ml-6 border bg-panel p-4 md:ml-8 ${
-                    selectedNodeKey === `${item.item_type}:${item.id}` ? "border-action" : "border-line"
-                  }`}>
-                    <span aria-hidden="true" className="absolute -left-[29px] top-5 h-2.5 w-2.5 rounded-full bg-action md:-left-[37px]" />
+                                        return (
+                          <li key={item.id} className={`p-4 ${selectedNodeKey === `${item.item_type}:${item.id}` ? "bg-panel-muted" : ""}`}>
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                       <span className="font-semibold text-foreground first-letter:uppercase">{item.item_type}</span>
-                      {item.subject_name ? <span>about <span className="text-action">{item.subject_name}</span></span> : null}
-                      <span aria-hidden="true">·</span>
+                      {item.subject_name && story.subjects.length > 1 ? <><span>about <span className="text-action">{item.subject_name}</span></span><span aria-hidden="true">·</span></> : null}
                       <time title={`${item.display_time_label}; recorded ${formatDateTime(item.created_at)}`}>{item.display_time_label} {when}</time>
-                      {primary || item.source_name ? <><span aria-hidden="true">·</span><span>{primary?.source_name ?? item.source_name}</span></> : null}
                       {item.temporal_status !== "current" ? (
                         <span className={`border px-1.5 py-0.5 first-letter:uppercase ${item.temporal_status === "outcome_due" ? "border-caution text-caution" : "border-line"}`}>{status}</span>
                       ) : null}
@@ -554,17 +579,6 @@ export default function TimelinePage() {
                     <p className="mt-1 text-xs text-muted">{describeWhyItMatters(item)}</p>
                     {outcome ? <p className="mt-2 text-sm text-caution">{outcome}</p> : null}
                     <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-                      {primary ? (
-                        <SourceProvenanceLinks
-                          evidenceId={primary.raw_evidence_id}
-                          sourceName={primary.source_name}
-                          sourceType={primary.source_type}
-                          url={primary.url}
-                          urlKind={primary.url_kind}
-                          compact
-                          showUnavailable
-                        />
-                      ) : !item.source_name ? <span className="text-xs text-muted">No source receipt attached</span> : null}
                       <button type="button" onClick={() => void openNode(item.item_type, item.id)} className="text-xs font-medium text-action hover:underline">
                         Inspect connections
                       </button>
@@ -575,7 +589,7 @@ export default function TimelinePage() {
                           <dt className="font-semibold text-muted">Time context</dt>
                           <dd className="mt-1 leading-relaxed text-muted">{item.temporal_explanation}</dd>
                           {item.display_time !== item.created_at ? <dd className="mt-1 text-muted">Recorded {formatDateTime(item.created_at)}</dd> : null}
-                          {item.item_type === "claim" && item.valid_until ? <dd className="mt-1 text-muted">Target date: {formatCalendarDate(item.valid_until)}</dd> : null}
+                          {item.item_type === "claim" && item.valid_until ? <dd className="mt-1 text-muted">Target date: {formatFeedCalendarDate(item.valid_until)}</dd> : null}
                         </div>
                         <div>
                           <dt className="font-semibold text-muted first-letter:uppercase">{scoreLabel(item)}</dt>
@@ -617,6 +631,15 @@ export default function TimelinePage() {
                         ) : null}
                       </dl>
                     </DeferredDisclosure>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                    {story.items.length > STORY_PREVIEW ? (
+                      <button type="button" aria-expanded={expanded} className="w-full border-t border-line px-4 py-2 text-left text-xs font-medium text-action hover:underline" onClick={() => setExpandedStories((current) => { const next = new Set(current); if (next.has(story.key)) next.delete(story.key); else next.add(story.key); return next; })}>
+                        {expanded ? "Show fewer" : `Show ${story.items.length - STORY_PREVIEW} more from this document`}
+                      </button>
+                    ) : null}
                   </article>
                 );
               })

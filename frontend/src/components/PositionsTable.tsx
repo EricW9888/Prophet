@@ -16,12 +16,6 @@ import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { safeFormatCurrency, safeFormatPct, safeFormatSignedCurrency, safeFormatQuantity, formatUserLabel } from "@/lib/formatting";
 import { researchHref } from "@/lib/workflows";
 
-/**
- * One home per thing (design pass 2026-12-02):
- * - "overview": the watchlist with prices, linking to Positions;
- * - "positions": the full holdings table, names tracked but not held, and
- *   ideas under consideration when there are any. Transactions live in History.
- */
 export default function PositionsTable({ view = "positions" }: { view?: "overview" | "positions" }) {
   const [overview, setOverview] = useState<PortfolioOverview | null>(null);
   const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false);
@@ -126,9 +120,6 @@ export default function PositionsTable({ view = "positions" }: { view?: "overvie
             )}
           </section>
 
-          {watchlist.some((item) => !holdings.some((held) => held.security_id === item.security_id)) ? (
-            <PortfolioWatchlist holdings={[]} tracked={watchlist.filter((item) => !holdings.some((held) => held.security_id === item.security_id))} />
-          ) : null}
           {considering.length ? (
             <SidebarList
               title="Considering"
@@ -138,9 +129,10 @@ export default function PositionsTable({ view = "positions" }: { view?: "overvie
             />
           ) : null}
         </div>
-        <Link href="/history" className="inline-block text-sm font-medium text-action hover:underline">
-          {(overview?.recent_transactions ?? []).length ? `Recent transactions and closed positions in History` : "Transactions in History"}
-        </Link>
+        <div className="flex flex-wrap gap-4 text-sm font-medium text-action">
+          <Link href="/#portfolio-holdings" className="hover:underline">Watchlist</Link>
+          <Link href="/history" className="hover:underline">Transactions and closed positions</Link>
+        </div>
 
       </section>
     </>

@@ -48,23 +48,25 @@ export function providerStatusSentence(health: ProviderHealth): { paused: boolea
   };
 }
 
-export default function ProviderStatusLine() {
+export default function ProviderStatusLine({ compact = false }: { compact?: boolean }) {
   const [health, setHealth] = useState<ProviderHealth | null>(null);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   useEffect(() => {
     let active = true;
     const load = () => {
       void apiFetch<ProviderHealth>("/automation/provider-health").then((next) => { if (active) setHealth(next); }, () => undefined);
-      void apiFetch<DashboardSummary>("/dashboard/summary").then((next) => { if (active) setSummary(next); }, () => undefined);
+      if (!compact) {
+        void apiFetch<DashboardSummary>("/dashboard/summary").then((next) => { if (active) setSummary(next); }, () => undefined);
+      }
     };
     load();
     const timer = window.setInterval(() => { if (!document.hidden) load(); }, 30000);
     return () => { active = false; window.clearInterval(timer); };
-  }, []);
+  }, [compact]);
   if (!health) return null;
   const status = providerStatusSentence(health);
   return (
-    <section aria-label="Model provider" className={`mb-6 border p-4 ${status.paused ? "border-caution" : "border-line"}`}>
+    <section aria-label="Model provider" className={`border ${compact ? "px-3 py-2" : "mb-6 p-4"} ${status.paused ? "border-caution" : "border-line"}`}>
       <p className={`text-sm font-medium ${status.paused ? "text-caution" : "text-foreground"}`} role="status">{status.text}</p>
       {summary ? <div className="mt-3"><ProviderWorkSummary usage={summary.llm_usage} operations={summary.recent_research_actions} /></div> : null}
     </section>
