@@ -240,3 +240,27 @@ async def test_provider_marker_survives_hold_and_clears_only_on_admission(
         job_name=name, error=ValueError("Synthetic input error"), summary="Input error"
     )
     assert not coordinator.telemetry[name].provider_deferred
+
+
+def test_a_full_model_queue_is_waiting_not_a_failure(coordinator):
+    """Every job: a queue timeout, even wrapped, is shown as waiting for the
+    provider, not as the job failing."""
+    from investos.core.provider_health import LocalAdmissionTimeout
+
+    name = "relation_review"
+    coordinator.telemetry[name] = JobTelemetry(name, 1800)
+    try:
+        try:
+            raise LocalAdmissionTimeout("Synthetic queue timeout")
+        except LocalAdmissionTimeout as inner:
+            raise RuntimeError("Synthetic wrapper") from inner
+    except RuntimeError as wrapped:
+        coordinator._record_job_failure(
+            job_name=name, error=wrapped, summary="Synthetic"
+        )
+    assert coordinator.telemetry[name].last_status == "deferred"
+    assert coordinator.telemetry[name].provider_deferred
+    coordinator._record_job_failure(
+        job_name=name, error=TimeoutError("Synthetic fetch timeout"), summary="x"
+    )
+    assert coordinator.telemetry[name].last_status == "error"

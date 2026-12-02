@@ -21,6 +21,7 @@ from investos.core.provider_health import (
     ProviderHealthStore,
     probe_llm_provider,
     retryable_provider_failure,
+    waiting_for_provider,
 )
 from investos.core.research_providers import configured_research_providers
 from investos.core.work_signals import listen_for_work_signals
@@ -298,7 +299,7 @@ class AutomationCoordinator:
         return True
 
     def _record_job_failure(self, *, job_name, error, summary, detail=None):
-        status = "deferred" if isinstance(error, LLMProviderCooldownError) else "error"
+        status = "deferred" if waiting_for_provider(error) else "error"
         telemetry = self.telemetry[job_name]
         telemetry.last_status = status
         telemetry.provider_deferred = status == "deferred"
