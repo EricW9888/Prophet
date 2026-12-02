@@ -59,8 +59,8 @@ function PlotInteraction({ observations, markers, selected, bottom, readout, obs
   const activeX = scaleX(active.time);
   return <g onPointerLeave={() => setHovered(null)}>
     {readout && createPortal(<>
-      <strong className="text-xl font-semibold tabular-nums">{description(active)}</strong>
-      <time dateTime={active.at} className="text-sm text-muted">{observationDate(active)}</time>
+      <strong className="min-w-0 max-w-full truncate text-xl font-semibold tabular-nums" title={description(active)}>{description(active)}</strong>
+      <time dateTime={active.at} className="shrink-0 text-sm text-muted">{observationDate(active)}</time>
     </>, readout)}
     <line x1={activeX} x2={activeX} y1={y} y2={y + height} stroke="var(--color-muted)" strokeDasharray="3 4" className="pointer-events-none" />
     {"value" in active && active.value != null && <circle cx={activeX} cy={scaleY(active.value)} r={4.5}
@@ -171,7 +171,7 @@ export default function CapturedValueChart({ label, points, events = noEvents, e
         className="workspace-control min-w-0 flex-1 sm:max-w-64" />
     </fieldset>}
     {values.length > 0 ? <div className="min-w-0 border border-line bg-background px-2 pb-1 pt-3 focus-within:outline-2 focus-within:outline-action sm:px-3">
-      <div ref={setReadout} className="mb-2 flex min-h-14 flex-wrap items-baseline gap-x-3 px-2" aria-hidden="true" />
+      <div ref={setReadout} className="mb-2 flex h-14 min-w-0 flex-wrap content-start items-baseline gap-x-3 overflow-hidden px-2" aria-hidden="true" />
       {timelineControl}
       {/* Horizontal finger drags scrub the chart; vertical swipes scroll the page. */}
       <div className="workspace-chart-plot touch-pan-y" aria-hidden="true">

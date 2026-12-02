@@ -7,6 +7,7 @@ import AppNav from "@/components/AppNav";
 import PageHeader from "@/components/PageHeader";
 import ProviderStatusLine from "@/components/ProviderStatusLine";
 import SourceProvenanceLinks from "@/components/SourceProvenanceLinks";
+import TodayLeads from "@/components/TodayLeads";
 import { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
 import {
   type Briefing,
@@ -19,10 +20,10 @@ import { safeFormatCurrency, safeFormatSignedCurrency } from "@/lib/formatting";
 import { dayChangeTotal } from "@/lib/positions-table";
 import { shadowCheckpointActivity, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
-import { reviewRecordLink } from "@/lib/workflows";
+import { briefingResearchHref, reviewChallengeHref, reviewRecordLink, reviewSubject } from "@/lib/workflows";
 
 const STORIES = 5;
-const KIND_LABEL = { danger: "Danger", opportunity: "Opportunity", context: "Context" } as const;
+const KIND_LABEL = { danger: "Potential risk", opportunity: "Potential opportunity", context: "Context" } as const;
 const KIND_TONE = { danger: "text-negative", opportunity: "text-positive", context: "text-muted" } as const;
 const REVIEWS = 3;
 
@@ -95,6 +96,7 @@ export default function TodayPage() {
         </section>
 
         <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+          <div className="min-w-0 space-y-6">
           <section aria-labelledby="today-stories" className="min-w-0 space-y-3">
             <div className="flex items-baseline justify-between gap-3">
               <div>
@@ -102,8 +104,8 @@ export default function TodayPage() {
                 {briefing ? (
                   <p className="text-xs text-muted">
                     {briefing.basis === "model" && briefing.generated_at
-                      ? `Ranked for your portfolio at ${new Date(briefing.generated_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
-                      : "Not ranked yet: newest items that need attention, in arrival order"}
+                      ? `Ranked for your portfolio ${new Date(briefing.generated_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
+                      : "Portfolio ranking pending. Showing the current Feed order."}
                   </p>
                 ) : null}
               </div>
@@ -125,7 +127,10 @@ export default function TodayPage() {
                       </p>
                       {story.why_it_matters ? <p className="mt-1 font-medium leading-relaxed text-foreground">{story.why_it_matters}</p> : null}
                       {lead ? <p className={`mt-1 leading-relaxed ${story.why_it_matters ? "text-sm text-muted" : "font-medium text-foreground"}`}>{lead}</p> : null}
-                      {story.evidence_id ? <div className="mt-2"><SourceProvenanceLinks evidenceId={story.evidence_id} sourceName={story.source_name ?? "Source"} url={story.url ?? null} urlKind={story.url ? "evidence_item" : "unavailable"} compact /></div> : null}
+                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                        <Link href={briefingResearchHref(story)} prefetch={false} className="font-medium text-action hover:underline">Ask in Chat</Link>
+                        {story.evidence_id ? <SourceProvenanceLinks evidenceId={story.evidence_id} sourceName={story.source_name ?? "Source"} url={story.url ?? null} urlKind={story.url ? "evidence_item" : "unavailable"} compact /> : null}
+                      </div>
                     </li>
                   );
                 })}
@@ -135,6 +140,8 @@ export default function TodayPage() {
             )}
             </WorkspaceRead>
           </section>
+          <TodayLeads />
+          </div>
 
           <div className="min-w-0 space-y-6">
             <section aria-labelledby="today-review" className="space-y-3">
@@ -157,7 +164,10 @@ export default function TodayPage() {
                           <li key={item.id} className="py-2">
                             <p className="text-sm font-medium text-foreground">{item.item_label}</p>
                             {item.next_action ? <p className="mt-0.5 text-xs text-muted">{item.next_action}</p> : null}
-                            {record ? <Link href={record.href} className="mt-1 inline-block text-xs text-action hover:underline">{record.label}</Link> : null}
+                            {record || reviewSubject(item) ? <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                              {record ? <Link href={record.href} className="text-action hover:underline">{record.label}</Link> : null}
+                              {reviewSubject(item) ? <Link href={reviewChallengeHref(item)} prefetch={false} className="font-medium text-action hover:underline">Challenge with evidence</Link> : null}
+                            </div> : null}
                           </li>
                         );
                       })}

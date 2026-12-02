@@ -80,3 +80,10 @@ async def test_without_a_ranking_the_recall_order_is_served_and_labelled(isolate
     assert current.basis == "recall"
     assert [story.key for story in current.stories] == ["evidence:1", "evidence:2"]
     isolated.assert_not_awaited()
+
+
+async def test_changed_market_reaction_invalidates_the_existing_ranking(isolated):
+    assert (await briefing.refresh_briefing(None))["status"] == "ranked"
+    briefing.holdings_context.return_value[0]["day_change_pct"] = -4.0
+    assert (await briefing.refresh_briefing(None))["status"] == "ranked"
+    assert isolated.await_count == 2

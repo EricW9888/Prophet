@@ -35,6 +35,7 @@ from investos.schemas.opportunity import (
     OpportunityUniverseMemberUpdate,
 )
 from investos.schemas.shadow import ShadowExperimentCreate
+from investos.services.followed_subjects import followed_companies
 from investos.services.market_data import MarketDataService
 from investos.services.research import ResearchService
 from investos.services.runtime_settings import RuntimeSettingsStore
@@ -806,14 +807,44 @@ class OpportunityDiscoveryService:
             for candidate in rows
         ]
 
+    async def list_leads(self, *, limit: int) -> list[OpportunityCandidate]:
+        followed = [entity.id for entity, _ in await followed_companies(self.session)]
+        query = (
+            select(OpportunityCandidate)
+            .where(
+                OpportunityCandidate.status == "new",
+                OpportunityCandidate.expires_at > datetime.now(UTC),
+                func.jsonb_typeof(OpportunityCandidate.evidence_refs_json) == "array",
+                OpportunityCandidate.evidence_refs_json != [],
+            )
+            .order_by(
+                desc(OpportunityCandidate.priority_score),
+                desc(OpportunityCandidate.last_seen_at),
+                OpportunityCandidate.id,
+            )
+            .limit(limit)
+        )
+        if followed:
+            query = query.where(OpportunityCandidate.entity_id.not_in(followed))
+        return list(await self.session.scalars(query))
+
     async def review_candidate(
         self,
         candidate_id: UUID,
         payload: OpportunityCandidateReview,
     ) -> dict[str, Any]:
-        candidate = await self.session.get(OpportunityCandidate, candidate_id)
+        candidate = await self.session.get(
+            OpportunityCandidate, candidate_id, with_for_update=True
+        )
         if candidate is None:
             raise ValueError("Opportunity candidate not found.")
+        if payload.expected_status and (
+            candidate.status != payload.expected_status
+            or candidate.expires_at <= datetime.now(UTC)
+        ):
+            raise ValueError(
+                "This lead is no longer new. Refresh to see the latest leads."
+            )
         if candidate.status == "shadow_tested":
             raise ValueError(
                 "A shadow-tested candidate cannot be moved back to review."

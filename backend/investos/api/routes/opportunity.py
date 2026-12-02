@@ -9,6 +9,7 @@ from investos.schemas.opportunity import (
     OpportunityCandidateResponse,
     OpportunityCandidateReview,
     OpportunityDiscoveryRunResponse,
+    OpportunityLeadResponse,
     OpportunityShadowTestRequest,
     OpportunityUniverseImportPreview,
     OpportunityUniverseImportRequest,
@@ -164,6 +165,14 @@ async def list_opportunity_candidates(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/leads", response_model=list[OpportunityLeadResponse])
+async def list_opportunity_leads(
+    limit: int = Query(default=3, ge=1, le=50),
+    session: AsyncSession = Depends(get_session),
+):
+    return await OpportunityDiscoveryService(session).list_leads(limit=limit)
 
 
 @router.post(
