@@ -1951,6 +1951,88 @@ async def test_subject_retarget_preserves_relationship_identity_and_handles_coll
     assert merge.metadata_json["before"]["properties"]["origin"] == "archived"
 
 
+async def test_conversational_job_reopens_with_both_turns(
+    workflow_session, monkeypatch
+):
+    from investos.schemas.agent import AgentTurnRequest
+
+    service = AgentService(workflow_session)
+    session_id, job_id = uuid4(), uuid4()
+    monkeypatch.setattr(
+        service,
+        "_classify_turn_intent",
+        AsyncMock(
+            return_value={
+                "route": "conversation",
+                "assistant_message": "A synthetic reply.",
+            }
+        ),
+    )
+    request = AgentTurnRequest(message="A synthetic question?", session_id=session_id)
+    answer = await service.handle_turn(request, conversation_request_id=job_id)
+    replay = await service.handle_turn(request, conversation_request_id=job_id)
+    assert answer.assistant_message == replay.assistant_message
+    assert session_id in {
+        item.session_id for item in (await service.list_conversations()).conversations
+    }
+    history = await service.conversation_history(session_id, None, "portfolio")
+    assert [(entry.role, entry.content) for entry in history.entries] == [
+        ("user", request.message),
+        ("assistant", answer.assistant_message),
+    ]
+    assert all(entry.job_id == job_id for entry in history.entries)
+
+
+async def test_completed_job_recovery_preserves_times_and_is_idempotent(
+    workflow_session, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from investos.schemas.agent import AgentTurnResponse
+    from investos.services.agent_turn_jobs import recover_completed_chat_exchanges
+
+    requested = datetime(2026, 1, 5, 12, tzinfo=UTC)
+    answered = requested + timedelta(seconds=5)
+    session_id = uuid4()
+    response = AgentTurnResponse(
+        session_id=session_id,
+        subject_id=PORTFOLIO_SUBJECT_ID,
+        subject_type="portfolio",
+        assistant_message="The retained test answer.",
+        process_mode="conversation",
+        responded_at=answered,
+    )
+    job = SimpleNamespace(
+        id=uuid4(),
+        session_id=session_id,
+        created_at=requested,
+        request_context={"resume_payload": {"session_id": str(session_id)}},
+        request_message="The retained test question.",
+        result=response.model_dump(mode="json"),
+    )
+    tracker = SimpleNamespace(list_jobs=lambda **_: [job])
+    monkeypatch.setattr(
+        "investos.services.agent_turn_jobs.async_session_maker",
+        async_sessionmaker(
+            workflow_session.bind,
+            expire_on_commit=False,
+            join_transaction_mode="create_savepoint",
+        ),
+    )
+
+    assert await recover_completed_chat_exchanges(tracker) == 1
+    assert await recover_completed_chat_exchanges(tracker) == 0
+    history = await AgentService(workflow_session).conversation_history(
+        session_id, None, "portfolio"
+    )
+    assert [(entry.role, entry.created_at) for entry in history.entries] == [
+        ("user", requested),
+        ("assistant", answered),
+    ]
+
+
 async def test_autonomous_reviews_are_separate_without_rewriting_saved_turns(
     workflow_session,
 ):

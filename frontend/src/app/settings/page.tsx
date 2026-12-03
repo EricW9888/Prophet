@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { usePlaidLink } from "react-plaid-link";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
@@ -34,7 +35,16 @@ import ModelConnections from "@/components/ModelConnections";
 import SearchConnections from "@/components/SearchConnections";
 import { automationJobPresentation } from "@/lib/automation";
 
-type SettingsTab = "general" | "data" | "research" | "status" | "system";
+const settingsTabs = [
+  { id: "general", label: "General", Icon: SlidersHorizontal },
+  { id: "data", label: "Data", Icon: Database },
+  { id: "models", label: "Models", Icon: Zap },
+  { id: "search", label: "Web search", Icon: Search },
+  { id: "status", label: "Status", Icon: CheckCircle2 },
+  { id: "system", label: "System", Icon: Shield },
+] as const;
+const statusReads = ["setup", "automation", "portfolio", "risk"] as const;
+type SettingsTab = typeof settingsTabs[number]["id"];
 type GmailTestResult = {
   matched_messages: number;
 };
@@ -54,13 +64,13 @@ export default function SettingsPage() {
 }
 
 function settingsTab(value: string | null): SettingsTab {
-  return value === "data" || value === "research" || value === "status" || value === "system" ? value : "general";
+  return value === "research" ? "search" : settingsTabs.find(tab => tab.id === value)?.id ?? "general";
 }
 
 function SettingsWorkspace() {
   // Deep link to a tab, for example /settings?tab=data from a review item.
   const requestedTab = useSearchParams().get("tab");
-  const [activeTab, setActiveTab] = useState<SettingsTab>(() => settingsTab(requestedTab));
+  const activeTab = settingsTab(requestedTab);
   const [settings, setSettings] = useState<IntegrationSettings | null>(null);
   const [setup, setSetup] = useState<SetupStatus | null>(null);
   const [automation, setAutomation] = useState<AutomationStatus | null>(null);
@@ -92,16 +102,19 @@ function SettingsWorkspace() {
   const { read, status } = useWorkspaceReads<"settings" | "setup" | "automation" | "portfolio" | "risk">();
   const loadError = status.settings?.error;
   const loading = !status.settings?.ready && !loadError;
+  const unavailablePanels = (activeTab === "status" ? statusReads : activeTab === "system" ? ["setup"] as const : [])
+    .filter(key => status[key]?.error);
 
   const loadState = useCallback(async () => {
-    await Promise.all([
-      read<IntegrationSettings>("settings", "/integrations/settings", data => setSettings(prev => prev && dirtyRef.current ? prev : data)),
-      read<SetupStatus>("setup", "/setup/status", setSetup),
+    const reads = [read<IntegrationSettings>("settings", "/integrations/settings", data => setSettings(prev => prev && dirtyRef.current ? prev : data))];
+    if (activeTab === "status" || activeTab === "system") reads.push(read<SetupStatus>("setup", "/setup/status", setSetup));
+    if (activeTab === "status") reads.push(
       read<AutomationStatus>("automation", "/automation/status", setAutomation),
       read<PortfolioOverview>("portfolio", "/portfolio/overview?refresh=false", setPortfolioOverview),
       read<RiskSummary>("risk", "/risk/summary?refresh=false", setRiskSummary),
-    ]);
-  }, [read]);
+    );
+    await Promise.all(reads);
+  }, [activeTab, read]);
 
   useEffect(() => {
     void loadState();
@@ -258,9 +271,9 @@ function SettingsWorkspace() {
         {error && <FloatingNotice tone="error" message={error} onDismiss={() => setError(null)} />}
         {notice && <FloatingNotice tone="success" message={notice} onDismiss={() => setNotice(null)} />}
 
-        {settings && (["setup", "automation", "portfolio", "risk"] as const).some(key => status[key]?.error) ? (
+        {settings && unavailablePanels.length > 0 ? (
           <WorkspaceState compact kind="degraded" title="Some status panels are unavailable"
-            description={"Unavailable: " + (["setup", "automation", "portfolio", "risk"] as const).filter(key => status[key]?.error).join(", ")}
+            description={`Could not load ${unavailablePanels.join(", ")}.`}
             actionLabel="Retry" onAction={() => void loadState()} />
         ) : null}
         {settings && loadError ? (
@@ -276,20 +289,11 @@ function SettingsWorkspace() {
         ) : null}
 
         <PageHeader
-          className="mb-8"
-          eyebrow="Configuration"
+          className="mb-4"
           title="Settings"
-          description="Language, notifications, data connections, research providers, and model access. Live system status has its own tab."
           actions={settings && (
-            <div className="flex w-full items-start gap-2 md:w-auto">
-            <div className="grid min-w-0 flex-1 grid-cols-3 border-b border-line sm:flex">
-              <TabButton active={activeTab === "general"} onClick={() => setActiveTab("general")} label="General" icon={<SlidersHorizontal className="w-4 h-4" />} />
-              <TabButton active={activeTab === "data"} onClick={() => setActiveTab("data")} label="Data" icon={<Database className="w-4 h-4" />} />
-              <TabButton active={activeTab === "research"} onClick={() => setActiveTab("research")} label="Research" icon={<Search className="w-4 h-4" />} />
-              <TabButton active={activeTab === "status"} onClick={() => setActiveTab("status")} label="Status" icon={<CheckCircle2 className="w-4 h-4" />} />
-              <TabButton active={activeTab === "system"} onClick={() => setActiveTab("system")} label="System" icon={<Shield className="w-4 h-4" />} />
-            </div>
             <button
+              type="button"
               onClick={() => setShowLogs(!showLogs)}
               className={`mt-0.5 shrink-0 rounded p-2 transition-colors ${showLogs ? "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100" : "text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"}`}
               title="Show Live Logs"
@@ -297,9 +301,13 @@ function SettingsWorkspace() {
             >
               <Terminal className="w-4 h-4" />
             </button>
-            </div>
           )}
         />
+        <nav aria-label="Settings sections" className="mb-6 grid grid-cols-3 border-b border-line sm:flex sm:flex-wrap">
+          {settingsTabs.map(({ id, label, Icon }) => (
+            <TabLink key={id} tab={id} active={activeTab === id} label={label} icon={<Icon className="size-4 shrink-0" />} />
+          ))}
+        </nav>
 
         {settings ? (
         <div className="space-y-6 animate-in fade-in duration-300">
@@ -366,14 +374,13 @@ function SettingsWorkspace() {
                           </p>
                         ) : null}
                         {targetTab ? (
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab(targetTab)}
+                          <Link
+                            href={`/settings?tab=${targetTab}`}
                             className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
                           >
                             {step.action_label ?? "Open settings"}
                             <ArrowRight className="h-3.5 w-3.5" />
-                          </button>
+                          </Link>
                         ) : step.href ? (
                           <a
                             href={step.href}
@@ -810,8 +817,8 @@ function SettingsWorkspace() {
             </div>
           )}
 
-          {activeTab === "research" && (
-            <div className="max-w-4xl space-y-6">
+          {activeTab === "search" && (
+            <div className="mx-auto w-full max-w-6xl">
               <section className="rounded-lg border border-line bg-panel p-6">
                 <div className="flex items-center gap-3 mb-8">
                   <div className="rounded-md border border-slate-200 p-2 dark:border-slate-800">
@@ -831,7 +838,10 @@ function SettingsWorkspace() {
                   {settings.research.status_message}
                 </p>
               </section>
-
+            </div>
+          )}
+          {activeTab === "models" && (
+            <div className="mx-auto w-full max-w-6xl">
               <section className="rounded-lg border border-line bg-panel p-6">
                 <div className="flex items-center gap-3 mb-8">
                   <div className="rounded-md border border-slate-200 p-2 dark:border-slate-800">
@@ -849,7 +859,8 @@ function SettingsWorkspace() {
                   onChange={(connections) => updateSettings(c => ({ ...c, llm: { ...c.llm, connections }}))}
                   mainPosition={settings.llm.main_position ?? 0}
                   onMainPositionChange={(main_position) => updateSettings(c => ({ ...c, llm: { ...c.llm, main_position }}))}
-                  mainTitle={`Main · ${activeLlmCapability?.label ?? settings.llm.provider}`}
+                  mainTitle={`Main · ${settings.llm.provider === "nvidia_nim" ? "NVIDIA NIM" : activeLlmCapability?.label ?? settings.llm.provider}`}
+                  mainModel={settings.llm.hosted_model}
                   mainStatus={{ ready: Boolean(settings.llm.ready), label: settings.llm.ready ? "Ready" : (settings.llm.status_message || "Not ready") }}
                   localAllowed={Boolean(settings.llm.allow_local_models)}
                   onLocalAllowedChange={(allow_local_models) => updateSettings(c => ({ ...c, llm: { ...c.llm, allow_local_models }}))}
@@ -903,13 +914,14 @@ function SettingsWorkspace() {
                         )}
 
                         {activeLlmCapability?.accepts_model && (
-                          <Field label={activeLlmCapability.is_local ? "Local model tag" : "Model"}>
+                          <Field label={activeLlmCapability.is_local ? "Model tag" : "API model ID"}>
                             <input
                               value={settings.llm.hosted_model}
                               onChange={e => updateSettings(c => ({ ...c, llm: { ...c.llm, hosted_model: e.target.value }}))}
                               className={inputClass}
                               placeholder={activeLlmCapability.default_model || "Provider model identifier"}
                             />
+                            {settings.llm.provider === "nvidia_nim" && <p className="mt-1 text-xs text-muted">Use the API model ID from the <a className="text-action underline" href="https://build.nvidia.com/models" target="_blank" rel="noreferrer">NVIDIA model catalog</a>.</p>}
                           </Field>
                         )}
 
@@ -1008,7 +1020,7 @@ function SettingsWorkspace() {
         </div>
         ) : loading ? (
           <WorkspaceState kind="loading" title="Loading configuration"
-            description="Retrieving integration readiness, automation status, and portfolio defaults." />
+            description="Retrieving your saved settings." />
         ) : (
           <WorkspaceState kind="error" title="Settings are unavailable"
             description={loadError ?? "Prophet could not load the required integration settings."}
@@ -1203,7 +1215,8 @@ function setupStepTone(status: string): SetupTone {
 
 function setupStepTargetTab(stepId: string): SettingsTab | null {
   if (["gmail_scope", "brokerage_sync", "live_prices"].includes(stepId)) return "data";
-  if (["llm_provider", "research_provider", "research_memory"].includes(stepId)) return "research";
+  if (stepId === "llm_provider") return "models";
+  if (["research_provider", "research_memory"].includes(stepId)) return "search";
   return null;
 }
 
@@ -1328,10 +1341,12 @@ function formatJobTime(value?: string | null): string {
   return `Last run ${date.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
 }
 
-function TabButton({ active, onClick, label, icon }: { active: boolean; onClick: () => void; label: string; icon: React.ReactNode }) {
+function TabLink({ tab, active, label, icon }: { tab: SettingsTab; active: boolean; label: string; icon: React.ReactNode }) {
   return (
-    <button
-      onClick={onClick}
+    <Link
+      href={`/settings?tab=${tab}`}
+      aria-current={active ? "page" : undefined}
+      scroll={false}
       className={`flex min-w-0 items-center justify-center gap-2 border-b-2 px-2 py-2.5 text-sm font-medium transition-colors sm:shrink-0 sm:justify-start sm:px-4 ${
         active
           ? "border-slate-900 text-slate-950 dark:border-slate-100 dark:text-slate-100"
@@ -1340,7 +1355,7 @@ function TabButton({ active, onClick, label, icon }: { active: boolean; onClick:
     >
       {icon}
       {label}
-    </button>
+    </Link>
   );
 }
 

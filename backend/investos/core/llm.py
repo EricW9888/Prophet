@@ -852,11 +852,14 @@ def model_route_available(
 def _worth_failing_over(exc: Exception) -> bool:
     """Retry another route for provider unavailability, not rejected input."""
     cause = provider_failure_cause(exc)
-    if isinstance(cause, LLMProviderCooldownError):
-        return True
-    return isinstance(cause, httpx.HTTPStatusError) and retryable_provider_failure(
-        cause
-    )
+    if isinstance(cause, httpx.HTTPStatusError) and cause.response.status_code in {
+        401,
+        403,
+        404,
+        410,
+    }:
+        return True  # This connection, model, or endpoint is unavailable.
+    return retryable_provider_failure(exc)
 
 
 async def _with_failover(
