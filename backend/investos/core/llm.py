@@ -1626,7 +1626,6 @@ async def _call_nvidia_json(
             },
         ],
         "temperature": 0.0,
-        "top_p": 0.9,
         # A health check gets the same budget as real work. A model stops
         # after its short answer, so this costs nothing extra; a thinking
         # model spends its reasoning inside the budget, and a 64-token cap
@@ -1683,7 +1682,6 @@ async def _call_nvidia_json(
                     },
                 ],
                 "temperature": 0.0,
-                "top_p": 0.9,
                 "max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS,
                 "stream": False,
                 "response_format": response_format,
