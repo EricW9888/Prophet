@@ -7,6 +7,7 @@ import type { DashboardSummary } from "@/lib/api";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
 import ValuationCoverage from "@/components/ValuationCoverage";
+import PortfolioReviewLinks from "@/components/PortfolioReviewLinks";
 import { safeFormatCurrency } from "@/lib/formatting";
 
 function HeroMetric({ label, value, detail, href }: { label: string; value?: string; detail?: string; href?: string }) {
@@ -59,16 +60,12 @@ export default function DashboardOverview({ children, history }: { children?: Re
             label="Recorded cash"
             value={summary ? safeFormatCurrency(summary.buying_power, 2) : undefined}
             detail="Reconstructed from recorded activity"
-            href="/verification?domain=portfolio_data"
+            href="/history"
           />
           <HeroMetric
             label="Investment reviews"
             value={summary ? String(summary.review_queue_total ?? summary.review_queue?.length ?? 0) : undefined}
-            detail={summary
-              ? (summary.portfolio_data_review_total
-                ? `Also ${summary.portfolio_data_review_total.toLocaleString()} portfolio records to verify`
-                : "No portfolio records awaiting verification")
-              : undefined}
+            detail="Review claims, views, and paper decisions"
             href="/verification"
           />
       </section>
@@ -81,6 +78,7 @@ export default function DashboardOverview({ children, history }: { children?: Re
         {metrics}
       </>}>
         {metrics}
+        <PortfolioReviewLinks summary={summary} />
         {summary && <ValuationCoverage coverage={summary.valuation_coverage} />}
       </WorkspaceRead>
 

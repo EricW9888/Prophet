@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 
@@ -29,10 +29,9 @@ function recordedNumber(value: string) {
   return value.trim() && Number.isFinite(parsed) ? parsed.toLocaleString("en-US", { maximumSignificantDigits: 10 }) : value;
 }
 
-export default function MailboxIdentityReviews() {
+export default function MailboxIdentityReviews({ autoLoad = false, onResolved }: { autoLoad?: boolean; onResolved?: () => void }) {
   const [page, setPage] = useState<Page | null>(null);
   const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(false);
   const [working, setWorking] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<IdentityReview | null>(null);
@@ -42,17 +41,24 @@ export default function MailboxIdentityReviews() {
   const [identical, setIdentical] = useState<number | null>(null);
   const [confirmingIdentical, setConfirmingIdentical] = useState(false);
   const selectedRef = useRef<string | null>(null);
-  const pageGeneration = useRef(0);
-  const { read, status } = useWorkspaceReads<"page" | "detail">();
+  const { read, status } = useWorkspaceReads<"page" | "detail" | "identical">();
+  const loading = status.page?.pending || (autoLoad && !status.page);
 
-  async function loadIdentical() {
-    try {
-      const result = await apiFetch<{ count: number }>("/integrations/gmail/identity-reviews/identical");
-      setIdentical(result.count);
-    } catch {
-      setIdentical(null);
+  const load = useCallback((search = "", offset = 0) => {
+    if (!search && offset === 0) {
+      void read<{ count: number }>("identical", "/integrations/gmail/identity-reviews/identical", ({ count }) => setIdentical(count));
     }
-  }
+    return read<Page>("page", `/integrations/gmail/identity-reviews/page?${new URLSearchParams({ limit: "25", offset: String(offset), query: search })}`, (result) => {
+      setPage(result);
+      setSelected(null);
+      selectedRef.current = null;
+      setDetail(null);
+    });
+  }, [read]);
+
+  useEffect(() => {
+    if (autoLoad) void load();
+  }, [autoLoad, load]);
 
   async function confirmIdentical() {
     setWorking(true);
@@ -62,27 +68,13 @@ export default function MailboxIdentityReviews() {
       const result = await apiFetch<{ linked: number; skipped: number }>("/integrations/gmail/identity-reviews/identical", { method: "POST" });
       setNotice(`Linked ${result.linked} exact ${result.linked === 1 ? "copy" : "copies"} to ${result.linked === 1 ? "its" : "their"} preserved receipt${result.skipped ? `; ${result.skipped} could not be linked and stay for comparison` : ""}. No trades were posted.`);
       setConfirmingIdentical(false);
-      await load(page?.query ?? "", 0);
+      await load();
+      onResolved?.();
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "Unable to link the exact copies.");
     } finally {
       setWorking(false);
     }
-  }
-
-  async function load(search = page?.query ?? "", offset = 0) {
-    const generation = ++pageGeneration.current;
-    setLoading(true);
-    // The exact-copy check reads every pending original on the server; run it
-    // when the list is (re)loaded from the start, not on every page turn.
-    if (offset === 0) void loadIdentical();
-    await read<Page>("page", `/integrations/gmail/identity-reviews/page?${new URLSearchParams({ limit: "25", offset: String(offset), query: search })}`, (result) => {
-      setPage(result);
-      setSelected(null);
-      selectedRef.current = null;
-      setDetail(null);
-    });
-    if (generation === pageGeneration.current) setLoading(false);
   }
 
   async function compare(id: string) {
@@ -110,6 +102,8 @@ export default function MailboxIdentityReviews() {
       setNotice(existingId ? "Receipts linked. Preserved ledger entries and corrections remain authoritative." : "Receipt confirmed as distinct. The next scoped sync classifies it before posting.");
       const offset = page && page.total - 1 <= page.offset ? Math.max(0, page.offset - page.limit) : page?.offset ?? 0;
       await load(page?.query ?? "", offset);
+      if (offset || page?.query) setIdentical(null);
+      onResolved?.();
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "Unable to reconcile receipt identity.");
     } finally {
@@ -117,25 +111,25 @@ export default function MailboxIdentityReviews() {
     }
   }
 
-  return <section className="mt-5 min-w-0 space-y-3 border-t border-line pt-5" aria-label="Receipt identity review">
-    <h3 className="text-sm font-semibold">Receipt identity review</h3>
-    <p className="text-sm text-muted">Compare ambiguous messages with their preserved originals and ledger entries. Linking receipts never creates a second trade.</p>
-    <button type="button" disabled={loading || working} onClick={() => void load()} className="workspace-control">{loading ? "Loading reviews…" : page ? "Refresh identity reviews" : "Load identity reviews"}</button>
+  return <section id="receipt-identity-review" className="mt-5 min-w-0 scroll-mt-24 space-y-3 border-t border-line pt-5" aria-label="Receipt identity review">
+    <h2 className="text-base font-semibold">Brokerage emails to compare</h2>
+    <p className="text-sm text-muted">Prophet held these emails because they could match earlier receipts. Compare the messages and linked ledger entries before confirming which receipt belongs in the book.</p>
+    <button type="button" disabled={loading || working} onClick={() => void load(page?.query ?? "")} className="workspace-control">{loading ? "Loading reviews…" : page ? "Refresh identity reviews" : "Load identity reviews"}</button>
     {status.page?.error && <p role="alert" className="text-sm text-rose-400">{status.page.error}{page && " Showing the previous results."}</p>}
     {notice && <p role="status" className="text-sm text-muted">{notice}</p>}
-    {page && identical ? (
+    {status.identical?.error && <p role="status" className="text-sm text-muted">The exact-copy count is temporarily unavailable. Individual comparisons remain available.</p>}
+    {page && !page.query && !status.identical?.error && !status.identical?.pending && identical ? (
       <div className="space-y-2 border border-line bg-panel-muted p-4 text-sm">
         <p>
-          <span className="font-semibold">{identical} of {page.total}</span> pending receipts are exact copies of the one preserved receipt they matched:
-          same sender, subject, sent time and text. Linking them records the same decision as Confirm same receipt for each, and posts no trade.
+          <span className="font-semibold">{identical} of {page.total}</span> pending receipts match their preserved copies on sender, subject, sent time and text. Linking copies records a receipt decision without posting a trade.
         </p>
         {confirmingIdentical ? (
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={working} onClick={() => void confirmIdentical()} className="workspace-control">Link all {identical} exact copies</button>
+            <button type="button" disabled={working} onClick={() => void confirmIdentical()} className="workspace-control">{identical === 1 ? "Link the exact copy" : `Link all ${identical} exact copies`}</button>
             <button type="button" disabled={working} onClick={() => setConfirmingIdentical(false)} className="workspace-control">Cancel</button>
           </div>
         ) : (
-          <button type="button" disabled={working} onClick={() => setConfirmingIdentical(true)} className="workspace-control">Review and link {identical} exact copies</button>
+          <button type="button" disabled={working} onClick={() => setConfirmingIdentical(true)} className="workspace-control">Review and link {identical} exact {identical === 1 ? "copy" : "copies"}</button>
         )}
         <p className="text-xs text-muted">The rest match only partly (for example a reused mailbox ID) and stay below for individual comparison.</p>
       </div>

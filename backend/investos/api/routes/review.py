@@ -26,10 +26,11 @@ async def review_queue_page(
     limit: int = Query(100, ge=1, le=100),
     offset: int = Query(0, ge=0),
     domain: ReviewDomain | None = None,
+    exclude_item_type: str | None = Query(None, min_length=1, max_length=80),
     session: AsyncSession = Depends(get_session),
 ):
     return await ReviewService(session).queue_page(
-        limit=limit, offset=offset, domain=domain
+        limit=limit, offset=offset, domain=domain, exclude_item_type=exclude_item_type
     )
 
 

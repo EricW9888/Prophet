@@ -39,7 +39,7 @@ test("fewer than the threshold stay as separate items", () => {
 });
 
 test("receipt checks link straight to where they are fixed", () => {
-  assert.deepEqual(reviewFixLink({ item_type: "mailbox_identity" } as never), { href: "/settings?tab=data", label: "Open receipt comparison" });
+  assert.deepEqual(reviewFixLink({ item_type: "mailbox_identity" } as never), { href: "/verification?domain=portfolio_data#receipt-identity-review", label: "Open receipt comparison" });
   assert.equal(reviewFixLink({ item_type: "source_claim_record" } as never), null);
 });
 

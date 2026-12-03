@@ -176,6 +176,7 @@ class DashboardSummaryResponse(BaseModel):
     review_queue: list[ReviewQueueItemResponse] = []
     review_queue_total: int = 0
     portfolio_data_review_total: int = 0
+    portfolio_data_review_type_counts: dict[str, int] = Field(default_factory=dict)
     recent_lessons: list[DashboardLessonResponse] = []
     trusted_sources: list[DashboardSourceResponse] = []
     research_activity: DashboardResearchActivityResponse

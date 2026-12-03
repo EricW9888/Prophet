@@ -4,7 +4,8 @@ import PageHeader from "@/components/PageHeader";
 import PositionsTable from "@/components/PositionsTable";
 import ReconcilePanel from "@/components/ReconcilePanel";
 
-export default function PositionsPage() {
+export default async function PositionsPage({ searchParams }: { searchParams: Promise<{ compare?: string }> }) {
+  const { compare } = await searchParams;
   return (
     <div className="min-h-screen bg-background text-foreground font-sans">
       <AppNav active="portfolio" />
@@ -20,7 +21,7 @@ export default function PositionsPage() {
           <PositionsTable />
         </section>
 
-        <ReconcilePanel />
+        <ReconcilePanel id="statement-reconcile" initiallyOpen={compare === "statement"} />
       </main>
     </div>
   );

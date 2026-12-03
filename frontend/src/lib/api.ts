@@ -1140,6 +1140,7 @@ export type DashboardSummary = {
   review_queue: ReviewQueueItem[];
   review_queue_total?: number;
   portfolio_data_review_total?: number;
+  portfolio_data_review_type_counts?: Record<string, number>;
   recent_lessons: Array<{
     id: string;
     title: string;

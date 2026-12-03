@@ -174,7 +174,12 @@ Review offers All, Investment and Portfolio data views. The API filters by
 omitting the filter still returns all active reviews. Exact concern lookup is
 independent of the filter, and changing views preserves a prepared challenge.
 Dashboard `review_queue` and `review_queue_total` describe investment work;
-`portfolio_data_review_total` counts the separately visible data reviews.
+`portfolio_data_review_total` and `portfolio_data_review_type_counts` describe
+the data reviews. Today and Portfolio link brokerage email identity checks
+directly to receipt comparisons. In Review those checks have their own paging
+and confirmation flow, so they cannot crowd out holding and cash discrepancies.
+The queue page supports `exclude_item_type` before pagination and keeps the
+unfiltered domain counts available for navigation.
 Migration `d9f6b3c1a854` backfills recognized receipt types and the existing
 position-reconciliation producer format without changing identities, priorities,
 statuses or evidence. Unknown legacy concerns remain investment-visible rather

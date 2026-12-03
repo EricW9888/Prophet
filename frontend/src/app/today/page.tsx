@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import AppNav from "@/components/AppNav";
 import PageHeader from "@/components/PageHeader";
+import PortfolioReviewLinks from "@/components/PortfolioReviewLinks";
 import ProviderStatusLine from "@/components/ProviderStatusLine";
 import SourceProvenanceLinks from "@/components/SourceProvenanceLinks";
 import TodayLeads from "@/components/TodayLeads";
@@ -40,7 +41,7 @@ const paths: Record<keyof Reads, string> = {
   stories: "/briefing",
   summary: "/dashboard/summary",
   overview: "/portfolio/overview?refresh=false",
-  reviews: "/review/queue/page?domain=investment",
+  reviews: `/review/queue/page?domain=investment&limit=${REVIEWS}`,
   experiments: "/shadow/experiments",
 };
 
@@ -73,7 +74,6 @@ export default function TodayPage() {
   const stories = briefing ? briefing.stories.slice(0, STORIES) : null;
   const day = reads.overview ? dayChangeTotal(reads.overview.holdings ?? []) : null;
   const mine = (reads.experiments ?? []).filter((experiment) => experiment.initiated_by === "user" && !["completed", "superseded"].includes(experiment.run_status));
-  const dataTasks = reads.summary?.portfolio_data_review_total ?? 0;
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -150,20 +150,22 @@ export default function TodayPage() {
                 <h2 id="today-review" className="text-lg font-semibold">Waiting for you</h2>
                 <Link href="/verification" className="text-sm font-medium text-action hover:underline">Review</Link>
               </div>
+              <PortfolioReviewLinks summary={reads.summary} />
               <WorkspaceRead name="Review" state={status.reviews} retry={() => void refresh("reviews")}>
               {reads.reviews ? (
                 <>
                   <p className="text-sm text-muted">
-                    {reads.reviews.total} {reads.reviews.total === 1 ? "view" : "views"} to check
-                    {dataTasks ? <> · <Link href="/verification?domain=portfolio_data" className="font-medium text-action underline">{dataTasks.toLocaleString()} portfolio records to verify</Link></> : null}
+                    {reads.reviews.total} investment {reads.reviews.total === 1 ? "review" : "reviews"} pending
                   </p>
                   {reads.reviews.items.length ? (
                     <ol className="divide-y divide-line border-y border-line">
-                      {reads.reviews.items.slice(0, REVIEWS).map((item) => {
+                      {reads.reviews.items.map((item) => {
                         const record = reviewRecordLink(item);
+                        const run = item.experiment_id && reads.experiments?.find(experiment => experiment.id === item.experiment_id);
                         return (
                           <li key={item.id} className="py-2">
                             <p className="text-sm font-medium text-foreground">{item.item_label}</p>
+                            {run && <p className="mt-0.5 text-xs text-muted">{shadowCheckpointStatus(run)} · Run created {new Date(run.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>}
                             {item.next_action ? <p className="mt-0.5 text-xs text-muted">{item.next_action}</p> : null}
                             {record || reviewSubject(item) ? <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
                               {record ? <Link href={record.href} className="text-action hover:underline">{record.label}</Link> : null}

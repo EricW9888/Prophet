@@ -5,6 +5,9 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 export const isRecordId = (value: string | null | undefined): value is string => Boolean(value && uuidPattern.test(value));
 const subjectTypes = new Set(["entity", "position", "theme", "portfolio"]);
 
+export const portfolioReviewHref = "/verification?domain=portfolio_data";
+export const receiptReviewHref = `${portfolioReviewHref}#receipt-identity-review`;
+
 export function researchHref(subject: ResearchSubject | null, question = "") {
   const params = new URLSearchParams();
   if (subject) {
@@ -56,7 +59,7 @@ export function reviewSubject(item: ReviewQueueItem): ResearchSubject | null {
 
 export function reviewRecordLink(item: ReviewQueueItem): { href: string; label: string } | null {
   if (isRecordId(item.evidence_id)) return { href: `/sources/evidence/${item.evidence_id}`, label: "Inspect original receipt" };
-  if (item.review_domain === "portfolio_data" && ["position", "reconciliation"].includes(item.item_type)) return { href: "/positions", label: "Review portfolio reconciliation" };
+  if (item.review_domain === "portfolio_data" && ["position", "reconciliation"].includes(item.item_type)) return { href: "/positions?compare=statement#statement-reconcile", label: "Compare a broker statement" };
   if (isRecordId(item.profile_id)) return { href: `/profile/${item.profile_id}`, label: "Open linked research profile" };
   if (isRecordId(item.experiment_id)) return { href: `/shadow#experiment-${item.experiment_id}`, label: "Inspect paper run" };
   if (item.item_type === "reconciliation") return { href: "/positions", label: "Review portfolio reconciliation" };

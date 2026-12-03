@@ -61,11 +61,18 @@ class ReviewService:
         self.session = session
 
     async def list_queue(
-        self, *, limit: int = 100, offset: int = 0, domain: ReviewDomain | None = None
+        self,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        domain: ReviewDomain | None = None,
+        exclude_item_type: str | None = None,
     ) -> list[ReviewQueueItemResponse]:
         items = (
             await self.session.scalars(
-                self._queue_statement(domain).limit(limit).offset(offset)
+                self._queue_statement(domain, exclude_item_type)
+                .limit(limit)
+                .offset(offset)
             )
         ).all()
         return [await self._serialize(item) for item in items]
@@ -94,36 +101,56 @@ class ReviewService:
         ]
 
     async def queue_page(
-        self, *, limit: int = 100, offset: int = 0, domain: ReviewDomain | None = None
+        self,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        domain: ReviewDomain | None = None,
+        exclude_item_type: str | None = None,
     ) -> ReviewQueuePageResponse:
-        counts = await self.queue_counts()
-        type_counts = dict(
+        type_counts = await self.queue_type_counts(domain, exclude_item_type)
+        return ReviewQueuePageResponse(
+            items=await self.list_queue(
+                limit=limit,
+                offset=offset,
+                domain=domain,
+                exclude_item_type=exclude_item_type,
+            ),
+            total=sum(type_counts.values()),
+            counts=await self.queue_counts(),
+            type_counts=type_counts,
+        )
+
+    async def queue_type_counts(
+        self, domain: ReviewDomain | None = None, exclude_item_type: str | None = None
+    ) -> dict[str, int]:
+        return dict(
             (
                 await self.session.execute(
                     select(ReviewQueueItem.item_type, func.count())
-                    .where(*self._queue_conditions(domain))
+                    .where(*self._queue_conditions(domain, exclude_item_type))
                     .group_by(ReviewQueueItem.item_type)
                 )
             ).all()
         )
-        return ReviewQueuePageResponse(
-            items=await self.list_queue(limit=limit, offset=offset, domain=domain),
-            total=counts[domain] if domain else sum(counts.values()),
-            counts=counts,
-            type_counts=type_counts,
-        )
 
     @staticmethod
-    def _queue_conditions(domain: ReviewDomain | None = None) -> list:
+    def _queue_conditions(
+        domain: ReviewDomain | None = None, exclude_item_type: str | None = None
+    ) -> list:
         conditions = [ReviewQueueItem.status.in_(["pending", "in_review"])]
         if domain is not None:
             conditions.append(ReviewQueueItem.review_domain == domain)
+        if exclude_item_type is not None:
+            conditions.append(ReviewQueueItem.item_type != exclude_item_type)
         return conditions
 
-    def _queue_statement(self, domain: ReviewDomain | None = None):
+    def _queue_statement(
+        self, domain: ReviewDomain | None = None, exclude_item_type: str | None = None
+    ):
         return (
             select(ReviewQueueItem)
-            .where(*self._queue_conditions(domain))
+            .where(*self._queue_conditions(domain, exclude_item_type))
             .order_by(
                 desc(ReviewQueueItem.priority_score),
                 desc(ReviewQueueItem.created_at),
@@ -1044,8 +1071,8 @@ class ReviewService:
         ctx = ctx or {}
         if item.item_type == "mailbox_identity":
             return (
-                "Open Settings > Data Connections > Receipt identity review, load the reviews, "
-                "and compare original messages and ledger history before confirming the same or a separate receipt."
+                "In Review, compare the original messages and ledger history before confirming "
+                "whether the incoming receipt is a copy or a separate record."
             )
         if item.review_domain == "portfolio_data":
             if item.item_type in {"position", "reconciliation"}:

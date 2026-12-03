@@ -11,6 +11,7 @@
     "start": "next start",
     "lint": "eslint && node --check public/sw.js",
     "test:unit": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import tsx --test tests/*.test.mjs tests/*.test.ts tests/*.test.tsx",
+    "test:browser": "playwright test",
     "audit:security": "npm audit --omit=dev --audit-level=low && npx --yes audit-ci@7.1.0 --config audit-ci.json"
   },
   "dependencies": {
@@ -30,6 +31,7 @@
     "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",

@@ -14,9 +14,12 @@ router = APIRouter(prefix="/profiles", tags=["profiles"])
 async def list_profiles(
     show_all: bool = False,
     pinnable: bool = False,
+    accepted_only: bool = False,
     session: AsyncSession = Depends(get_session),
 ):
-    return await ProfileService(session).list_profiles(show_all=show_all)
+    return await ProfileService(session).list_profiles(
+        show_all=show_all, accepted_only=accepted_only
+    )
 
 
 @router.get("/{profile_id}", response_model=ProfileDetailResponse)

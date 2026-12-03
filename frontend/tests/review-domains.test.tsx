@@ -27,7 +27,7 @@ function deferred<T>() {
 }
 
 function item(id: string, domain: ReviewDomain): ReviewQueueItem {
-  return { id, item_id: id, item_label: domain === "investment" ? `Investment ${id}` : `Receipt ${id}`, item_type: domain === "investment" ? "position" : "mailbox_identity", review_domain: domain, subject_id: C, subject_type: "position", profile_id: B, evidence_id: domain === "portfolio_data" ? id : null, priority_score: 95, status: "pending", trigger_reason: "Synthetic concern", why_now_summary: "Synthetic evidence gap", next_action: "Compare original evidence", signal_tags: [], size_factor: 0, evidence_change_factor: 0, contradiction_pressure: 0, thesis_drift: 0, catalyst_proximity: 0, coverage_weakness: 0, created_at: "2026-01-01T00:00:00Z" };
+  return { id, item_id: id, item_label: domain === "investment" ? `Investment ${id}` : `Receipt ${id}`, item_type: "position", review_domain: domain, subject_id: C, subject_type: "position", profile_id: B, evidence_id: domain === "portfolio_data" ? id : null, priority_score: 95, status: "pending", trigger_reason: "Synthetic concern", why_now_summary: "Synthetic evidence gap", next_action: "Compare original evidence", signal_tags: [], size_factor: 0, evidence_change_factor: 0, contradiction_pressure: 0, thesis_drift: 0, catalyst_proximity: 0, coverage_weakness: 0, created_at: "2026-01-01T00:00:00Z" };
 }
 
 function page(domain: ReviewDomain) {
@@ -55,7 +55,9 @@ beforeEach(() => {
     const url = String(input);
     requests.push(url);
     const value = url.endsWith("/integrations/settings") ? { presentation_language: "en" }
-      : url.endsWith("/profiles") ? [{ id: B, subject_id: C, subject_type: "position", subject_name: "Synthetic holding" }]
+      : url.endsWith("/profiles?accepted_only=true") ? [{ id: B, subject_id: C, subject_type: "position", subject_name: "Synthetic holding", current_stance: "neutral" }]
+      : url.includes("/identity-reviews/page") ? { items: [], total: 0, limit: 25, offset: 0, query: "" }
+      : url.endsWith("/identity-reviews/identical") ? { count: 0 }
         : await handleRequest(url);
     return new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } });
   };
@@ -84,14 +86,14 @@ test("ordinary review opens investment concerns and requires an explicit challen
   assert.ok(run.disabled);
   const all = [...container.querySelectorAll("nav[aria-label='Review purpose'] a")].find(link => link.textContent?.startsWith("All"))!;
   assert.equal(all.getAttribute("href"), "/verification?domain=all");
-  const jump = [...container.querySelectorAll("a")].find(link => link.textContent === "Challenge a view")!;
-  assert.equal(jump.getAttribute("href"), "#manual-challenge");
+  await click("Challenge a view");
+  assert.equal(document.activeElement?.id, "challenge-subject");
   assert.ok(container.querySelector("#manual-challenge"));
 });
 
 test("explicit all-reviews navigation keeps portfolio data reachable", async () => {
   await render("domain=all");
-  assert.ok(requests.some(url => url.endsWith("/review/queue/page")));
+  assert.ok(requests.some(url => url.endsWith("/review/queue/page?exclude_item_type=mailbox_identity")));
   assert.match(container.textContent!, /Portfolio data · 105/);
   assert.equal(container.querySelector("nav[aria-label='Review purpose'] a[aria-current='page']")?.textContent, "All · 206");
 });
@@ -142,6 +144,6 @@ test("a failed filter keeps the last loaded domain and uses it for subsequent pa
 test("data reconciliation actions do not turn a position discrepancy into a thesis challenge", async () => {
   const review = { ...item(A, "portfolio_data"), item_type: "position", evidence_id: null };
   await act(async () => { root.render(<ReviewItemActions item={review} />); });
-  assert.equal(container.querySelector("a")?.getAttribute("href"), "/positions");
+  assert.equal(container.querySelector("a")?.getAttribute("href"), "/positions?compare=statement#statement-reconcile");
   assert.doesNotMatch(container.textContent!, /Investigate|challenge|research profile/);
 });

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import desc, select
+from sqlalchemy import and_, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.models.conclusion import ConclusionState
@@ -35,18 +35,23 @@ class ProfileService:
     def __init__(self, session: AsyncSession):
         self.session = session
 
-    async def list_seed_profiles(self, *, show_all: bool = False) -> list[Profile]:
+    async def list_seed_profiles(
+        self, *, show_all: bool = False, accepted_only: bool = False
+    ) -> list[Profile]:
         """Return ordered profiles for a workspace scope without loading detail."""
-        profiles = list(
-            (
-                await self.session.execute(
-                    select(Profile).order_by(desc(Profile.updated_at)).limit(100)
-                )
-            )
-            .scalars()
-            .all()
-        )
-        if show_all:
+        statement = select(Profile).order_by(desc(Profile.updated_at))
+        if accepted_only:
+            statement = statement.join(
+                ConclusionState,
+                and_(
+                    ConclusionState.subject_type == Profile.subject_type,
+                    ConclusionState.subject_id == Profile.subject_id,
+                ),
+            ).where(ConclusionState.current_stance != "no_view")
+        else:
+            statement = statement.limit(100)
+        profiles = list((await self.session.scalars(statement)).all())
+        if show_all or accepted_only:
             return profiles
         tracked_entity_ids = await self._tracked_entity_ids()
         return [
@@ -59,8 +64,12 @@ class ProfileService:
             )
         ]
 
-    async def list_profiles(self, *, show_all: bool = False) -> list[ProfileListItem]:
-        profiles = await self.list_seed_profiles(show_all=show_all)
+    async def list_profiles(
+        self, *, show_all: bool = False, accepted_only: bool = False
+    ) -> list[ProfileListItem]:
+        profiles = await self.list_seed_profiles(
+            show_all=show_all, accepted_only=accepted_only
+        )
         items: list[ProfileListItem] = []
         for profile in profiles:
             subject_name = await self._subject_name(

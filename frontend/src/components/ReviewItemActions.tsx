@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { apiFetch, type ReviewQueueItem } from "@/lib/api";
-import { researchHref, reviewChallengeHref, reviewRecordLink, reviewResearchQuestion, reviewSubject } from "@/lib/workflows";
+import { receiptReviewHref, researchHref, reviewChallengeHref, reviewRecordLink, reviewResearchQuestion, reviewSubject } from "@/lib/workflows";
 
 /** Verdicts for a source claim, in the values the claim record stores. */
 export const CLAIM_VERDICTS = [
@@ -15,7 +15,7 @@ export const CLAIM_VERDICTS = [
 
 /** Where a review item's own fix happens, when it is not on this page. */
 export function reviewFixLink(item: Pick<ReviewQueueItem, "item_type">): { href: string; label: string } | null {
-  if (item.item_type === "mailbox_identity") return { href: "/settings?tab=data", label: "Open receipt comparison" };
+  if (item.item_type === "mailbox_identity") return { href: receiptReviewHref, label: "Open receipt comparison" };
   return null;
 }
 
