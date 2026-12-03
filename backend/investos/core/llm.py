@@ -778,24 +778,49 @@ _resolved_model: ContextVar[str | None] = ContextVar("llm_resolved_model", defau
 MODEL_HISTORY_WRITE_TIMEOUT_SECONDS = 1.0
 
 
+# The model the owner chose for this conversation in Chat: "main", or a
+# connection's name. None is Automatic, the Settings order (2026-12-03).
+chosen_route: ContextVar[str | None] = ContextVar("llm_chosen_route", default=None)
+
+
 def _routes(role: str | None, public: bool, images: bool = False) -> list:
     """The main provider (None) and the connections for this work, in the owner's order.
 
     The owner places the main provider anywhere in the list (``main_position``):
     it is tried before the connection at that index. Connections that do not
     take this kind of work, or may not receive private context, are skipped.
+    A model chosen in Chat goes first, whatever work it was set to take; the
+    usual order follows it, so an unavailable choice still gets an answer.
     """
     from investos.services.runtime_settings import RuntimeSettingsStore
 
-    eligible = _failover_connections(role, public, images)
-    if not eligible:
-        return [None]
     runtime = RuntimeSettingsStore.load().llm
+    eligible = _failover_connections(role, public, images)
     position = min(runtime.main_position, len(runtime.connections))
     ahead = {id(c) for c in runtime.connections[:position]}
     before = [c for c in eligible if id(c) in ahead]
     after = [c for c in eligible if id(c) not in ahead]
-    return [*before, None, *after]
+    order = [*before, None, *after] if eligible else [None]
+    choice = chosen_route.get()
+    if not choice:
+        return order
+    if choice == "main":
+        return [None, *[route for route in order if route is not None]]
+    chosen = next(
+        (
+            c
+            for c in runtime.connections
+            if c.name == choice
+            and c.enabled
+            and connection_usable(c)
+            and (public or c.private_context)
+            and (not images or bool(c.vision_model.strip()))
+        ),
+        None,
+    )
+    if chosen is None:
+        return order
+    return [chosen, *[route for route in order if route is not chosen]]
 
 
 def model_route_available(

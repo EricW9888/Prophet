@@ -17,6 +17,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import AppNav from "@/components/AppNav";
+import ChatModelMenu from "@/components/ChatModelMenu";
 import SwitchTrack from "@/components/SwitchTrack";
 import DeferredDisclosure from "@/components/DeferredDisclosure";
 import RecordFields from "@/components/RecordFields";
@@ -43,6 +44,8 @@ import { ACTIVE_JOB_STORAGE_KEY, COMPLETED_JOB_NOTICE_KEY, clearActiveJobReferen
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { ARCHIVED_GROUP, groupConversations } from "@/lib/chat-sidebar";
 import ChatActionsMenu from "@/components/ChatActionsMenu";
+
+const MODEL_CHOICE_KEY = "prophet.chat.model";
 
 const ALLOW_ACTIONS_STORAGE_KEY = "prophet:allow-agent-actions";
 const RESEARCH_SIDEBAR_WIDTH = 320;
@@ -593,6 +596,20 @@ function ChatWorkspace() {
   const [researchView, setResearchView] = useState<(typeof RESEARCH_VIEWS)[number]>("Chats");
   const [openReport, setOpenReport] = useState<AgentConversationSummary | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(entry.hasEntry ? entry.sessionId : savedJob?.session_id ?? null);
+  // The model chosen for Chat sticks for new chats, as Claude's picker does;
+  // a per-browser convenience, so storage failures fall back to Automatic.
+  const [modelChoice, setModelChoice] = useState<string | null>(() => {
+    try { return window.localStorage.getItem(MODEL_CHOICE_KEY); } catch { return null; }
+  });
+  const chooseModel = useCallback((next: string | null) => {
+    setModelChoice(next);
+    try {
+      if (next) window.localStorage.setItem(MODEL_CHOICE_KEY, next);
+      else window.localStorage.removeItem(MODEL_CHOICE_KEY);
+    } catch {
+      // Not remembered; this chat still uses it.
+    }
+  }, []);
   const [selectedSubjectName, setSelectedSubjectName] = useState(entry.hasEntry ? entry.subject?.subject_name ?? "Portfolio" : "Portfolio");
   const [error, setError] = useState<string | null>(entry.hasEntry && entry.invalid ? "This research link has an invalid subject or conversation. Choose a chat or describe the subject before sending." : null);
   const fileInputs = useChatAttachments();
@@ -1117,6 +1134,7 @@ function ChatWorkspace() {
           ...researchTurnContext(activeSessionId, pinnedSubject),
           message: userMessage,
           auto_execute: allowActions && !submittedAttachments.length && !usingSessionFiles,
+          model_choice: modelChoice,
           attachment_ids: submittedAttachments.flatMap((file) => file.receipt ? [file.receipt.id] : []),
           use_session_attachments: useSessionAttachments,
         }),
@@ -1795,6 +1813,7 @@ function ChatWorkspace() {
                     Agent actions
                     <span className="w-5 text-left text-muted">{executionActive ? "On" : "Off"}</span>
                   </button>
+                  <ChatModelMenu value={modelChoice} onChange={chooseModel} disabled={isTyping} />
                   <div className="ml-auto flex min-w-0 items-center gap-2">
                     {activeJob && isActiveTurnJob(activeJob) ? (
                       <button type="button" onClick={() => { const pane = messagesScrollRef.current; if (pane) pane.scrollTop = pane.scrollHeight; }} className="truncate text-xs text-muted hover:text-foreground" aria-label="Back to current work">{chatActivity(activeJob, jobConnectionError).label} · Current work</button>

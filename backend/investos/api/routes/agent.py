@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from investos.core.llm import interactive_work
+from investos.core.llm import chosen_route, interactive_work
 from investos.db import get_session
 from investos.schemas.agent import (
     AgentActionLogEntryResponse,
@@ -115,11 +115,73 @@ async def run_agent_turn(
     payload: AgentTurnRequest,
     session: AsyncSession = Depends(get_session),
 ):
+    choice = chosen_route.set(payload.model_choice)
     try:
         async with interactive_work():
             return await AgentService(session).handle_turn(payload)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        chosen_route.reset(choice)
+
+
+@router.get("/model-choices")
+async def model_choices():
+    """What Chat can answer with: Automatic (the Settings order), then the main
+    connection and each enabled connection in that order, with whether it can
+    take a Chat turn now and why not."""
+    from investos.core.llm import _routes
+    from investos.core.provider_health import ProviderHealthStore, connection_statuses
+    from investos.services.runtime_settings import RuntimeSettingsStore
+
+    runtime = RuntimeSettingsStore.load().llm
+    health = {status["name"]: status for status in connection_statuses()}
+    main = ProviderHealthStore.public_status()
+
+    def entry(key, label, kind, model, status, private):
+        state = (status or {}).get("state") or "unobserved"
+        return {
+            "key": key,
+            "label": label,
+            "kind": kind,
+            "model": model,
+            "state": state,
+            "failure_code": (status or {}).get("failure_code"),
+            "next_probe_at": (status or {}).get("next_probe_at"),
+            "private_context": private,
+            "available": private and state in {"healthy", "recovering", "unobserved"},
+        }
+
+    entries = {
+        None: entry(
+            "main",
+            runtime.hosted_model or runtime.provider,
+            runtime.provider,
+            runtime.hosted_model,
+            main,
+            True,
+        )
+    }
+    for connection in runtime.connections:
+        if connection.enabled:
+            entries[connection.name] = entry(
+                connection.name,
+                f"{connection.name} · {connection.model or connection.provider}",
+                connection.provider,
+                connection.model,
+                health.get(connection.name),
+                bool(connection.private_context),
+            )
+    ordered = [
+        entries[None if route is None else route.name]
+        for route in _routes("chat", False)
+    ]
+    ordered += [item for name, item in entries.items() if item not in ordered]
+    automatic = next((item for item in ordered if item["available"]), None)
+    return {
+        "automatic_now": automatic["label"] if automatic else None,
+        "choices": ordered,
+    }
 
 
 @router.post("/turn-jobs", response_model=AgentTurnJobResponse)

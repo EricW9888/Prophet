@@ -838,7 +838,7 @@ class AgentService:
                 await self._emit_progress(
                     progress_callback,
                     "routing",
-                    "Classifying the turn intent before attaching portfolio context.",
+                    "Reading your question.",
                 )
             turn_intent = await state.run(
                 "intent", lambda: self._classify_turn_intent(payload.message)
@@ -847,7 +847,7 @@ class AgentService:
             await self._emit_progress(
                 progress_callback,
                 "routing",
-                "Handling this as a conversational turn.",
+                "Replying.",
             )
             assistant_message = (
                 str(turn_intent.get("assistant_message") or "").strip()
@@ -936,7 +936,7 @@ class AgentService:
         await self._emit_progress(
             progress_callback,
             "context",
-            "Resolving the best portfolio context for this turn.",
+            "Finding the company or holding you mean.",
         )
         # Load recent session history early so context resolution can preserve
         # legitimate follow-up continuity instead of falling back to portfolio scope.
@@ -1051,7 +1051,7 @@ class AgentService:
         await self._emit_progress(
             progress_callback,
             "routing",
-            "Checking whether this is a direct operating-system request.",
+            "Checking whether you asked Prophet to act.",
         )
 
         conversational_handoff = None
@@ -1142,13 +1142,13 @@ class AgentService:
             await self._emit_progress(
                 progress_callback,
                 "routing",
-                "Using the evidence analyst path for this reasoning turn.",
+                "Planning the analysis.",
             )
         if direct_answer is not None:
             await self._emit_progress(
                 progress_callback,
                 "routing",
-                "Handled as an operating-system turn without deeper evidence reasoning.",
+                "Answered directly.",
                 {
                     "operating_query_type": str(
                         direct_answer.get("operating_query_type") or ""
@@ -1186,7 +1186,7 @@ class AgentService:
                 await self._emit_progress(
                     progress_callback,
                     "memory",
-                    "Saving this turn into durable conversation memory.",
+                    "Saving this conversation.",
                 )
                 await self._persist_conversation_exchange(
                     session_id=session_id,
@@ -1249,7 +1249,7 @@ class AgentService:
             await self._emit_progress(
                 progress_callback,
                 "planning",
-                "Deriving the evidence requirements from the question before retrieval.",
+                "Working out what evidence the question needs.",
             )
         question_research_plan = await state.run(
             "research_plan",
@@ -1284,7 +1284,7 @@ class AgentService:
                 await self._emit_progress(
                     progress_callback,
                     "research",
-                    "Checking Prophet's opportunity universe instead of treating the current portfolio as the search universe.",
+                    "Looking beyond your holdings.",
                 )
             opportunity_context = await state.run(
                 "opportunities",
@@ -1305,7 +1305,7 @@ class AgentService:
                 progress_callback,
                 "retrieval",
                 (
-                    "Checking recent stored evidence across open holdings."
+                    "Checking recent news on your holdings."
                     if broad_portfolio_update
                     else "Assembling direct, connected, historical, and contradiction evidence."
                 ),
@@ -1359,7 +1359,7 @@ class AgentService:
             await self._emit_progress(
                 progress_callback,
                 "research",
-                "Checking fresh-source requirements and available coverage.",
+                "Checking for recent sources.",
             )
         fresh_research_context = await state.run(
             "fresh_research",
@@ -1403,7 +1403,7 @@ class AgentService:
             await self._emit_progress(
                 progress_callback,
                 "retrieval",
-                "Evidence packet assembled.",
+                "Evidence gathered.",
                 {
                     "direct_evidence_count": packet.direct_evidence_count,
                     "connected_evidence_count": packet.connected_evidence_count,
@@ -1429,7 +1429,7 @@ class AgentService:
             await self._emit_progress(
                 progress_callback,
                 "reasoning",
-                "Running the evidence analyst pass.",
+                "Analyzing the evidence.",
             )
 
         supplemental_context: dict[str, Any] = {}
@@ -1490,7 +1490,7 @@ class AgentService:
                 await self._emit_progress(
                     progress_callback,
                     "perspectives",
-                    "Comparing independent perspectives.",
+                    "Comparing independent views.",
                 )
             subagent_insights = await state.run(
                 "analysis_lenses",
@@ -1504,7 +1504,7 @@ class AgentService:
             await self._emit_progress(
                 progress_callback,
                 "synthesis",
-                "Synthesizing the answer.",
+                "Writing the answer.",
             )
         reasoning_result = await state.run(
             "synthesis",
@@ -1526,7 +1526,7 @@ class AgentService:
             await self._emit_progress(
                 progress_callback,
                 "review",
-                "Checking evidence support, quantities and answer coverage.",
+                "Checking the answer against its sources.",
             )
         independent_review = await state.run(
             "independent_review",
@@ -1550,7 +1550,7 @@ class AgentService:
                 await self._emit_progress(
                     progress_callback,
                     "answering",
-                    "Answering the requested parts from reviewed evidence.",
+                    "Writing the answer from the evidence.",
                 )
             need_answers = await state.run(
                 "answer_coverage",
@@ -1573,7 +1573,7 @@ class AgentService:
             await self._emit_progress(
                 progress_callback,
                 "reasoning",
-                "Deliberation complete.",
+                "Views compared.",
                 {
                     "stance": reasoning_result.get("stance"),
                     "confidence_band": reasoning_result.get("confidence_band"),
@@ -1584,7 +1584,7 @@ class AgentService:
             await self._emit_progress(
                 progress_callback,
                 "research",
-                "Checking whether more source research is needed.",
+                "Deciding whether to search for more.",
             )
         auto_research = await state.run(
             "followup_research",
@@ -1604,7 +1604,7 @@ class AgentService:
                     progress_callback,
                     "research",
                     (
-                        "The current packet is too thin for this question, so Prophet is broadening research automatically."
+                        "Not enough evidence yet. Searching for more."
                         if auto_research.get("started")
                         else "Broader research was considered, but could not start cleanly."
                     ),
@@ -1619,7 +1619,7 @@ class AgentService:
                 progress_callback,
                 "answering",
                 (
-                    "Preparing your answer and reviewing enabled actions."
+                    "Preparing your answer."
                     if payload.auto_execute
                     else "Preparing your answer."
                 ),
@@ -1706,7 +1706,7 @@ class AgentService:
             await self._emit_progress(
                 progress_callback,
                 "actions",
-                "State updates are enabled, so Prophet can execute justified follow-up actions.",
+                "Agent actions are on: Prophet may act on what it finds.",
             )
             actions.extend(
                 await self._execute_actions(
@@ -1721,7 +1721,7 @@ class AgentService:
                 progress_callback,
                 "actions",
                 (
-                    "The question has no matching stored subject, so state changes are previewed only."
+                    "No matching company found, so actions are shown, not taken."
                     if not subject_resolved
                     else "State updates are off, so Prophet is previewing actions only."
                 ),
@@ -1885,7 +1885,7 @@ class AgentService:
             await self._emit_progress(
                 progress_callback,
                 "memory",
-                "Saving the completed turn into durable conversation memory.",
+                "Saving this conversation.",
             )
             await self._persist_conversation_exchange(
                 session_id=session_id,
@@ -3747,7 +3747,7 @@ class AgentService:
         await self._emit_progress(
             progress_callback,
             "reading_files",
-            "Reading the attached files for this question.",
+            "Reading your files.",
             {"file_count": len(payload.attachments) + len(uploaded)},
         )
         files = (
@@ -3785,7 +3785,7 @@ class AgentService:
         await self._emit_progress(
             progress_callback,
             "analyzing_files",
-            "Analyzing the saved file readings for your question.",
+            "Reading your files.",
         )
         answer = await call_llm_json(
             system_prompt=(
