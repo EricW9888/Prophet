@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     INDUSTRY_REFRESH_ENABLED: bool = True
     INSIDER_FILINGS_ENABLED: bool = True
     COMPANY_FILINGS_ENABLED: bool = True
+    # Hourly web-news search for followed companies, through SearXNG only.
+    COMPANY_NEWS_ENABLED: bool = True
     MARKET_INSIDER_BUYING_ENABLED: bool = True
     MARKET_INSIDER_BUYING_MIN_VALUE: float = 100_000
     ARK_TRADES_ENABLED: bool = True

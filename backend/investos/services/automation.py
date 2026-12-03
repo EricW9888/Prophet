@@ -44,6 +44,7 @@ from investos.services.brokerage import BrokerageService
 from investos.services.business_map import BusinessMapService
 from investos.services.canonical_state import CanonicalStateService
 from investos.services.company_filings import CompanyFilingIntake
+from investos.services.company_news import CompanyNewsIntake
 from investos.services.database_backup import DatabaseBackupService
 from investos.services.entity_hygiene import EntityHygieneService
 from investos.services.evidence_processing import EvidenceProcessingService
@@ -411,6 +412,12 @@ class AutomationCoordinator:
             self._run_company_filings_refresh,
             1800,
             settings.COMPANY_FILINGS_ENABLED,
+        )
+        self._register_job(
+            "company_news_refresh",
+            self._run_company_news_refresh,
+            3600,
+            settings.COMPANY_NEWS_ENABLED,
         )
         self._register_job(
             "business_map_refresh",
@@ -1865,6 +1872,25 @@ class AutomationCoordinator:
                 await session.rollback()
                 telemetry.last_status = "error"
                 telemetry.detail = compact_exception_message(exc)
+
+    async def _run_company_news_refresh(self) -> None:
+        """Search recent news about followed companies into intake."""
+        telemetry = self.telemetry["company_news_refresh"]
+        telemetry.last_run_at = datetime.now(UTC)
+        async with async_session_maker() as session:
+            try:
+                counts = await CompanyNewsIntake(session).refresh()
+                telemetry.last_status = "warning" if counts.get("failed") else "ok"
+                telemetry.detail = " ".join(
+                    f"{key}={value}" for key, value in counts.items()
+                )
+            except Exception as exc:
+                await session.rollback()
+                self._record_job_failure(
+                    job_name="company_news_refresh",
+                    error=exc,
+                    summary=f"Company news search failed: {describe_failure(exc)}",
+                )
 
     async def _run_media_cleanup(self) -> None:
         telemetry = self.telemetry["media_cleanup"]
