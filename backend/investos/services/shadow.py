@@ -1190,7 +1190,7 @@ class ShadowService:
         deduped_registry = {
             str(item["ref"]): item for item in evidence_registry if item.get("ref")
         }
-        buying_power = await self._recorded_cash()
+        buying_power, _ = await self._recorded_cash()
         return {
             "captured_at": captured_at.isoformat(),
             "portfolio": {
@@ -2242,8 +2242,11 @@ class ShadowService:
                     experiment, shadow_state, now=now, reason="planned_window_closed"
                 )
             shadow_total_value = self._shadow_portfolio_total(shadow_state, positions)
+            comparison_cash, comparison_cash_basis = await self._comparison_cash(
+                initial_state
+            )
             actual_total_value = self._actual_portfolio_total(
-                positions, await self._recorded_cash()
+                positions, comparison_cash
             )
             shadow_return = self._portfolio_total_return(
                 current_total=shadow_total_value,
@@ -2446,6 +2449,7 @@ class ShadowService:
                 "starting_shadow_total_value": round(shadow_start_total, 2),
                 "ending_shadow_total_value": round(shadow_total_value, 2),
                 "ending_actual_total_value": round(actual_total_value, 2),
+                "actual_cash_basis": comparison_cash_basis,
                 "run_log": prior_log + run_log,
                 "checkpoint_log": checkpoint_log,
                 "performance_observations": performance_observations,
@@ -4153,7 +4157,12 @@ class ShadowService:
         else:
             run_details = {
                 key: stored_details[key]
-                for key in ("progress", "guidance", "observation_window")
+                for key in (
+                    "progress",
+                    "guidance",
+                    "observation_window",
+                    "actual_cash_basis",
+                )
                 if key in stored_details
             }
         if activity := self._latest_checkpoint_activity(stored_details):
@@ -4282,7 +4291,7 @@ class ShadowService:
         holdings = [
             position for position in positions if position.list_type == "holding"
         ]
-        buying_power = await self._recorded_cash()
+        buying_power, cash_basis = await self._recorded_cash()
         return {
             "captured_at": datetime.now(UTC).isoformat(),
             "experiment_context": {
@@ -4302,6 +4311,7 @@ class ShadowService:
                     sum(float(position.market_value or 0.0) for position in holdings), 2
                 ),
                 "remaining_buying_power": round(float(buying_power or 0.0), 2),
+                "cash_basis": cash_basis,
             },
             "positions": [
                 {
@@ -5683,16 +5693,26 @@ class ShadowService:
             total += float(item.get("quantity") or 0.0) * float(price or 0.0)
         return total
 
-    async def _recorded_cash(self) -> float:
-        """The ledger's cash; the old Settings field only when no ledger exists."""
+    async def _recorded_cash(self) -> tuple[float, str]:
+        """Return the current cash amount and where it came from."""
         from investos.services.portfolio import recorded_cash
 
         cash = await recorded_cash(self.session)
         if cash is not None:
-            return cash
-        return float(
-            RuntimeSettingsStore.load().portfolio.remaining_buying_power or 0.0
-        )
+            return cash, "cash_ledger"
+        fallback = RuntimeSettingsStore.load().portfolio.remaining_buying_power
+        return float(fallback or 0.0), "settings"
+
+    async def _comparison_cash(
+        self, starting_state: dict[str, Any]
+    ) -> tuple[float, str]:
+        """Use the same cash basis at both ends of a live comparison."""
+        summary = starting_state.get("snapshot_summary") or {}
+        if summary.get("cash_basis") == "cash_ledger":
+            cash, basis = await self._recorded_cash()
+            if basis == "cash_ledger":
+                return cash, basis
+        return float(summary.get("remaining_buying_power") or 0.0), "starting_cash"
 
     def _actual_portfolio_total(
         self, positions: list[tuple[Position, ConclusionState | None]], cash: float

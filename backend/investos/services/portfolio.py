@@ -119,7 +119,7 @@ TRANSACTION_MATCH_QUANTUM = Decimal("0.00000001")
 
 
 async def recorded_cash(session) -> float | None:
-    """Return the latest ledger cash balance, or None without a ledger."""
+    """Return the ledger's latest cash balance, or None without a ledger."""
     latest = (
         await session.execute(
             select(CashLedgerEntry)
