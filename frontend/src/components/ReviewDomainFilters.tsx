@@ -8,6 +8,7 @@ export function reviewDomain(value: string | null): ReviewDomain | null {
 export function reviewPagePath(domain: ReviewDomain | null, offset = 0) {
   const params = new URLSearchParams();
   if (domain) params.set("domain", domain);
+  if (domain !== "investment") params.set("exclude_item_type", "mailbox_identity");
   if (offset) params.set("offset", String(offset));
   return `/review/queue/page${params.size ? `?${params}` : ""}`;
 }

@@ -243,15 +243,18 @@ poetry run python ../scripts/audit_state.py
 cd ../frontend
 npm run lint
 npm run test:unit
-npm run build
+BACKEND_URL=http://127.0.0.1:9 npm run build
+npx playwright install --only-shell chromium
+npm run test:browser
 npm run audit:security
 ```
 
 </details>
 
 The backend suite includes synthetic characterization tests for high-risk
-user-visible behavior. Credentialed Gmail/Plaid flows and browser visual
-regressions still require live external verification.
+user-visible behavior. The Chromium suite runs the production frontend with
+synthetic API responses and checks timeline pointer geometry and the Review
+journeys. Credentialed Gmail/Plaid flows require live verification.
 
 CI validates backend migrations and tests on Linux and native Windows with
 Python 3.11 and 3.14. The Windows jobs also lint, test, and build the frontend,

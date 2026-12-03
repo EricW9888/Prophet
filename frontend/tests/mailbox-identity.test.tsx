@@ -118,7 +118,7 @@ test("exact copies are offered as one explicit confirmation that posts nothing",
   await act(async () => root.render(<MailboxIdentityReviews />));
   await click(button("Load identity reviews"));
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  assert.match(container.textContent!, /20 of 26 pending receipts are exact copies/);
+  assert.match(container.textContent!, /20 of 26 pending receipts match their preserved copies/);
   await click(button("Review and link 20 exact copies"));
   assert.deepEqual(posts, []);
   await click(button("Link all 20 exact copies"));

@@ -118,10 +118,18 @@ jobs:
 
       - name: Lint and build frontend
         working-directory: frontend
+        env:
+          BACKEND_URL: http://127.0.0.1:9
         run: |
           npm run lint
           npm run test:unit
           npm run build
+
+      - name: Verify investor workflows in Chromium
+        working-directory: frontend
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm run test:browser
 
   windows:
     name: Windows (Python ${{ matrix.python-version }})

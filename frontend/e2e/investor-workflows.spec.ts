@@ -1,0 +1,141 @@
+import { expect, test, type Page, type ViewportSize } from "@playwright/test";
+import type { PortfolioHistory } from "../src/lib/api";
+
+type FixtureResponse = (url: URL) => object | undefined;
+
+async function useFixtureApi(page: Page, resolve: FixtureResponse) {
+  const mutations: string[] = [];
+  await page.route("**/*", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== "http://127.0.0.1:3210") return route.abort();
+    if (!url.pathname.startsWith("/api_proxy/")) return route.continue();
+    if (request.method() !== "GET") {
+      mutations.push(url.pathname);
+      return route.fulfill({ status: 405 });
+    }
+    const response = resolve(url);
+    return response === undefined ? route.fulfill({ status: 404 }) : route.fulfill({ json: response });
+  });
+  return mutations;
+}
+
+const start = "2026-01-08T21:00:00Z";
+const end = "2026-01-09T21:00:00Z";
+const longTitle = "An unusually long research headline for a tracked security with a detailed account of the underlying operating changes ".repeat(4).trim();
+const nearbyTitle = "Follow-up alert";
+const history: PortfolioHistory = {
+  receipt_id: "calculation",
+  computed_at: end,
+  cache_hit: true,
+  window_days: 30,
+  points: [start, end].map((at, index) => ({ at, value: 1000 + index * 25, gain: index * 25,
+    return_pct: index * 2.5, covered_positions: 1, total_positions: 1, unavailable_tickers: [], reasons: [] })),
+  events: [
+    { id: "research", at: "2026-01-09T08:00:00Z", kind: "research", label: longTitle, detail: "Research fixture", href: "/sources/evidence/research" },
+    { id: "alert", at: "2026-01-09T08:45:00Z", kind: "alert", label: nearbyTitle, detail: null, href: "/monitor#alert" },
+  ],
+  events_truncated: false,
+  reasons: [],
+};
+
+for (const viewport of [{ width: 390, height: 820 }, { width: 1280, height: 860 }] satisfies ViewportSize[]) {
+  test(`timeline preview keeps its target stable at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await useFixtureApi(page, url => {
+      if (url.pathname === "/api_proxy/risk/portfolio/history") return history;
+      if (url.pathname === "/api_proxy/portfolio/overview") return { holdings: [], watchlist: [], considering: [], build_series: [] };
+      if (url.pathname === "/api_proxy/dashboard/summary") return { recent_transactions: [], holdings_count: 0, portfolio_data_review_total: 0 };
+    });
+    await page.goto("/");
+    const chart = page.getByRole("region", { name: "Portfolio performance" });
+    const marker = chart.locator('[data-chart-event="research"]');
+    const plot = chart.locator("[data-chart-plot]");
+    await marker.scrollIntoViewIfNeeded();
+    const before = (await marker.boundingBox())!;
+    const plotBefore = await plot.boundingBox();
+    const point = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+    const hitTest = () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.hasAttribute("data-chart-plot"), point);
+    expect(await hitTest()).toBe(true);
+    await page.mouse.move(point.x, point.y);
+    await expect(chart.locator('div[aria-hidden="true"]').getByText(longTitle, { exact: true })).toBeVisible();
+    const after = (await marker.boundingBox())!;
+    expect(after.x + after.width / 2).toBeCloseTo(point.x, 1);
+    expect(after.y + after.height / 2).toBeCloseTo(point.y, 1);
+    expect(await plot.boundingBox()).toEqual(plotBefore);
+    expect(await hitTest()).toBe(true);
+    await page.mouse.click(point.x, point.y);
+    await expect(chart.getByRole("link", { name: "Open evidence" })).toHaveAttribute("href", history.events[0].href);
+    await chart.getByRole("button", { name: "Next event" }).click();
+    await expect(chart.getByRole("link", { name: "Open alert record" })).toHaveAttribute("href", history.events[1].href);
+    await chart.getByRole("button", { name: "Previous event" }).click();
+    await expect(chart.getByRole("link", { name: "Open evidence" })).toHaveAttribute("href", history.events[0].href);
+    await chart.getByRole("searchbox", { name: "Filter timeline events" }).fill(nearbyTitle);
+    await expect(chart.locator('[data-chart-event="research"]')).toHaveCount(0);
+    await expect(chart.locator('[data-chart-event="alert"]')).toBeVisible();
+  });
+}
+
+const incoming = "11111111-1111-4111-8111-111111111111";
+const saved = "22222222-2222-4222-8222-222222222222";
+const receipt = { evidence_id: incoming, title: "Incoming brokerage receipt", public_time: start, reason: "ambiguous_legacy_identity", candidate_count: 1, can_reconcile: true };
+const domainCounts = { investment: 0, portfolio_data: 3 };
+
+function reviewFixture(url: URL) {
+  switch (url.pathname) {
+    case "/api_proxy/dashboard/summary":
+      return { portfolio_data_review_total: 3, portfolio_data_review_type_counts: { mailbox_identity: 2, position: 1 } };
+    case "/api_proxy/briefing": return { stories: [] };
+    case "/api_proxy/shadow/experiments": return [];
+    case "/api_proxy/profiles": return [];
+    case "/api_proxy/review/queue/page":
+      if (url.searchParams.get("domain") === "investment") return { items: [], total: 0, counts: domainCounts };
+      if (url.searchParams.get("exclude_item_type") === "mailbox_identity") return { total: 1, counts: domainCounts, type_counts: { position: 1 }, items: [{
+        id: saved, item_id: saved, item_type: "position", item_label: "Synthetic holding", review_domain: "portfolio_data",
+        trigger_reason: "A dated broker snapshot has a different share count.", next_action: "Compare a current statement with the ledger.",
+        priority_score: 45, signal_tags: [], created_at: start,
+      }] };
+      break;
+    case "/api_proxy/integrations/gmail/identity-reviews/page": return { items: [receipt], total: 2, limit: 25, offset: 0, query: "" };
+    case "/api_proxy/integrations/gmail/identity-reviews/identical": return { count: 1 };
+    case `/api_proxy/integrations/gmail/identity-reviews/${incoming}`:
+      return { ...receipt, unavailable_candidate_count: 0, candidates: [{ ...receipt, evidence_id: saved, title: "Preserved brokerage receipt" }] };
+  }
+}
+
+test("Today opens the email comparison and the holding check in Review", async ({ page }) => {
+  const mutations = await useFixtureApi(page, reviewFixture);
+  await page.goto("/today");
+  await expect(page.getByRole("link", { name: "1 holding to check" })).toBeVisible();
+  await page.getByRole("link", { name: "2 brokerage emails to compare" }).click();
+  await expect(page.getByRole("heading", { name: "Brokerage emails to compare" })).toBeVisible();
+  await expect(page.getByText("A dated broker snapshot has a different share count.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review and link 1 exact copy" })).toBeVisible();
+  await page.getByRole("button", { name: "Compare receipts" }).click();
+  await expect(page.getByRole("link", { name: "Preserved brokerage receipt" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirm same receipt" })).toBeEnabled();
+  await page.getByRole("link", { name: "Compare a broker statement" }).click();
+  await expect(page.getByRole("textbox", { name: "Statement rows" })).toBeVisible();
+  expect(mutations).toEqual([]);
+});
+
+test("Review offers a challenge only when it has a usable target", async ({ page }) => {
+  let accepted = false;
+  const mutations = await useFixtureApi(page, url => {
+    if (url.pathname === "/api_proxy/profiles" && accepted && url.searchParams.get("accepted_only") === "true") {
+      return [{ id: saved, subject_id: incoming, subject_type: "entity", subject_name: "Example company", current_stance: "neutral" }];
+    }
+    return reviewFixture(url);
+  });
+  await page.goto("/verification");
+  await expect(page.getByText("No review items pending")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Challenge a view" })).toHaveCount(0);
+  accepted = true;
+  await page.reload();
+  await page.getByRole("button", { name: "Challenge a view" }).click();
+  await expect(page.getByLabel("Subject", { exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Run verification" })).toBeDisabled();
+  await page.getByLabel("Subject", { exact: true }).selectOption(saved);
+  await expect(page.getByRole("button", { name: "Run verification" })).toBeEnabled();
+  expect(mutations).toEqual([]);
+});

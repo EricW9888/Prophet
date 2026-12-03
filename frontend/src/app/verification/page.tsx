@@ -5,6 +5,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
 import AppNav from "@/components/AppNav";
+import MailboxIdentityReviews from "@/components/MailboxIdentityReviews";
 import QuestionBacklog from "@/components/QuestionBacklog";
 import PageHeader from "@/components/PageHeader";
 import WorkspaceState, { WorkspaceSkeleton } from "@/components/WorkspaceState";
@@ -18,13 +19,18 @@ import { API_BASE, apiFetch, ProfileListItem, ReviewDomain, ReviewQueueCounts, R
 
 /** Profiles, the domain's first queue page, and a linked item not on that page. */
 async function readReviewWorkspace(domain: ReturnType<typeof reviewDomain>, requestedId: string | null) {
-  const [items, page] = await Promise.all([
-    apiFetch<ProfileListItem[]>("/profiles"),
+  const [views, page] = await Promise.all([
+    domain === "portfolio_data" && !requestedId
+      ? Promise.resolve({ items: [] as ProfileListItem[], unavailable: false })
+      : apiFetch<ProfileListItem[]>("/profiles?accepted_only=true").then(
+        items => ({ items, unavailable: false }),
+        () => ({ items: [] as ProfileListItem[], unavailable: true }),
+      ),
     apiFetch<ReviewQueuePage>(reviewPagePath(domain)),
   ]);
   const linkedItem = isRecordId(requestedId) && !page.items.some(item => item.id === requestedId)
     ? await apiFetch<ReviewQueueItem | null>(`/review/queue/${requestedId}`) : null;
-  return { items, page, linkedItem };
+  return { ...views, page, linkedItem };
 }
 
 export default function VerificationPage() {
@@ -37,6 +43,7 @@ function VerificationWorkspace() {
   const selectionKeyRef = useRef<string | null>(null);
   const workspaceRequestRef = useRef(0);
   const [profiles, setProfiles] = useState<ProfileListItem[]>([]);
+  const [viewsUnavailable, setViewsUnavailable] = useState(false);
   const [queue, setQueue] = useState<ReviewQueueItem[]>([]);
   const [visibleQueueCount, setVisibleQueueCount] = useState(8);
   const [queueTotal, setQueueTotal] = useState(0);
@@ -67,10 +74,11 @@ function VerificationWorkspace() {
     const params = new URLSearchParams(targetKey);
     const domain = reviewDomain(params.get("domain") ?? "investment");
     const selectionKey = reviewSelectionKey(targetKey);
-    return readReviewWorkspace(domain, params.get("item_id")).then(({ items, page, linkedItem }) => {
+    return readReviewWorkspace(domain, params.get("item_id")).then(({ items, unavailable, page, linkedItem }) => {
       const queueItems = page.items;
       if (request !== workspaceRequestRef.current) return;
       setProfiles(items);
+      setViewsUnavailable(unavailable);
       setQueue(queueItems);
       setQueueTotal(page.total);
       setQueueCounts(page.counts);
@@ -111,10 +119,12 @@ function VerificationWorkspace() {
   }, [loadWorkspace]);
 
   useEffect(() => {
-    if (loaded && window.location.hash === "#manual-challenge") {
-      document.getElementById("manual-challenge")?.scrollIntoView({ block: "start" });
+    if (!loaded || settledKey !== targetKey) return;
+    const anchor = window.location.hash.slice(1);
+    if (anchor === "manual-challenge" || anchor === "receipt-identity-review") {
+      document.getElementById(anchor)?.scrollIntoView?.({ block: "start" });
     }
-  }, [loaded, targetKey]);
+  }, [loaded, settledKey, targetKey]);
 
   async function refreshQueue() {
     setError(null);
@@ -133,6 +143,11 @@ function VerificationWorkspace() {
   const queueEntries = groupReviewItems(queue);
   const shownEntries = queueEntries.slice(0, visibleQueueCount);
   const shownItemCount = shownEntries.reduce((sum, entry) => sum + (entry.kind === "item" ? 1 : entry.items.length), 0);
+  const showChallenge = loaded && (profiles.length > 0 || selectedSubjectId !== "");
+  const showReceipts = loaded && (
+    loadedDomain === "portfolio_data" || (loadedDomain === null && queueCounts.portfolio_data > 0)
+  );
+  const showSidebar = loadedDomain !== "portfolio_data" || showChallenge;
 
   async function showMoreConcerns() {
     if (visibleQueueCount < queueEntries.length) {
@@ -218,12 +233,16 @@ function VerificationWorkspace() {
                     <div className="flex items-center justify-between gap-4">
                       <div>
                         <p className="font-medium">{item.item_label}</p>
-                        <p className="mt-1 text-xs text-muted">{reviewItemKind(item.item_type)}</p>
+                        <p className="mt-1 text-xs text-muted">
+                          {reviewItemKind(item.item_type)}
+                          {item.experiment_id && ` · Queued ${new Date(item.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`}
+                        </p>
                       </div>
                       <span className="shrink-0 text-xs text-muted">
                         {reviewPriority(item.priority_score)}
                       </span>
                     </div>
+                    {item.review_domain === "portfolio_data" && <p className="mt-2 text-sm text-muted">{item.trigger_reason}</p>}
                     <div className="mt-2 border border-line bg-panel-muted px-3 py-2 text-sm text-foreground">
                       Next step: {item.next_action}
                     </div>
@@ -274,9 +293,9 @@ function VerificationWorkspace() {
             eyebrow="Decision quality"
             title="Review queue"
             description="Views to check, and portfolio records to confirm."
-            actions={loaded ? <a href="#manual-challenge" className="workspace-control">Challenge a view</a> : undefined}
+            actions={showChallenge && loadedDomain !== "portfolio_data" ? <button type="button" className="workspace-control" onClick={() => document.getElementById("challenge-subject")?.focus()}>Challenge a view</button> : undefined}
           />
-        <div className="grid min-w-0 grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]">
+        <div className={`grid min-w-0 grid-cols-1 items-start gap-6 ${showSidebar ? "xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]" : ""}`}>
         <section className="min-w-0 space-y-6">
           {contextNotice && <WorkspaceState kind="degraded" compact title="Review context changed" description={contextNotice} />}
           {!loaded && loading ? (
@@ -316,12 +335,13 @@ function VerificationWorkspace() {
             <ReviewDomainFilters domain={loadedDomain} counts={queueCounts} targetKey={targetKey} />
             {loading && <p role="status" className="mt-3 text-sm text-muted">Loading the requested view; the last loaded queue remains visible.</p>}
             <div className="mt-4 space-y-3">
+              {showReceipts && <h2 className="text-base font-semibold">{loadedDomain === "portfolio_data" ? "Other portfolio checks" : "Other review items"}</h2>}
               {queue.length === 0 ? (
                 <WorkspaceState
                   kind="empty"
                   compact
-                  title={`No pending ${loadedDomain === "portfolio_data" ? "portfolio data" : loadedDomain === "investment" ? "investment" : "review"} items`}
-                  description="Nothing to review here right now."
+                  title={showReceipts ? "No other checks pending" : "No review items pending"}
+                  description={showReceipts ? "Brokerage email comparisons are listed below." : "New concerns will appear here."}
                 />
               ) : (
                 shownEntries.map((entry) => entry.kind === "item" ? renderReviewItem(entry.item) : (
@@ -340,6 +360,7 @@ function VerificationWorkspace() {
               <p>Showing {shownItemCount} of {Math.max(queueTotal, queue.length)} concerns.</p>
               {(visibleQueueCount < queueEntries.length || queueOffset < queueTotal) && <button type="button" disabled={loading || loadingMore} onClick={() => void showMoreConcerns()} className="text-action underline disabled:opacity-50">{loadingMore ? "Loading concerns…" : "Show more concerns"}</button>}
             </div>}
+            {showReceipts && <MailboxIdentityReviews autoLoad onResolved={() => void loadWorkspace()} />}
           </section>
 
             </>
@@ -348,13 +369,9 @@ function VerificationWorkspace() {
             <WorkspaceState kind="error" compact title="The requested review action failed" description={error} />
           ) : null}
         </section>
-        <aside className="min-w-0 space-y-5" aria-label="Challenge a view">
-          {loaded ? profiles.length === 0 && !selectedSubjectId ? (
-            <p className="border border-line p-4 text-sm text-muted">
-              Manual challenges test an accepted view against fresh evidence. They need a research profile for a company, position, or theme, and none exists yet. The queue on the left does not depend on them.
-            </p>
-          ) : (
-            <form id="manual-challenge" onSubmit={runVerification} className="rounded-lg border border-line bg-panel p-6  space-y-4">
+        {showSidebar && <aside className="min-w-0 space-y-5" aria-label="Research review tools">
+          {showChallenge ? (
+            <form id="manual-challenge" onSubmit={runVerification} className="scroll-mt-24 rounded-lg border border-line bg-panel p-6 space-y-4">
               <h2 className="text-sm font-bold text-muted">Manual challenge</h2>
               <p className="text-sm text-muted">{selectedSubjectId ? `Subject: ${selectedSubjectName || selectedSubjectType}. Review the question before running verification.` : "Choose the subject you want to verify."}</p>
               <label htmlFor="challenge-subject" className="block text-xs text-muted">Subject</label>
@@ -368,16 +385,17 @@ function VerificationWorkspace() {
               </select>
               <label htmlFor="challenge-text" className="block text-xs text-muted">Question to verify</label>
               <textarea id="challenge-text" disabled={running} value={challengeText} onChange={(e) => setChallengeText(e.target.value)} rows={8} className={inputClass} />
-              <p className="text-xs text-muted">Run verification to check the view against fresh evidence. It uses your research provider.</p>
+              <p className="text-xs text-muted">Your model checks the evidence already stored for this subject. Open Chat to look for new sources.</p>
               <button disabled={running || !selectedSubjectId} className="w-full rounded-lg bg-sky-600 px-4 py-3 text-white disabled:opacity-50">
                 {running ? "Verifying..." : "Run verification"}
               </button>
             </form>
-          ) : null}
+          ) : loaded && viewsUnavailable ? <WorkspaceState kind="error" compact title="Saved views could not be loaded" description="You can still inspect the queue." actionLabel="Retry" onAction={() => void loadWorkspace()} />
+            : loaded ? <p className="text-sm text-muted">Choose a queued concern to investigate, or start a new investigation in <Link href="/chat" className="text-action underline">Chat</Link>.</p> : null}
 
         <section>
           {!result ? (
-            <p role={running ? "status" : undefined} className="text-sm leading-relaxed text-muted">{running ? "Checking the selected view against its evidence. The result will appear here." : "Verification results appear here after you run a challenge: whether the accepted view held, narrowed, or changed."}</p>
+            running && <p role="status" className="text-sm leading-relaxed text-muted">Checking the selected subject against its evidence…</p>
           ) : (
             <article className="rounded-lg border border-line bg-panel p-6  space-y-5">
               <div className="flex items-center justify-between gap-4">
@@ -423,8 +441,8 @@ function VerificationWorkspace() {
             </article>
           )}
         </section>
-          <QuestionBacklog />
-        </aside>
+          {loadedDomain !== "portfolio_data" && <QuestionBacklog />}
+        </aside>}
         </div>
       </main>
     </div>

@@ -22,6 +22,7 @@ from investos.config import settings
 from investos.db import get_session
 from investos.main import app
 from investos.models.catalog import SourceClaimRecord
+from investos.models.conclusion import ConclusionState
 from investos.models.entity import Entity, Security
 from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.graph import Edge
@@ -29,6 +30,7 @@ from investos.models.knowledge import Claim, Fact
 from investos.models.knowledge_mutation import KnowledgeMutation
 from investos.models.portfolio import CashLedgerEntry, Position
 from investos.models.profile import Profile
+from investos.models.reasoning import ReasoningRun
 from investos.models.review import ReviewQueueItem
 from investos.models.shadow import ShadowFill, ShadowOrder
 from investos.models.source import Source
@@ -67,6 +69,43 @@ async def workflow_session():
             yield session
         await transaction.rollback()
     await engine.dispose()
+
+
+async def test_accepted_view_selection_includes_older_untracked_conclusions(
+    workflow_session,
+):
+    session = workflow_session
+    older, newer = datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 2, 1, tzinfo=UTC)
+    run = ReasoningRun(run_type="analysis", model_used="fixture")
+    accepted = Profile(subject_type="entity", subject_id=uuid4(), updated_at=older)
+    no_view = Profile(subject_type="entity", subject_id=uuid4(), updated_at=newer)
+    session.add_all([run, accepted, no_view])
+    session.add_all(
+        Profile(subject_type="entity", subject_id=uuid4(), updated_at=newer)
+        for _ in range(100)
+    )
+    await session.flush()
+    session.add_all(
+        ConclusionState(
+            subject_type=profile.subject_type,
+            subject_id=profile.subject_id,
+            current_thesis_summary="Synthetic analysis",
+            current_stance=stance,
+            confidence_band="low",
+            reasoning_run_id=run.id,
+        )
+        for profile, stance in [(accepted, "neutral"), (no_view, "no_view")]
+    )
+    await session.flush()
+
+    service = ProfileService(session)
+    assert accepted.id not in {
+        profile.id for profile in await service.list_seed_profiles(show_all=True)
+    }
+    views = await service.list_profiles(accepted_only=True)
+    assert [(view.id, view.current_stance) for view in views] == [
+        (accepted.id, "neutral")
+    ]
 
 
 @pytest.mark.parametrize("cost,expected", [(100, 10), (0, None)])
@@ -877,7 +916,7 @@ async def test_receipt_reviews_link_to_the_original_without_pinning_a_research_s
         result = await ReviewService(session)._serialize(item)
         assert "identity" in result.why_now_summary
         assert "held for comparison" in result.why_now_summary
-        assert "Receipt identity review" in result.next_action
+        assert "In Review" in result.next_action
         assert "research more" not in result.next_action
 
 
@@ -1137,6 +1176,13 @@ async def test_review_domains_filter_before_pagination_without_resolving_holds(
     }
     data_page = await service.queue_page(limit=100, offset=100, domain="portfolio_data")
     assert len({row.id for row in data_page.items} & set(identities)) == 5
+    filtered_page = await service.queue_page(
+        limit=2, exclude_item_type="mailbox_identity"
+    )
+    assert [row.id for row in filtered_page.items] == expected[:2]
+    assert "mailbox_identity" not in filtered_page.type_counts
+    assert filtered_page.total == sum(filtered_page.type_counts.values())
+    assert filtered_page.counts == data_page.counts
     dashboard = await DashboardService(session)._review_queue()
     assert [row.id for row in dashboard][:3] == expected
     assert all(row.review_domain == "investment" for row in dashboard)
