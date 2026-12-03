@@ -15,6 +15,8 @@ async def test_conversation_list_resolves_each_shared_subject_once():
             title=f"Question {index}",
             raw_content_ref=None,
             created_at=now - timedelta(minutes=index),
+            public_time=None,
+            source_item_type="conversation_turn",
             metadata_json={
                 "session_id": str(uuid4()),
                 "role": "user",

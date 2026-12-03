@@ -174,6 +174,7 @@ class LLMConnectionView(BaseModel):
     private_context: bool = False
     vision_model: str = ""
     api_key_set: bool = False
+    model_catalog_available: bool = False
 
 
 class LLMConnectionUpdate(BaseModel):
@@ -216,6 +217,7 @@ class LLMIntegrationSettings(BaseModel):
         default_factory=list
     )
     api_key_set: bool = False
+    model_catalog_available: bool = False
     ready: bool = False
     status_message: str | None = None
 

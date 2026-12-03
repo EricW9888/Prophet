@@ -159,8 +159,14 @@ def test_nemotron_3_disables_reasoning_only_for_structured_requests():
 
 
 @pytest.mark.asyncio
-async def test_nvidia_structured_call_sends_documented_reasoning_control(monkeypatch):
-    request = AsyncMock(return_value='{"answer":"ok"}')
+@pytest.mark.parametrize("repair", [False, True])
+async def test_nvidia_structured_call_sends_documented_reasoning_control(
+    monkeypatch, repair
+):
+    outputs = ['{"answer":"ok"}']
+    if repair:
+        outputs.insert(0, "The first reply was malformed.")
+    request = AsyncMock(side_effect=outputs)
     monkeypatch.setattr("investos.core.llm._nvidia_chat_json_text", request)
     monkeypatch.setattr(
         "investos.services.runtime_settings.RuntimeSettingsStore.load",
@@ -188,12 +194,15 @@ async def test_nvidia_structured_call_sends_documented_reasoning_control(monkeyp
     )
 
     assert result == {"answer": "ok"}
-    payload = request.await_args.kwargs["payload"]
-    assert payload["response_format"] == {"type": "json_object"}
-    assert payload["chat_template_kwargs"] == {
-        "enable_thinking": False,
-        "force_nonempty_content": True,
-    }
+    assert request.await_count == len(outputs)
+    for call in request.await_args_list:
+        payload = call.kwargs["payload"]
+        assert "top_p" not in payload
+        assert payload["response_format"] == {"type": "json_object"}
+        assert payload["chat_template_kwargs"] == {
+            "enable_thinking": False,
+            "force_nonempty_content": True,
+        }
     assert payload["max_tokens"] > 4096
 
 
@@ -251,6 +260,7 @@ async def test_hosted_response_contract_rejects_empty_or_truncated_content_witho
         ("missing:9b", ["other:9b"]),
         (None, ["remote:cloud"]),
         ("remote:cloud", ["remote:cloud"]),
+        ("remote:20b-cloud", ["remote:20b-cloud"]),
         (None, ["one:9b", "two:9b"]),
     ],
 )

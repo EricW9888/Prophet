@@ -25,7 +25,8 @@ test("a saved connection, a passing test, and work success are distinct", () => 
 test("every recorded failure code reads as words", () => {
   assert.equal(failureWords("provider_timeout"), "requests time out");
   assert.equal(failureWords("http_429"), "it is rate-limiting requests");
-  assert.equal(failureWords("http_401"), "the API key was rejected");
+  assert.equal(failureWords("http_401"), "the service could not authenticate this connection");
+  assert.equal(failureWords("http_403"), "the service denied access (403)");
   assert.equal(failureWords("network_error"), "it cannot be reached");
   assert.equal(failureWords("something_new"), "it is not responding");
 });

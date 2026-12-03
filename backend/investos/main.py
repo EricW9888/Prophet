@@ -11,7 +11,10 @@ from fastapi.responses import JSONResponse
 from investos.config import settings
 from investos.core.request_security import api_request_allowed
 from investos.core.tls import shared_ssl_context
-from investos.services.agent_turn_jobs import resume_agent_turns
+from investos.services.agent_turn_jobs import (
+    recover_completed_chat_exchanges,
+    resume_agent_turns,
+)
 from investos.services.automation import AutomationCoordinator
 from investos.services.live_jobs import LiveJobTracker
 
@@ -38,6 +41,9 @@ async def lifespan(app: FastAPI):
     automation = AutomationCoordinator()
     app.state.automation = automation
     app.state.live_jobs = LiveJobTracker()
+    recovered = await recover_completed_chat_exchanges(app.state.live_jobs)
+    if recovered:
+        logger.info("Recovered %s completed Chat exchanges", recovered)
     resume_agent_turns(app.state.live_jobs)
     try:
         automation.start()

@@ -139,3 +139,38 @@ test("Review offers a challenge only when it has a usable target", async ({ page
   await expect(page.getByRole("button", { name: "Run verification" })).toBeEnabled();
   expect(mutations).toEqual([]);
 });
+
+test("Models and Web search have direct settings pages and keep an unsaved edit", async ({ page }) => {
+  const reads: string[] = [];
+  const mutations = await useFixtureApi(page, url => {
+    reads.push(url.pathname);
+    if (url.pathname === "/api_proxy/integrations/settings") return {
+      presentation_language: "en",
+      research: { connections: [{ name: "search", type: "searxng", base_url: "http://127.0.0.1:9", enabled: true }], status_message: "Search connection configured" },
+      llm: { provider: "nvidia_nim", hosted_model: "fixture/primary", ready: true,
+        connections: [{ name: "backup", provider: "openai_compatible", base_url: "https://api.groq.com/openai/v1", model: "fixture/backup", roles: ["chat"], enabled: true, api_key_set: true, model_catalog_available: true }],
+      },
+    };
+    if (url.pathname === "/api_proxy/automation/provider-health") return {
+      state: "healthy",
+      connections: [{ name: "backup", model: "fixture/backup", kind: "openai_compatible", state: "open", failure_code: "http_403" }],
+    };
+    if (url.pathname === "/api_proxy/integrations/settings/model-catalog" && url.searchParams.get("connection") === "backup") return ["fixture/selected-api-id"];
+  });
+  const sections = page.getByRole("navigation", { name: "Settings sections" });
+  await page.goto("/settings?tab=models");
+  await expect(sections.getByRole("link", { name: "Models" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("Groq · fixture/backup", { exact: true })).toBeVisible();
+  await expect(page.getByText("Unavailable (the service denied access (403))", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Web search" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Browse provider models" }).click();
+  await page.getByLabel("Available API model IDs", { exact: true }).selectOption("fixture/selected-api-id");
+  await sections.getByRole("link", { name: "Web search" }).click();
+  await expect(page.getByRole("heading", { name: "Web search" })).toBeVisible();
+  await expect(page.getByText("Configured", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Models" })).toHaveCount(0);
+  await sections.getByRole("link", { name: "Models" }).click();
+  await expect(page.getByLabel("API model ID", { exact: true })).toHaveValue("fixture/selected-api-id");
+  expect(reads).not.toContain("/api_proxy/risk/summary");
+  expect(mutations).toEqual([]);
+});

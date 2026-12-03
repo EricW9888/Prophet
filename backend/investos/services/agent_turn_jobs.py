@@ -1,6 +1,7 @@
 """Resume checkpointed chat work until a non-replayable state-change boundary."""
 
 import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 
 from investos.config import settings
@@ -17,10 +18,12 @@ from investos.core.provider_health import (
 )
 from investos.core.providers import llm_provider_capability
 from investos.db import async_session_maker
-from investos.schemas.agent import AgentTurnRequest
+from investos.schemas.agent import AgentTurnRequest, AgentTurnResponse
 from investos.services.agent import AgentService
 from investos.services.chat_turn_state import ChatTurnState
 from investos.services.runtime_settings import RuntimeSettingsStore
+
+logger = logging.getLogger(__name__)
 
 PERMANENT_CODES = {
     "http_400",
@@ -195,3 +198,25 @@ def resume_agent_turns(tracker):
                 start_agent_turn_job(tracker, record)
             except ValueError as exc:
                 tracker.fail(record.id, error=compact_exception_message(exc))
+
+
+async def recover_completed_chat_exchanges(tracker) -> int:
+    """Recover durable replies retained by the job tracker before resuming work."""
+    recovered = 0
+    jobs = tracker.list_jobs(status="completed", job_kind="agent_turn", limit=None)
+    for job in reversed(jobs):
+        if not (job.request_context.get("resume_payload") and job.result):
+            continue
+        try:
+            response = AgentTurnResponse.model_validate(job.result)
+            if response.session_id != job.session_id:
+                continue
+            async with async_session_maker() as session:
+                recovered += await AgentService(session).ensure_saved_chat_exchange(
+                    job.id, job.request_message, response, requested_at=job.created_at
+                )
+        except Exception as exc:
+            logger.warning(
+                "Could not recover a saved Chat reply (%s)", type(exc).__name__
+            )
+    return recovered

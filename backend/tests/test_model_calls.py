@@ -76,8 +76,9 @@ async def test_a_call_is_recorded_with_its_caller_model_and_outcome(
     assert row.output_chars == len('{"ok": true}')
 
 
-async def test_a_rate_limited_main_provider_and_the_connection_that_answered_both_appear(
-    monkeypatch, isolated_health, workflow_session  # noqa: F811
+@pytest.mark.parametrize("status", [401, 403, 404, 429])
+async def test_unavailable_provider_and_the_connection_that_answered_both_appear(
+    monkeypatch, isolated_health, workflow_session, status  # noqa: F811
 ):
     tag = uuid4().hex[:8]
     isolated_health.llm.hosted_model = f"synthetic/main-{tag}"
@@ -93,7 +94,7 @@ async def test_a_rate_limited_main_provider_and_the_connection_that_answered_bot
             raise httpx.HTTPStatusError(
                 "limited",
                 request=request,
-                response=httpx.Response(429, request=request),
+                response=httpx.Response(status, request=request),
             )
         return {"ok": True}
 
@@ -105,7 +106,7 @@ async def test_a_rate_limited_main_provider_and_the_connection_that_answered_bot
         if row.model in (f"synthetic/main-{tag}", backup.model)
     ]
     assert [(row.connection, row.outcome) for row in rows] == [
-        (None, "http_429"),
+        (None, f"http_{status}"),
         (f"backup-{tag}", "ok"),
     ]
 

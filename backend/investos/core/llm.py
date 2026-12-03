@@ -762,7 +762,11 @@ def connection_usable(connection) -> bool:
     if provider in ("codex_cli", "claude_code"):
         return True
     if provider == "ollama":
-        return bool(local_models_allowed() and connection.model)
+        return bool(
+            local_models_allowed()
+            and connection.model
+            and not _ollama_cloud_tag(connection.model)
+        )
     return bool(connection.api_key and connection.base_url and connection.model)
 
 
@@ -852,11 +856,14 @@ def model_route_available(
 def _worth_failing_over(exc: Exception) -> bool:
     """Retry another route for provider unavailability, not rejected input."""
     cause = provider_failure_cause(exc)
-    if isinstance(cause, LLMProviderCooldownError):
-        return True
-    return isinstance(cause, httpx.HTTPStatusError) and retryable_provider_failure(
-        cause
-    )
+    if isinstance(cause, httpx.HTTPStatusError) and cause.response.status_code in {
+        401,
+        403,
+        404,
+        410,
+    }:
+        return True  # This connection, model, or endpoint is unavailable.
+    return retryable_provider_failure(exc)
 
 
 async def _with_failover(
@@ -1619,7 +1626,6 @@ async def _call_nvidia_json(
             },
         ],
         "temperature": 0.0,
-        "top_p": 0.9,
         # A health check gets the same budget as real work. A model stops
         # after its short answer, so this costs nothing extra; a thinking
         # model spends its reasoning inside the budget, and a 64-token cap
@@ -1676,7 +1682,6 @@ async def _call_nvidia_json(
                     },
                 ],
                 "temperature": 0.0,
-                "top_p": 0.9,
                 "max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS,
                 "stream": False,
                 "response_format": response_format,
@@ -2074,6 +2079,11 @@ async def _call_ollama_json_streaming(
     )
 
 
+def _ollama_cloud_tag(model: str) -> bool:
+    _, _, tag = model.strip().lower().rpartition(":")
+    return tag == "cloud" or tag.endswith("-cloud")
+
+
 async def _resolve_ollama_model(
     client: httpx.AsyncClient,
     requested_model: str | None,
@@ -2084,12 +2094,14 @@ async def _resolve_ollama_model(
     models = payload.get("models") or []
     if not isinstance(models, list) or not models:
         raise RuntimeError("Ollama is running but no models are available.")
-    model_names = [
+    local_candidates = [
         str(item.get("name"))
         for item in models
-        if isinstance(item, dict) and item.get("name")
+        if isinstance(item, dict)
+        and item.get("name")
+        and not _ollama_cloud_tag(str(item["name"]))
+        and not (item.get("remote_model") or item.get("remote_host"))
     ]
-    local_candidates = [name for name in model_names if not name.endswith(":cloud")]
     if requested_model:
         requested = (
             requested_model

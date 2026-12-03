@@ -24,7 +24,8 @@ export function failureWords(code?: string | null): string {
   if (code === "provider_cooldown") return "it asked Prophet to wait";
   const status = /^http_(\d{3})$/.exec(code)?.[1];
   if (status === "429") return "it is rate-limiting requests";
-  if (status === "401" || status === "403") return "the API key was rejected";
+  if (status === "401") return "the service could not authenticate this connection";
+  if (status === "403") return "the service denied access (403)";
   if (status === "404") return "the service could not find the model or endpoint";
   if (status && status.startsWith("5")) return `it returns server errors (${status})`;
   return "it is not responding";

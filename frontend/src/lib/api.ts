@@ -1417,6 +1417,7 @@ export type IntegrationSettings = {
     }>;
     api_key_set: boolean;
     ready: boolean;
+    model_catalog_available?: boolean;
     status_message?: string | null;
   };
   research: {

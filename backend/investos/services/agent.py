@@ -795,13 +795,18 @@ class AgentService:
                 conversation_request_id=conversation_request_id,
             )
 
-        return await state.run(
+        response = await state.run(
             "response",
             run,
             session=self.session,
             encode=lambda response: response.model_dump(mode="json"),
             decode=AgentTurnResponse.model_validate,
         )
+        if conversation_request_id is not None:
+            await self.ensure_saved_chat_exchange(
+                conversation_request_id, payload.message, response
+            )
+        return response
 
     async def _handle_turn_once(
         self,
@@ -2977,12 +2982,27 @@ class AgentService:
         include_artifacts: bool = False,
     ) -> AgentConversationHistoryResponse:
         source = await self._get_or_create_conversation_source()
+        filters = [RawEvidence.source_id == source.id]
+        if session_id is not None:
+            filters.append(
+                RawEvidence.metadata_json["session_id"].astext == str(session_id)
+            )
+        else:
+            filters.extend(
+                [
+                    RawEvidence.metadata_json["subject_id"].astext == str(subject_id),
+                    RawEvidence.metadata_json["subject_type"].astext == subject_type,
+                ]
+            )
+        conversation_time = func.coalesce(
+            RawEvidence.public_time, RawEvidence.created_at
+        )
         evidence_rows = (
             (
                 await self.session.execute(
                     select(RawEvidence)
-                    .where(RawEvidence.source_id == source.id)
-                    .order_by(RawEvidence.created_at.asc())
+                    .where(*filters)
+                    .order_by(conversation_time, RawEvidence.created_at)
                 )
             )
             .scalars()
@@ -2994,19 +3014,11 @@ class AgentService:
         for evidence in evidence_rows:
             metadata = evidence.metadata_json or {}
             if session_id is not None:
-                if metadata.get("session_id") != str(session_id):
-                    continue
                 metadata_subject_id = self._safe_uuid(metadata.get("subject_id"))
                 if metadata_subject_id is not None:
                     resolved_subject_id = metadata_subject_id
                 if metadata.get("subject_type"):
                     resolved_subject_type = metadata["subject_type"]
-            else:
-                if (
-                    metadata.get("subject_id") != str(subject_id)
-                    or metadata.get("subject_type") != subject_type
-                ):
-                    continue
             content = await self._load_raw_content(evidence)
             is_artifact = self._is_background_conversation_memory(
                 evidence, metadata, content=content
@@ -3021,7 +3033,7 @@ class AgentService:
                         metadata, is_artifact=is_artifact
                     ),
                     content=content,
-                    created_at=evidence.created_at,
+                    created_at=evidence.public_time or evidence.created_at,
                     message_kind=self._conversation_message_kind(
                         evidence,
                         metadata,
@@ -3079,7 +3091,14 @@ class AgentService:
                 await self.session.execute(
                     select(RawEvidence)
                     .where(RawEvidence.source_id == source.id)
-                    .order_by(RawEvidence.created_at.desc())
+                    .order_by(
+                        desc(
+                            func.coalesce(
+                                RawEvidence.public_time, RawEvidence.created_at
+                            )
+                        ),
+                        RawEvidence.created_at.desc(),
+                    )
                 )
             )
             .scalars()
@@ -3149,7 +3168,7 @@ class AgentService:
                 # Set on every saved turn when archived; a later turn lacks it,
                 # so continuing an archived chat brings it back.
                 "archived": bool(metadata.get("session_archived")),
-                "updated_at": evidence.created_at,
+                "updated_at": evidence.public_time or evidence.created_at,
             }
         conversations = []
         autonomous_reviews = []
@@ -3669,6 +3688,7 @@ class AgentService:
         content: str,
         source_item_type: str,
         metadata_json: dict,
+        public_time: datetime | None = None,
     ) -> None:
         await self.ingestion.ingest_text(
             RawEvidenceCreate(
@@ -3676,13 +3696,27 @@ class AgentService:
                 source_id=source_id,
                 source_item_type=source_item_type,
                 metadata_json=metadata_json,
+                public_time=public_time,
                 content=content,
             ),
             process_now=False,
         )
 
     async def _completed_conversation_response(self, session_id, request_id):
-        completed = await self.session.scalar(
+        completed = await self._completed_chat_record(session_id, request_id)
+        if completed is None:
+            return None
+        return AgentTurnResponse.model_validate(
+            {
+                **(completed.metadata_json or {}),
+                "session_id": session_id,
+                "assistant_message": await self._load_raw_content(completed),
+                "responded_at": completed.public_time or completed.created_at,
+            }
+        )
+
+    async def _completed_chat_record(self, session_id: UUID, request_id: UUID):
+        return await self.session.scalar(
             select(RawEvidence)
             .where(
                 RawEvidence.source_item_type == "conversation_turn",
@@ -3691,16 +3725,6 @@ class AgentService:
                 RawEvidence.metadata_json["role"].astext == "assistant",
             )
             .limit(1)
-        )
-        if completed is None:
-            return None
-        return AgentTurnResponse.model_validate(
-            {
-                **(completed.metadata_json or {}),
-                "session_id": session_id,
-                "assistant_message": await self._load_raw_content(completed),
-                "responded_at": completed.created_at,
-            }
         )
 
     async def _handle_attachment_turn(
@@ -3847,6 +3871,37 @@ class AgentService:
             responded_at=datetime.now(UTC),
         )
 
+    async def ensure_saved_chat_exchange(
+        self,
+        job_id: UUID,
+        user_message: str,
+        response: AgentTurnResponse,
+        *,
+        requested_at: datetime | None = None,
+    ) -> bool:
+        """Store a user-visible reply even when its route produced no research."""
+        if await self._completed_chat_record(response.session_id, job_id) is not None:
+            return False
+        await self._persist_conversation_exchange(
+            session_id=response.session_id,
+            user_message=user_message,
+            user_subject_id=response.subject_id,
+            user_subject_type=response.subject_type,
+            assistant_message=response.assistant_message,
+            assistant_subject_id=response.subject_id,
+            assistant_subject_type=response.subject_type,
+            assistant_metadata={
+                **response.model_dump(
+                    mode="json", exclude={"assistant_message", "responded_at"}
+                ),
+                "chat_job_id": str(job_id),
+                "transcript_only": True,
+            },
+            requested_at=requested_at or response.responded_at,
+            answered_at=response.responded_at,
+        )
+        return True
+
     async def _persist_conversation_exchange(
         self,
         *,
@@ -3859,6 +3914,8 @@ class AgentService:
         assistant_subject_type: str,
         assistant_metadata: dict,
         autonomous_reason: str | None = None,
+        requested_at: datetime | None = None,
+        answered_at: datetime | None = None,
     ) -> None:
         if self._conversation_request_id:
             assistant_metadata = {
@@ -3904,7 +3961,13 @@ class AgentService:
                     **({"chat_job_id": request_id} if request_id else {}),
                     **origin,
                     "message_kind": "chat",
+                    **(
+                        {"transcript_only": True}
+                        if assistant_metadata.get("transcript_only")
+                        else {}
+                    ),
                 },
+                public_time=requested_at,
             )
         await self._store_agent_memory(
             source_id=source.id,
@@ -3921,6 +3984,7 @@ class AgentService:
                 **origin,
                 "message_kind": "chat",
             },
+            public_time=answered_at,
         )
 
     def _should_persist_conversation_exchange(
@@ -4054,6 +4118,11 @@ class AgentService:
     ) -> bool:
         if metadata.get("origin") == "agent_reflection":
             return True
+        if (
+            metadata.get("transcript_only")
+            and evidence.source_item_type == "conversation_turn"
+        ):
+            return False
         title_parts = [
             evidence.title or "",
             str(metadata.get("session_title") or ""),
