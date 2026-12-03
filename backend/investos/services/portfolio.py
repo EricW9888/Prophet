@@ -118,6 +118,23 @@ def _to_decimal(value: float | int | Decimal | None) -> Decimal:
 TRANSACTION_MATCH_QUANTUM = Decimal("0.00000001")
 
 
+async def recorded_cash(session) -> float | None:
+    """The cash the ledger records now (its latest balance), or None without a
+    ledger. The one source for current cash: on 2026-12-03 Simulate read an
+    old Settings field (0.0) while the ledger held $2,146.24, so paper copies
+    of the portfolio started without its cash."""
+    latest = (
+        await session.execute(
+            select(CashLedgerEntry)
+            .order_by(
+                desc(CashLedgerEntry.executed_at), desc(CashLedgerEntry.created_at)
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return float(latest.balance_after) if latest is not None else None
+
+
 def _canonical_transaction_value(value: object) -> Decimal:
     return _to_decimal(value).quantize(
         TRANSACTION_MATCH_QUANTUM, rounding=ROUND_HALF_EVEN
@@ -241,21 +258,9 @@ class PortfolioService:
         top_losers = sorted_by_pnl[-5:] if len(sorted_by_pnl) > 5 else []
 
         # Get current buying power
-        latest_ledger = (
-            await self.session.execute(
-                select(CashLedgerEntry)
-                .order_by(
-                    desc(CashLedgerEntry.executed_at), desc(CashLedgerEntry.created_at)
-                )
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if latest_ledger is not None:
-            buying_power = float(latest_ledger.balance_after)
-        else:
-            buying_power = None
+        buying_power = await recorded_cash(self.session)
         coverage["cash_basis"] = (
-            "cash_ledger" if latest_ledger is not None else "unavailable"
+            "cash_ledger" if buying_power is not None else "unavailable"
         )
 
         return PortfolioOverviewResponse(
