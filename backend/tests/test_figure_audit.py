@@ -6,6 +6,8 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "figure_audit.py"
 SPEC = importlib.util.spec_from_file_location("figure_audit", SCRIPT)
 audit = importlib.util.module_from_spec(SPEC)
@@ -49,7 +51,7 @@ def agreeing():
 
 
 def test_surfaces_that_agree_report_nothing():
-    assert audit.check(agreeing(), now=NOW) == []
+    assert audit.check(agreeing(), now=NOW) == ([], [])
 
 
 def test_each_kind_of_disagreement_is_named():
@@ -59,7 +61,9 @@ def test_each_kind_of_disagreement_is_named():
     data["overview"]["holdings"][0]["valuation"]["quoted_at"] = "2026-06-06T02:00:00Z"
     data["attribution"]["total_beginning_value"] = 520.0
     data["jobs"]["jobs"][0].update(last_status="error", detail="import failed")
-    found = " | ".join(audit.check(data, now=NOW))
+    disagreements, unverified = audit.check(data, now=NOW)
+    assert not unverified
+    found = " | ".join(disagreements)
     assert "Account value differs" in found
     assert "ALFA has two prices" in found
     assert "Attribution starts the window at 520.00" in found
@@ -69,10 +73,57 @@ def test_each_kind_of_disagreement_is_named():
 def test_stale_prices_during_market_hours_are_named():
     data = agreeing()
     market_open = datetime(2026, 6, 8, 16, 0, tzinfo=UTC)  # a Monday
-    assert any("oldest price" in line for line in audit.check(data, now=market_open))
+    found, _ = audit.check(data, now=market_open)
+    assert any("oldest price" in line for line in found)
 
 
 def test_it_reports_blind_rather_than_clean(monkeypatch, capsys):
     monkeypatch.setattr(audit, "read", lambda base: ({}, ["dashboard: refused"]))
     assert audit.main([]) == 2
     assert "BLIND" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("point_is_missing", [False, True])
+def test_it_reports_a_gap_on_the_exact_date_attribution_starts(
+    monkeypatch, capsys, point_is_missing
+):
+    data = agreeing()
+    if point_is_missing:
+        data["history"]["points"].clear()
+    else:
+        data["history"]["points"][0]["value"] = None
+    for row in data["positions"]:
+        row["valuation"]["observed_at"] = None
+    monkeypatch.setattr(audit, "read", lambda base: (data, []))
+    assert audit.main([]) == 2
+    output = capsys.readouterr().out
+    assert "PARTIAL" in output
+    assert (
+        "History has no valuation for Attribution's 2026-05-20 starting close" in output
+    )
+
+
+def test_different_attribution_starting_dates_do_not_compare_unlike_totals():
+    data = agreeing()
+    data["attribution"]["items"].append({"start_price_time": "2026-05-21T13:30:00Z"})
+    data["attribution"]["total_beginning_value"] = 1000
+    assert audit.check(data, now=NOW) == (
+        [],
+        ["Attribution does not have a common covered starting close."],
+    )
+
+
+def test_unknown_account_value_is_partial_and_one_sided_availability_is_a_disagreement():
+    data = agreeing()
+    data["dashboard"]["total_value"] = None
+    data["overview"]["total_value"] = None
+    found, unverified = audit.check(data, now=NOW)
+    assert not found
+    assert "Account value is unavailable on Dashboard and Portfolio." in unverified
+
+    data["overview"]["total_value"] = 700
+    found, unverified = audit.check(data, now=NOW)
+    assert found == [
+        "Account value is available on only one of Dashboard and Portfolio."
+    ]
+    assert not unverified

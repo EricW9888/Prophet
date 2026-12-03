@@ -41,6 +41,10 @@ type Observation = {
     benchmark_alert: boolean;
     coverage: { covered_positions: number; total_positions: number };
     weak_weight_pct: number | null;
+    return_window?: {
+      required_sessions: string[];
+      mismatches: { ticker: string; observed_sessions: string[] }[];
+    };
   };
   evidence: { id: string; title: string | null } | null;
   outcome: { status: "scored" | "unavailable"; reason?: string; hold_return_pct?: number } | null;
@@ -147,7 +151,18 @@ export default function AdvisoryTrialPanel() {
             <ObservationList observations={[...trial.observations].reverse()} render={(caseRow) => (
                 <li key={caseRow.id} className="space-y-1 rounded border border-line p-3 text-sm">
                   <p className="font-medium">{caseRow.decision.session} · {caseRow.decision.candidate_alert ? "Paper warning recorded" : caseRow.decision.benchmark_alert ? "Benchmark warning" : "Session observed"}</p>
-                  <p className="text-muted">{caseRow.decision.reason} Coverage {caseRow.decision.coverage.covered_positions}/{caseRow.decision.coverage.total_positions}.</p>
+                  <p className="text-muted">{caseRow.decision.reason} Priced holdings {caseRow.decision.coverage.covered_positions}/{caseRow.decision.coverage.total_positions}.</p>
+                  {caseRow.decision.return_window && (
+                    <details className="text-muted">
+                      <summary className="cursor-pointer font-medium">Compare the close dates</summary>
+                      <p className="mt-1">Benchmark closes {caseRow.decision.return_window.required_sessions.join(" and ")}</p>
+                      <ul className="mt-1 list-inside list-disc">
+                        {caseRow.decision.return_window.mismatches.map(({ ticker, observed_sessions }) => (
+                          <li key={ticker}>{ticker} · {observed_sessions.join(" and ") || "No verified closes"}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                   {caseRow.decision.weak_weight_pct !== null && <p>{caseRow.decision.weak_weight_pct}% of invested value met the weakness rule.</p>}
                   <p className="text-muted">{caseRow.outcome?.status === "scored" ? "Holding returned " + caseRow.outcome.hold_return_pct + "% through the next close." : caseRow.outcome?.reason ?? (active ? "Waiting for the next session outcome." : "Outcome unavailable when collection ended.")}</p>
                   <div className="flex flex-wrap gap-3">

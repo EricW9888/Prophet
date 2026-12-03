@@ -12,11 +12,11 @@ This reads the running instance (GET requests only, nothing is written) and
 checks that each quantity agrees wherever it is shown. It prints locally;
 the output contains the owner's figures and is never published.
 
-It refuses to report clean when it could not see: if a surface it needs does
-not answer, the result is BLIND, not OK.
+Missing responses are reported as BLIND. Missing or incomparable values are
+reported as PARTIAL when no disagreement can be established.
 
 Usage: py -3 scripts/figure_audit.py [--base http://127.0.0.1:8000]
-Exit code: 0 agree, 1 disagreement found, 2 blind.
+Exit code: 0 agree, 1 disagreement found, 2 incomplete verification.
 """
 
 from __future__ import annotations
@@ -52,30 +52,51 @@ def _holdings(rows) -> dict:
     }
 
 
-def check(data: dict, now: datetime | None = None) -> list[str]:
-    """Every disagreement found, as plain sentences. Empty means they agree."""
+def check(data: dict, now: datetime | None = None) -> tuple[list[str], list[str]]:
+    """Return observed disagreements and comparisons the data could not support."""
     now = now or datetime.now(UTC)
     found: list[str] = []
+    unverified: list[str] = []
     dashboard, overview = data["dashboard"], data["overview"]
     positions = _holdings(data["positions"])
     listed = _holdings(overview.get("holdings"))
 
     # 1. One account value, made of holdings plus cash.
-    if not _close(dashboard.get("total_value"), overview.get("total_value")):
+    dashboard_total = dashboard.get("total_value")
+    overview_total = overview.get("total_value")
+    if dashboard_total is None and overview_total is None:
+        unverified.append("Account value is unavailable on Dashboard and Portfolio.")
+    elif dashboard_total is None or overview_total is None:
         found.append(
-            f"Account value differs: dashboard {dashboard.get('total_value'):.2f}, "
-            f"portfolio {overview.get('total_value'):.2f}."
+            "Account value is available on only one of Dashboard and Portfolio."
         )
-    held = sum(float(row.get("market_value") or 0) for row in positions.values())
-    cash = float(overview.get("buying_power") or 0)
-    if not _close(overview.get("total_value"), held + cash, tolerance=0.05):
+    elif not _close(dashboard_total, overview_total):
         found.append(
-            f"Account value {overview.get('total_value'):.2f} is not holdings "
+            f"Account value differs: dashboard {dashboard_total:.2f}, "
+            f"portfolio {overview_total:.2f}."
+        )
+    priced = [row.get("market_value") for row in positions.values()]
+    held = (
+        sum(map(float, priced)) if all(value is not None for value in priced) else None
+    )
+    cash = overview.get("buying_power")
+    if overview_total is None or held is None or cash is None:
+        unverified.append(
+            "Holdings plus recorded cash could not be checked against account value."
+        )
+    elif not _close(overview_total, held + float(cash), tolerance=0.05):
+        found.append(
+            f"Account value {overview_total:.2f} is not holdings "
             f"{held:.2f} plus cash {cash:.2f}."
         )
-    if not _close(dashboard.get("total_market_value"), held, tolerance=0.05):
+    dashboard_holdings = dashboard.get("total_market_value")
+    if held is None or dashboard_holdings is None:
+        unverified.append(
+            "Holdings value could not be compared across Dashboard and Positions."
+        )
+    elif not _close(dashboard_holdings, held, tolerance=0.05):
         found.append(
-            f"Holdings value differs: dashboard {dashboard.get('total_market_value'):.2f}, "
+            f"Holdings value differs: dashboard {dashboard_holdings:.2f}, "
             f"positions {held:.2f}."
         )
 
@@ -88,9 +109,10 @@ def check(data: dict, now: datetime | None = None) -> list[str]:
             )
             continue
         a, b = row.get("valuation") or {}, other.get("valuation") or {}
-        if not _close(row.get("current_price"), other.get("current_price")) or a.get(
-            "quoted_at"
-        ) != b.get("quoted_at"):
+        price, other_price = row.get("current_price"), other.get("current_price")
+        if price is None and other_price is None:
+            unverified.append(f"{ticker}'s price is unavailable on both surfaces.")
+        elif not _close(price, other_price) or a.get("quoted_at") != b.get("quoted_at"):
             found.append(
                 f"{ticker} has two prices: {row.get('current_price')} quoted "
                 f"{a.get('quoted_at')} and {other.get('current_price')} quoted "
@@ -105,7 +127,7 @@ def check(data: dict, now: datetime | None = None) -> list[str]:
             found.append(f"Holding weights add up to {total:.2f}%, not 100%.")
     risk = data["risk"]
     top = risk.get("top_holding")
-    if top and top in positions and held > 0:
+    if top and top in positions and held is not None and held > 0:
         own = float(positions[top].get("market_value") or 0) / held * 100
         if abs(own - float(risk.get("top_holding_weight_pct") or 0)) > 0.5:
             found.append(
@@ -117,23 +139,28 @@ def check(data: dict, now: datetime | None = None) -> list[str]:
     attribution, history = data["attribution"], data["history"]
     points = {p["at"][:10]: p for p in history.get("points") or []}
     # Attribution values the window at the first daily close it priced with.
-    started = sorted(
+    started = {
         str(item.get("start_price_time"))[:10]
         for item in attribution.get("items") or []
         if item.get("start_price_time")
-    )
-    if started and attribution.get("total_beginning_value") is not None:
-        day = started[0]
-        point = points.get(day)
-        if point is not None:
-            value, ours = float(point["value"]), float(
-                attribution["total_beginning_value"]
+    }
+    beginning = attribution.get("total_beginning_value")
+    if len(started) != 1 or attribution.get("unavailable_tickers") or beginning is None:
+        unverified.append("Attribution does not have a common covered starting close.")
+    else:
+        day = next(iter(started))
+        value = (points.get(day) or {}).get("value")
+        if value is None:
+            unverified.append(
+                f"History has no valuation for Attribution's {day} starting close."
             )
-            if value and abs(ours - value) / value > 0.005:
-                found.append(
-                    f"Attribution starts the window at {ours:.2f}; the history chart "
-                    f"had {value:.2f} at the {day} close."
-                )
+        elif abs(float(beginning) - float(value)) > max(
+            CENT, abs(float(value)) * 0.005
+        ):
+            found.append(
+                f"Attribution starts the window at {beginning:.2f}; the history chart "
+                f"had {value:.2f} at the {day} close."
+            )
 
     # 5. The figures are current, and nothing that feeds them is failing.
     jobs = data["jobs"].get("jobs") if isinstance(data["jobs"], dict) else data["jobs"]
@@ -155,7 +182,7 @@ def check(data: dict, now: datetime | None = None) -> list[str]:
             found.append(
                 f"During market hours the oldest price was observed {oldest:%Y-%m-%d %H:%M} UTC."
             )
-    return found
+    return found, unverified
 
 
 def read(base: str) -> tuple[dict, list[str]]:
@@ -180,14 +207,19 @@ def main(argv=None) -> int:
         for line in missing or ["positions returned no holdings"]:
             print("  -", line)
         return 2
-    found = check(data)
-    if not found:
+    found, unverified = check(data)
+    if not found and not unverified:
         print(f"OK: {len(SURFACES)} surfaces agree.")
         return 0
-    print(f"{len(found)} disagreement(s):")
+    if found:
+        print(f"{len(found)} disagreement(s):")
+    else:
+        print("PARTIAL: some comparisons could not be verified.")
     for line in found:
         print("  -", line)
-    return 1
+    for line in unverified:
+        print("  - Unverified:", line)
+    return 1 if found else 2
 
 
 if __name__ == "__main__":

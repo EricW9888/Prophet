@@ -21,7 +21,7 @@ from investos.models.portfolio import Position
 from investos.models.quant import ScenarioAnalysis
 from investos.models.source import Source
 from investos.models.watcher import ActiveWatcher
-from investos.services.advisory_policy import decide, settle
+from investos.services.advisory_policy import decide, declared_policy, settle
 from investos.services.advisory_trial import AdvisoryTrialService, case_name
 from investos.services.market_data import MarketDataService
 from investos.services.portfolio_risk import SCENARIO_NAME, clock, digest
@@ -76,6 +76,24 @@ def next_session(snapshots, *, close_fraction=0.92):
         )
         snap["retrieved_at"] = available.isoformat()
     return result
+
+
+def test_an_incomplete_return_window_names_each_mismatched_holding():
+    packet, benchmark = market()
+    closes = benchmark["daily_observations"]
+    required = [bar["timestamp"][:10] for bar in closes[-2:]]
+    bars = packet["snapshots"]["SYN-A"]["daily_observations"]
+    bars.pop(-2)
+    expected = [bar["timestamp"][:10] for bar in bars[-2:]]
+
+    decision = decide(packet, benchmark, [], declared_policy(BENCHMARK), set())
+
+    assert decision["status"] == "unavailable"
+    assert not decision["candidate_alert"] and not decision["benchmark_alert"]
+    assert decision["return_window"] == {
+        "required_sessions": required,
+        "mismatches": [{"ticker": "SYN-A", "observed_sessions": expected}],
+    }
 
 
 @pytest.mark.asyncio(loop_scope="session")

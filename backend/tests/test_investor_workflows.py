@@ -208,13 +208,13 @@ async def test_stock_split_uses_matching_share_bases_for_live_and_history(
     workflow_session, monkeypatch
 ):
     from contextlib import asynccontextmanager
-    from types import SimpleNamespace
 
     import exchange_calendars
     import httpx
 
     from investos.models.quant import AttributionResult
-    from investos.services.runtime_settings import RuntimeSettingsStore
+    from investos.services.runtime_settings import RuntimeSettings, RuntimeSettingsStore
+    from tests.test_figure_audit import audit
 
     session = workflow_session
     calendar = exchange_calendars.get_calendar("XNYS")
@@ -253,7 +253,9 @@ async def test_stock_split_uses_matching_share_bases_for_live_and_history(
         return int(moment.timestamp())
 
     def provider(request):
-        assert request.url.params["events"] == "splits"
+        if request.url.path.rsplit("/", 1)[-1] != "SYNSPLIT":
+            return httpx.Response(404)
+        assert request.url.params.get("events") in (None, "splits")
         return httpx.Response(
             200,
             json={
@@ -302,15 +304,10 @@ async def test_stock_split_uses_matching_share_bases_for_live_and_history(
     monkeypatch.setattr(
         MarketDataService, "_http_client", staticmethod(provider_client)
     )
-    monkeypatch.setattr(
-        RuntimeSettingsStore,
-        "load",
-        lambda: SimpleNamespace(
-            market_data=SimpleNamespace(
-                enabled=True, provider="yahoo_finance", refresh_interval_seconds=60
-            )
-        ),
-    )
+    runtime = RuntimeSettings()
+    runtime.market_data.enabled = True
+    runtime.market_data.provider = "yahoo_finance"
+    monkeypatch.setattr(RuntimeSettingsStore, "load", lambda: runtime)
     markets = MarketDataService(session)
     history = PortfolioHistoryService(session)
     result = await markets.refresh_live_prices()
@@ -367,6 +364,47 @@ async def test_stock_split_uses_matching_share_bases_for_live_and_history(
     provider_closes[1] = 99
     revised = await history.history(refresh=True)
     assert next(point.value for point in revised.points if point.at == new_close) == 792
+
+    # Build the mixed portfolio through the real ledger and check what the
+    # Dashboard, Portfolio, Risk, and History routes actually return.
+    await portfolio.add_transaction(
+        trade.position_id,
+        TransactionCreate(
+            action="sell", quantity=2, price=102, executed_at=provider_session_open
+        ),
+    )
+    session.add(
+        CashLedgerEntry(
+            executed_at=provider_session_close,
+            amount=250,
+            balance_after=250,
+            entry_type="deposit",
+        )
+    )
+    await session.flush()
+    assert (await markets.refresh_live_prices())["updated"] == 1
+    await history.history(refresh=True)
+
+    async def workflow_session_override():
+        yield session
+
+    monkeypatch.setitem(
+        app.dependency_overrides, get_session, workflow_session_override
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://127.0.0.1:8000"
+    ) as client:
+        data = {}
+        for name, path in audit.SURFACES.items():
+            response = await client.get(path)
+            assert response.status_code == 200, (path, response.text)
+            data[name] = response.json()
+
+    assert data["dashboard"]["total_value"] == 862  # 6 * 102 + 250 cash
+    assert data["attribution"]["total_beginning_value"] == 800
+    assert data["attribution"]["total_ending_value"] == 612
+    assert data["attribution"]["net_flow"] == -204
+    assert audit.check(data, now=now) == ([], [])
 
 
 async def test_portfolio_history_uses_close_time_cash_flows_gaps_and_receipts(
