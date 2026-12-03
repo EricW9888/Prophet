@@ -2,7 +2,6 @@
 
 import { labelText } from "@/lib/formatting";
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { useNow } from "@/lib/use-now";
 import Link from "next/link";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import WorkspaceState from "@/components/WorkspaceState";
@@ -14,7 +13,8 @@ import CapturedHoldingsPanel from "@/components/CapturedHoldingsPanel";
 import DeferredDisclosure from "@/components/DeferredDisclosure";
 import { AutomationStatus, correctTransaction, PortfolioOverview, Position, Transaction, TransactionCorrectionRecord } from "@/lib/api";
 import { automationJobHealth } from "@/lib/automation";
-import { ArrowUpRight, ArrowDownRight, ArrowRight, History, Calendar, DollarSign, TrendingUp, ClipboardCheck, PencilLine, X } from "lucide-react";
+import { closedResults } from "@/lib/closed-results";
+import { ArrowUpRight, ArrowDownRight, ArrowRight, History, DollarSign, TrendingUp, ClipboardCheck, PencilLine, X } from "lucide-react";
 
 type CorrectionFormState = {
   quantity: string;
@@ -25,7 +25,6 @@ type CorrectionFormState = {
 };
 
 export default function HistoryPage() {
-  const now = useNow();
   const [closedPositions, setClosedPositions] = useState<Position[]>([]);
   const [overview, setOverview] = useState<PortfolioOverview | null>(null);
   const [correctionHistory, setCorrectionHistory] = useState<TransactionCorrectionRecord[]>([]);
@@ -104,10 +103,8 @@ export default function HistoryPage() {
     }
   }
 
-  const totalRealizedPnl = closedPositions.reduce((sum, p) => sum + (p.realized_pnl || 0), 0);
-  const winRate = closedPositions.length > 0
-    ? (closedPositions.filter(p => (p.realized_pnl || 0) > 0).length / closedPositions.length) * 100
-    : 0;
+  const results = closedResults(closedPositions);
+  const totalRealizedPnl = results.total;
   const liveHoldings = overview?.holdings ?? [];
   const gmailHealth = automationJobHealth(automationStatus?.jobs, "gmail_sync", "Gmail sync");
   const ledgerRows = [
@@ -127,15 +124,6 @@ export default function HistoryPage() {
     if (ledgerFilter === "archived") return entry.kind === "closed";
     return true;
   });
-  const earliestLedgerTimestamp = ledgerRows.reduce<number | null>((earliest, entry) => {
-    const candidate = new Date(entry.position.added_at).getTime();
-    if (Number.isNaN(candidate)) return earliest;
-    return earliest == null ? candidate : Math.min(earliest, candidate);
-  }, null);
-  const activeDaysTracked =
-    earliestLedgerTimestamp == null
-      ? 0
-      : Math.max(1, Math.ceil((now - earliestLedgerTimestamp) / (1000 * 60 * 60 * 24)));
 
   return (
     <main className="min-h-screen bg-background text-foreground font-sans">
@@ -325,7 +313,7 @@ export default function HistoryPage() {
         </section>
 
         {/* Stats Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-12">
           <div className="flex flex-col justify-between rounded-lg border border-line bg-panel p-6">
             <div className="flex items-center justify-between mb-4">
               <span className="text-xs font-bold text-slate-400">Total realized P&L</span>
@@ -335,37 +323,25 @@ export default function HistoryPage() {
               <div className={`text-3xl font-bold tracking-tighter ${totalRealizedPnl >= 0 ? "text-emerald-500" : "text-rose-500"}`}>
                 {totalRealizedPnl >= 0 ? "+" : ""}${totalRealizedPnl.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </div>
-              <p className="text-xs text-slate-500 mt-1 font-bold">Net outcome across {labelText(closedPositions.length)} trades</p>
+              <p className="text-xs text-slate-500 mt-1 font-bold">
+                From {results.known} closed position{results.known === 1 ? "" : "s"} with recorded trades{results.unknown ? ` · ${results.unknown} without recorded trades, result unknown` : ""}
+              </p>
             </div>
           </div>
 
           <div className="flex flex-col justify-between rounded-lg border border-line bg-panel p-6">
             <div className="flex items-center justify-between mb-4">
-              <span className="text-xs font-bold text-slate-400">Success rate</span>
+              <span className="text-xs font-bold text-slate-400">Closed at a gain</span>
               <TrendingUp className="w-4 h-4 text-slate-300" />
             </div>
             <div>
               <div className="text-3xl font-bold tracking-tighter">
-                {winRate.toFixed(1)}%
+                {results.gainRate == null ? "No known results" : `${Math.round(results.gainRate)}%`}
               </div>
-              <div className="mt-2 h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-none overflow-hidden">
-                <div className="h-full bg-muted transition-all duration-1000" style={{ width: `${winRate}%` }} />
-              </div>
+              <p className="text-xs text-slate-500 mt-1 font-bold">{results.gains} of {results.known} with a known result</p>
             </div>
           </div>
 
-          <div className="flex flex-col justify-between rounded-lg border border-line bg-panel p-6">
-            <div className="flex items-center justify-between mb-4">
-              <span className="text-xs font-bold text-slate-400">Active days tracked</span>
-              <Calendar className="w-4 h-4 text-slate-300" />
-            </div>
-            <div>
-              <div className="text-3xl font-bold tracking-tighter">
-                {activeDaysTracked}
-              </div>
-              <p className="text-xs text-slate-500 mt-1 font-bold">Total operational span</p>
-            </div>
-          </div>
         </div>
 
         {loading ? (

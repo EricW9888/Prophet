@@ -287,7 +287,13 @@ class PortfolioService:
             "entity_name",
             getattr(getattr(security, "entity", None), "name", None),
         )
-        # Calculate aggregate realized PnL across all lots for this position
+        # Calculate aggregate realized PnL across all lots for this position.
+        # A position with no recorded lots has no known result: empty, not
+        # zero (2026-12-03: 28 of 46 closed positions read "+$0.00 realized"
+        # and counted as losses in History's success rate).
+        if not position.lots:
+            setattr(position, "realized_pnl", None)
+            return
         total_realized = sum(
             (_to_decimal(lot.realized_pnl) for lot in position.lots), Decimal("0")
         )
