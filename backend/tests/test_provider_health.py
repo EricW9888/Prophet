@@ -1951,3 +1951,45 @@ async def test_an_ollama_connection_is_checked_against_ollama_not_nvidia(
     assert result["state"] == "recovering"
     assert result["last_probe_success_at"] is not None
     assert result["last_success_at"] is None
+
+
+async def test_a_pressed_test_runs_during_cooldown_and_a_scheduled_check_waits(
+    monkeypatch, isolated_health
+):
+    """2026-12-03: the owner rotated a key and pressed Test; nothing ran,
+    because the connection's next scheduled check was minutes away."""
+    from investos.core.provider_health import probe_connection
+
+    isolated_health.llm.connections = [synthetic_connection(name="rotated")]
+    calls = []
+
+    async def answer(**kwargs):
+        calls.append(kwargs.get("model"))
+        return {"ok": True}
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", answer)
+    from investos.core.provider_health import active_connection
+
+    token = active_connection.set(isolated_health.llm.connections[0])
+    try:
+        key, provider = ProviderHealthStore.configuration(
+            "nvidia_nim", "synthetic/rotated-model"
+        )
+        request = httpx.Request("POST", "https://synthetic.test")
+        ProviderHealthStore.failed(
+            key,
+            provider,
+            httpx.HTTPStatusError(
+                "limited",
+                request=request,
+                response=httpx.Response(429, request=request),
+            ),
+        )
+    finally:
+        active_connection.reset(token)
+
+    scheduled = await probe_connection("rotated")
+    assert calls == [] and scheduled["state"] == "open"
+    pressed = await probe_connection("rotated", manual=True)
+    assert calls == ["synthetic/rotated-model"]
+    assert pressed["state"] == "recovering"

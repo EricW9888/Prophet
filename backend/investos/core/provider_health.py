@@ -486,7 +486,11 @@ class ProviderHealthStore:
             cls._write(registry)
 
     @classmethod
-    def claim_probe(cls, provider=None, model=None):
+    def claim_probe(cls, provider=None, model=None, *, manual=False):
+        """A probe may run when none is in flight and the record is due.
+        A manual test (the owner pressed Test) does not wait for the next
+        scheduled check: on 2026-12-03 the owner rotated a key, pressed Test,
+        and nothing ran because the old key's check was 9 minutes away."""
         key, provider = cls.configuration(provider, model)
         with cls._lock:
             registry = cls._read()
@@ -496,7 +500,7 @@ class ProviderHealthStore:
             now = datetime.now(UTC)
             if record.lease_until and record.lease_until > now:
                 return None
-            if record.next_probe_at and record.next_probe_at > now:
+            if not manual and record.next_probe_at and record.next_probe_at > now:
                 return None
             if record.state in {"healthy", "recovering"}:
                 return None
@@ -686,7 +690,7 @@ def connection_statuses():
     return statuses
 
 
-async def probe_connection(name):
+async def probe_connection(name, *, manual=False):
     """Probe one extra connection; returns its status, or None if unknown."""
     from investos.core.llm import connection_usable
     from investos.services.runtime_settings import RuntimeSettingsStore
@@ -703,19 +707,20 @@ async def probe_connection(name):
             await probe_llm_provider(
                 provider=_connection_provider(connection),
                 model=connection.model or None,
+                manual=manual,
             )
         finally:
             active_connection.reset(token)
     return next((s for s in connection_statuses() if s["name"] == name), None)
 
 
-async def probe_llm_provider(*, provider=None, model=None):
+async def probe_llm_provider(*, provider=None, model=None, manual=False):
     from investos.core.llm import call_llm_json
 
     status = ProviderHealthStore.public_status(provider, model)
     if status["state"] in {"waiting_for_config", "storage_unavailable"}:
         return status
-    claimed = ProviderHealthStore.claim_probe(provider, model)
+    claimed = ProviderHealthStore.claim_probe(provider, model, manual=manual)
     if claimed is None:
         return ProviderHealthStore.public_status(provider, model)
     key, provider, token = claimed
