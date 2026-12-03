@@ -11,6 +11,7 @@ export type ValuePoint = ReceiptLink & { id: string; at: string; value: number |
 export type ChartEvent = ReceiptLink & { id: string; at: string; label: string; detail?: string; kind: "fill" | "decision" | "ledger" | "research" | "alert" };
 type Observation = (ValuePoint | ChartEvent) & { time: number };
 const noEvents: ChartEvent[] = [];
+const eventHitRadius = 12;
 const eventKinds: Record<ChartEvent["kind"], { label: string; color: string }> = {
   ledger: { label: "Trades and cash flows", color: "var(--color-emerald-500)" },
   fill: { label: "Paper fills", color: "var(--color-emerald-500)" },
@@ -50,8 +51,16 @@ function PlotInteraction({ observations, markers, selected, bottom, readout, obs
   if (!plot || !invert || !scaleX || !scaleY) return null;
   const { x, y, width, height } = plot;
   const observationAt = (event: MouseEvent<SVGRectElement>) => {
-    const time = Number(invert(x + getRelativeCoordinate(event).relativeX));
+    const { relativeX, relativeY } = getRelativeCoordinate(event);
+    const pointerX = x + relativeX;
+    const time = Number(invert(pointerX));
     if (!Number.isFinite(time)) return observations[0];
+    if (markers.length && Math.abs(relativeY - height) <= eventHitRadius) {
+      const nearest = markers.reduce((best, marker) =>
+        Math.abs(marker.time - time) < Math.abs(best.time - time) ? marker : best);
+      const markerX = scaleX(nearest.time);
+      if (markerX != null && Math.abs(markerX - pointerX) <= eventHitRadius) return nearest;
+    }
     return observations.reduce((nearest, item) =>
       Math.abs(item.time - time) < Math.abs(nearest.time - time) ? item : nearest);
   };
@@ -59,13 +68,16 @@ function PlotInteraction({ observations, markers, selected, bottom, readout, obs
   const activeX = scaleX(active.time);
   return <g onPointerLeave={() => setHovered(null)}>
     {readout && createPortal(<>
-      <strong className="min-w-0 max-w-full truncate text-xl font-semibold tabular-nums" title={description(active)}>{description(active)}</strong>
+      <strong className="min-w-0 truncate text-xl font-semibold tabular-nums">{description(active)}</strong>
       <time dateTime={active.at} className="shrink-0 text-sm text-muted">{observationDate(active)}</time>
     </>, readout)}
     <line x1={activeX} x2={activeX} y1={y} y2={y + height} stroke="var(--color-muted)" strokeDasharray="3 4" className="pointer-events-none" />
     {"value" in active && active.value != null && <circle cx={activeX} cy={scaleY(active.value)} r={4.5}
       fill="var(--color-action)" stroke="var(--color-background)" strokeWidth={2} className="pointer-events-none" />}
-    <rect x={x} y={y} width={width} height={height} fill="transparent" className="cursor-crosshair"
+    {markers.map(marker => <circle key={marker.id} cx={scaleX(marker.time)} cy={scaleY(bottom)} r={marker.id === active.id ? 5 : 3.5}
+      fill={eventKinds[marker.kind].color} stroke="var(--color-background)" pointerEvents="none" data-chart-event={marker.id} />)}
+    <rect x={x} y={y} width={width} height={height + eventHitRadius} fill="transparent"
+    className={hovered && !("value" in hovered) ? "cursor-pointer" : "cursor-crosshair"}
     data-chart-plot
     onPointerDown={(event) => {
       if (event.pointerType !== "touch") return;
@@ -82,10 +94,6 @@ function PlotInteraction({ observations, markers, selected, bottom, readout, obs
     }}
     onPointerCancel={() => { scrubbing.current = false; setHovered(null); }}
     onClick={(event) => { setHovered(null); onSelect(observationAt(event).id); }} />
-    {markers.map(marker => <circle key={marker.id} cx={scaleX(marker.time)} cy={scaleY(bottom)} r={marker.id === active.id ? 5 : 3.5}
-      fill={eventKinds[marker.kind].color} stroke="var(--color-background)" className="cursor-pointer"
-      onMouseEnter={() => setHovered(marker)} onMouseLeave={() => setHovered(null)}
-      onClick={() => { setHovered(null); onSelect(marker.id); }} />)}
   </g>;
 }
 
@@ -126,8 +134,9 @@ export default function CapturedValueChart({ label, points, events = noEvents, e
     && `${event.label} ${event.detail ?? ""}`.toLocaleLowerCase().includes(query));
   const visibleEventIds = new Set(visibleMarkers.map((event) => event.id));
   const selection = observations.filter((item) => "value" in item || visibleEventIds.has(item.id));
-  const selected = selection.find((item) => item.id === selectedId) ?? marks.at(-1) ?? observations.at(-1);
+  const selected = selection.find((item) => item.id === selectedId) ?? marks.at(-1) ?? selection.at(-1) ?? observations.at(-1);
   if (!selected) return <p className="text-sm text-muted">No dated observations yet.</p>;
+  const selectedEventIndex = visibleMarkers.findIndex((event) => event.id === selected.id);
   const [start, end] = [times[0], times.at(-1)!];
   const scaled = [...values, ...referenceRange];
   const min = scaled.length ? Math.min(...scaled) : 0;
@@ -171,7 +180,9 @@ export default function CapturedValueChart({ label, points, events = noEvents, e
         className="workspace-control min-w-0 flex-1 sm:max-w-64" />
     </fieldset>}
     {values.length > 0 ? <div className="min-w-0 border border-line bg-background px-2 pb-1 pt-3 focus-within:outline-2 focus-within:outline-action sm:px-3">
-      <div ref={setReadout} className="mb-2 flex h-14 min-w-0 flex-wrap content-start items-baseline gap-x-3 overflow-hidden px-2" aria-hidden="true" />
+      <div className="relative mb-2 h-14" aria-hidden="true">
+        <div ref={setReadout} className="pointer-events-none absolute inset-0 grid min-w-0 content-start items-baseline gap-x-3 overflow-hidden px-2 sm:flex" aria-hidden="true" />
+      </div>
       {timelineControl}
       {/* Horizontal finger drags scrub the chart; vertical swipes scroll the page. */}
       <div className="workspace-chart-plot touch-pan-y" aria-hidden="true">
@@ -203,11 +214,17 @@ export default function CapturedValueChart({ label, points, events = noEvents, e
       <span>Inspect timeline</span>{timelineControl}
     </label>}
     {selection.length > 0 && <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-l-2 border-line pl-3 text-sm" aria-live="polite">
-      <p><time dateTime={selected.at} className="text-muted">{observationDate(selected)}</time>{" · "}<strong className="tabular-nums">{description(selected)}</strong></p>
-      {selected.detail && <p className="text-muted">{selected.detail}</p>}
+      <p className="min-w-0 [overflow-wrap:anywhere]"><time dateTime={selected.at} className="text-muted">{observationDate(selected)}</time>{" · "}<strong className="tabular-nums">{description(selected)}</strong></p>
+      {selected.detail && <p className="min-w-0 text-muted [overflow-wrap:anywhere]">{selected.detail}</p>}
       {selected.href && (selected.appReceipt
         ? <Link href={selected.href} prefetch={false} className="text-action underline">{selected.receiptLabel}</Link>
         : <a href={selected.href} className="text-action underline">{selected.receiptLabel ?? "Open capture receipt"}</a>)}
+    </div>}
+    {selectedEventIndex >= 0 && visibleMarkers.length > 1 && <div className="flex flex-wrap gap-2" aria-label="Browse selected event">
+      <button type="button" className="workspace-control" disabled={selectedEventIndex === 0}
+        onClick={() => selectObservation(visibleMarkers[selectedEventIndex - 1].id)}>Previous event</button>
+      <button type="button" className="workspace-control" disabled={selectedEventIndex === visibleMarkers.length - 1}
+        onClick={() => selectObservation(visibleMarkers[selectedEventIndex + 1].id)}>Next event</button>
     </div>}
     {markers.length > 0 && <details open={!(collapseEvents && values.length > 0)} className="border-t border-line pt-2 text-sm">
       <summary className="cursor-pointer text-muted">{eventsLabel} ({visibleMarkers.length} of {markers.length})</summary>
@@ -215,7 +232,7 @@ export default function CapturedValueChart({ label, points, events = noEvents, e
         {[...visibleMarkers].reverse().map((event) => <li key={event.id}>
           <button type="button" onClick={() => selectObservation(event.id)} aria-pressed={event.id === selected.id}
             className="grid w-full gap-1 px-2 py-2 text-left hover:bg-panel aria-pressed:border-l-2 aria-pressed:border-action md:grid-cols-[minmax(0,1fr)_auto] md:gap-4">
-            <span><span style={{ color: eventKinds[event.kind].color }}>{eventKinds[event.kind].label}</span>{" · "}{event.label}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]"><span style={{ color: eventKinds[event.kind].color }}>{eventKinds[event.kind].label}</span>{" · "}{event.label}</span>
             <time dateTime={event.at} className="text-xs text-muted">{eventDate.format(event.time)}</time>
           </button>
         </li>)}
