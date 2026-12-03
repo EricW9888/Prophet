@@ -20,6 +20,7 @@ import { safeFormatCurrency, safeFormatSignedCurrency } from "@/lib/formatting";
 import { dayChangeTotal } from "@/lib/positions-table";
 import { shadowCheckpointActivity, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
+import { rankedBy } from "@/lib/briefing-label";
 import { briefingResearchHref, reviewChallengeHref, reviewRecordLink, reviewSubject } from "@/lib/workflows";
 
 const STORIES = 5;
@@ -104,7 +105,7 @@ export default function TodayPage() {
                 {briefing ? (
                   <p className="text-xs text-muted">
                     {briefing.basis === "model" && briefing.generated_at
-                      ? `Ranked for your portfolio ${new Date(briefing.generated_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
+                      ? `Ranked for your portfolio${rankedBy(briefing)} ${new Date(briefing.generated_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
                       : "Portfolio ranking pending. Showing the current Feed order."}
                   </p>
                 ) : null}

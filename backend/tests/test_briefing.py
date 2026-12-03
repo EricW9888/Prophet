@@ -87,3 +87,28 @@ async def test_changed_market_reaction_invalidates_the_existing_ranking(isolated
     briefing.holdings_context.return_value[0]["day_change_pct"] = -4.0
     assert (await briefing.refresh_briefing(None))["status"] == "ranked"
     assert isolated.await_count == 2
+
+
+async def test_a_ranking_records_the_model_that_wrote_it(isolated, monkeypatch):
+    """Rankings alternated between the main model and a small local fallback,
+    with nothing saying which (2026-12-03)."""
+    from investos.core.llm import answered_by
+
+    async def answered_by_fallback(**kwargs):
+        answered_by.set(("connection-1", "ollama", "synthetic-local:9b"))
+        return {"ranked": [{"story": 1, "kind": "context", "why_it_matters": "x"}]}
+
+    monkeypatch.setattr(briefing, "call_llm_json", answered_by_fallback)
+    assert (await briefing.refresh_briefing(None))["status"] == "ranked"
+    stored = briefing.read_briefing()
+    assert (stored.connection, stored.provider, stored.model) == (
+        "connection-1",
+        "ollama",
+        "synthetic-local:9b",
+    )
+
+
+def test_the_instructions_forbid_added_facts_and_reversed_direction():
+    prompt = briefing.SYSTEM_PROMPT
+    assert "add no names, events, numbers" in prompt
+    assert "a loss that narrowed" in prompt
