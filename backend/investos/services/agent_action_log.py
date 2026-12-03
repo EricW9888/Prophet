@@ -26,6 +26,77 @@ class AgentActionLogService:
         return path
 
     @classmethod
+    def _newest_first(cls, block_size: int = 1 << 20):
+        """Entries from the end of the log backwards, reading only as far as
+        the caller iterates (the log is append-only and was 85 MB on
+        2026-12-03; every check read all of it)."""
+        path = cls._log_path()
+        if not path.exists():
+            return
+        try:
+            with path.open("rb") as handle:
+                handle.seek(0, 2)
+                position = handle.tell()
+                carry = b""
+                while position > 0:
+                    step = min(block_size, position)
+                    position -= step
+                    handle.seek(position)
+                    lines = (handle.read(step) + carry).split(b"\n")
+                    # The first piece may be a partial line; keep it for the next block.
+                    carry = lines.pop(0) if position > 0 else b""
+                    for raw in reversed(lines):
+                        entry = cls._parse(raw)
+                        if entry is not None:
+                            yield entry
+                entry = cls._parse(carry)
+                if entry is not None:
+                    yield entry
+        except OSError:
+            import logging
+
+            logging.getLogger(__name__).exception("Masked failure caught")
+
+    @staticmethod
+    def _parse(raw: bytes) -> dict[str, Any] | None:
+        raw = raw.strip()
+        if not raw:
+            return None
+        try:
+            entry = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        return entry if isinstance(entry, dict) else None
+
+    @staticmethod
+    def _timestamp(entry: dict) -> datetime | None:
+        raw = str(entry.get("timestamp") or "").strip()
+        if not raw:
+            return None
+        try:
+            timestamp = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+        return timestamp if timestamp.tzinfo else timestamp.replace(tzinfo=UTC)
+
+    @classmethod
+    def _entries_since(cls, within_seconds: int):
+        """Every entry in the window, newest first: bounded by time, not by a
+        count (2026-12-03: about 416 entries an hour made a 400-entry window
+        cover less than an hour, and a once-a-day review ran hourly). Writers
+        append in time order; a little slack covers concurrent appends."""
+        cutoff = datetime.now(UTC) - timedelta(seconds=within_seconds)
+        stop = cutoff - timedelta(minutes=10)
+        for entry in cls._newest_first():
+            timestamp = cls._timestamp(entry)
+            if timestamp is None:
+                continue
+            if timestamp < stop:
+                return
+            if timestamp >= cutoff:
+                yield entry
+
+    @classmethod
     def append(
         cls,
         *,
@@ -73,25 +144,8 @@ class AgentActionLogService:
         include_internal: bool = False,
         include_routine: bool = True,
     ) -> list[dict[str, Any]]:
-        path = cls._log_path()
-        if not path.exists():
-            return []
-        try:
-            lines = path.read_text(encoding="utf-8").splitlines()
-        except Exception as exc:
-            import logging
-
-            logging.getLogger(__name__).exception("Masked failure caught")
-            return []
         entries: list[dict[str, Any]] = []
-        for line in reversed(lines):
-            raw = line.strip()
-            if not raw:
-                continue
-            try:
-                entry = json.loads(raw)
-            except json.JSONDecodeError:
-                continue
+        for entry in cls._newest_first():
             if source and str(entry.get("source") or "") != source:
                 continue
             if action_type and str(entry.get("action_type") or "") != action_type:
@@ -121,27 +175,14 @@ class AgentActionLogService:
         *,
         statuses: tuple[str, ...] = ("empty_result", "no_result", "research_failed"),
         within_seconds: int = 4 * 60 * 60,
-        limit: int = 400,
     ) -> bool:
-        cutoff = datetime.now(UTC) - timedelta(seconds=within_seconds)
-        for entry in cls.recent(limit=limit, include_internal=True):
+        for entry in cls._entries_since(within_seconds):
             metadata = entry.get("metadata")
-            if not isinstance(metadata, dict):
-                continue
-            if str(metadata.get("question_id") or "") != question_id:
-                continue
-            if str(entry.get("status") or "") not in statuses:
-                continue
-            raw_timestamp = str(entry.get("timestamp") or "").strip()
-            if not raw_timestamp:
-                continue
-            try:
-                timestamp = datetime.fromisoformat(raw_timestamp)
-            except ValueError:
-                continue
-            if timestamp.tzinfo is None:
-                timestamp = timestamp.replace(tzinfo=UTC)
-            if timestamp >= cutoff:
+            if (
+                isinstance(metadata, dict)
+                and str(metadata.get("question_id") or "") == question_id
+                and str(entry.get("status") or "") in statuses
+            ):
                 return True
         return False
 
@@ -154,10 +195,8 @@ class AgentActionLogService:
         action_type: str | None = None,
         statuses: tuple[str, ...] | None = None,
         within_seconds: int = 24 * 60 * 60,
-        limit: int = 400,
     ) -> bool:
-        cutoff = datetime.now(UTC) - timedelta(seconds=within_seconds)
-        for entry in cls.recent(limit=limit, include_internal=True):
+        for entry in cls._entries_since(within_seconds):
             if action_type and str(entry.get("action_type") or "") != action_type:
                 continue
             if statuses is not None and str(entry.get("status") or "") not in statuses:
@@ -173,17 +212,7 @@ class AgentActionLogService:
                 continue
             if subject_type is not None and entry_subject_type != subject_type:
                 continue
-            raw_timestamp = str(entry.get("timestamp") or "").strip()
-            if not raw_timestamp:
-                continue
-            try:
-                timestamp = datetime.fromisoformat(raw_timestamp)
-            except ValueError:
-                continue
-            if timestamp.tzinfo is None:
-                timestamp = timestamp.replace(tzinfo=UTC)
-            if timestamp >= cutoff:
-                return True
+            return True
         return False
 
     @classmethod
@@ -193,31 +222,17 @@ class AgentActionLogService:
         *,
         action_type: str,
         within_seconds: int,
-        limit: int = 400,
     ) -> bool:
         clean_fingerprint = str(fingerprint or "").strip()
         if not clean_fingerprint:
             return False
-        cutoff = datetime.now(UTC) - timedelta(seconds=within_seconds)
-        for entry in cls.recent(
-            limit=limit,
-            action_type=action_type,
-            include_internal=True,
-        ):
+        for entry in cls._entries_since(within_seconds):
+            if str(entry.get("action_type") or "") != action_type:
+                continue
             metadata = entry.get("metadata")
-            if not isinstance(metadata, dict):
-                continue
-            if str(metadata.get("decision_fingerprint") or "") != clean_fingerprint:
-                continue
-            raw_timestamp = str(entry.get("timestamp") or "").strip()
-            if not raw_timestamp:
-                continue
-            try:
-                timestamp = datetime.fromisoformat(raw_timestamp)
-            except ValueError:
-                continue
-            if timestamp.tzinfo is None:
-                timestamp = timestamp.replace(tzinfo=UTC)
-            if timestamp >= cutoff:
+            if (
+                isinstance(metadata, dict)
+                and str(metadata.get("decision_fingerprint") or "") == clean_fingerprint
+            ):
                 return True
         return False
