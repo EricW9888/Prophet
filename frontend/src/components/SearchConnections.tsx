@@ -36,8 +36,8 @@ export function moved<T>(items: T[], index: number, step: -1 | 1): T[] {
 
 export function searchStatus(connection: SearchConnection): { ready: boolean; label: string } {
   if (!connection.enabled) return { ready: false, label: "Off" };
-  if (connection.type === "searxng") return connection.base_url.trim() ? { ready: true, label: "Ready" } : { ready: false, label: "Needs an address" };
-  return connection.api_key_set || connection.api_key?.trim() ? { ready: true, label: "Ready" } : { ready: false, label: "Needs an API key" };
+  if (connection.type === "searxng") return connection.base_url.trim() ? { ready: true, label: "Configured" } : { ready: false, label: "Needs an address" };
+  return connection.api_key_set || connection.api_key?.trim() ? { ready: true, label: "Configured" } : { ready: false, label: "Needs an API key" };
 }
 
 /** Web search connections, tried top to bottom; the same provider can be added more than once (#299). */
@@ -46,7 +46,7 @@ export default function SearchConnections({ value, onChange }: { value: SearchCo
   return (
     <section aria-label="Search connections" className="space-y-3">
       <p className="text-xs leading-5 text-muted">
-        Prophet searches with the first connection that is on and ready, and moves down the list when one finds nothing, is blocked, or has used its monthly credits. Add the same service more than once to use several keys.
+        Prophet tries enabled, configured connections in order. It tries the next one when a provider finds nothing, is blocked, or has used its monthly credits.
       </p>
       {value.length === 0 ? <p className="text-sm text-muted">No search connection. Prophet cannot search the web until you add one.</p> : null}
       <ol className="space-y-3">
@@ -60,6 +60,7 @@ export default function SearchConnections({ value, onChange }: { value: SearchCo
               title={`${connection.name} · ${kind?.label ?? connection.type}`}
               status={status.label}
               ready={status.ready}
+              statusTone={status.ready || !connection.enabled ? "muted" : "caution"}
               enabled={connection.enabled}
               onEnabledChange={(enabled) => update(index, { enabled })}
               onMoveUp={index > 0 ? () => onChange(moved(value, index, -1)) : undefined}

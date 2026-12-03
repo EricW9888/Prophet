@@ -146,7 +146,7 @@ test("Models and Web search have direct settings pages and keep an unsaved edit"
     reads.push(url.pathname);
     if (url.pathname === "/api_proxy/integrations/settings") return {
       presentation_language: "en",
-      research: { connections: [], status_message: "No search connections configured" },
+      research: { connections: [{ name: "search", type: "searxng", base_url: "http://127.0.0.1:9", enabled: true }], status_message: "Search connection configured" },
       llm: { provider: "nvidia_nim", hosted_model: "fixture/primary", ready: true,
         connections: [{ name: "backup", provider: "openai_compatible", base_url: "https://api.groq.com/openai/v1", model: "fixture/backup", roles: ["chat"], enabled: true, api_key_set: true, model_catalog_available: true }],
       },
@@ -167,6 +167,7 @@ test("Models and Web search have direct settings pages and keep an unsaved edit"
   await page.getByLabel("Available API model IDs", { exact: true }).selectOption("fixture/selected-api-id");
   await sections.getByRole("link", { name: "Web search" }).click();
   await expect(page.getByRole("heading", { name: "Web search" })).toBeVisible();
+  await expect(page.getByText("Configured", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Models" })).toHaveCount(0);
   await sections.getByRole("link", { name: "Models" }).click();
   await expect(page.getByLabel("API model ID", { exact: true })).toHaveValue("fixture/selected-api-id");
