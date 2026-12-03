@@ -1190,7 +1190,7 @@ class ShadowService:
         deduped_registry = {
             str(item["ref"]): item for item in evidence_registry if item.get("ref")
         }
-        buying_power = float(runtime.portfolio.remaining_buying_power or 0.0)
+        buying_power = await self._recorded_cash()
         return {
             "captured_at": captured_at.isoformat(),
             "portfolio": {
@@ -2242,7 +2242,9 @@ class ShadowService:
                     experiment, shadow_state, now=now, reason="planned_window_closed"
                 )
             shadow_total_value = self._shadow_portfolio_total(shadow_state, positions)
-            actual_total_value = self._actual_portfolio_total(positions)
+            actual_total_value = self._actual_portfolio_total(
+                positions, await self._recorded_cash()
+            )
             shadow_return = self._portfolio_total_return(
                 current_total=shadow_total_value,
                 starting_total=shadow_start_total,
@@ -4280,7 +4282,7 @@ class ShadowService:
         holdings = [
             position for position in positions if position.list_type == "holding"
         ]
-        buying_power = RuntimeSettingsStore.load().portfolio.remaining_buying_power
+        buying_power = await self._recorded_cash()
         return {
             "captured_at": datetime.now(UTC).isoformat(),
             "experiment_context": {
@@ -5681,10 +5683,21 @@ class ShadowService:
             total += float(item.get("quantity") or 0.0) * float(price or 0.0)
         return total
 
+    async def _recorded_cash(self) -> float:
+        """The ledger's cash; the old Settings field only when no ledger exists."""
+        from investos.services.portfolio import recorded_cash
+
+        cash = await recorded_cash(self.session)
+        if cash is not None:
+            return cash
+        return float(
+            RuntimeSettingsStore.load().portfolio.remaining_buying_power or 0.0
+        )
+
     def _actual_portfolio_total(
-        self, positions: list[tuple[Position, ConclusionState | None]]
+        self, positions: list[tuple[Position, ConclusionState | None]], cash: float
     ) -> float:
-        return RuntimeSettingsStore.load().portfolio.remaining_buying_power + sum(
+        return cash + sum(
             float(position.market_value or 0.0)
             for position, _ in positions
             if position.list_type == "holding"

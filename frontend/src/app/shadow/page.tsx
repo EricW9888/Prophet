@@ -449,7 +449,7 @@ export default function ShadowPage() {
                     }}
                   >
                     <summary className="cursor-pointer text-xs font-bold text-muted">
-                      {experiment.execution_mode === "manual" ? "Account note (Prophet does not act on it)" : "Operator guidance"}
+                      {experiment.execution_mode === "manual" ? "Account note (Prophet does not act on it)" : "Your instructions"}
                     </summary>
                     <p className="mt-3 whitespace-pre-wrap text-sm text-muted">
                       {experiment.operator_prompt}
@@ -1313,7 +1313,7 @@ function ExperimentSetup({ experiment }: { experiment: ShadowExperiment }) {
       ? `${currency(snapshot.paper_starting_cash)} in cash`
       : snapshot.holding_count == null ? "Holdings count unavailable" : `${snapshot.holding_count} live holdings cloned`],
     ["Guidance mode", manual ? "User directed" : experiment.guidance_mode ? formatUserLabel(experiment.guidance_mode) : "Follow existing policy"],
-    ["Decision horizon", experiment.horizon_label ?? "Unspecified"],
+    ["Decision horizon", experiment.horizon_label ? formatUserLabel(experiment.horizon_label) : "Unspecified"],
   ];
   return <section aria-label="Experiment setup" className="mt-5 min-w-0 space-y-3">
     <dl className="grid gap-x-5 gap-y-3 border-y border-line py-3 text-sm sm:grid-cols-2 xl:grid-cols-4">

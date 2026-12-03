@@ -1,6 +1,7 @@
 "use client";
 
 import { labelText } from "@/lib/formatting";
+import { evidenceTitle } from "@/lib/opportunity-evidence";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -90,10 +91,10 @@ function statusTone(status: string): string {
 }
 
 function EvidenceItem({ item, index }: { item: Record<string, unknown>; index: number }) {
-  const title = displayValue(item.title ?? item.source_name ?? item.ref ?? `Evidence ${index + 1}`);
+  const title = evidenceTitle(item, index);
   const url = typeof item.url === "string" ? item.url : null;
   const detail = item.summary ?? item.text ?? item.claim ?? item.detail;
-  const timestamp = item.public_time ?? item.captured_at ?? item.created_at;
+  const timestamp = item.public_time ?? item.as_of ?? item.captured_at ?? item.created_at;
 
   return (
     <li className="min-w-0 border-l-2 border-slate-200 pl-3 dark:border-slate-700">
@@ -170,6 +171,9 @@ export default function OpportunitiesPage() {
     return () => window.clearInterval(timer);
   }, [loadState]);
 
+  // The model rates each idea itself; when every rating is the same the number
+  // ranks nothing, so it is not shown (2026-12-03: all seven read 100).
+  const prioritiesDiffer = new Set(candidates.map((candidate) => candidate.priority_score)).size > 1;
   const filteredCandidates = useMemo(
     () => candidates.filter((candidate) => filter === "all" || candidate.status === filter),
     [candidates, filter],
@@ -498,7 +502,7 @@ export default function OpportunitiesPage() {
                           <p className="text-sm font-semibold text-blue-700 dark:text-blue-300">{candidate.ticker}</p>
                           <p className="mt-1 line-clamp-2 break-words text-sm font-medium">{candidate.title}</p>
                         </div>
-                        <span className="shrink-0 text-sm font-semibold tabular-nums">{Math.round(candidate.priority_score * 100)}</span>
+                        {prioritiesDiffer ? <span className="shrink-0 text-sm font-semibold tabular-nums">{Math.round(candidate.priority_score * 100)}</span> : null}
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-2">
                         <span className={`rounded border px-2 py-0.5 text-xs font-medium ${statusTone(candidate.status)}`}>
@@ -529,10 +533,12 @@ export default function OpportunitiesPage() {
                         <h2 className="mt-2 break-words text-xl font-semibold sm:text-2xl">{selected.title}</h2>
                         <p className="mt-2 text-xs text-slate-400">Captured {formatDate(selected.captured_at)} · expires {formatDate(selected.expires_at)}</p>
                       </div>
-                      <div className="shrink-0 text-left sm:text-right">
-                        <p className="text-xs font-semibold text-slate-400">Priority score</p>
-                        <p className="mt-1 text-2xl font-semibold tabular-nums">{Math.round(selected.priority_score * 100)}</p>
-                      </div>
+                      {prioritiesDiffer ? (
+                        <div className="shrink-0 text-left sm:text-right">
+                          <p className="text-xs font-semibold text-slate-400">Priority score</p>
+                          <p className="mt-1 text-2xl font-semibold tabular-nums">{Math.round(selected.priority_score * 100)}</p>
+                        </div>
+                      ) : null}
                     </div>
                   </header>
 

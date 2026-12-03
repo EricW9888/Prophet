@@ -25,3 +25,25 @@ test("an item without a source document stands alone", () => {
   const stories = groupIntoStories([item("1", null), item("2", null)]);
   assert.equal(stories.length, 2);
 });
+
+function reported(id: string, evidence: string, title: string, outlet: string): TimelineItem {
+  const base = item(id, evidence);
+  return { ...base, sources: [{ ...base.sources![0], title, source_name: outlet }] } as TimelineItem;
+}
+
+test("the same headline from several outlets is one story, naming the others", () => {
+  const headline = "Synthetic Co counsel contradicted its chief executive in testimony";
+  const stories = groupIntoStories([
+    reported("1", "A", headline, "first.test"),
+    reported("2", "B", `${headline.toUpperCase()}!`, "second.test"),
+    reported("3", "C", "A different story about Synthetic Co entirely", "third.test"),
+  ]);
+  assert.equal(stories.length, 2);
+  assert.deepEqual(stories[0].items.map((entry) => entry.id), ["1", "2"]);
+  assert.deepEqual(stories[0].alsoReportedBy, ["second.test"]);
+});
+
+test("short titles are not merged: they are too generic to be the same story", () => {
+  const stories = groupIntoStories([reported("1", "A", "Market update", "x.test"), reported("2", "B", "Market update", "y.test")]);
+  assert.equal(stories.length, 2);
+});
