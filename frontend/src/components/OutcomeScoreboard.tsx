@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/lib/api";
+import { labelText } from "@/lib/formatting";
 
 type OutcomeRow = {
   id: string;
@@ -82,7 +83,7 @@ function RecentList({ title, rows }: { title: string; rows: OutcomeRow[] }) {
         {rows.map((row) => (
           <li key={row.id} className="flex items-baseline justify-between gap-4 py-2 text-sm">
             <span className="min-w-0">
-              <span className="block truncate" title={row.label}>{row.label}</span>
+              <span className="block truncate" title={labelText(row.label)}>{labelText(row.label)}</span>
               {row.source || row.as_of ? (
                 <span className="text-xs text-muted">
                   {[row.source, row.as_of ? new Date(row.as_of).toLocaleDateString() : null].filter(Boolean).join(" · ")}
