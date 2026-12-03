@@ -53,3 +53,17 @@ test("failures, warnings and partial results are results, never folded", () => {
     assert.equal(foldSteps([{ status }])[0].kind, "result", status);
   }
 });
+
+test("a completed housekeeping run is a step named by its job; a flagged one is a result", () => {
+  const runs = foldSteps([
+    { status: "ok", source: "automation", action_type: "news_capture" },
+    { status: "ok", source: "automation", action_type: "entity_hygiene" },
+    { status: "extraction_pending", source: "automation", action_type: "question_resolution" },
+    { status: "warning", source: "automation", action_type: "news_capture" },
+    { status: "ok", source: "automation", action_type: "agent_reflection" },
+  ]);
+  assert.deepEqual(runs.map((run) => run.kind), ["steps", "result", "result"]);
+  const first = runs[0];
+  assert.ok(first.kind === "steps");
+  assert.deepEqual(first.counts.map(([label]) => label).sort(), ["entity hygiene", "news capture", "reading the source"]);
+});

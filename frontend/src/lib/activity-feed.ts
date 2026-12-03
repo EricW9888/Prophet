@@ -93,10 +93,43 @@ const STEP_STATUSES = new Set([
   "resolution_assessment_deferred",
   "resolution_provider_unavailable",
   "retry_scheduled",
+  "extraction_unavailable",
 ]);
 
-export function isStep(status: string): boolean {
-  return STEP_STATUSES.has(status.toLowerCase());
+/**
+ * Automation jobs that keep intake and data current rather than produce a
+ * finding. A completed run of one is a step; a failed or flagged run is a
+ * result like any other.
+ */
+const HOUSEKEEPING_JOBS = new Set([
+  "news_capture",
+  "news_intake",
+  "evidence_processing",
+  "evidence_subject_refresh",
+  "listing_directory",
+  "integrity_audit",
+  "media_cleanup",
+  "theme_hygiene",
+  "entity_hygiene",
+  "fundamental_freshness",
+  "gmail_sync",
+]);
+
+type StepInput = { status: string; source?: string | null; action_type?: string | null };
+
+function isHousekeeping(item: StepInput): boolean {
+  return item.source === "automation" && item.status.toLowerCase() === "ok" && HOUSEKEEPING_JOBS.has(item.action_type ?? "");
+}
+
+export function isStep(item: string | StepInput): boolean {
+  const entry = typeof item === "string" ? { status: item } : item;
+  return STEP_STATUSES.has(entry.status.toLowerCase()) || isHousekeeping(entry);
+}
+
+/** What a folded step is counted as: its job for housekeeping, else its status. */
+function stepLabel(item: StepInput): string {
+  if (isHousekeeping(item)) return readableMachineText(item.action_type ?? "").toLowerCase();
+  return activityStatus(item.status).label.toLowerCase();
 }
 
 export type FeedRun<T> = { kind: "result"; item: T } | { kind: "steps"; items: T[]; counts: Array<[string, number]> };
@@ -105,10 +138,10 @@ export type FeedRun<T> = { kind: "result"; item: T } | { kind: "steps"; items: T
  * Results stay one row each; each run of consecutive steps becomes one entry
  * with how many of each kind it holds, most common first. Order is kept.
  */
-export function foldSteps<T extends { status: string }>(items: T[], weight: (item: T) => number = () => 1): FeedRun<T>[] {
+export function foldSteps<T extends StepInput>(items: T[], weight: (item: T) => number = () => 1): FeedRun<T>[] {
   const runs: FeedRun<T>[] = [];
   for (const item of items) {
-    if (!isStep(item.status)) {
+    if (!isStep(item)) {
       runs.push({ kind: "result", item });
       continue;
     }
@@ -120,7 +153,7 @@ export function foldSteps<T extends { status: string }>(items: T[], weight: (ite
     if (run.kind !== "steps") continue;
     const counts = new Map<string, number>();
     for (const item of run.items) {
-      const label = activityStatus(item.status).label.toLowerCase();
+      const label = stepLabel(item);
       counts.set(label, (counts.get(label) ?? 0) + weight(item));
     }
     run.counts = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);

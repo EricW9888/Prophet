@@ -9,7 +9,7 @@ import PageHeader from "@/components/PageHeader";
 import ProviderStatusLine from "@/components/ProviderStatusLine";
 import WorkspaceState, { WorkspaceSkeleton } from "@/components/WorkspaceState";
 import { AgentActionLogItem, apiFetch } from "@/lib/api";
-import { activityStatus, activityTrigger, foldSteps, groupRepeats, stepsLine, type Repeated, type Tone } from "@/lib/activity-feed";
+import { activityStatus, activityTrigger, foldSteps, groupRepeats, isStep, stepsLine, type Repeated, type Tone } from "@/lib/activity-feed";
 import { formatUserLabel, readableMachineText } from "@/lib/formatting";
 
 const SOURCES = ["all", "automation", "chat", "research"] as const;
@@ -19,6 +19,8 @@ type FeedItem = AgentActionLogItem & {
   displayTitle: string;
   displayStatus: string;
   displaySummary: string;
+  /** Other records of the same research question, merged into this row. */
+  related?: FeedItem[];
 };
 
 const TONE_DOT: Record<Tone, string> = {
@@ -74,7 +76,9 @@ function questionId(item: AgentActionLogItem) {
 
 function mergeRelatedActions(items: AgentActionLogItem[]): FeedItem[] {
   const merged: FeedItem[] = [];
+  const consumed = new Set<number>();
   for (let index = 0; index < items.length; index += 1) {
+    if (consumed.has(index)) continue;
     const item = items[index];
     const next = items[index + 1];
     if (
@@ -107,15 +111,48 @@ function mergeRelatedActions(items: AgentActionLogItem[]): FeedItem[] {
       index += 1;
       continue;
     }
-    merged.push({
-      ...item,
-      displaySource: formatUserLabel(item.source),
-      displayTitle: actionTitle(item),
-      displayStatus: statusLabel(item),
-      displaySummary: readableMachineText(item.summary),
-    });
+    // One research operation logs a research-loop record and an external-
+    // research record for the same question, sometimes with steps between
+    // them; they read as one row.
+    const partners = questionId(item) && !isStep(item) ? partnerIndexes(items, index, consumed) : [];
+    if (partners.length) {
+      partners.forEach((partner) => consumed.add(partner));
+      merged.push({ ...displayed(item), related: partners.map((partner) => displayed(items[partner])) });
+      continue;
+    }
+    merged.push(displayed(item));
   }
   return merged;
+}
+
+/** One research operation writes both of its records within about a minute. */
+const SAME_OPERATION_MS = 5 * 60 * 1000;
+
+/**
+ * The other results about the same question written within a few minutes,
+ * however many unrelated entries arrived in between. One research operation
+ * writes three: the loop's record, its verdict on the question, and the
+ * captured source.
+ */
+function partnerIndexes(items: AgentActionLogItem[], index: number, consumed: Set<number>): number[] {
+  const id = questionId(items[index]);
+  const at = Date.parse(items[index].timestamp);
+  const found: number[] = [];
+  for (let other = index + 1; other < items.length; other += 1) {
+    if (Math.abs(at - Date.parse(items[other].timestamp)) > SAME_OPERATION_MS) break;
+    if (!consumed.has(other) && !isStep(items[other]) && questionId(items[other]) === id) found.push(other);
+  }
+  return found;
+}
+
+function displayed(item: AgentActionLogItem): FeedItem {
+  return {
+    ...item,
+    displaySource: formatUserLabel(item.source),
+    displayTitle: actionTitle(item),
+    displayStatus: statusLabel(item),
+    displaySummary: readableMachineText(item.summary),
+  };
 }
 
 export default function ActivityPage() {
@@ -265,7 +302,7 @@ function ActivityWorkspace() {
               <h2 className="mb-2 text-sm font-semibold text-foreground">{day}</h2>
               <ul className="divide-y divide-line border-y border-line">
                 {foldSteps(
-                  groupRepeats(dayItems, (item) => [item.source, item.action_type, item.status, item.displayTitle, item.displaySummary].join("|")).map((repeat) => ({ ...repeat, status: repeat.item.status })),
+                  groupRepeats(dayItems, (item) => [item.source, item.action_type, item.status, item.displayTitle, item.displaySummary].join("|")).map((repeat) => ({ ...repeat, status: repeat.item.status, source: repeat.item.source, action_type: repeat.item.action_type })),
                   (repeat) => repeat.count,
                 ).map((run) =>
                   run.kind === "result" ? (
@@ -311,6 +348,11 @@ function ActivityRow({ item, count, earliest }: Repeated<FeedItem>) {
         </summary>
         <div className="mt-2 space-y-2 text-sm sm:pl-[5.5rem]">
           <p className="leading-relaxed text-foreground">{item.displaySummary}</p>
+        {item.related?.map((other) => (
+          <p key={other.id} className="leading-relaxed text-muted">
+            {timeOfDay(other.timestamp)} · {activityStatus(other.status).label}: {other.displaySummary}
+          </p>
+        ))}
           <p className="text-xs text-muted">
             {item.displaySource}
             {trigger ? ` · ran because ${trigger}` : ""}
