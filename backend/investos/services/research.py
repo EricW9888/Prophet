@@ -492,9 +492,7 @@ class ResearchService:
 
     @staticmethod
     def _search_subject(metadata: dict | None) -> str | None:
-        """The company or theme a question is about, as news names it:
-        "MU · Micron Technology, Inc." -> "Micron Technology". None for the
-        portfolio as a whole."""
+        """Return the named company or theme without display-only suffixes."""
         from investos.services.entity_hygiene import EntityHygieneService
 
         metadata = metadata or {}
@@ -517,20 +515,9 @@ class ResearchService:
         cls, query: str, subject: str | None = None
     ) -> list[str]:
         normalized = cls._normalize_search_query(query)
-        # A question that does not name its subject cannot be searched: "What
-        # consideration will shareholders receive" found dictionaries, not the
-        # deal (2026-12-03: 14% of a day's research results were dictionary,
-        # definition or synonym pages). Every variant carries the subject.
-        anchor = (
-            subject
-            if subject
-            and normalized
-            and subject.split()[0].casefold() not in normalized.casefold()
-            else None
-        )
         variants: list[str] = []
         if normalized:
-            variants.append(f"{anchor} {normalized}" if anchor else normalized)
+            variants.append(normalized)
 
         tokens = re.findall(r"[A-Za-z0-9][A-Za-z0-9+./-]*", normalized)
         stopwords = {
@@ -606,13 +593,6 @@ class ResearchService:
             if len(lowered) <= 2 and not token.isupper():
                 continue
             keyword_tokens.append(token)
-        if anchor:
-            subject_words = anchor.split()
-            keyword_tokens = subject_words + [
-                token
-                for token in keyword_tokens
-                if token.casefold() not in {word.casefold() for word in subject_words}
-            ]
         keyword_variant = " ".join(keyword_tokens[:12]).strip()
         if keyword_variant and keyword_variant not in variants:
             variants.append(keyword_variant)
@@ -632,8 +612,13 @@ class ResearchService:
 
         deduped: list[str] = []
         seen: set[str] = set()
+        subject_words = " ".join(re.findall(r"[^\W_]+", (subject or "").casefold()))
         for item in variants:
-            key = item.lower()
+            if subject_words:
+                variant_words = " ".join(re.findall(r"[^\W_]+", item.casefold()))
+                if f" {subject_words} " not in f" {variant_words} ":
+                    item = cls._normalize_search_query(f"{subject} {item}")
+            key = item.casefold()
             if key in seen:
                 continue
             seen.add(key)

@@ -16,9 +16,25 @@ def test_the_subject_anchors_every_variant_when_the_question_omits_it():
 
 def test_a_question_naming_its_subject_is_not_changed():
     variants = ResearchService._search_query_variants(
-        "What did Synthco report for Q3?", "Synthco Holdings"
+        "What did Synthco Holdings report for Q3?", "Synthco Holdings"
     )
-    assert variants[0] == "What did Synthco report for Q3"
+    assert variants[0] == "What did Synthco Holdings report for Q3"
+
+
+def test_a_word_containing_part_of_the_subject_does_not_anchor_the_query():
+    variants = ResearchService._search_query_variants(
+        "What market access issues could affect next year's margins?", "Arc Systems"
+    )
+    assert variants and all("Arc Systems" in variant for variant in variants)
+
+
+def test_short_variants_retain_a_subject_mentioned_late_in_the_question():
+    variants = ResearchService._search_query_variants(
+        "Compare revenue growth operating margins customer retention and new markets for Arc Systems",
+        "Arc Systems",
+    )
+    assert variants[0].endswith("for Arc Systems")
+    assert len(variants) > 1 and all("Arc Systems" in variant for variant in variants)
 
 
 def test_question_filler_is_not_a_keyword():
