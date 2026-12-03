@@ -540,6 +540,7 @@ export default function TimelinePage() {
                       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                         {story.subjects.length ? <span className="text-action">{story.subjects.slice(0, 3).join(", ")}{story.subjects.length > 3 ? ` +${story.subjects.length - 3}` : ""}</span> : null}
                         {story.sourceName ? <><span aria-hidden="true">·</span><span>{story.sourceName}</span></> : null}
+                        {story.alsoReportedBy.length ? <span>also {story.alsoReportedBy.slice(0, 3).join(", ")}{story.alsoReportedBy.length > 3 ? ` +${story.alsoReportedBy.length - 3}` : ""}</span> : null}
                         <span aria-hidden="true">·</span>
                         <span>{story.items.length} {story.items.length === 1 ? "item" : "items"}</span>
                       </p>
