@@ -92,13 +92,25 @@ def decide(
             **decision,
             "reason": "The benchmark's 30-day reference close is unavailable.",
         }
+    required_sessions = days[-2:]
+    mismatches = []
     for row in result["positions"]:
-        bars = session_bars(packet["snapshots"][row["ticker"]])
-        if sorted(bars)[-2:] != days[-2:]:
-            return {
-                **decision,
-                "reason": "Latest returns do not span the same sessions.",
-            }
+        ticker = row["ticker"]
+        bars = session_bars(packet["snapshots"][ticker])
+        observed_sessions = sorted(bars)[-2:]
+        if observed_sessions != required_sessions:
+            mismatches.append(
+                {"ticker": ticker, "observed_sessions": observed_sessions}
+            )
+    if mismatches:
+        return {
+            **decision,
+            "reason": "Some holdings and the benchmark use different close dates for their latest return.",
+            "return_window": {
+                "required_sessions": required_sessions,
+                "mismatches": mismatches,
+            },
+        }
     regime, _ = RiskService.classify_benchmark_return(
         benchmark_bars[day]["close"] / reference - 1
     )
