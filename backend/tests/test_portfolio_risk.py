@@ -326,3 +326,31 @@ def test_benchmark_reports_unnecessary_alert_lost_upside_and_host_downtime():
     assert offline["detected_at"] is None and offline["delivered_at"] is None
     late = benchmark_case(delay=19 * 3600)
     assert late["candidate_loss_avoided"] < benchmark_case()["candidate_loss_avoided"]
+
+
+def test_a_pending_latest_session_is_disclosed_and_does_not_block_the_check():
+    """The provider's daily series lags its own quote after the close; every
+    holding was excluded for it on 2026-12-02. Pending: assess through the
+    previous session, and say so."""
+    packet = frozen_packet()
+    for snapshot in packet["snapshots"].values():
+        snapshot["status"] = "latest_session_pending"
+        snapshot["pending_session_date"] = "2026-12-02"
+    result = evaluate_packet(freeze_packet(packet))
+    assert result["status"] == "ready"
+    assert result["excluded"] == []
+    assert result["notes"] == [
+        "The 2026-12-02 close is not yet in the provider's daily data; "
+        "returns run through the session before it."
+    ]
+
+
+def test_an_omitted_session_still_excludes_the_holding():
+    packet = frozen_packet()
+    for snapshot in packet["snapshots"].values():
+        snapshot["status"] = "missing_verified_session"
+    result = evaluate_packet(freeze_packet(packet))
+    assert result["status"] != "ready"
+    assert {item["reason"] for item in result["excluded"]} == {
+        "provider omitted a previously observed completed session"
+    }

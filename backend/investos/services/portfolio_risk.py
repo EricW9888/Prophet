@@ -81,6 +81,7 @@ def freeze_packet(packet: dict) -> dict:
         "historical_availability_verified",
         "status",
         "expected_session_date",
+        "pending_session_date",
         "observed_session",
         "share_basis_splits",
     }
@@ -276,6 +277,23 @@ def evaluate_packet(packet: dict, *, max_age_hours: int = 96) -> dict:
         )
     if len({item["last_day"] for item in eligible}) > 1:
         issues.append("Holdings have different latest session dates.")
+    # Disclosed, not blocking: the provider's daily series lags its own quote
+    # for a while after the close (market_data, latest_session_pending).
+    pending = sorted(
+        {
+            snapshots.get(item["ticker"], {}).get("pending_session_date")
+            for item in eligible
+        }
+        - {None}
+    )
+    notes = (
+        [
+            f"The {pending[-1]} close is not yet in the provider's daily data; "
+            "returns run through the session before it."
+        ]
+        if pending
+        else []
+    )
     valuation_complete = (
         bool(eligible) and not issues and total_positions == len(eligible)
     )
@@ -307,6 +325,7 @@ def evaluate_packet(packet: dict, *, max_age_hours: int = 96) -> dict:
         ),
         "excluded": excluded,
         "issues": issues,
+        "notes": notes,
         "historical_stress_loss": None,
         "covered_stress_loss": None,
         "covered_worst_observed_loss": None,

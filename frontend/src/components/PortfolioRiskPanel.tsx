@@ -97,6 +97,7 @@ export default function PortfolioRiskPanel() {
               </div>
               {result.status !== "ready" && <p className="rounded border border-amber-500/50 p-3 text-sm">Some holdings can’t be assessed (listed below), so the loss budget can’t be checked yet.</p>}
               {result.issues.map(issue => <p key={issue} className="text-sm text-muted">{issue}</p>)}
+              {(result.notes ?? []).map(note => <p key={note} className="text-sm text-muted">{note}</p>)}
               {result.excluded.length > 0 && <ul className="text-sm text-muted space-y-1">{result.excluded.map((item, index) => <li key={`${item.ticker}-${index}`}>{item.ticker}: {item.reason}</li>)}</ul>}
               {result.excluded.length > 0 && <Link href="/positions" className="inline-block text-sm underline">Review instrument identity and price coverage in Portfolio</Link>}
               {result.excluded.some(item => item.security_id) && <details className="rounded border border-line p-3 text-sm">
