@@ -73,3 +73,63 @@ export function groupRepeats<T extends { timestamp: string }>(items: T[], key: (
   }
   return Array.from(groups.values());
 }
+
+/**
+ * Statuses that are a step on the way, not a result: the work is reading,
+ * waiting, skipping a repeat, or found nothing new. Activity folds runs of them
+ * into one line so results lead (2026-12-03: 138 rows in about 25 minutes,
+ * most of them "reading the source", buried the questions answered and the
+ * warnings).
+ */
+const STEP_STATUSES = new Set([
+  "deferred",
+  "pending",
+  "skipped",
+  "no_new_knowledge",
+  "no_new_evidence",
+  "retained_source_assessed",
+  "duplicate_recent_research",
+  "extraction_pending",
+  "resolution_assessment_deferred",
+  "resolution_provider_unavailable",
+  "retry_scheduled",
+]);
+
+export function isStep(status: string): boolean {
+  return STEP_STATUSES.has(status.toLowerCase());
+}
+
+export type FeedRun<T> = { kind: "result"; item: T } | { kind: "steps"; items: T[]; counts: Array<[string, number]> };
+
+/**
+ * Results stay one row each; each run of consecutive steps becomes one entry
+ * with how many of each kind it holds, most common first. Order is kept.
+ */
+export function foldSteps<T extends { status: string }>(items: T[], weight: (item: T) => number = () => 1): FeedRun<T>[] {
+  const runs: FeedRun<T>[] = [];
+  for (const item of items) {
+    if (!isStep(item.status)) {
+      runs.push({ kind: "result", item });
+      continue;
+    }
+    const last = runs[runs.length - 1];
+    if (last && last.kind === "steps") last.items.push(item);
+    else runs.push({ kind: "steps", items: [item], counts: [] });
+  }
+  for (const run of runs) {
+    if (run.kind !== "steps") continue;
+    const counts = new Map<string, number>();
+    for (const item of run.items) {
+      const label = activityStatus(item.status).label.toLowerCase();
+      counts.set(label, (counts.get(label) ?? 0) + weight(item));
+    }
+    run.counts = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+  }
+  return runs;
+}
+
+/** "23 steps: 14 reading the source, 6 waiting, 3 already researched recently" */
+export function stepsLine(counts: Array<[string, number]>): string {
+  const total = counts.reduce((sum, [, n]) => sum + n, 0);
+  return `${total} step${total === 1 ? "" : "s"}: ${counts.map(([label, n]) => `${n} ${label}`).join(", ")}`;
+}
