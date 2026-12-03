@@ -1530,8 +1530,9 @@ async def test_backfilled_forecast_can_use_dated_outcomes_from_before_discovery(
     ]
 
 
+@pytest.mark.parametrize("legacy_cash_basis", [False, True])
 async def test_cash_only_shadow_uses_its_own_starting_value_and_cannot_learn_from_late_start(
-    workflow_session, monkeypatch
+    workflow_session, monkeypatch, legacy_cash_basis
 ):
     session = workflow_session
     entity = Entity(name="Synthetic baseline issuer", entity_type="company")
@@ -1570,6 +1571,21 @@ async def test_cash_only_shadow_uses_its_own_starting_value_and_cannot_learn_fro
             starting_cash=10_000,
         )
     )
+    if legacy_cash_basis:
+        initial = dict(experiment.initial_portfolio_state_json)
+        summary = dict(initial["snapshot_summary"])
+        summary.pop("cash_basis", None)
+        initial["snapshot_summary"] = summary
+        experiment.initial_portfolio_state_json = initial
+        session.add(
+            CashLedgerEntry(
+                executed_at=now,
+                amount=125.25,
+                balance_after=125.25,
+                entry_type="deposit",
+            )
+        )
+        await session.commit()
     completed = await service.run_experiment(experiment.id)
     response = ShadowExperimentResponse.model_validate(
         await service.serialize_experiment(completed)
@@ -1578,6 +1594,8 @@ async def test_cash_only_shadow_uses_its_own_starting_value_and_cannot_learn_fro
     assert response.result.shadow_return == 0
     assert response.result.actual_return == 0
     assert response.result.alpha == 0
+    if legacy_cash_basis:
+        assert response.run_details["actual_cash_basis"] == "starting_cash"
     assert response.run_details["observation_window"]["calibration_allowed"] is False
 
 

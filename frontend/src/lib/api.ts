@@ -739,6 +739,7 @@ export type ShadowExperiment = {
     paper_starting_cash?: number;
   };
   run_details: {
+    actual_cash_basis?: "cash_ledger" | "starting_cash";
     latest_checkpoint?: {
       step_index?: number | null;
       captured_at?: string | null;

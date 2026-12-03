@@ -451,7 +451,9 @@ async def test_discovery_exhausts_free_query_variants_before_tavily(monkeypatch)
         "investos.services.research.search_research_provider", fake_search
     )
     monkeypatch.setattr(
-        service, "_search_query_variants", lambda _query: ["first", "second"]
+        service,
+        "_search_query_variants",
+        lambda _query, _subject=None: ["first", "second"],
     )
     monkeypatch.setattr(ResearchService, "_append_usage_log", lambda *_args: None)
 
@@ -686,7 +688,9 @@ async def test_ingestion_exhausts_searxng_variants_before_tavily(monkeypatch):
         "investos.services.research.search_research_provider", fake_search
     )
     monkeypatch.setattr(
-        service, "_search_query_variants", lambda _query: ["first", "second"]
+        service,
+        "_search_query_variants",
+        lambda _query, _subject=None: ["first", "second"],
     )
     monkeypatch.setattr(ResearchService, "_append_usage_log", lambda *_args: None)
     monkeypatch.setattr(

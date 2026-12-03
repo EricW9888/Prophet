@@ -490,8 +490,30 @@ class ResearchService:
             compact = compact[:237] + "..."
         return compact or query
 
+    @staticmethod
+    def _search_subject(metadata: dict | None) -> str | None:
+        """Return the named company or theme without display-only suffixes."""
+        from investos.services.entity_hygiene import EntityHygieneService
+
+        metadata = metadata or {}
+        if str(metadata.get("subject_type") or "") == "portfolio":
+            return None
+        name = " ".join(str(metadata.get("subject_name") or "").split())
+        if not name or name.casefold() == "portfolio":
+            return None
+        name = name.split(" · ")[-1]
+        words = name.replace(",", " ").split()
+        while (
+            len(words) > 1
+            and words[-1].strip(".").casefold() in EntityHygieneService._LEGAL_SUFFIXES
+        ):
+            words.pop()
+        return " ".join(words) or None
+
     @classmethod
-    def _search_query_variants(cls, query: str) -> list[str]:
+    def _search_query_variants(
+        cls, query: str, subject: str | None = None
+    ) -> list[str]:
         normalized = cls._normalize_search_query(query)
         variants: list[str] = []
         if normalized:
@@ -539,6 +561,29 @@ class ResearchService:
             "would",
             "you",
             "your",
+            # Question filler that search engines read as the topic.
+            "specific",
+            "specifically",
+            "exact",
+            "exactly",
+            "current",
+            "currently",
+            "will",
+            "was",
+            "were",
+            "has",
+            "have",
+            "had",
+            "been",
+            "being",
+            "do",
+            "does",
+            "did",
+            "any",
+            "there",
+            "such",
+            "etc",
+            "including",
         }
         keyword_tokens: list[str] = []
         for token in tokens:
@@ -567,8 +612,13 @@ class ResearchService:
 
         deduped: list[str] = []
         seen: set[str] = set()
+        subject_words = " ".join(re.findall(r"[^\W_]+", (subject or "").casefold()))
         for item in variants:
-            key = item.lower()
+            if subject_words:
+                variant_words = " ".join(re.findall(r"[^\W_]+", item.casefold()))
+                if f" {subject_words} " not in f" {variant_words} ":
+                    item = cls._normalize_search_query(f"{subject} {item}")
+            key = item.casefold()
             if key in seen:
                 continue
             seen.add(key)
@@ -1184,7 +1234,9 @@ class ResearchService:
                 query=query,
             )
 
-        query_variants = query_variants or self._search_query_variants(query)
+        query_variants = query_variants or self._search_query_variants(
+            query, self._search_subject(metadata)
+        )
         variants_tried: list[str] = []
         provider_attempts: list[dict[str, Any]] = []
         last_response: ProviderSearchResponse | None = None
@@ -1560,7 +1612,9 @@ class ResearchService:
         fallback_reason: str | None = None
         provider_attempts: list[dict[str, Any]] = []
         last_noneligible_result: ResearchRunResult | None = None
-        query_variants = self._search_query_variants(query)
+        query_variants = self._search_query_variants(
+            query, self._search_subject(metadata_json)
+        )
         for provider in providers:
             variant_offset = 0
             while variant_offset < len(query_variants):

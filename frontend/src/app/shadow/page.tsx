@@ -1483,9 +1483,14 @@ function ExperimentJourney({ experiment }: { experiment: ShadowExperiment }) {
       {!checkpoint ? <p className="text-muted">{progress?.step_count ? "Open the stored checkpoints for details." : "No checkpoint recorded yet."}</p> : null}
       {checkpoint?.research_goal ? <p className="text-muted">Research question · {checkpoint.research_goal}</p> : null}
       {paper != null && live != null ? (
-        <p className="text-muted">
-          {final ? "Final comparison" : "Returns so far"} · Paper {formatPct(paper)} · Live {formatPct(live)}
-        </p>
+        <div className="space-y-1 text-muted">
+          <p>{final ? "Final comparison" : "Returns so far"} · Paper {formatPct(paper)} · Live {formatPct(live)}</p>
+          {experiment.run_details.actual_cash_basis === "starting_cash" ? (
+            <p className="text-xs">The live comparison uses this run&apos;s starting cash balance.</p>
+          ) : experiment.run_details.actual_cash_basis === "cash_ledger" ? (
+            <p className="text-xs">The live comparison includes deposits and withdrawals.</p>
+          ) : null}
+        </div>
       ) : null}
       {!final && ["waiting", "due", "overdue", "queued", "running", "failed"].includes(experiment.lifecycle_state) ? (
         <p className="text-muted">
