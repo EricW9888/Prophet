@@ -30,6 +30,11 @@ function clock(value?: string | null) {
   return Number.isNaN(date.getTime()) ? null : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+/** "Automatic · <model>", or that no model can answer now. */
+export function automaticLabel(now: string | null): string {
+  return now ? `Automatic · ${shortModel(now)}` : "Automatic · no model available now";
+}
+
 /** Why a model cannot take this chat now, in a few words; empty when it can. */
 export function unavailableReason(choice: ModelChoice): string {
   if (!choice.private_context) return "public documents only";
@@ -65,7 +70,7 @@ export default function ChatModelMenu({ value, onChange, disabled }: { value: st
         className="max-w-[16rem] truncate border-0 bg-transparent text-xs font-medium text-muted outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-action disabled:opacity-60"
         title="Which model answers. Automatic follows your order in Settings."
       >
-        <option value="">Automatic{choices.automatic_now ? ` · ${shortModel(choices.automatic_now)}` : ""}</option>
+        <option value="">{automaticLabel(choices.automatic_now)}</option>
         {choices.choices.map((choice) => {
           const reason = unavailableReason(choice);
           return (
