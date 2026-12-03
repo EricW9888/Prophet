@@ -158,7 +158,15 @@ export type BriefingStory = {
   kind?: "danger" | "opportunity" | "context" | null;
   why_it_matters?: string | null;
 };
-export type Briefing = { basis: "model" | "recall"; generated_at?: string | null; stories: BriefingStory[] };
+export type Briefing = {
+  basis: "model" | "recall";
+  generated_at?: string | null;
+  /** The model that wrote the ranking; a connection name when it was not the main one. */
+  model?: string | null;
+  connection?: string | null;
+  provider?: string | null;
+  stories: BriefingStory[];
+};
 
 export type TimelineItem = {
   id: string;

@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
-from investos.core.llm import call_llm_json
+from investos.core.llm import answered_by, call_llm_json
 from investos.core.prompting import hash_llm_request
 
 # Stories offered to the model, and the most it may keep.
@@ -65,7 +65,10 @@ SYSTEM_PROMPT = (
     "context) and one concrete sentence on why it matters to this investor, naming the holding or exposure. "
     "Distinguish an observed development from its possible economic effects. "
     "Use only supplied evidence when describing actual causation, market reaction, or what was priced in. "
-    "If a mechanism is plausible but unverified, describe it as conditional and identify the evidence gap."
+    "If a mechanism is plausible but unverified, describe it as conditional and identify the evidence gap. "
+    "Say only what the story's statements say: add no names, events, numbers or motives that are not in "
+    "them. Keep the direction they report: a loss that narrowed, or debt that fell, is an improvement, "
+    "not distress. A possible consequence is written as a condition ('if ..., ...'), never as a fact."
 )
 
 
@@ -86,6 +89,12 @@ class BriefingStory(BaseModel):
 class Briefing(BaseModel):
     basis: Literal["model", "recall"] = "recall"
     generated_at: datetime | None = None
+    # The model that wrote this ranking, and whether it was the main
+    # connection or a fallback (2026-12-03: rankings alternated between the
+    # main model and a small local fallback, with nothing saying which).
+    model: str | None = None
+    connection: str | None = None
+    provider: str | None = None
     candidates_hash: str | None = None
     stories: list[BriefingStory] = Field(default_factory=list)
 
@@ -230,12 +239,16 @@ async def refresh_briefing(session: AsyncSession) -> dict:
         schema=BRIEFING_SCHEMA,
     )
     ranked = apply_ranking(stories, list(result.get("ranked") or []))
+    connection, provider, model = answered_by.get() or (None, None, None)
     _write(
         Briefing(
             basis="model",
             generated_at=datetime.now(UTC),
             candidates_hash=digest,
             stories=ranked,
+            model=model,
+            connection=connection,
+            provider=provider,
         )
     )
     return {"status": "ranked", "stories": len(ranked), "candidates": len(stories)}
