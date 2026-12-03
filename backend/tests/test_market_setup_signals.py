@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
 
+from investos.core.provider_health import LLMProviderCooldownError
 from investos.schemas.source import (
     MarketSetupOutcomeAssessmentResponse,
     MarketSetupSignalBackfillResponse,
@@ -11,6 +13,7 @@ from investos.schemas.source import (
 )
 from investos.services.market_setup import MarketSetupSignalService
 from investos.services.reasoning import ReasoningService
+from investos.services.source import SourceService
 
 
 def test_market_setup_draft_preserves_open_ended_expectation_hurdle():
@@ -140,6 +143,64 @@ def test_market_setup_assessment_retry_gate_and_query_are_signal_specific():
     assert "CHPX" in query
     assert "AI revenue" in query
     assert "mechanism, timing, magnitude" in query
+
+
+async def test_market_setup_with_outcome_evidence_stays_due_during_provider_deferral(
+    monkeypatch,
+):
+    earlier = datetime.now(timezone.utc) - timedelta(days=2)
+    signal = SimpleNamespace(
+        id=uuid4(),
+        signal_name="Synthetic capacity forecast",
+        signal_family="capacity",
+        ticker=None,
+        setup_context="Capacity is expected to increase",
+        direction="up",
+        event_time=earlier,
+        public_time=earlier,
+        created_at=earlier,
+        as_of=earlier,
+        actual_context=None,
+        price_reaction=None,
+        raw_evidence_id=None,
+        investment_relevance=None,
+        next_test=None,
+        outcome_status="unscored",
+        subject_type=None,
+        subject_id=None,
+        entity_id=None,
+        metadata_json={},
+    )
+    session = Mock()
+    session.execute = AsyncMock(
+        side_effect=[
+            Mock(**{"scalar_one.return_value": 0}),
+            Mock(**{"scalars.return_value.all.return_value": [signal]}),
+            Mock(**{"scalar_one_or_none.return_value": signal}),
+        ]
+    )
+    service = MarketSetupSignalService(session)
+    service._record_assessment_attempt = AsyncMock()
+    service._run_outcome_followup_research = AsyncMock(return_value={"started": False})
+    monkeypatch.setattr(
+        SourceService,
+        "follow_up_graph_evidence",
+        AsyncMock(return_value=[{"id": str(uuid4()), "text": "Capacity increased."}]),
+    )
+    monkeypatch.setattr(
+        "investos.services.market_setup.call_llm_json",
+        AsyncMock(side_effect=LLMProviderCooldownError("synthetic cooldown")),
+    )
+
+    result = await service.assess_due_signals(research_missing_evidence=True)
+
+    assert result["due"] == 1
+    assert result["research_attempted"] == 0
+    assert result["proposed"] == result["applied"] == 0
+    assert result["provider_deferred"]
+    assert result["results"][0]["follow_up_evidence_count"] == 1
+    service._record_assessment_attempt.assert_not_awaited()
+    service._run_outcome_followup_research.assert_not_awaited()
 
 
 @pytest.mark.asyncio

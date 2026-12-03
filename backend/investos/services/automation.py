@@ -1949,23 +1949,40 @@ class AutomationCoordinator:
                     research_missing_evidence=True,
                     research_limit=settings.SOURCE_CLAIM_ASSESSMENT_RESEARCH_LIMIT,
                 )
-                telemetry.last_status = "ok"
+                telemetry.provider_deferred = result.get("provider_deferred", False)
+                failed = result.get("failed", 0)
+                telemetry.last_status = (
+                    "deferred"
+                    if telemetry.provider_deferred
+                    else "warning" if failed else "ok"
+                )
                 telemetry.detail = (
                     f"scanned={result['scanned']} due={result['due']} "
                     f"portfolio_due={result.get('portfolio_relevant_eligible', 0)} "
                     f"portfolio_selected={result.get('selected_portfolio_relevant', 0)} "
                     f"deferred={result.get('deferred', 0)} "
                     f"proposed={result['proposed']} applied={result['applied']} "
-                    f"research_started={result.get('research_started', 0)}"
+                    f"failed={failed} research_started={result.get('research_started', 0)}"
+                    + (
+                        " · waiting for model capacity"
+                        if telemetry.provider_deferred
+                        else ""
+                    )
                 )
                 self._log_job_action(
                     job_name="source_claim_assessment",
-                    status="ok",
+                    status=telemetry.last_status,
                     summary=(
                         f"Source claim assessment reviewed {result['proposed']} due claim(s) "
                         f"and applied {result['applied']} outcome(s); "
+                        f"{failed} failed; "
                         f"deferred {result.get('deferred', 0)} pending retry; "
                         f"started {result.get('research_started', 0)} follow-up research pass(es)."
+                        + (
+                            " Remaining reviews are waiting for model capacity."
+                            if telemetry.provider_deferred
+                            else ""
+                        )
                     ),
                     metadata={
                         "scanned": result["scanned"],
@@ -1980,6 +1997,7 @@ class AutomationCoordinator:
                         "deferred": result.get("deferred", 0),
                         "proposed": result["proposed"],
                         "applied": result["applied"],
+                        "failed": failed,
                         "research_attempted": result.get("research_attempted", 0),
                         "research_started": result.get("research_started", 0),
                     },
@@ -2009,20 +2027,37 @@ class AutomationCoordinator:
                     ),
                     research_limit=settings.MARKET_SETUP_ASSESSMENT_RESEARCH_LIMIT,
                 )
-                telemetry.last_status = "ok"
+                telemetry.provider_deferred = result.get("provider_deferred", False)
+                failed = result.get("failed", 0)
+                telemetry.last_status = (
+                    "deferred"
+                    if telemetry.provider_deferred
+                    else "warning" if failed else "ok"
+                )
                 telemetry.detail = (
                     f"scanned={result['scanned']} due={result['due']} "
                     f"deferred={result.get('deferred', 0)} "
                     f"proposed={result['proposed']} applied={result['applied']} "
-                    f"research_started={result.get('research_started', 0)}"
+                    f"failed={failed} research_started={result.get('research_started', 0)}"
+                    + (
+                        " · waiting for model capacity"
+                        if telemetry.provider_deferred
+                        else ""
+                    )
                 )
                 self._log_job_action(
                     job_name="market_setup_assessment",
-                    status="ok",
+                    status=telemetry.last_status,
                     summary=(
                         f"Market setup assessment reviewed {result['proposed']} due signal(s) "
                         f"and applied {result['applied']} evidence-backed outcome(s); "
+                        f"{failed} failed; "
                         f"started {result.get('research_started', 0)} follow-up research pass(es)."
+                        + (
+                            " Remaining reviews are waiting for model capacity."
+                            if telemetry.provider_deferred
+                            else ""
+                        )
                     ),
                     metadata={
                         "scanned": result["scanned"],
@@ -2030,6 +2065,7 @@ class AutomationCoordinator:
                         "deferred": result.get("deferred", 0),
                         "proposed": result["proposed"],
                         "applied": result["applied"],
+                        "failed": failed,
                         "research_attempted": result.get("research_attempted", 0),
                         "research_started": result.get("research_started", 0),
                     },

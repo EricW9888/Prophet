@@ -11,7 +11,8 @@ from uuid import UUID
 from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from investos.core.llm import call_llm_json
+from investos.core.llm import call_llm_json, compact_exception_message
+from investos.core.provider_health import retryable_provider_failure
 from investos.models.entity import Entity, Security
 from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.knowledge import Event
@@ -370,17 +371,24 @@ class MarketSetupSignalService:
                 schema=MARKET_SETUP_ASSESSMENT_SCHEMA,
             )
         except Exception as exc:
+            provider_deferred = retryable_provider_failure(exc)
             return {
                 "id": signal.id,
                 "assessment": "indeterminate",
                 "confidence": 0.0,
-                "rationale": "Automated assessment provider failed.",
-                "limitations": str(exc),
+                "rationale": (
+                    "Waiting for model capacity to evaluate the available evidence."
+                    if provider_deferred
+                    else "The model could not complete the assessment."
+                ),
+                "limitations": compact_exception_message(exc),
                 "assessment_evidence": [],
                 "should_apply": False,
                 "applied": False,
                 "follow_up_evidence_count": len(follow_up_evidence),
-                "recommended_research_query": self._outcome_followup_query(signal),
+                "recommended_research_query": None,
+                "assessment_failed": not provider_deferred,
+                "provider_deferred": provider_deferred,
             }
 
         proposal = self._sanitize_assessment_proposal(
@@ -492,6 +500,7 @@ class MarketSetupSignalService:
         results = []
         research_attempted = 0
         research_started = 0
+        provider_deferred = False
         for signal in due:
             result = await self.propose_outcome_assessment(
                 signal_id=signal.id,
@@ -500,6 +509,10 @@ class MarketSetupSignalService:
                 grace_hours=grace_hours,
             )
             if result is not None:
+                if result.get("provider_deferred"):
+                    provider_deferred = True
+                    results.append(result)
+                    break
                 if (
                     apply
                     and research_missing_evidence
@@ -532,13 +545,16 @@ class MarketSetupSignalService:
                         retry_hours=retry_hours,
                     )
                 results.append(result)
+        failed = sum(1 for result in results if result.get("assessment_failed"))
         return {
             "scanned": len(rows),
             "due": len(due),
             "eligible": len(eligible),
             "deferred": deferred_count,
-            "proposed": len(results),
+            "proposed": len(results) - failed - int(provider_deferred),
+            "failed": failed,
             "applied": sum(1 for result in results if result.get("applied")),
+            "provider_deferred": provider_deferred,
             "research_attempted": research_attempted,
             "research_started": research_started,
             "results": results,

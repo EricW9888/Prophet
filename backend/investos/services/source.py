@@ -9,7 +9,8 @@ from sqlalchemy import and_, delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from investos.core.llm import call_llm_json
+from investos.core.llm import call_llm_json, compact_exception_message
+from investos.core.provider_health import retryable_provider_failure
 from investos.models.catalog import (
     SourceClaimRecord,
     SourcePerformanceHistory,
@@ -682,23 +683,28 @@ class SourceService:
                 schema=SOURCE_CLAIM_ASSESSMENT_SCHEMA,
             )
         except Exception as exc:
+            provider_deferred = retryable_provider_failure(exc)
             return {
                 "id": record.id,
                 "source_id": record.source_id,
                 "claim_id": record.claim_id,
                 "assessment": "indeterminate",
                 "confidence": 0.0,
-                "rationale": "Automated assessment provider failed.",
-                "limitations": str(exc),
+                "rationale": (
+                    "Waiting for model capacity to evaluate the available evidence."
+                    if provider_deferred
+                    else "The model could not complete the assessment."
+                ),
+                "limitations": compact_exception_message(exc),
                 "assessment_evidence": [],
                 "should_apply": False,
                 "applied": False,
                 "notes": None,
                 "performance_history": None,
                 "follow_up_evidence_count": len(follow_up_evidence),
-                "recommended_research_query": self._source_claim_followup_query(
-                    record, claim
-                ),
+                "recommended_research_query": None,
+                "assessment_failed": not provider_deferred,
+                "provider_deferred": provider_deferred,
             }
 
         proposal = self._sanitize_claim_assessment_proposal(
@@ -863,6 +869,7 @@ class SourceService:
         results: list[dict] = []
         research_attempted = 0
         research_started = 0
+        provider_deferred = False
         for record, claim in due_pairs:
             result = await self.propose_claim_assessment(
                 claim_record_id=record.id,
@@ -870,6 +877,10 @@ class SourceService:
                 min_confidence=min_confidence,
             )
             if result is not None:
+                if result.get("provider_deferred"):
+                    provider_deferred = True
+                    results.append(result)
+                    break
                 if (
                     apply
                     and research_missing_evidence
@@ -903,6 +914,7 @@ class SourceService:
                         retry_hours=retry_hours,
                     )
                 results.append(result)
+        failed = sum(1 for result in results if result.get("assessment_failed"))
         return {
             "scanned": len(rows),
             "due": len(due_pairs),
@@ -910,8 +922,10 @@ class SourceService:
             "portfolio_relevant_eligible": portfolio_relevant_eligible,
             "selected_portfolio_relevant": selected_portfolio_relevant,
             "deferred": deferred_count,
-            "proposed": len(results),
+            "proposed": len(results) - failed - int(provider_deferred),
+            "failed": failed,
             "applied": sum(1 for result in results if result.get("applied")),
+            "provider_deferred": provider_deferred,
             "research_attempted": research_attempted,
             "research_started": research_started,
             "results": results,

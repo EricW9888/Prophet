@@ -388,6 +388,8 @@ class MarketSetupOutcomeAssessmentResponse(BaseModel):
     deferred: int
     proposed: int
     applied: int
+    failed: int = 0
+    provider_deferred: bool = False
     research_attempted: int
     research_started: int
     results: list[dict] = Field(default_factory=list)
@@ -546,6 +548,8 @@ class SourceClaimAutoAssessmentResponse(BaseModel):
     assessment_evidence: list[UUID] = Field(default_factory=list)
     should_apply: bool
     applied: bool
+    assessment_failed: bool = False
+    provider_deferred: bool = False
     notes: Optional[str] = None
     performance_history: Optional[SourcePerformanceHistoryResponse] = None
     follow_up_evidence_count: int = 0
@@ -576,6 +580,8 @@ class SourceClaimBatchAssessmentResponse(BaseModel):
     deferred: int = 0
     proposed: int
     applied: int
+    failed: int = 0
+    provider_deferred: bool = False
     research_attempted: int = 0
     research_started: int = 0
     results: list[SourceClaimAutoAssessmentResponse] = Field(default_factory=list)
