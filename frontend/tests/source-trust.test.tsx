@@ -19,6 +19,8 @@ function assessedSource(id: string, name: string, isTrusted: boolean): SourceRec
     performance_history: [],
     claim_queue: { total: 0, pending: 0, deferred: 0, assessed: 0 },
     recent_items: [],
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
   };
 }
 
