@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { apiFetch, ShadowExperiment } from "@/lib/api";
+import { formatUserLabel } from "@/lib/formatting";
 import DeferredDisclosure from "./DeferredDisclosure";
 import RecordFields from "./RecordFields";
 
@@ -28,9 +29,9 @@ export default function ShadowRunHistory({ experiment, experiments, loadDetails,
   }
   return (
     <details className="mt-4 rounded border border-slate-200 p-3 text-xs dark:border-slate-800" onToggle={event => { if (event.currentTarget.open) void loadDetails(experiment.id); }}>
-      <summary className="cursor-pointer font-medium">Run history and family reconciliation</summary>
+      <summary className="cursor-pointer font-medium">Run history and duplicates</summary>
       <button type="button" onClick={() => void loadDetails(experiment.id)} className="mt-3 text-action-strong">Refresh run history</button>
-      <p className="mt-3">Current work: {experiment.lifecycle_state}. Planned end: {new Date(experiment.end_point).toLocaleString()}.</p>
+      <p className="mt-3">Current work: {formatUserLabel(experiment.lifecycle_state)}. Planned end: {new Date(experiment.end_point).toLocaleString()}.</p>
       {experiment.run_details.observation_window?.final_captured_at ? <p className="mt-2 text-slate-500">
         Valuation captured {new Date(experiment.run_details.observation_window.final_captured_at).toLocaleString()} · {Math.round((experiment.run_details.observation_window.late_by_seconds ?? 0) / 60)} minutes beyond the planned end.
         {experiment.run_details.observation_window.calibration_allowed === false ? " Excluded from family calibration." : ""}
