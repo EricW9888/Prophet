@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { shortModel, unavailableReason, type ModelChoice } from "../src/components/ChatModelMenu";
+import { automaticLabel, shortModel, unavailableReason, type ModelChoice } from "../src/components/ChatModelMenu";
 
 const base: ModelChoice = { key: "x", label: "x", kind: "nvidia_nim", state: "healthy", private_context: true, available: true };
 
@@ -14,4 +14,9 @@ test("why a model cannot answer now, in a few words", () => {
   assert.equal(unavailableReason(base), "");
   assert.equal(unavailableReason({ ...base, private_context: false, available: false }), "public documents only");
   assert.match(unavailableReason({ ...base, available: false, state: "open", failure_code: "http_429" }), /^it is rate-limiting requests/);
+});
+
+test("Automatic names the model it would use, or says none can answer now", () => {
+  assert.equal(automaticLabel("vendor/large-model"), "Automatic · large-model");
+  assert.equal(automaticLabel(null), "Automatic · no model available now");
 });
