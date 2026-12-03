@@ -45,6 +45,7 @@ from investos.schemas.integrations import (
     ResearchIntegrationSettingsUpdate,
     SearchConnectionView,
 )
+from investos.services.model_catalog import catalog_base_url
 
 
 class MarketDataRuntimeSettings(BaseModel):
@@ -421,6 +422,9 @@ class RuntimeSettingsStore:
                         private_context=connection.private_context,
                         vision_model=connection.vision_model,
                         api_key_set=bool(connection.api_key),
+                        model_catalog_available=bool(
+                            connection.api_key and catalog_base_url(connection.base_url)
+                        ),
                     )
                     for connection in runtime.llm.connections
                 ],
@@ -435,6 +439,10 @@ class RuntimeSettingsStore:
                 ],
                 allow_local_models=runtime.llm.allow_local_models,
                 api_key_set=bool(runtime.llm.api_key),
+                model_catalog_available=bool(
+                    runtime.llm.api_key
+                    and catalog_base_url(runtime.llm.hosted_base_url)
+                ),
                 ready=llm_ready,
                 status_message=llm_msg,
             ),

@@ -762,7 +762,11 @@ def connection_usable(connection) -> bool:
     if provider in ("codex_cli", "claude_code"):
         return True
     if provider == "ollama":
-        return bool(local_models_allowed() and connection.model)
+        return bool(
+            local_models_allowed()
+            and connection.model
+            and not _ollama_cloud_tag(connection.model)
+        )
     return bool(connection.api_key and connection.base_url and connection.model)
 
 
@@ -2077,6 +2081,11 @@ async def _call_ollama_json_streaming(
     )
 
 
+def _ollama_cloud_tag(model: str) -> bool:
+    _, _, tag = model.strip().lower().rpartition(":")
+    return tag == "cloud" or tag.endswith("-cloud")
+
+
 async def _resolve_ollama_model(
     client: httpx.AsyncClient,
     requested_model: str | None,
@@ -2087,12 +2096,14 @@ async def _resolve_ollama_model(
     models = payload.get("models") or []
     if not isinstance(models, list) or not models:
         raise RuntimeError("Ollama is running but no models are available.")
-    model_names = [
+    local_candidates = [
         str(item.get("name"))
         for item in models
-        if isinstance(item, dict) and item.get("name")
+        if isinstance(item, dict)
+        and item.get("name")
+        and not _ollama_cloud_tag(str(item["name"]))
+        and not (item.get("remote_model") or item.get("remote_host"))
     ]
-    local_candidates = [name for name in model_names if not name.endswith(":cloud")]
     if requested_model:
         requested = (
             requested_model

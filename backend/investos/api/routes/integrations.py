@@ -1,6 +1,7 @@
 import asyncio
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +16,7 @@ from investos.schemas.integrations import (
     ResearchUsageSnapshot,
 )
 from investos.services.brokerage import BrokerageService, PlaidServiceError
+from investos.services.model_catalog import catalog_base_url, fetch_catalog_model_ids
 from investos.services.research import ResearchService
 from investos.services.runtime_settings import RuntimeSettingsStore
 
@@ -24,6 +26,36 @@ router = APIRouter(prefix="/integrations", tags=["integrations"])
 @router.get("/settings", response_model=IntegrationSettingsResponse)
 async def get_integration_settings(probe: bool = False):
     return await RuntimeSettingsStore.get_public_settings(probe=probe)
+
+
+@router.get("/settings/model-catalog", response_model=list[str])
+async def list_connection_models(
+    connection: str | None = Query(default=None, max_length=120)
+):
+    llm = RuntimeSettingsStore.load().llm
+    if connection is None:
+        base_url, key = llm.hosted_base_url, llm.api_key
+    else:
+        saved = next(
+            (item for item in llm.connections if item.name == connection), None
+        )
+        if saved is None:
+            raise HTTPException(
+                404, "Save the connection before opening its model catalog."
+            )
+        base_url, key = saved.base_url, saved.api_key
+    if not key or not catalog_base_url(base_url):
+        raise HTTPException(
+            400, "A saved credential and supported provider endpoint are required."
+        )
+    try:
+        return await fetch_catalog_model_ids(base_url, key)
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            502, f"The provider catalog returned HTTP {exc.response.status_code}."
+        ) from exc
+    except (httpx.RequestError, ValueError) as exc:
+        raise HTTPException(502, "The provider catalog could not be read.") from exc
 
 
 @router.put("/settings", response_model=IntegrationSettingsResponse)

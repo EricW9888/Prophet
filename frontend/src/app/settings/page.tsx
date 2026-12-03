@@ -32,6 +32,7 @@ import { ArrowRight, Clock, Database, Landmark, Zap, Search, Shield, SlidersHori
 import LiveLogConsole from "@/components/LiveLogConsole";
 import MailboxIdentityReviews from "@/components/MailboxIdentityReviews";
 import ModelConnections from "@/components/ModelConnections";
+import ModelCatalogPicker from "@/components/ModelCatalogPicker";
 import SearchConnections from "@/components/SearchConnections";
 import { automationJobPresentation } from "@/lib/automation";
 
@@ -935,6 +936,10 @@ function SettingsWorkspace() {
                             />
                           </Field>
                         )}
+                        {settings.llm.model_catalog_available && <div className="md:col-span-2">
+                          <ModelCatalogPicker key={`${settings.llm.hosted_base_url}:${isDirty}`} disabled={isDirty || saving}
+                            onSelect={hosted_model => updateSettings(c => ({ ...c, llm: { ...c.llm, hosted_model } }))} />
+                        </div>}
                     </div>
                   }
                   mainAdvanced={

@@ -4118,8 +4118,9 @@ class AgentService:
     ) -> bool:
         if metadata.get("origin") == "agent_reflection":
             return True
-        if evidence.source_item_type == "conversation_turn" and metadata.get(
-            "transcript_only"
+        if (
+            metadata.get("transcript_only")
+            and evidence.source_item_type == "conversation_turn"
         ):
             return False
         title_parts = [

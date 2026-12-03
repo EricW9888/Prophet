@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import ConnectionCard from "@/components/ConnectionCard";
+import ModelCatalogPicker from "@/components/ModelCatalogPicker";
 import { describeModelHealth } from "@/components/ProviderStatusLine";
 import SwitchTrack from "@/components/SwitchTrack";
 import { moved } from "@/components/SearchConnections";
@@ -27,6 +28,7 @@ export type ModelConnection = {
   /** The model this connection reads images with; blank: it does not read them. */
   vision_model?: string;
   api_key_set?: boolean;
+  model_catalog_available?: boolean;
   api_key?: string;
 };
 
@@ -36,7 +38,7 @@ export const CONNECTION_KINDS: Array<{ kind: ModelConnectionKind; label: string;
   { kind: "openai_compatible", label: "Any OpenAI-compatible API", hint: "Any service whose API follows OpenAI's (base URL usually ends in /v1)." },
   { kind: "codex_cli", label: "Codex (command line)", hint: "Uses the Codex command line installed and signed in on this computer. No key here." },
   { kind: "claude_code", label: "Claude Code (command line)", hint: "Uses the Claude Code command line signed in on this computer, and your Claude plan's usage. No key here." },
-  { kind: "ollama", label: "Ollama", hint: "Use a model tag available to the Ollama server. Cloud tags require the server to be signed in to Ollama Cloud." },
+  { kind: "ollama", label: "Ollama (Local)", hint: "Use a locally installed model tag. For hosted models, add their direct API connection." },
 ];
 
 const NVIDIA_URL = "https://integrate.api.nvidia.com/v1";
@@ -73,6 +75,7 @@ export function connectionStatus(connection: ModelConnection, localAllowed: bool
   if (COMMAND_LINE_KINDS.includes(kind)) return { ready: true, label: "Ready" };
   if (kind === "ollama") {
     if (!localAllowed) return { ready: false, label: "Local models off" };
+    if (/:(?:[^:]+-)?cloud$/i.test(connection.model.trim())) return { ready: false, label: "Cloud tag needs a hosted connection" };
     return connection.model.trim() ? { ready: true, label: "Ready" } : { ready: false, label: "Needs a model" };
   }
   if (!connection.base_url.trim()) return { ready: false, label: "Needs a base URL" };
@@ -264,6 +267,7 @@ export default function ModelConnections({
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-xs text-muted">Requests per minute<input type="number" min={1} className={inputClass} value={connection.rate_per_minute} onChange={(e) => update(index, { rate_per_minute: Math.max(1, Number(e.target.value) || 1) })} /></label>
                 <label className="text-xs text-muted">Requests at once<input type="number" min={1} className={inputClass} value={connection.max_concurrency} onChange={(e) => update(index, { max_concurrency: Math.max(1, Number(e.target.value) || 1) })} /></label>
+                <p className="text-xs text-muted sm:col-span-2">These limits control requests Prophet sends from this connection. The provider applies its own quotas.</p>
               </div>
             ) : null}
           </>
@@ -287,6 +291,7 @@ export default function ModelConnections({
             <div className="min-w-0 space-y-1">
               <label className="block text-xs text-muted">API model ID<input className={inputClass} value={connection.model} placeholder={kind === "gemini" ? "Enter a Gemini model ID" : "provider/model-name"} onChange={(e) => update(index, { model: e.target.value })} /></label>
               {kind === "nvidia_nim" && <p className="text-xs text-muted">Copy the API model ID from the <a className="text-action underline" href="https://build.nvidia.com/models" target="_blank" rel="noreferrer">NVIDIA model catalog</a>.{(/\s/.test(connection.model.trim()) || record?.failure_code === "http_404") && " Check the exact ID and hosted API availability."}</p>}
+              {connection.model_catalog_available && <ModelCatalogPicker key={`${connection.name}:${connection.base_url}:${settingsSaved}`} connection={connection.name} disabled={!settingsSaved} onSelect={model => update(index, { model })} />}
             </div>
             <label className="text-xs text-muted">Image model ID<input className={inputClass} value={connection.vision_model ?? ""} placeholder="Blank: does not read images" onChange={(e) => update(index, { vision_model: e.target.value })} /></label>
             <label className="text-xs text-muted sm:col-span-2">Base URL<input className={inputClass} value={connection.base_url} placeholder={kind === "nvidia_nim" ? NVIDIA_URL : kind === "gemini" ? GEMINI_URL : "https://api.example.com/v1"} onChange={(e) => update(index, { base_url: e.target.value })} /></label>
