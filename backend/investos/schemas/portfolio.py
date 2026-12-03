@@ -134,7 +134,8 @@ class PositionBase(BaseModel):
     current_price: Optional[float] = None
     market_value: Optional[float] = None
     unrealized_pnl: Optional[float] = None
-    realized_pnl: float = 0.0
+    # None: no recorded trades, so the result is unknown (not zero).
+    realized_pnl: Optional[float] = None
     weight_pct: Optional[float] = None
     is_nonlinear: bool = False
     notional_exposure: Optional[float] = None
