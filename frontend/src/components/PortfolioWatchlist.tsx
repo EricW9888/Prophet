@@ -12,12 +12,20 @@ import { useWorkspacePreference } from "@/lib/workspace-preference";
 /** The owner's watchlist: holdings join it automatically and he orders it
  * (2026-11-10, "holdings should automatically be in watchlist js rearrange
  * later"). Each row shows what a broker watchlist shows: price and day change. */
+/** The list's name says what is in it: holdings, tracked names, or both. */
+export function listHeading(held: number, total: number): string {
+  if (held === total) return "Holdings";
+  if (held === 0) return "Watchlist";
+  return "Holdings and watchlist";
+}
+
 export default function PortfolioWatchlist({ holdings, tracked, footer }: { holdings: Position[]; tracked: Position[]; footer?: React.ReactNode }) {
   const preference = useWorkspacePreference("watchlist-order");
   const [editing, setEditing] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const rows = watchlistRows(holdings, tracked, preference.value);
   const holdingCount = rows.filter((row) => row.holding).length;
+  const heading = listHeading(holdingCount, rows.length);
 
   function move(from: number, to: number) {
     if (from === to || from < 0 || to < 0 || to >= rows.length) return;
@@ -29,10 +37,10 @@ export default function PortfolioWatchlist({ holdings, tracked, footer }: { hold
   }
 
   return (
-    <section className="min-w-0 border border-line bg-panel p-4 sm:p-5" aria-label="Portfolio watchlist">
+    <section className="min-w-0 border border-line bg-panel p-4 sm:p-5" aria-label={heading}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="font-semibold">Watchlist <span className="ml-1 text-sm font-normal text-muted">{rows.length}</span></h2>
+          <h2 className="font-semibold">{heading} <span className="ml-1 text-sm font-normal text-muted">{rows.length}</span></h2>
           <p className="mt-1 text-xs text-muted">{holdingCount} held{rows.length > holdingCount ? ` · ${rows.length - holdingCount} tracked` : ""}</p>
         </div>
         {rows.length > 1 && <button type="button" className="workspace-control" aria-pressed={editing} onClick={() => setEditing(!editing)}>{editing ? "Done" : "Reorder"}</button>}
