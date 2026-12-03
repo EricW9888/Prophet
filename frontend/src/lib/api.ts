@@ -2153,6 +2153,8 @@ export type PortfolioRiskState = {
       median_pair_correlation: number | null;
       excluded: Array<{ ticker: string; security_id?: string; reason: string }>;
       issues: string[];
+      /** Disclosed but not blocking, such as a close the provider has not filled in yet. */
+      notes?: string[];
       limitations: string[];
       positions: Array<{ ticker: string; security_id: string; weight_pct: number; signal_ref: string | null; return_1d_pct: number | null; volume_ratio: number | null; worst_session_impact?: number }>;
     };

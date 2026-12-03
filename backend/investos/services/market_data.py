@@ -23,6 +23,9 @@ from investos.models.portfolio import Position
 from investos.services.runtime_settings import RuntimeSettingsStore
 
 # Provider exchange codes use the same calendar for quotes and holdings history.
+# How long after a session closes its absence from the provider's daily series
+# counts as a lag rather than an omission.
+LATEST_SESSION_GRACE_HOURS = 24
 YAHOO_CALENDARS = {
     "NYQ": "XNYS",
     "NMS": "XNAS",
@@ -660,8 +663,29 @@ class MarketDataService:
                 else None
             )
             if latest is None or latest < expected:
-                snapshot["status"] = "missing_verified_session"
-                snapshot["expected_session_date"] = expected.isoformat()
+                # Only the newest session missing, soon after its close, is the
+                # provider's daily series lagging behind its own quote: it
+                # drops the day's bar for hours after the close (2026-12-02:
+                # every holding excluded from Risk at 8 PM). That is pending,
+                # not omitted; the series through the previous session stays
+                # usable. A hole further back, or a lag past the grace, is an
+                # omission as before.
+                closes_at = remembered[expected]["closes_at"]
+                older_missing = any(
+                    day < expected and (latest is None or day > latest)
+                    for day in remembered
+                )
+                if (
+                    latest is not None
+                    and not older_missing
+                    and retrieved_at - closes_at
+                    < timedelta(hours=LATEST_SESSION_GRACE_HOURS)
+                ):
+                    snapshot["status"] = "latest_session_pending"
+                    snapshot["pending_session_date"] = expected.isoformat()
+                else:
+                    snapshot["status"] = "missing_verified_session"
+                    snapshot["expected_session_date"] = expected.isoformat()
         return snapshot
 
     @staticmethod

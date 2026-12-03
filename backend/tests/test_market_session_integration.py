@@ -93,10 +93,20 @@ async def test_completed_session_survives_rollover_restart_and_price_revision(
             revised = await service.fetch_signal_snapshot("SYN-SESSION")
             assert revised["current_price"] == 91
 
+            # Three hours after the close the provider drops the day's bar:
+            # its daily series is lagging, so the session is pending and the
+            # series through the previous session stays usable.
             chart["timestamp"] = [opens - 86400]
+            pending = await service.fetch_signal_snapshot("SYN-SESSION")
+            assert pending["status"] == "latest_session_pending"
+            assert pending["pending_session_date"] == "2025-05-21"
+
+            # Past the grace it is an omission, as before.
+            Clock.instant += timedelta(hours=22)
             missing = await service.fetch_signal_snapshot("SYN-SESSION")
             assert missing["status"] == "missing_verified_session"
             assert missing["expected_session_date"] == "2025-05-21"
+            Clock.instant -= timedelta(hours=22)
 
             chart["timestamp"] = [opens - 86400, opens]
             meta["exchangeName"] = "OTHER-EXCHANGE"
