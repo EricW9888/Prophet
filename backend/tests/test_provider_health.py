@@ -1993,3 +1993,25 @@ async def test_a_pressed_test_runs_during_cooldown_and_a_scheduled_check_waits(
     pressed = await probe_connection("rotated", manual=True)
     assert calls == ["synthetic/rotated-model"]
     assert pressed["state"] == "recovering"
+
+
+async def test_a_health_check_gets_the_real_work_token_budget(
+    monkeypatch, isolated_health
+):
+    """A thinking model spends its reasoning inside max_tokens; a 64-token cap
+    failed every health check of a connection that answered real work
+    (2026-12-03, finish_reason "length" after 2 tokens of output)."""
+    from investos.config import settings
+    from investos.core.provider_health import probe_llm_provider
+
+    open_health()
+    make_probe_due()
+    sent = []
+
+    async def capture(*, client, base_url, api_key, payload, timeout_seconds=None):
+        sent.append(payload)
+        return '{"ok": true}'
+
+    monkeypatch.setattr("investos.core.llm._nvidia_chat_json_text", capture)
+    await probe_llm_provider()
+    assert sent and sent[0]["max_tokens"] == settings.LLM_STRUCTURED_MAX_TOKENS
