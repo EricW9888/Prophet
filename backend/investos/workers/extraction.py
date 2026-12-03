@@ -10,7 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
 from investos.core.dates import parse_explicit_calendar_datetime
-from investos.core.llm import call_llm_json, compact_exception_message
+from investos.core.llm import (
+    call_llm_json,
+    compact_exception_message,
+    model_route_available,
+)
 from investos.core.prompting import compact_text
 from investos.core.storage import LocalStorage
 from investos.models.catalog import SourceClaimRecord
@@ -28,7 +32,11 @@ from investos.services.artifact_hygiene import (
 )
 from investos.services.claim_record_identity import source_already_claimed
 from investos.services.corroboration import source_authority
-from investos.services.evidence_processing import EvidenceProcessingService
+from investos.services.evidence_processing import (
+    PUBLIC_SOURCE_TYPES,
+    EvidenceProcessingService,
+    has_extraction_target,
+)
 from investos.services.evidence_relevance import (
     EvidenceRelevanceAssessment,
     EvidenceRelevanceService,
@@ -443,22 +451,6 @@ INVESTMENT_OBJECT_SCHEMA = {
 }
 
 
-# Source types whose documents are public; only these may go to a model
-# connection that is not allowed private context (#299).
-PUBLIC_SOURCE_TYPES = frozenset(
-    {
-        "web_research",
-        "official",
-        "news",
-        "analyst",
-        "x_account",
-        "filing",
-        "youtube",
-        "ownership_tracker",
-    }
-)
-
-
 class ExtractionWorker:
     def __init__(
         self,
@@ -553,8 +545,13 @@ class ExtractionWorker:
             ProviderHealthStore,
         )
 
+        public_evidence = await self.evidence_is_public(evidence)
+        public_prompt = public_evidence and not has_extraction_target(
+            evidence.metadata_json or {}
+        )
         try:
-            ProviderHealthStore.require_available()
+            if not model_route_available(role="bulk", public=public_prompt):
+                ProviderHealthStore.require_available()
         except LLMProviderCooldownError:
             await self.session.commit()
             return {
@@ -657,7 +654,7 @@ class ExtractionWorker:
             extracted = await self._extract_structured_data(
                 evidence.title or "Untitled evidence",
                 text_content[window["input_start"] : window["end"]],
-                public=await self.evidence_is_public(evidence),
+                public=public_prompt,
                 target_context={
                     **(evidence.metadata_json or {}),
                     "source_text_window": {
@@ -2132,7 +2129,7 @@ class ExtractionWorker:
         extracted = await call_llm_json(
             role="bulk",
             # Research intent (subject, question) is private research history.
-            public=public and not target_subject and not target_question,
+            public=public and not has_extraction_target(target_context),
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             schema=EXTRACTION_SCHEMA,

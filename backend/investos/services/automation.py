@@ -15,7 +15,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import desc, select, tuple_
 
 from investos.config import settings
-from investos.core.llm import compact_exception_message
+from investos.core.llm import compact_exception_message, model_route_available
 from investos.core.provider_health import (
     LLMProviderCooldownError,
     ProviderHealthStore,
@@ -279,11 +279,9 @@ class AutomationCoordinator:
     def _provider_defers(self, name):
         if name not in self.LLM_DEPENDENT_JOBS:
             return False
-        health = ProviderHealthStore.public_status()
-        if health["state"] != "unobserved" and ProviderHealthStore.can_admit_work(
-            health
-        ):
+        if model_route_available(observed=True):
             return False
+        health = ProviderHealthStore.public_status()
         telemetry = self.telemetry.get(name)
         if telemetry:
             detail = f"provider={health.get('provider', 'unknown')} state={health['state']} next_probe={health.get('next_probe_at')}"
@@ -295,7 +293,7 @@ class AutomationCoordinator:
                 self._log_job_action(
                     job_name=name,
                     status="deferred",
-                    summary="Waiting for the AI provider. This work resumes on its own when it responds.",
+                    summary="Waiting for a model connection that can take this work.",
                     metadata={"provider_health": health},
                 )
         return True
@@ -350,17 +348,18 @@ class AutomationCoordinator:
             else "warning" if health["state"] == "recovering" else "deferred"
         )
         telemetry.detail = f"provider_health={health['state']} next_probe={health.get('next_probe_at')}"
-        ready_deferred_work = (
-            health["state"] in {"healthy", "recovering"}
-            and ProviderHealthStore.can_admit_work(health)
-            and any(
-                item.enabled
-                and item.last_status == "deferred"
-                and item.provider_deferred
-                for name, item in self.telemetry.items()
-                if name in self.LLM_DEPENDENT_JOBS
-                or name in self.SIGNAL_JOBS["provider_recovered"]
+        ready_deferred_work = any(
+            item.enabled
+            and item.last_status == "deferred"
+            and item.provider_deferred
+            and (
+                model_route_available(role="bulk", public=True, observed=True)
+                if name == "evidence_processing"
+                else model_route_available(observed=True)
             )
+            for name, item in self.telemetry.items()
+            if name in self.LLM_DEPENDENT_JOBS
+            or name in self.SIGNAL_JOBS["provider_recovered"]
         )
         if recovered or ready_deferred_work:
             self.signal_ready_work("provider_recovered")
@@ -2265,11 +2264,16 @@ class AutomationCoordinator:
         async with async_session_maker() as session:
             try:
                 health = ProviderHealthStore.public_status()
-                model_available = ProviderHealthStore.can_admit_work(health)
+                private_available = model_route_available(role="bulk")
+                public_only = not private_available and model_route_available(
+                    role="bulk", public=True
+                )
+                model_available = private_available or public_only
                 queue = EvidenceProcessingService(session)
                 evidence = await queue.next_due_evidence(
                     model_available=model_available,
                     prefer_recent_publisher=self._recent_publisher_turn,
+                    **({"public_only": True} if public_only else {}),
                 )
                 if not evidence:
                     telemetry.provider_deferred = not model_available
@@ -2326,11 +2330,16 @@ class AutomationCoordinator:
                 }:
                     if model_available:
                         self._recent_publisher_turn = not self._recent_publisher_turn
-                    model_available = ProviderHealthStore.can_admit_work(
-                        ProviderHealthStore.public_status()
+                    private_available = model_route_available(role="bulk")
+                    public_only = not private_available and model_route_available(
+                        role="bulk", public=True
                     )
+                    model_available = private_available or public_only
                     telemetry.provider_deferred = not model_available
-                    if await queue.next_due_evidence(model_available=model_available):
+                    if await queue.next_due_evidence(
+                        model_available=model_available,
+                        **({"public_only": True} if public_only else {}),
+                    ):
                         self.signal_ready_work("evidence_backlog")
                 if repeated_defer:
                     return
