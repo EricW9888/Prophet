@@ -21,6 +21,9 @@ class AgentTurnRequest(BaseModel):
     attachments: list[AgentTextAttachment] = Field(default_factory=list, max_length=3)
     attachment_ids: list[UUID] = Field(default_factory=list)
     use_session_attachments: bool = True
+    # The model chosen in Chat: "main", a connection's name, or None for
+    # Automatic (the Settings order).
+    model_choice: str | None = Field(default=None, max_length=120)
 
     @model_validator(mode="after")
     def validate_attachments(self):

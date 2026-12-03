@@ -253,27 +253,16 @@ async def test_text_analysis_resumes_frozen_stages_after_restart_without_repeati
     assert attempts == (2 if failure_stage == "independent_review" else 1)
     assert answer_attempts == (2 if failure_stage == "answer_coverage" else 0)
     progress = [event.message for event in recovered.events]
-    assert (
-        progress.count(
-            "Classifying the turn intent before attaching portfolio context."
-        )
-        == 1
+    assert progress.count("Reading your question.") == 1
+    assert progress.count("Working out what evidence the question needs.") == (
+        2 if failure_stage == "research_planning" else 1
     )
-    assert progress.count(
-        "Deriving the evidence requirements from the question before retrieval."
-    ) == (2 if failure_stage == "research_planning" else 1)
-    assert progress.count("Evidence packet assembled.") == 1
-    assert (
-        progress.count("Checking fresh-source requirements and available coverage.")
-        == fresh.await_count
-    )
-    assert progress.count("Running the evidence analyst pass.") == (
+    assert progress.count("Evidence gathered.") == 1
+    assert progress.count("Checking for recent sources.") == fresh.await_count
+    assert progress.count("Analyzing the evidence.") == (
         2 if failure_stage == "analysis" else 1
     )
-    assert (
-        progress.count("Checking evidence support, quantities and answer coverage.")
-        == attempts
-    )
+    assert progress.count("Checking the answer against its sources.") == attempts
     assert any(event.phase == "answering" for event in recovered.events)
     if snapshot is not None:
         assert (

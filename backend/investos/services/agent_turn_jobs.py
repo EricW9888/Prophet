@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from investos.config import settings
 from investos.core.llm import (
     _cooldown_remaining,
+    chosen_route,
     compact_exception_message,
     interactive_work,
 )
@@ -141,6 +142,7 @@ def start_agent_turn_job(tracker, record, payload=None):
                         else "Prophet started this turn."
                     ),
                 )
+                choice = chosen_route.set(request.model_choice)
                 try:
                     async with interactive_work(), async_session_maker() as session:
                         result = await AgentService(session).handle_turn(
@@ -170,6 +172,8 @@ def start_agent_turn_job(tracker, record, payload=None):
                         ),
                         message="Waiting for the AI provider. Completed work is saved; this question will resume automatically.",
                     )
+                finally:
+                    chosen_route.reset(choice)
         except asyncio.CancelledError:
             # User cancellation is already marked; shutdown leaves a resumable job.
             pass
