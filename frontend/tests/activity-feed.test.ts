@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { activityStatus, activityTrigger, groupRepeats } from "../src/lib/activity-feed";
+import { activityStatus, activityTrigger, foldSteps, groupRepeats, stepsLine } from "../src/lib/activity-feed";
 
 test("statuses read as words with a tone; unknown codes stay readable", () => {
   assert.deepEqual(activityStatus("ok"), { label: "Done", tone: "positive" });
@@ -28,4 +28,42 @@ test("identical events collapse to the latest, with a count and the earliest tim
     ["a", 3, "2026-11-27T04:50:00Z"],
     ["b", 1, "2026-11-27T05:28:00Z"],
   ]);
+});
+
+test("results stay one row each; each run of steps folds into one entry with its counts", () => {
+  const items = [
+    { status: "ok", id: 1 },
+    { status: "extraction_pending", id: 2 },
+    { status: "extraction_pending", id: 3 },
+    { status: "deferred", id: 4 },
+    { status: "error", id: 5 },
+    { status: "duplicate_recent_research", id: 6 },
+  ];
+  const runs = foldSteps(items);
+  assert.deepEqual(runs.map((run) => run.kind), ["result", "steps", "result", "steps"]);
+  const first = runs[1];
+  assert.ok(first.kind === "steps");
+  assert.deepEqual(first.items.map((item) => item.id), [2, 3, 4]);
+  assert.deepEqual(first.counts, [["reading the source", 2], ["waiting", 1]]);
+  assert.equal(stepsLine(first.counts), "3 steps: 2 reading the source, 1 waiting");
+});
+
+test("failures, warnings and partial results are results, never folded", () => {
+  for (const status of ["error", "warning", "partial", "processed_with_errors", "empty_result", "blocked", "answered", "ok"]) {
+    assert.equal(foldSteps([{ status }])[0].kind, "result", status);
+  }
+});
+
+test("a completed housekeeping run is a step named by its job; a flagged one is a result", () => {
+  const runs = foldSteps([
+    { status: "ok", source: "automation", action_type: "news_capture" },
+    { status: "ok", source: "automation", action_type: "entity_hygiene" },
+    { status: "extraction_pending", source: "automation", action_type: "question_resolution" },
+    { status: "warning", source: "automation", action_type: "news_capture" },
+    { status: "ok", source: "automation", action_type: "agent_reflection" },
+  ]);
+  assert.deepEqual(runs.map((run) => run.kind), ["steps", "result", "result"]);
+  const first = runs[0];
+  assert.ok(first.kind === "steps");
+  assert.deepEqual(first.counts.map(([label]) => label).sort(), ["entity hygiene", "news capture", "reading the source"]);
 });

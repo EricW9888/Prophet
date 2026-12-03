@@ -9,7 +9,7 @@ import PageHeader from "@/components/PageHeader";
 import ProviderStatusLine from "@/components/ProviderStatusLine";
 import WorkspaceState, { WorkspaceSkeleton } from "@/components/WorkspaceState";
 import { AgentActionLogItem, apiFetch } from "@/lib/api";
-import { activityStatus, activityTrigger, groupRepeats, type Tone } from "@/lib/activity-feed";
+import { activityStatus, activityTrigger, foldSteps, groupRepeats, isStep, stepsLine, type Repeated, type Tone } from "@/lib/activity-feed";
 import { formatUserLabel, readableMachineText } from "@/lib/formatting";
 
 const SOURCES = ["all", "automation", "chat", "research"] as const;
@@ -19,6 +19,8 @@ type FeedItem = AgentActionLogItem & {
   displayTitle: string;
   displayStatus: string;
   displaySummary: string;
+  /** Other records of the same research question, merged into this row. */
+  related?: FeedItem[];
 };
 
 const TONE_DOT: Record<Tone, string> = {
@@ -74,7 +76,9 @@ function questionId(item: AgentActionLogItem) {
 
 function mergeRelatedActions(items: AgentActionLogItem[]): FeedItem[] {
   const merged: FeedItem[] = [];
+  const consumed = new Set<number>();
   for (let index = 0; index < items.length; index += 1) {
+    if (consumed.has(index)) continue;
     const item = items[index];
     const next = items[index + 1];
     if (
@@ -107,15 +111,48 @@ function mergeRelatedActions(items: AgentActionLogItem[]): FeedItem[] {
       index += 1;
       continue;
     }
-    merged.push({
-      ...item,
-      displaySource: formatUserLabel(item.source),
-      displayTitle: actionTitle(item),
-      displayStatus: statusLabel(item),
-      displaySummary: readableMachineText(item.summary),
-    });
+    // One research operation logs a research-loop record and an external-
+    // research record for the same question, sometimes with steps between
+    // them; they read as one row.
+    const partners = questionId(item) && !isStep(item) ? partnerIndexes(items, index, consumed) : [];
+    if (partners.length) {
+      partners.forEach((partner) => consumed.add(partner));
+      merged.push({ ...displayed(item), related: partners.map((partner) => displayed(items[partner])) });
+      continue;
+    }
+    merged.push(displayed(item));
   }
   return merged;
+}
+
+/** One research operation writes both of its records within about a minute. */
+const SAME_OPERATION_MS = 5 * 60 * 1000;
+
+/**
+ * The other results about the same question written within a few minutes,
+ * however many unrelated entries arrived in between. One research operation
+ * writes three: the loop's record, its verdict on the question, and the
+ * captured source.
+ */
+function partnerIndexes(items: AgentActionLogItem[], index: number, consumed: Set<number>): number[] {
+  const id = questionId(items[index]);
+  const at = Date.parse(items[index].timestamp);
+  const found: number[] = [];
+  for (let other = index + 1; other < items.length; other += 1) {
+    if (Math.abs(at - Date.parse(items[other].timestamp)) > SAME_OPERATION_MS) break;
+    if (!consumed.has(other) && !isStep(items[other]) && questionId(items[other]) === id) found.push(other);
+  }
+  return found;
+}
+
+function displayed(item: AgentActionLogItem): FeedItem {
+  return {
+    ...item,
+    displaySource: formatUserLabel(item.source),
+    displayTitle: actionTitle(item),
+    displayStatus: statusLabel(item),
+    displaySummary: readableMachineText(item.summary),
+  };
 }
 
 export default function ActivityPage() {
@@ -138,7 +175,8 @@ function ActivityWorkspace() {
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({ limit: "120", include_routine: String(includeRoutine) });
+        // Steps fold into one line each, so a longer window stays readable.
+        const params = new URLSearchParams({ limit: "400", include_routine: String(includeRoutine) });
         if (source !== "all") params.set("source", source);
         if (status !== "all") params.set("status", status);
         if (sessionId) params.set("session_id", sessionId);
@@ -263,47 +301,73 @@ function ActivityWorkspace() {
             <section key={day} aria-label={day}>
               <h2 className="mb-2 text-sm font-semibold text-foreground">{day}</h2>
               <ul className="divide-y divide-line border-y border-line">
-                {groupRepeats(dayItems, (item) => [item.source, item.action_type, item.status, item.displayTitle, item.displaySummary].join("|")).map(({ item, count, earliest }) => {
-                  const state = activityStatus(item.status);
-                  const trigger = activityTrigger(item.metadata?.automation_trigger);
-                  return (
-                    <li key={item.id} className="py-2">
+                {foldSteps(
+                  groupRepeats(dayItems, (item) => [item.source, item.action_type, item.status, item.displayTitle, item.displaySummary].join("|")).map((repeat) => ({ ...repeat, status: repeat.item.status, source: repeat.item.source, action_type: repeat.item.action_type })),
+                  (repeat) => repeat.count,
+                ).map((run) =>
+                  run.kind === "result" ? (
+                    <ActivityRow key={run.item.item.id} {...run.item} />
+                  ) : (
+                    <li key={`steps-${run.items[0].item.id}`} className="py-2">
                       <details>
-                        <summary className="grid cursor-pointer list-none grid-cols-[4.25rem_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-sm sm:grid-cols-[4.25rem_minmax(0,15rem)_minmax(0,1fr)] [&::-webkit-details-marker]:hidden">
-                          <time dateTime={item.timestamp} className="text-xs leading-5 text-muted tabular-nums">{timeOfDay(item.timestamp)}</time>
-                          <span className="min-w-0 truncate font-medium">{item.displayTitle}</span>
-                          <span className="col-start-2 flex min-w-0 items-center gap-2 text-muted sm:col-start-3">
-                            <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${TONE_DOT[state.tone]}`} />
-                            <span className="shrink-0">{state.label}</span>
-                            <span className="min-w-0 truncate">{item.displaySummary}</span>
-                            {count > 1 ? <span className="shrink-0 tabular-nums">×{count}</span> : null}
-                          </span>
+                        <summary className="grid cursor-pointer list-none grid-cols-[4.25rem_minmax(0,1fr)] gap-x-3 text-xs text-muted [&::-webkit-details-marker]:hidden">
+                          <time dateTime={run.items[0].item.timestamp} className="leading-5 tabular-nums">{timeOfDay(run.items[0].item.timestamp)}</time>
+                          <span className="min-w-0 truncate">{stepsLine(run.counts)}</span>
                         </summary>
-                        <div className="mt-2 space-y-2 text-sm sm:pl-[5.5rem]">
-                          <p className="leading-relaxed text-foreground">{item.displaySummary}</p>
-                          <p className="text-xs text-muted">
-                            {item.displaySource}
-                            {trigger ? ` · ran because ${trigger}` : ""}
-                            {count > 1 ? ` · happened ${count} times between ${timeOfDay(earliest)} and ${timeOfDay(item.timestamp)}` : ""}
-                          </p>
-                          {Object.keys(item.metadata || {}).length > 0 ? (
-                            <details>
-                              <summary className="cursor-pointer text-xs text-action">Technical details</summary>
-                              <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs leading-relaxed text-muted">
-                                {JSON.stringify(item.metadata, null, 2)}
-                              </pre>
-                            </details>
-                          ) : null}
-                        </div>
+                        <ul className="mt-2 divide-y divide-line border-t border-line">
+                          {run.items.map((repeat) => <ActivityRow key={repeat.item.id} {...repeat} />)}
+                        </ul>
                       </details>
                     </li>
-                  );
-                })}
+                  ),
+                )}
               </ul>
             </section>
           ))}
         </div>
       </main>
     </div>
+  );
+}
+
+function ActivityRow({ item, count, earliest }: Repeated<FeedItem>) {
+  const state = activityStatus(item.status);
+  const trigger = activityTrigger(item.metadata?.automation_trigger);
+  return (
+    <li key={item.id} className="py-2">
+      <details>
+        <summary className="grid cursor-pointer list-none grid-cols-[4.25rem_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-sm sm:grid-cols-[4.25rem_minmax(0,15rem)_minmax(0,1fr)] [&::-webkit-details-marker]:hidden">
+          <time dateTime={item.timestamp} className="text-xs leading-5 text-muted tabular-nums">{timeOfDay(item.timestamp)}</time>
+          <span className="min-w-0 truncate font-medium">{item.displayTitle}</span>
+          <span className="col-start-2 flex min-w-0 items-center gap-2 text-muted sm:col-start-3">
+            <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${TONE_DOT[state.tone]}`} />
+            <span className="shrink-0">{state.label}</span>
+            <span className="min-w-0 truncate">{item.displaySummary}</span>
+            {count > 1 ? <span className="shrink-0 tabular-nums">×{count}</span> : null}
+          </span>
+        </summary>
+        <div className="mt-2 space-y-2 text-sm sm:pl-[5.5rem]">
+          <p className="leading-relaxed text-foreground">{item.displaySummary}</p>
+        {item.related?.map((other) => (
+          <p key={other.id} className="leading-relaxed text-muted">
+            {timeOfDay(other.timestamp)} · {activityStatus(other.status).label}: {other.displaySummary}
+          </p>
+        ))}
+          <p className="text-xs text-muted">
+            {item.displaySource}
+            {trigger ? ` · ran because ${trigger}` : ""}
+            {count > 1 ? ` · happened ${count} times between ${timeOfDay(earliest)} and ${timeOfDay(item.timestamp)}` : ""}
+          </p>
+          {Object.keys(item.metadata || {}).length > 0 ? (
+            <details>
+              <summary className="cursor-pointer text-xs text-action">Technical details</summary>
+              <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs leading-relaxed text-muted">
+                {JSON.stringify(item.metadata, null, 2)}
+              </pre>
+            </details>
+          ) : null}
+        </div>
+      </details>
+    </li>
   );
 }
