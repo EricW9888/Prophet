@@ -26,6 +26,7 @@ from investos.models.evidence import (
     ResearchDiscoveryObservation,
 )
 from investos.models.news import PublisherFeed
+from investos.models.source import Source
 from investos.schemas.evidence import RawEvidenceCreate
 from investos.services.agent import AgentService
 from investos.services.automation import AutomationCoordinator, JobTelemetry
@@ -1134,6 +1135,42 @@ async def test_issuer_current_report_keeps_priority_during_a_filing_backlog(
         assert (
             await queue.next_due_evidence(prefer_recent_publisher=True)
         ).id == followed.id
+
+
+async def test_public_only_capacity_skips_private_sources_and_private_research_intent(
+    workflow_session,
+):
+    session = workflow_session
+    public_source = Source(name="Synthetic public feed", source_type="news")
+    private_source = Source(name="Synthetic private receipt", source_type="email")
+    session.add_all([public_source, private_source])
+    await session.flush()
+    now = datetime.now(UTC)
+    private = RawEvidence(
+        source_id=private_source.id,
+        source_item_type="article",
+        raw_content_ref="private",
+        created_at=now - timedelta(days=1002),
+    )
+    targeted = RawEvidence(
+        source_id=public_source.id,
+        source_item_type="article",
+        raw_content_ref="targeted",
+        created_at=now - timedelta(days=1001),
+        metadata_json={"research_question": "Synthetic private question"},
+    )
+    public = RawEvidence(
+        source_id=public_source.id,
+        source_item_type="article",
+        raw_content_ref="public",
+        created_at=now - timedelta(days=1000),
+    )
+    session.add_all([private, targeted, public])
+    await session.flush()
+    queue = EvidenceProcessingService(session)
+    assert (await queue.next_due_evidence()).id == private.id
+    assert (await queue.next_due_evidence(public_only=True)).id == public.id
+    assert not private.is_processed and not targeted.is_processed
 
 
 async def test_current_context_counts_each_publisher_url_once_before_the_read_limit(

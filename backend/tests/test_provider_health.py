@@ -1825,6 +1825,87 @@ def test_nvidia_keeps_the_json_object_form():
     )
 
 
+async def test_a_service_error_uses_the_next_connection_with_the_remaining_budget(
+    monkeypatch, isolated_health
+):
+    backup = synthetic_connection()
+    isolated_health.llm.connections = [backup]
+    attempts = []
+
+    async def generate(**kwargs):
+        attempts.append((kwargs.get("model"), kwargs["timeout_seconds"]))
+        if kwargs.get("model") == backup.model:
+            return {"ok": True}
+        await asyncio.sleep(0.04)
+        request = httpx.Request("POST", "https://example.test")
+        raise httpx.HTTPStatusError(
+            "unavailable",
+            request=request,
+            response=httpx.Response(503, request=request),
+        )
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", generate)
+    assert await call_llm_json(
+        "system", "user", {"type": "object"}, timeout_seconds=30
+    ) == {"ok": True}
+    assert len(attempts) == 2
+    assert attempts[0][1] == 30
+    assert attempts[1][0] == backup.model
+    assert 0 < attempts[1][1] < 30
+
+
+async def test_a_service_error_does_not_replay_visible_stream_output(
+    monkeypatch, isolated_health
+):
+    isolated_health.llm.connections = [synthetic_connection()]
+    calls = []
+    emitted = []
+
+    async def generate(**kwargs):
+        calls.append(kwargs.get("model"))
+        await kwargs["on_chunk"]("first progress update")
+        request = httpx.Request("POST", "https://example.test")
+        raise httpx.HTTPStatusError(
+            "unavailable",
+            request=request,
+            response=httpx.Response(503, request=request),
+        )
+
+    async def on_chunk(chunk):
+        emitted.append(chunk)
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json_streaming", generate)
+    with pytest.raises(httpx.HTTPStatusError):
+        await call_llm_json("system", "user", {"type": "object"}, on_chunk=on_chunk)
+    assert len(calls) == 1
+    assert emitted == ["first progress update"]
+
+
+async def test_scheduler_admits_a_ready_backup_only_for_eligible_context(
+    monkeypatch, isolated_health
+):
+    from investos.core.llm import model_route_available
+    from investos.core.provider_health import probe_connection
+    from investos.services.automation import AutomationCoordinator
+
+    open_health()
+    backup = synthetic_connection(private_context=False)
+    isolated_health.llm.connections = [backup]
+
+    async def generate(**kwargs):
+        assert kwargs["model"] == backup.model
+        return {"ok": True}
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", generate)
+    assert (await probe_connection(backup.name))["state"] == "recovering"
+    assert model_route_available(role="bulk", public=True, observed=True)
+    assert not model_route_available(role="bulk", observed=True)
+    coordinator = AutomationCoordinator()
+    assert coordinator._provider_defers("research_loop")
+    backup.private_context = True
+    assert not coordinator._provider_defers("research_loop")
+
+
 async def test_an_ollama_connection_is_checked_against_ollama_not_nvidia(
     monkeypatch, isolated_health
 ):

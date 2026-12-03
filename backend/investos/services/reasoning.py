@@ -16,6 +16,7 @@ from investos.core.llm import (
     available_llm_json_recovery_providers,
     call_llm_json,
     compact_exception_message,
+    model_route_available,
 )
 from investos.core.prompting import (
     compact_packet_context,
@@ -447,7 +448,8 @@ class ReasoningService:
         else:
             from investos.core.provider_health import ProviderHealthStore
 
-            ProviderHealthStore.require_available()
+            if not model_route_available():
+                ProviderHealthStore.require_available()
             started_at = perf_counter()
             answered_by.set(None)
             result = await self._reason_with_llm(
