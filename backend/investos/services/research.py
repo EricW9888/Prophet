@@ -490,12 +490,47 @@ class ResearchService:
             compact = compact[:237] + "..."
         return compact or query
 
+    @staticmethod
+    def _search_subject(metadata: dict | None) -> str | None:
+        """The company or theme a question is about, as news names it:
+        "MU · Micron Technology, Inc." -> "Micron Technology". None for the
+        portfolio as a whole."""
+        from investos.services.entity_hygiene import EntityHygieneService
+
+        metadata = metadata or {}
+        if str(metadata.get("subject_type") or "") == "portfolio":
+            return None
+        name = " ".join(str(metadata.get("subject_name") or "").split())
+        if not name or name.casefold() == "portfolio":
+            return None
+        name = name.split(" · ")[-1]
+        words = name.replace(",", " ").split()
+        while (
+            len(words) > 1
+            and words[-1].strip(".").casefold() in EntityHygieneService._LEGAL_SUFFIXES
+        ):
+            words.pop()
+        return " ".join(words) or None
+
     @classmethod
-    def _search_query_variants(cls, query: str) -> list[str]:
+    def _search_query_variants(
+        cls, query: str, subject: str | None = None
+    ) -> list[str]:
         normalized = cls._normalize_search_query(query)
+        # A question that does not name its subject cannot be searched: "What
+        # consideration will shareholders receive" found dictionaries, not the
+        # deal (2026-12-03: 14% of a day's research results were dictionary,
+        # definition or synonym pages). Every variant carries the subject.
+        anchor = (
+            subject
+            if subject
+            and normalized
+            and subject.split()[0].casefold() not in normalized.casefold()
+            else None
+        )
         variants: list[str] = []
         if normalized:
-            variants.append(normalized)
+            variants.append(f"{anchor} {normalized}" if anchor else normalized)
 
         tokens = re.findall(r"[A-Za-z0-9][A-Za-z0-9+./-]*", normalized)
         stopwords = {
@@ -539,6 +574,29 @@ class ResearchService:
             "would",
             "you",
             "your",
+            # Question filler that search engines read as the topic.
+            "specific",
+            "specifically",
+            "exact",
+            "exactly",
+            "current",
+            "currently",
+            "will",
+            "was",
+            "were",
+            "has",
+            "have",
+            "had",
+            "been",
+            "being",
+            "do",
+            "does",
+            "did",
+            "any",
+            "there",
+            "such",
+            "etc",
+            "including",
         }
         keyword_tokens: list[str] = []
         for token in tokens:
@@ -548,6 +606,13 @@ class ResearchService:
             if len(lowered) <= 2 and not token.isupper():
                 continue
             keyword_tokens.append(token)
+        if anchor:
+            subject_words = anchor.split()
+            keyword_tokens = subject_words + [
+                token
+                for token in keyword_tokens
+                if token.casefold() not in {word.casefold() for word in subject_words}
+            ]
         keyword_variant = " ".join(keyword_tokens[:12]).strip()
         if keyword_variant and keyword_variant not in variants:
             variants.append(keyword_variant)
@@ -1184,7 +1249,9 @@ class ResearchService:
                 query=query,
             )
 
-        query_variants = query_variants or self._search_query_variants(query)
+        query_variants = query_variants or self._search_query_variants(
+            query, self._search_subject(metadata)
+        )
         variants_tried: list[str] = []
         provider_attempts: list[dict[str, Any]] = []
         last_response: ProviderSearchResponse | None = None
@@ -1560,7 +1627,9 @@ class ResearchService:
         fallback_reason: str | None = None
         provider_attempts: list[dict[str, Any]] = []
         last_noneligible_result: ResearchRunResult | None = None
-        query_variants = self._search_query_variants(query)
+        query_variants = self._search_query_variants(
+            query, self._search_subject(metadata_json)
+        )
         for provider in providers:
             variant_offset = 0
             while variant_offset < len(query_variants):
