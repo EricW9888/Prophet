@@ -141,6 +141,43 @@ test("event filters update markers and timeline together without changing the va
   assert.match(container.querySelector("ol")!.textContent!, /SYN-A evidence/);
 });
 
+test("long nearby events share a stable hit area and stay reachable after selection", async () => {
+  const longTitle = "Long specialist research headline ".repeat(12).trim();
+  await act(async () => root.render(<CapturedValueChart label="Holdings" points={[
+    { id: "start", at: "2025-05-20T18:00:00Z", value: 3000 },
+    { id: "end", at: "2025-05-21T18:00:00Z", value: 3200 },
+  ]} events={[
+    { id: "first", at: "2025-05-20T19:01:00Z", label: longTitle, kind: "research" },
+    { id: "second", at: "2025-05-20T19:04:00Z", label: "Alert on a nearby event", kind: "alert" },
+  ]} />));
+  const plot = container.querySelector<SVGRectElement>("[data-chart-plot]")!;
+  const width = Number(plot.getAttribute("width"));
+  const height = Number(plot.getAttribute("height"));
+  const first = container.querySelector('[data-chart-event="first"]')!;
+  const second = container.querySelector('[data-chart-event="second"]')!;
+  const left = Number(plot.getAttribute("x"));
+  const top = Number(plot.getAttribute("y"));
+  plot.getBoundingClientRect = () => new window.DOMRect(left, top, width, height);
+  plot.getBBox = () => new window.DOMRect(left, top, width, height);
+  assert.equal(first.getAttribute("pointer-events"), "none");
+  assert.equal(second.getAttribute("pointer-events"), "none");
+  const horizontal = Number(first.getAttribute("cx"));
+  const vertical = Number(first.getAttribute("cy")) - 3;
+  const heading = () => container.querySelector('div[aria-hidden="true"] > strong')!;
+  await act(async () => plot.dispatchEvent(new window.PointerEvent("pointermove", {
+    bubbles: true, pointerType: "mouse", clientX: horizontal, clientY: vertical,
+  })));
+  assert.equal(heading().textContent, longTitle);
+  assert.ok(heading().parentElement!.classList.contains("absolute"));
+  assert.equal(Number(first.getAttribute("cx")), horizontal);
+  await act(async () => plot.dispatchEvent(new MouseEvent("click", {
+    bubbles: true, clientX: horizontal, clientY: vertical,
+  })));
+  assert.ok(container.querySelector('[aria-live="polite"]')!.textContent!.includes(longTitle));
+  await click([...container.querySelectorAll("button")].find((button) => button.textContent === "Next event")!);
+  assert.match(container.querySelector('[aria-live="polite"]')!.textContent!, /Alert on a nearby event/);
+});
+
 test("scrubbing a busy chart does not reformat the entire activity history", async () => {
   const format = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format")!;
   let formats = 0;

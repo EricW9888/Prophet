@@ -206,11 +206,13 @@ export const GraphNodeGlyph = memo(function GraphNodeGlyph({ node, isSelected, i
       transform={`translate(${node.x ?? 0}, ${node.y ?? 0})`}
     >
       <title>{node.label}</title>
-      <circle className="graph-node-hit" r={radius} fill="transparent" />
+      <circle className="graph-node-hit" r={radius} fill="transparent"
+        style={{ r: `max(${radius}px, calc(9px / var(--graph-effective-scale, 1)))` }} />
       <circle
         cx={0}
         cy={0}
         r={radius}
+        pointerEvents="none"
         fill={style.fill}
         fillOpacity={
           isSelected
@@ -232,6 +234,7 @@ export const GraphNodeGlyph = memo(function GraphNodeGlyph({ node, isSelected, i
           cx={0}
           cy={0}
           r={radius + 6}
+          pointerEvents="none"
           fill="none"
           stroke={style.stroke}
           strokeOpacity={0.95}
@@ -243,6 +246,7 @@ export const GraphNodeGlyph = memo(function GraphNodeGlyph({ node, isSelected, i
         data-label-key={node.key}
         data-label-priority={graphLabelPriority(node, isSelected, isHovered, isConnected && hasSelection)}
         data-label-pinned={isSelected}
+        pointerEvents="none"
         x={radius} dx="0.65em" y={0} dominantBaseline="middle"
         style={{fontSize: "calc(13px / var(--graph-effective-scale, 1))"}}
         fill="currentColor" stroke="var(--background)" strokeWidth={4}

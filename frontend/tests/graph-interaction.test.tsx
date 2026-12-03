@@ -128,5 +128,7 @@ test("label sizing accounts for both the viewBox scale and camera zoom with one 
   assert.equal(label.style.visibility, "visible");
   assert.equal(container.querySelector("clipPath"), null);
   assert.equal(label.textContent, node.label);
+  assert.equal(label.getAttribute("pointer-events"), "none");
+  assert.equal(container.querySelectorAll('circle[pointer-events="none"]').length, 2);
   assert.equal(container.querySelector('[role="button"]')!.getAttribute("aria-label"), node.label);
 });
