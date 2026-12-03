@@ -1,5 +1,6 @@
 "use client";
 
+import { readableSourceTitle } from "@/lib/source-title";
 import { labelText } from "@/lib/formatting";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -872,7 +873,7 @@ export default function TimelinePage() {
                             <div className="text-xs font-mono text-slate-400">{formatDateTime(citation.created_at)}</div>
                           </div>
                           {citation.title ? (
-                            <p className="mt-3 text-sm text-foreground">{citation.title}</p>
+                            <p className="mt-3 text-sm text-foreground">{readableSourceTitle(citation.title)}</p>
                           ) : null}
                           <div className="mt-3 flex flex-wrap gap-3 text-xs text-muted">
                             {citation.author ? <span>Author: {citation.author}</span> : null}
