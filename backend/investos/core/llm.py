@@ -1620,11 +1620,11 @@ async def _call_nvidia_json(
         ],
         "temperature": 0.0,
         "top_p": 0.9,
-        "max_tokens": (
-            min(64, settings.LLM_STRUCTURED_MAX_TOKENS)
-            if _probe_call.get()
-            else settings.LLM_STRUCTURED_MAX_TOKENS
-        ),
+        # A health check gets the same budget as real work. A model stops
+        # after its short answer, so this costs nothing extra; a thinking
+        # model spends its reasoning inside the budget, and a 64-token cap
+        # failed every check of one that answered real work (2026-12-03).
+        "max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS,
         "stream": False,
         "response_format": response_format,
         **llm_structured_request_options("nvidia_nim", request_model),
@@ -1677,11 +1677,7 @@ async def _call_nvidia_json(
                 ],
                 "temperature": 0.0,
                 "top_p": 0.9,
-                "max_tokens": (
-                    min(64, settings.LLM_STRUCTURED_MAX_TOKENS)
-                    if _probe_call.get()
-                    else settings.LLM_STRUCTURED_MAX_TOKENS
-                ),
+                "max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS,
                 "stream": False,
                 "response_format": response_format,
                 **llm_structured_request_options("nvidia_nim", request_model),
@@ -1922,11 +1918,7 @@ async def _call_nvidia_json_streaming(
             {"role": "user", "content": user_prompt},
         ],
         "temperature": 0.0,
-        "max_tokens": (
-            min(64, settings.LLM_STRUCTURED_MAX_TOKENS)
-            if _probe_call.get()
-            else settings.LLM_STRUCTURED_MAX_TOKENS
-        ),
+        "max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS,
         "stream": True,
         "response_format": response_format,
         **llm_structured_request_options("nvidia_nim", request_model),
