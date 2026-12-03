@@ -1,3 +1,4 @@
+import { readableSourceTitle } from "./source-title";
 import type { TimelineItem } from "./api";
 
 export function formatFeedCalendarDate(value: string): string {
@@ -36,7 +37,7 @@ export function groupIntoStories(items: TimelineItem[]): FeedStory[] {
     if (!story) {
       story = {
         key,
-        title: source?.title?.trim() || null,
+        title: readableSourceTitle(source?.title?.trim() || null),
         sourceName: source?.source_name ?? item.source_name ?? null,
         url: source?.url ?? null,
         subjects: [],
