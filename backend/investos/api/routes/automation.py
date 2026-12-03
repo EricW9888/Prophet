@@ -130,7 +130,7 @@ async def model_calls(hours: int = 24, session: AsyncSession = Depends(get_sessi
 
 @router.post("/provider-health/connections/{name}/probe")
 async def probe_connection_health(name: str):
-    status = await probe_connection(name)
+    status = await probe_connection(name, manual=True)
     if status is None:
         raise HTTPException(
             status_code=404, detail="No enabled connection by that name."
@@ -144,7 +144,7 @@ async def probe_provider_health(request: Request, only_main: bool = False):
     if not only_main and coordinator is not None and coordinator.enabled:
         await coordinator.run_job("provider_health_probe")
         return ProviderHealthStore.public_status()
-    return await probe_llm_provider()
+    return await probe_llm_provider(manual=True)
 
 
 @router.get("/questions")
