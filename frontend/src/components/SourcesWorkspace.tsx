@@ -803,7 +803,7 @@ function SourceSection({
                     <span className="text-xs text-muted first-letter:uppercase">{source.source_type.replaceAll("_", " ")}</span>
                     <span className="text-xs text-muted">· {source.evidence_count} evidence</span>
                     <span className="text-xs text-muted">· reliability {reliability ?? "unscored"}</span>
-                    {source.trust_origin === "learned" ? <span className="text-xs text-muted">· trusted by Prophet</span> : null}
+                    {source.trust_origin === "learned" ? <span className="text-xs text-muted">· {source.is_trusted ? "trusted by Prophet" : "assessed by Prophet"}</span> : null}
                   </p>
                   {source.trust_review_status === "change_recommended" ? (
                     <p className="mt-1 text-sm text-caution">
