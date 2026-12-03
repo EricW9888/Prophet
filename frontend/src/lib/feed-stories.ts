@@ -24,7 +24,15 @@ export type FeedStory = {
   subjects: string[];
   /** Items in the order the view ranked them; the first leads the story. */
   items: TimelineItem[];
+  /** Other outlets that ran the same headline, merged into this story. */
+  alsoReportedBy: string[];
 };
+
+/** A headline compared as words, so outlets' punctuation and case agree. */
+function headlineKey(title: string | null): string | null {
+  const words = (title ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return words.split(" ").length >= 5 ? words : null;
+}
 
 /** Group a view's items by their first source document, keeping the view's order:
  * a story sits where its highest-placed item was. Items without a source stay alone. */
@@ -42,6 +50,7 @@ export function groupIntoStories(items: TimelineItem[]): FeedStory[] {
         url: source?.url ?? null,
         subjects: [],
         items: [],
+        alsoReportedBy: [],
       };
       stories.set(key, story);
     }
@@ -49,5 +58,22 @@ export function groupIntoStories(items: TimelineItem[]): FeedStory[] {
     const subject = item.subject_name?.trim();
     if (subject && !story.subjects.includes(subject)) story.subjects.push(subject);
   }
-  return [...stories.values()];
+  // The same headline from several outlets is one story (2026-12-03: one
+  // story appeared three times, once per outlet). Short titles are not merged.
+  const byHeadline = new Map<string, FeedStory>();
+  const merged: FeedStory[] = [];
+  for (const story of stories.values()) {
+    const headline = headlineKey(story.title);
+    const first = headline ? byHeadline.get(headline) : undefined;
+    if (!first) {
+      if (headline) byHeadline.set(headline, story);
+      merged.push(story);
+      continue;
+    }
+    for (const item of story.items) if (!first.items.includes(item)) first.items.push(item);
+    for (const subject of story.subjects) if (!first.subjects.includes(subject)) first.subjects.push(subject);
+    const outlet = story.sourceName ?? "another outlet";
+    if (outlet !== first.sourceName && !first.alsoReportedBy.includes(outlet)) first.alsoReportedBy.push(outlet);
+  }
+  return merged;
 }
