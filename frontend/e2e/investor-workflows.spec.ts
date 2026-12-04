@@ -310,56 +310,122 @@ test("archive and restore a saved chat without closing it or losing its history"
   expect(mutations).toEqual([path, path]);
 });
 
-test("finished paper runs can be archived and restored without hiding active work or breaking links", async ({ page }) => {
+test("Simulate opens active and finished work without mutating saved runs", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 820 });
+  await page.clock.install();
   const id = "11111111-1111-4111-8111-111111111111";
-  const path = `/api_proxy/shadow/experiments/${id}`;
+  const listPath = "/api_proxy/shadow/experiments";
+  const path = `${listPath}/${id}`;
   const finished = {
     id, name: "Synthetic finished paper run", policy_description: "Compare paper choices",
     start_point: start, end_point: end, created_at: start, completed_at: end,
-    execution_mode: "autonomous", initiated_by: "user", run_status: "failed",
-    can_archive: true, archived_at: null as string | null,
-    snapshot_summary: { holding_count: 2 }, run_details: {}, report: {},
+    execution_mode: "autonomous", initiated_by: "automation", run_status: "completed", lifecycle_state: "completed",
+    archived_at: end,
+    snapshot_summary: { holding_count: 2 }, run_details: {},
+    result: { shadow_return: 0.025, actual_return: 0.012, alpha: 0.013 },
+    report: { policy_assessment: "The paper policy captured the move with lower exposure." },
     actions: [], orders: [], fills: [], account_events: [], paper_positions: [],
   };
   const active = {
-    ...finished, id: "22222222-2222-4222-8222-222222222222",
-    name: "Synthetic active paper run", run_status: "running", lifecycle_state: "waiting", can_archive: false,
+    ...finished, id: "22222222-2222-4222-8222-222222222222", initiated_by: "user", archived_at: null,
+    name: "Synthetic active paper run", run_status: "running", lifecycle_state: "waiting", result: null,
+    run_details: { latest_checkpoint: { step_index: 1, plan_source: "fallback", plan_issue: "timeout", hold_decisions: 1, no_orders_submitted: true, paper_fills: 0 }, run_log: [{step_index: 1, ticker: "SYNTH", action: "hold", order_status: "not_submitted", rationale: "Missing validated quote."}] },
   };
+  const failed = {...finished, id: "33333333-3333-4333-8333-333333333333", name: "Synthetic failed paper run", run_status: "failed", lifecycle_state: "failed", initiated_by: "user", archived_at: null, result: null};
+  let runFinished = false;
   const mutations = await useFixtureApi(page, url => {
     if (url.pathname === path) return finished;
-    if (url.pathname === "/api_proxy/shadow/experiments") {
-      return finished.archived_at && url.searchParams.get("include_archived") === "false" ? [active] : [finished, active];
-    }
-    if (url.pathname === "/api_proxy/automation/status") return { jobs: [] };
-    if (url.pathname === "/api_proxy/shadow/families") return [];
-  }, (request, url) => {
-    if (url.pathname !== path || request.method() !== "PATCH") return;
-    finished.archived_at = request.postDataJSON().archived ? end : null;
-    return finished;
+    const current = runFinished ? { ...active, run_status: "completed", lifecycle_state: "completed" } : active;
+    if (url.pathname === `${listPath}/${active.id}`) return current;
+    if (url.pathname === listPath) return [finished, { ...current, run_details: { latest_checkpoint: current.run_details.latest_checkpoint } }, failed];
   });
   await page.goto("/shadow");
-  const finishedHeading = page.getByRole("heading", { name: finished.name });
-  const activeHeading = page.getByRole("heading", { name: active.name });
-  await expect(finishedHeading).toBeVisible();
-  await expect(activeHeading).toBeVisible();
-  await expect(page.getByRole("button", { name: "Archive paper run" })).toHaveCount(1);
-  await page.getByRole("button", { name: "Archive paper run" }).click();
-  await expect(finishedHeading).toHaveCount(0);
-  await expect(activeHeading).toBeVisible();
-  await page.goto("/today");
   await expect(page.getByRole("link", { name: active.name })).toBeVisible();
   await expect(page.getByRole("link", { name: finished.name })).toHaveCount(0);
+  await page.getByRole("link", { name: active.name }).click();
+  await expect(page.getByText("Missing validated quote.", { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText(/The model analysis timed out/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh status" })).toHaveCount(0);
+  await page.getByRole("link", { name: /Finished runs/ }).click();
+  await expect(page.getByRole("link", { name: finished.name })).toBeVisible();
+  await expect(page.getByRole("link", { name: failed.name })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Find a finished run" }).fill("finished paper");
+  await expect(page.getByRole("link", { name: failed.name })).toHaveCount(0);
+  await page.getByRole("link", { name: finished.name }).click();
+  await expect(page.getByRole("heading", { name: finished.name })).toBeFocused();
+  await expect(page.getByText("The paper policy captured the move with lower exposure.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run this test again" })).toBeVisible();
+  await page.getByText("Paper equity and timeline", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Paper equity" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.goBack();
+  await expect(page.getByRole("searchbox", { name: "Find a finished run" })).toHaveValue("finished paper");
+  await page.goto("/today");
+  await expect(page.getByRole("link", { name: active.name })).toBeVisible();
+  await expect(page.getByRole("link", { name: failed.name })).toHaveCount(0);
   await page.goto(`/shadow#experiment-${id}`);
-  await expect(finishedHeading).toBeVisible();
-  await expect(page.getByRole("button", { name: "Restore paper run" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: finished.name })).toBeVisible();
+  await page.getByRole("link", { name: /Active runs/ }).click();
+  await expect(page.getByRole("link", { name: active.name })).toBeVisible();
+  runFinished = true;
+  await page.clock.fastForward(15001);
+  await expect(page.getByRole("link", { name: active.name })).toHaveCount(0);
+  await page.getByRole("link", { name: /Finished runs/ }).click();
+  await page.getByRole("searchbox", { name: "Find a finished run" }).clear();
+  await expect(page.getByRole("link", { name: active.name })).toBeVisible();
+  expect(mutations).toEqual([]);
+});
+
+test("New simulation explains both modes and opens a new manual order ticket", async ({ page }) => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const path = "/api_proxy/shadow/experiments";
+  let account: object | undefined;
+  const mutations = await useFixtureApi(page, url => {
+    if (url.pathname === path) return account ? [account] : [];
+    if (url.pathname === `${path}/${id}`) return account;
+    if (url.pathname === "/api_proxy/shadow/families") return [];
+  }, (request, url) => {
+    if (url.pathname !== path || request.method() !== "POST") return;
+    expect(request.postDataJSON()).toMatchObject({ name: "Synthetic practice account", account_basis: "cash_only", auto_run: false, starting_cash: 450 });
+    account = {
+      id, name: "Synthetic practice account", execution_mode: "manual", initiated_by: "user", run_status: "manual", lifecycle_state: "manual",
+      start_point: start, end_point: end, created_at: start, snapshot_summary: {}, run_details: {},
+      actions: [], orders: [], fills: [], account_events: [], paper_positions: [],
+    };
+    return account;
+  });
   await page.goto("/shadow");
-  await expect(finishedHeading).toHaveCount(0);
-  await page.getByRole("button", { name: "Archived (1)" }).click();
-  await expect(finishedHeading).toBeVisible();
-  await page.getByRole("button", { name: "Restore paper run" }).click();
-  await page.getByRole("button", { name: "Back to experiments" }).click();
-  await expect(finishedHeading).toBeVisible();
-  expect(mutations).toEqual([path, path]);
+  await page.getByRole("link", { name: "New simulation" }).click();
+  await expect(page.getByRole("radio", { name: /Prophet tests a policy/ })).toBeChecked();
+  await expect(page.getByRole("textbox", { name: "What should Prophet do during this test?" })).toBeVisible();
+  await page.getByRole("radio", { name: /I place paper orders/ }).check();
+  await page.getByRole("textbox", { name: "Account name" }).fill("Synthetic practice account");
+  await page.getByRole("combobox", { name: "Starting portfolio" }).selectOption("cash_only");
+  await page.getByRole("spinbutton", { name: "Starting paper cash" }).fill("450");
+  await page.getByRole("button", { name: "Open paper account" }).click();
+  await expect(page.getByRole("heading", { name: "Synthetic practice account" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Submit paper order" })).toBeVisible();
+  expect(mutations).toEqual([path]);
+});
+
+test("Automation status owns the manual job control and displays its result", async ({ page }) => {
+  const job = { name: "shadow_refresh", enabled: true, last_status: "idle", interval_seconds: 300 };
+  const path = "/api_proxy/automation/run/shadow_refresh";
+  const reads: string[] = [];
+  const mutations = await useFixtureApi(page, url => {
+    reads.push(url.pathname);
+    if (url.pathname === "/api_proxy/automation/status") return { automation_enabled: true, jobs: [job] };
+    if (url.pathname === "/api_proxy/integrations/settings") return { llm: {}, gmail: {}, plaid: {}, research: {} };
+    if (url.pathname === "/api_proxy/setup/status") return { steps: [], completion_ratio: 1 };
+  }, (request, url) => request.method() === "POST" && url.pathname === path
+    ? { automation_enabled: true, jobs: [{ ...job, last_status: "completed", detail: "Fixture checkpoint recorded." }] } : undefined);
+  await page.goto("/settings?tab=status");
+  await expect(page.getByRole("heading", { name: "Background jobs", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Run Paper portfolio refresh now" }).click();
+  await expect(page.getByText("Fixture checkpoint recorded.")).toBeVisible();
+  expect(mutations).toEqual([path]);
+  expect(reads).not.toContain("/api_proxy/risk/summary");
+  expect(reads).not.toContain("/api_proxy/portfolio/overview");
 });
 
 test("Sources can open and clear a flag past the first screenful", async ({ page }) => {
@@ -427,7 +493,7 @@ test("Today opens model work with answers, deferrals, failures and tests counted
     if (url.pathname === "/api_proxy/activity/agent") return [];
   });
   await page.goto("/today");
-  await expect(page.getByLabel("Model provider")).toContainText("Main connection · NVIDIA NIM · Available");
+  await expect(page.getByRole("region", { name: "Model provider", exact: true })).toContainText("Main connection · NVIDIA NIM · Available");
   await page.getByRole("link", { name: "Model work" }).click();
   await expect(page).toHaveURL(/\/activity#model-work$/);
   const work = page.getByRole("region", { name: "Model work" });

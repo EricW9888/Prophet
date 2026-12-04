@@ -3,6 +3,10 @@ import { formatUserLabel } from "@/lib/formatting";
 
 type Run = Pick<ShadowExperiment, "execution_mode" | "lifecycle_state" | "run_status" | "run_details" | "start_point">;
 
+export function isFinishedPaperRun(run: Pick<Run, "run_status">) {
+  return ["completed", "failed", "skipped", "superseded"].includes(run.run_status);
+}
+
 export function shadowCheckpointActivity(checkpoint: Run["run_details"]["latest_checkpoint"]) {
   if (!checkpoint) return "";
   return [

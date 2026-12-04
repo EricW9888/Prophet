@@ -1,39 +1,34 @@
 "use client";
 
 import { labelText } from "@/lib/formatting";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppNav from "@/components/AppNav";
 import FloatingNotice from "@/components/FloatingNotice";
 import PageHeader from "@/components/PageHeader";
-import ShadowLifecycleSummary from "@/components/ShadowLifecycleSummary";
 import AdvisoryTrialPanel from "@/components/AdvisoryTrialPanel";
 import ShadowEquityTimeline from "@/components/ShadowEquityTimeline";
 import ShadowRunHistory from "@/components/ShadowRunHistory";
 import RecordFields from "@/components/RecordFields";
 import DeferredDisclosure from "@/components/DeferredDisclosure";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
-import WorkspaceState from "@/components/WorkspaceState";
-import { API_BASE, apiFetch, AutomationStatus, ShadowExperiment, ShadowFamily, ShadowLifecycleCounts } from "@/lib/api";
+import WorkspaceState, { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
+import { API_BASE, apiFetch, ShadowExperiment, ShadowFamily } from "@/lib/api";
 import { isRecordId } from "@/lib/workflows";
 import { formatUserLabel, readableMachineText, safeFormatCurrency } from "@/lib/formatting";
-import { shadowCheckpointActivity, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
-
-
+import { isFinishedPaperRun, shadowCheckpointActivity, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
 
 export default function ShadowPage() {
   const [experiments, setExperiments] = useState<ShadowExperiment[]>([]);
-  const [showSystemRuns, setShowSystemRuns] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
-  const [linkedExperimentId, setLinkedExperimentId] = useState("");
-  const [counts, setCounts] = useState<ShadowLifecycleCounts | null>(null);
+  const [view, setView] = useState("");
+  const [runSearch, setRunSearch] = useState({ active: "", finished: "" });
   const [families, setFamilies] = useState<ShadowFamily[]>([]);
   const [familyId, setFamilyId] = useState("");
   const [mechanism, setMechanism] = useState("");
   const [counterfactual, setCounterfactual] = useState("");
   const [horizonDays, setHorizonDays] = useState("7");
-  const [automation, setAutomation] = useState<AutomationStatus | null>(null);
-  const [name, setName] = useState("Custom shadow review");
+  const [name, setName] = useState("");
   const [operatorPrompt, setOperatorPrompt] = useState("");
   const [autoRun, setAutoRun] = useState(true);
   const [accountBasis, setAccountBasis] = useState<"clone_portfolio" | "cash_only">("clone_portfolio");
@@ -43,17 +38,14 @@ export default function ShadowPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [expandedZones, setExpandedZones] = useState<Set<string>>(new Set());
-  const [loadingDetailIds, setLoadingDetailIds] = useState<Set<string>>(new Set());
   // Which experiments have their checkpoints loaded. The ref serves the
   // asynchronous merges; the state copy is what rendering reads.
   const detailedExperimentIds = useRef<Set<string>>(new Set());
   const [detailedIds, setDetailedIds] = useState<ReadonlySet<string>>(new Set());
-  function markDetailed(id: string, detailed: boolean) {
-    if (detailed) detailedExperimentIds.current.add(id);
-    else detailedExperimentIds.current.delete(id);
+  const markDetailed = useCallback((id: string) => {
+    detailedExperimentIds.current.add(id);
     setDetailedIds(new Set(detailedExperimentIds.current));
-  }
-  const lastLinkedRunRef = useRef("");
+  }, []);
 
   function toggleZone(key: string) {
     setExpandedZones(prev => {
@@ -64,26 +56,38 @@ export default function ShadowPage() {
     });
   }
 
-  const { read, status } = useWorkspaceReads<"runs" | "automation" | "lifecycle" | "families" | "linked">();
+  const { read, status } = useWorkspaceReads<"runs" | "families" | "linked" | `detail:${string}`>();
   const linkedRun = useRef<ShadowExperiment | null>(null);
   const loadedOnce = Boolean(status.runs?.ready);
-  const loadError = status.runs?.error;
-  const loading = !loadedOnce && !loadError;
+  const linkedId = view.startsWith("#experiment-") ? view.slice("#experiment-".length) : "";
+  const linkedExperimentId = isRecordId(linkedId) ? linkedId : "";
+  const experiment = experiments.find(run => run.id === linkedExperimentId);
+  const selectedId = experiment?.id;
+  const detailStatus = selectedId ? status[`detail:${selectedId}`] : undefined;
+  const checkpointAt = experiment?.run_details.latest_checkpoint?.captured_at;
+  const selectedStatus = experiment?.run_status;
+  const activeRuns = experiments.filter(experiment => !isFinishedPaperRun(experiment));
+  const finishedRuns = experiments.filter(isFinishedPaperRun).sort((left, right) =>
+    Date.parse(right.completed_at ?? right.created_at) - Date.parse(left.completed_at ?? left.created_at));
+  const showLaunch = view === "#launch-experiment";
+  const showTrial = view === "#early-warning-trial";
+  const showFinished = experiment ? isFinishedPaperRun(experiment) : view === "#finished-runs";
+  const showList = !linkedExperimentId && !showLaunch && !showTrial;
+  const listKind = showFinished ? "finished" : "active";
+  const search = runSearch[listKind].trim().toLocaleLowerCase();
+  const runs = showFinished ? finishedRuns : activeRuns;
+  const matchedRuns = search ? runs.filter(run => run.name.toLocaleLowerCase().includes(search)) : runs;
 
   const loadState = useCallback(async (options?: { background?: boolean }) => {
     const replace = !options?.background;
-    const requests = [
-      read<AutomationStatus>("automation", "/automation/status", setAutomation, replace),
-      read<ShadowLifecycleCounts>("lifecycle", "/shadow/lifecycle", setCounts, replace),
-      read<ShadowFamily[]>("families", "/shadow/families", setFamilies, replace),
-      read<ShadowExperiment[]>("runs", "/shadow/experiments", data => {
+    await read<ShadowExperiment[]>("runs", "/shadow/experiments", data => {
         const linkedId = window.location.hash.replace(/^#experiment-/, "");
-        setLinkedExperimentId(isRecordId(linkedId) ? linkedId : "");
         const missing = isRecordId(linkedId) && !data.some(item => item.id === linkedId);
         const shadowData = missing && linkedRun.current?.id === linkedId ? [linkedRun.current, ...data] : data;
         if (missing && linkedRun.current?.id !== linkedId) {
           void read<ShadowExperiment>("linked", "/shadow/experiments/" + linkedId, item => {
             linkedRun.current = item;
+            markDetailed(item.id);
             setExperiments(current => current.some(run => run.id === item.id) ? current : [item, ...current]);
           }, replace);
         }
@@ -105,83 +109,74 @@ export default function ShadowPage() {
           };
         }),
       );
-      }, replace),
-    ];
-    await Promise.all(requests);
-  }, [read]);
+    }, replace);
+  }, [markDetailed, read]);
 
   useEffect(() => {
-    void loadState();
     function navigateToRun() {
-      lastLinkedRunRef.current = "";
-      const hash = window.location.hash;
-      const id = hash.startsWith("#experiment-") ? hash.slice("#experiment-".length) : "";
-      setLinkedExperimentId(isRecordId(id) ? id : "");
-      if (isRecordId(id)) void loadState({ background: true });
+      setView(window.location.hash);
     }
+    navigateToRun();
+    void loadState();
     window.addEventListener("hashchange", navigateToRun);
     return () => window.removeEventListener("hashchange", navigateToRun);
   }, [loadState]);
 
   useEffect(() => {
-    const hash = window.location.hash;
-    if (!hash.startsWith("#experiment-") || hash === lastLinkedRunRef.current) return;
-    const element = document.getElementById(hash.slice(1));
-    if (element) {
-      element.scrollIntoView({ block: "start" });
-      lastLinkedRunRef.current = hash;
-    }
-  }, [experiments, linkedExperimentId]);
+    if (!showLaunch) return;
+    void read<ShadowFamily[]>("families", "/shadow/families", setFamilies);
+  }, [read, showLaunch]);
 
-  async function loadExperimentDetails(id: string, force = false) {
-    if ((!force && detailedExperimentIds.current.has(id)) || loadingDetailIds.has(id)) return;
-    setLoadingDetailIds((previous) => new Set(previous).add(id));
-    try {
-      const detail = await apiFetch<ShadowExperiment>(`/shadow/experiments/${id}`);
-      markDetailed(id, true);
+  useEffect(() => {
+    if (linkedExperimentId && !selectedId && loadedOnce) void loadState({ background: true });
+  }, [linkedExperimentId, loadState, loadedOnce, selectedId]);
+
+  const loadExperimentDetails = useCallback(async (id: string, force = false) => {
+    if (!force && detailedExperimentIds.current.has(id)) return;
+    await read<ShadowExperiment>(`detail:${id}`, `/shadow/experiments/${id}`, detail => {
+      markDetailed(id);
       setExperiments((previous) =>
         previous.map((item) => item.id === id
           ? { ...detail, archived_at: item.archived_at ?? null }
           : item),
       );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load experiment details.");
-    } finally {
-      setLoadingDetailIds((previous) => {
-        const next = new Set(previous);
-        next.delete(id);
-        return next;
-      });
-    }
-  }
+    }, false);
+  }, [markDetailed, read]);
 
-  const hasActiveExperiment = experiments.some((experiment) =>
-    experiment.lifecycle_state !== "waiting" &&
-    ["queued", "running", "pending"].includes(experiment.run_status),
-  );
+  useEffect(() => {
+    if (!selectedId) return;
+    void loadExperimentDetails(selectedId, true);
+  }, [loadExperimentDetails, selectedId, checkpointAt, selectedStatus]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    document.getElementById(`run-title-${selectedId}`)?.focus({ preventScroll: true });
+  }, [selectedId]);
+
+  const watchingExecution = experiment && ["queued", "running"].includes(experiment.lifecycle_state);
 
   useEffect(() => {
     const interval = window.setInterval(() => {
       if (!document.hidden) void loadState({ background: true });
-    }, hasActiveExperiment ? 3000 : 15000);
+    }, watchingExecution ? 3000 : 15000);
     return () => window.clearInterval(interval);
-  }, [hasActiveExperiment, loadState]);
+  }, [watchingExecution, loadState]);
 
   async function createExperiment(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
     setError(null);
-    setNotice(autoRun ? "Creating shadow clone and queueing the experiment." : "Opening a manual paper account from the current portfolio snapshot.");
+    setNotice(null);
     try {
       const startedAt = new Date();
       const response = await fetch(`${API_BASE}/shadow/experiments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name,
+          name: name.trim(),
           policy_description: operatorPrompt.trim() || "Custom policy experiment.",
           trigger_type: "manual_review",
-          trigger_reason: "User requested an explicit shadow review from the Shadow Lab.",
+          trigger_reason: "Started in Simulate.",
           horizon_label: "short_term",
           start_point: startedAt.toISOString(),
           end_point: new Date(startedAt.getTime() + Number(horizonDays) * 86400000).toISOString(),
@@ -196,14 +191,16 @@ export default function ShadowPage() {
       if (!response.ok) {
         throw new Error(await response.text());
       }
-      await response.json();
+      const created = await response.json() as ShadowExperiment;
+      setName("");
       setOperatorPrompt("");
       setNotice(
         autoRun
-          ? "Shadow experiment queued. It will move to running once execution begins."
-          : "Manual paper account opened. Orders remain simulated and can never reach a real broker.",
+          ? "Paper test opened."
+          : "Paper account opened.",
       );
       await loadState();
+      window.location.hash = `experiment-${created.id}`;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to create experiment.");
       setNotice(null);
@@ -225,12 +222,13 @@ export default function ShadowPage() {
   async function rerunExperiment(id: string) {
     setRunningJob(`experiment:${id}`);
     setError(null);
-    setNotice("Queueing shadow experiment re-run.");
+    setNotice(null);
     try {
       const queued = await runExperiment(id);
-      markDetailed(id, false);
       await loadState();
-      setNotice(queued.id === id ? "Active experiment retained and scheduled." : "A new run was queued. The previous run and paper ledger remain available.");
+      if (queued.id === id) await loadExperimentDetails(id, true);
+      else window.location.hash = `experiment-${queued.id}`;
+      setNotice(queued.id === id ? "Checkpoint requested." : "Paper test opened.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to rerun experiment.");
       setNotice(null);
@@ -246,7 +244,7 @@ export default function ShadowPage() {
       const updated = await apiFetch<ShadowExperiment>(`/shadow/experiments/${experimentId}/orders/${orderId}/cancel`, {
         method: "POST",
       });
-      markDetailed(experimentId, true);
+      markDetailed(experimentId);
       setExperiments((previous) =>
         previous.map((item) => (item.id === experimentId ? updated : item)),
       );
@@ -281,7 +279,7 @@ export default function ShadowPage() {
             ? `Paper order accepted and waiting for a regular-session quote: ${latest.ticker}.`
             : `Paper order recorded as ${latest?.status ?? "unknown"}: ${latest?.rejection_reason?.replaceAll("_", " ") ?? "review the ledger"}.`,
       );
-      markDetailed(experimentId, true);
+      markDetailed(experimentId);
       setExperiments((previous) =>
         previous.map((item) => (item.id === experimentId ? updated : item)),
       );
@@ -292,65 +290,11 @@ export default function ShadowPage() {
     }
   }
 
-  async function triggerAutomation(jobName: string) {
-    setRunningJob(jobName);
-    setError(null);
-    setNotice(null);
-    try {
-      const response = await fetch(`${API_BASE}/automation/run/${jobName}`, { method: "POST" });
-      if (!response.ok) {
-        throw new Error(await response.text());
-      }
-      setAutomation(await response.json());
-      setNotice(
-        jobName === "shadow_refresh"
-          ? "Queued shadow runs refreshed."
-          : `${jobName} completed.`,
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to trigger automation.");
-    } finally {
-      setRunningJob(null);
-    }
-  }
-
-  async function changeArchive(experiment: ShadowExperiment) {
-    if (runningJob !== null) return;
-    const archived = !experiment.archived_at;
-    setRunningJob(`archive:${experiment.id}`);
-    setError(null);
-    setNotice(null);
-    try {
-      const updated = await apiFetch<ShadowExperiment>(`/shadow/experiments/${experiment.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ archived }),
-      });
-      setExperiments((current) => current.map((run) => run.id === updated.id
-        ? { ...run, archived_at: updated.archived_at, can_archive: updated.can_archive }
-        : run));
-      setNotice(archived ? "Paper run moved to Archived." : "Paper run restored to experiments.");
-      await loadState();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to change the paper run archive.");
-    } finally {
-      setRunningJob(null);
-    }
-  }
-
-  const archivedCount = experiments.filter((experiment) => experiment.archived_at).length;
-  const systemRuns = experiments.filter((experiment) => !experiment.archived_at && experiment.initiated_by !== "user");
-  const visibleRuns = experiments
-    .filter((experiment) =>
-      experiment.id === linkedExperimentId
-      || (showArchived ? Boolean(experiment.archived_at)
-        : !experiment.archived_at && (experiment.initiated_by === "user" || showSystemRuns)))
-    .sort((left, right) => Number(right.initiated_by === "user") - Number(left.initiated_by === "user"));
-
   return (
     <div className="min-h-screen bg-background font-sans text-foreground">
       <AppNav active="experiments" />
 
-      <main className="workspace-frame grid grid-cols-1 items-start gap-6 py-8 xl:grid-cols-[minmax(0,1.28fr)_minmax(360px,0.72fr)]">
+      <main className="workspace-frame space-y-5 py-8">
         {error ? (
           <FloatingNotice tone="error" message={error} onDismiss={() => setError(null)} />
         ) : null}
@@ -358,122 +302,67 @@ export default function ShadowPage() {
           <FloatingNotice tone="success" message={notice} onDismiss={() => setNotice(null)} />
         ) : null}
         <PageHeader
-          className="xl:col-span-2"
-          eyebrow="Paper experiments"
           title="Simulate"
-          description="Run a paper copy of your portfolio, or a paper account, and compare it with the real one. Nothing here reaches a broker."
-          actions={<a href="#launch-experiment" onClick={() => {
-            const disclosure = document.querySelector<HTMLDetailsElement>("#launch-experiment details");
-            if (disclosure) disclosure.open = true;
-            disclosure?.querySelector("summary")?.focus({ preventScroll: true });
-          }} className="border border-line px-3 py-2 text-sm font-medium text-action hover:bg-panel">Launch an experiment</a>}
+          description="Test a policy against your portfolio or place simulated orders in a paper account."
+          actions={showLaunch ? undefined : <a href="#launch-experiment" className="workspace-control bg-foreground text-background hover:bg-foreground/90">New simulation</a>}
         />
 
-        {(["lifecycle", "families", "automation", "linked"] as const).some(key => status[key]?.error) ? (
-          <WorkspaceState className="xl:col-span-2" compact kind="degraded" title="Some simulation details are unavailable"
-            description={"Unavailable: " + (["lifecycle", "families", "automation", "linked"] as const).filter(key => status[key]?.error).join(", ")}
-            actionLabel="Retry" onAction={() => void loadState()} />
-        ) : null}
-        <section className="min-w-0 space-y-4 overflow-hidden">
-          <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-            <h2 className="text-sm font-semibold text-foreground">{showArchived ? "Archived experiments" : "Your experiments"}</h2>
-            <div className="flex flex-wrap items-center gap-2">
-              {!showArchived && systemRuns.length ? (
-                <button type="button" aria-pressed={showSystemRuns} onClick={() => setShowSystemRuns((current) => !current)} className="workspace-control">
-                  {showSystemRuns ? "Hide" : "Show"} {systemRuns.length} system {systemRuns.length === 1 ? "run" : "runs"}
-                </button>
-              ) : null}
-              {archivedCount > 0 || showArchived ? (
-                <button type="button" onClick={() => setShowArchived((current) => !current)} className="workspace-control">
-                  {showArchived ? "Back to experiments" : `Archived (${archivedCount})`}
-                </button>
-              ) : null}
-            </div>
-          </div>
-          {loadedOnce && loadError ? (
-            <WorkspaceState
-              kind="degraded"
-              compact
-              title="Experiment refresh is delayed"
-              description={`${loadError} The last loaded experiment state remains visible.`}
-              actionLabel="Retry refresh"
-              onAction={() => void loadState({ background: true })}
-            />
-          ) : null}
-          {!loadedOnce && loading ? (
-            <WorkspaceState
-              kind="loading"
-              title="Loading shadow experiments"
-              description="Retrieving paper accounts, experiment checkpoints, and automation status."
-            />
-          ) : !loadedOnce && loadError ? (
-            <WorkspaceState
-              kind="error"
-              title="Simulate is unavailable"
-              description={loadError}
-              actionLabel="Retry"
-              onAction={() => void loadState()}
-            />
-          ) : visibleRuns.length === 0 ? (
-            <WorkspaceState
-              kind="empty"
-              title={showArchived ? "No archived experiments" : "No experiments of your own here"}
-              description={showArchived ? "Finished paper runs appear here when you archive them." : "Launch an experiment to compare a paper portfolio with your real one."}
-            />
-          ) : (
-            visibleRuns.map((experiment) => (
-              <article id={`experiment-${experiment.id}`} key={experiment.id} className="min-w-0 overflow-hidden rounded-lg border border-line bg-panel p-5 [overflow-wrap:anywhere] target:border-action">
+        <nav aria-label="Simulation views" className="flex flex-wrap gap-x-6 gap-y-1 border-b border-line text-sm">
+          {[
+            { href: "#active-runs", label: "Active runs", count: activeRuns.length, current: !showFinished && !showTrial && !showLaunch },
+            { href: "#finished-runs", label: "Finished runs", count: finishedRuns.length, current: showFinished },
+            { href: "#early-warning-trial", label: "Early-warning trial", count: null, current: showTrial },
+          ].map(({ href, label, count, current }) => (
+            <a key={href} href={href} aria-current={current ? "location" : undefined}
+              className={`border-b-2 px-1 py-2 font-medium hover:text-foreground ${current ? "border-action text-foreground" : "border-transparent text-muted"}`}>
+              {label}{loadedOnce && count != null && <span className="ml-2 tabular-nums text-muted">{count}</span>}
+            </a>
+          ))}
+        </nav>
+
+        {!showLaunch && !showTrial ? <WorkspaceRead name="Paper runs" state={status.runs}
+          retry={() => void loadState()} placeholder={<WorkspaceSkeleton label="Loading paper runs" rows={3} />}>
+        <section className="min-w-0 space-y-4">
+          {showList && loadedOnce ? <div id={showFinished ? "finished-runs" : "active-runs"} className="scroll-mt-[calc(var(--app-header-height)+1rem)] space-y-3">
+            {runs.length ? <>
+              <label className="block max-w-sm text-sm font-medium">
+                Find {showFinished ? "a finished" : "an active"} run
+                <input type="search" value={runSearch[listKind]} onChange={event => setRunSearch({ ...runSearch, [listKind]: event.target.value })} className="mt-1 w-full border border-line bg-background px-3 py-2" />
+              </label>
+              {matchedRuns.length ? <ul className="divide-y divide-line border-y border-line">
+                {matchedRuns.map(experiment => <PaperRunRow key={experiment.id} experiment={experiment} />)}
+              </ul> : <p className="text-sm text-muted">No runs match this search.</p>}
+            </> : <p className="text-sm text-muted">{showFinished ? "No paper runs have finished yet." : "No active paper runs. Start a simulation or open Finished runs to see earlier results."}</p>}
+          </div> : null}
+          {linkedExperimentId && !experiment && loadedOnce ? <WorkspaceState compact
+            kind={status.linked?.error ? "error" : "loading"}
+            title={status.linked?.error ? "Could not open this paper run" : "Loading paper run"}
+            description={status.linked?.error ? "Try again or return to the run list." : "Looking up the linked record."}
+            actionLabel={status.linked?.error ? "Retry" : undefined} onAction={() => void loadState()} /> : null}
+          {experiment ? (
+              <article id={`experiment-${experiment.id}`} key={experiment.id} className="min-w-0 scroll-mt-[calc(var(--app-header-height)+1rem)] space-y-4 [overflow-wrap:anywhere]">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-xl font-semibold tracking-tight">{experiment.name}</h2>
+                      <h2 id={`run-title-${experiment.id}`} tabIndex={-1} className="text-xl font-semibold tracking-tight">{experiment.name}</h2>
                       <StatusBadge status={experiment.lifecycle_state ?? experiment.run_status} />
-                      {experiment.archived_at ? <span className="text-sm text-muted">Archived</span> : null}
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {!experiment.archived_at && experiment.execution_mode !== "manual" ? (
+                    {experiment.execution_mode !== "manual" && (showFinished || ["due", "overdue"].includes(experiment.lifecycle_state)) ? (
                       <button
-                        onClick={() => {
-                          if (experiment.lifecycle_state === "waiting") void loadState();
-                          else void rerunExperiment(experiment.id);
-                        }}
+                        type="button" onClick={() => void rerunExperiment(experiment.id)}
                         disabled={runningJob !== null}
                         className="workspace-control"
                       >
-                        {runningJob === `experiment:${experiment.id}` ? "Queueing…" : experiment.lifecycle_state === "waiting" ? "Refresh status" : ["queued", "running", "pending"].includes(experiment.run_status) ? "Request checkpoint" : "Start new run"}
-                      </button>
-                    ) : null}
-                    {experiment.archived_at || experiment.can_archive ? (
-                      <button type="button" className="workspace-control" disabled={runningJob !== null}
-                        onClick={() => void changeArchive(experiment)}>
-                        {runningJob === `archive:${experiment.id}`
-                          ? experiment.archived_at ? "Restoring…" : "Archiving…"
-                          : experiment.archived_at ? "Restore paper run" : "Archive paper run"}
+                        {runningJob === `experiment:${experiment.id}` ? "Queueing…" : showFinished ? "Run this test again" : "Request checkpoint"}
                       </button>
                     ) : null}
                   </div>
                 </div>
 
-                <ExperimentJourney experiment={experiment} />
-                <details className="mt-3 min-w-0 border border-line p-3" onToggle={(event) => { if (event.currentTarget.open) void loadExperimentDetails(experiment.id, true); }}>
-                  <summary className="cursor-pointer text-sm font-semibold">Checkpoint decisions and paper equity</summary>
-                  {detailedIds.has(experiment.id) ? <>
-                    <LatestCheckpointDecisions experiment={experiment} />
-                    <ShadowEquityTimeline experiment={experiment} />
-                  </> : null}
-                  {loadingDetailIds.has(experiment.id) ? <p className="mt-2 text-xs text-muted" role="status">Loading retained checkpoints…</p> : (
-                    <button type="button" className="workspace-control mt-3" onClick={() => void loadExperimentDetails(experiment.id, true)}>
-                      {detailedIds.has(experiment.id) ? "Reload checkpoints" : "Load checkpoints"}
-                    </button>
-                  )}
-                </details>
-                <ExperimentSetup experiment={experiment} />
-                <ShadowRunHistory experiment={experiment} experiments={experiments} loadDetails={(id) => loadExperimentDetails(id, true)} refresh={() => loadState()} />
-
                 {experiment.execution_mode === "manual" ? (
-                  <details className="mt-3 border border-line bg-panel p-3" onToggle={(event) => { if (event.currentTarget.open) void loadExperimentDetails(experiment.id); }}>
-                    <summary className="cursor-pointer text-sm font-semibold">Paper order ticket and ledger</summary>
+                  <section aria-label="Paper orders">
                     {detailedIds.has(experiment.id) ? (
                       <PaperBrokerLedger
                         experiment={experiment}
@@ -482,34 +371,11 @@ export default function ShadowPage() {
                         onCancel={cancelPaperOrder}
                         onSubmitManual={submitManualPaperOrder}
                       />
-                    ) : <p className="mt-3 text-sm text-muted">{loadingDetailIds.has(experiment.id) ? "Loading order ticket…" : "Open to load the paper account."}</p>}
-                  </details>
-                ) : null}
-
-                {experiment.operator_prompt ? (
-                  <details
-                    className="mt-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800"
-                    open={expandedZones.has(`${experiment.id}:operator`)}
-                    onToggle={(e) => {
-                      const isOpen = (e.target as HTMLDetailsElement).open;
-                      const key = `${experiment.id}:operator`;
-                      if (isOpen !== expandedZones.has(key)) toggleZone(key);
-                    }}
-                  >
-                    <summary className="cursor-pointer text-xs font-bold text-muted">
-                      {experiment.execution_mode === "manual" ? "Account note (Prophet does not act on it)" : "Your instructions"}
-                    </summary>
-                    <p className="mt-3 whitespace-pre-wrap text-sm text-muted">
-                      {experiment.operator_prompt}
-                    </p>
-                  </details>
-                ) : null}
-
-                {experiment.run_status === "completed" && experiment.result ? (
-                  <div className="mt-4">
-                    <ShadowComparisonChart experiment={experiment} />
-                  </div>
-                ) : null}
+                    ) : null}
+                  </section>
+                ) : <ExperimentJourney experiment={experiment} />}
+                {detailStatus?.error ? <p className="text-sm text-muted" role="status">Could not load run details. <button type="button" className="text-action underline" onClick={() => void loadExperimentDetails(experiment.id, true)}>Retry details</button></p>
+                  : !detailedIds.has(experiment.id) ? <p className="text-sm text-muted" role="status">Loading {experiment.execution_mode === "manual" ? "paper orders" : "checkpoint decisions"}…</p> : null}
 
                 {experiment.skip_reason ? (
                   <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
@@ -518,11 +384,9 @@ export default function ShadowPage() {
                 ) : null}
 
                 {experiment.run_status === "completed" && experiment.report?.policy_assessment ? (
-                  <div className="mt-4 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
-                    <div className="flex items-start justify-between gap-3">
-                      <p className="text-xs text-slate-400">Experiment report</p>
-                    </div>
-                    <p className="mt-3 text-sm text-muted">
+                  <section aria-labelledby="run-result" className="space-y-2 border-b border-line pb-4 text-sm">
+                    <h3 id="run-result" className="font-semibold">What the test found</h3>
+                    <p className="max-w-prose text-muted">
                       {experiment.report.policy_assessment}
                     </p>
                     {experiment.report.key_lesson ? (
@@ -573,8 +437,22 @@ export default function ShadowPage() {
                         </dl>
                       </div>
                     ) : null}
-                  </div>
+                  </section>
                 ) : null}
+
+                {experiment.execution_mode !== "manual" ? <LatestCheckpointDecisions experiment={experiment} /> : null}
+                {detailedIds.has(experiment.id) ? (
+                  <DeferredDisclosure className="border-y border-line py-3" title="Paper equity and timeline">
+                    <ShadowEquityTimeline experiment={experiment} />
+                    {experiment.result && <ShadowComparisonChart experiment={experiment} />}
+                    <button type="button" className="workspace-control mt-3" disabled={detailStatus?.pending} onClick={() => void loadExperimentDetails(experiment.id, true)}>Refresh timeline</button>
+                  </DeferredDisclosure>
+                ) : null}
+                <ExperimentSetup experiment={experiment} />
+                {experiment.operator_prompt ? <DeferredDisclosure className="border-b border-line pb-3" title={experiment.execution_mode === "manual" ? "Account note" : "Your instructions"}>
+                  <p className="whitespace-pre-wrap text-sm text-muted">{experiment.operator_prompt}</p>
+                </DeferredDisclosure> : null}
+                <ShadowRunHistory experiment={experiment} experiments={experiments} loadDetails={(id) => loadExperimentDetails(id, true)} refresh={() => loadState()} />
 
                 <details
                   className="mt-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800"
@@ -589,7 +467,7 @@ export default function ShadowPage() {
                   <summary className="cursor-pointer text-xs font-bold text-slate-500">
                     Run details
                   </summary>
-                  {loadingDetailIds.has(experiment.id) ? (
+                  {detailStatus?.pending ? (
                     <p className="mt-4 text-sm text-muted">
                       Loading the full checkpoint, order, and decision history...
                     </p>
@@ -673,6 +551,8 @@ export default function ShadowPage() {
                         <p className="mt-3 text-muted">
                           This account has no autonomous conclusion. Its durable order and fill ledger is the record of what was actually simulated.
                         </p>
+                      ) : isFinishedPaperRun(experiment) ? (
+                        <p className="mt-3 text-muted">This run ended without a final comparison.</p>
                       ) : (
                         <p className="mt-3 text-muted">
                           The run is still gathering checkpoints. Prophet will only lock in a final comparison and lesson once the planned live observation window completes.
@@ -846,10 +726,10 @@ export default function ShadowPage() {
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-medium">{entry.ticker}</span>
                               {entry.entity_name ? <span className="text-muted">{entry.entity_name}</span> : null}
-                              <span className="text-muted">{entry.action.toUpperCase()}</span>
-                              <span className="text-muted">
-                                {entry.quantity.toFixed(2)} @ {formatCurrency(entry.price)}
-                              </span>
+                              <span className="text-muted">{formatUserLabel(entry.action)}</span>
+                              {entry.quantity != null ? <span className="text-muted">
+                                {entry.quantity.toFixed(2)}{entry.price == null ? "" : ` @ ${formatCurrency(entry.price)}`}
+                              </span> : null}
                             </div>
                             <p className="mt-2 text-muted">{readableMachineText(entry.rationale)}</p>
                             <p className="mt-2 text-muted">
@@ -871,176 +751,68 @@ export default function ShadowPage() {
                   </div>
                 </details>
               </article>
-            ))
-          )}
-        </section>
-        <section id="launch-experiment" className="scroll-mt-[calc(var(--app-header-height)+1rem)] self-start space-y-6 xl:sticky xl:top-[calc(var(--app-header-height)+1rem)] xl:max-h-[calc(100vh-var(--app-header-height)-2rem)] xl:overflow-y-auto xl:pr-1">
-
-          {/* Runs lead the page; the launch form opens on demand, or by itself when there are no runs. */}
-          <DeferredDisclosure key={loadedOnce && experiments.length === 0 ? "empty" : "runs"} initiallyOpen={loadedOnce && experiments.length === 0}
-            className="rounded-lg border border-line bg-panel p-5" contentClassName="mt-4"
-            title={<h2 className="inline text-sm font-semibold text-foreground">Launch a new experiment</h2>}>
+          ) : null}
+        </section></WorkspaceRead> : null}
+        {showLaunch ? <section id="launch-experiment" className="max-w-2xl scroll-mt-[calc(var(--app-header-height)+1rem)] space-y-4">
+          <h2 className="text-xl font-semibold">New simulation</h2>
           <form onSubmit={createExperiment} className="space-y-5">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-sm text-muted">
-                  Describe how the paper portfolio should behave, then define the mechanism, comparison policy and observation window.
-                </p>
-              </div>
-              {!autoRun ? (
-                <div>
-                  <p className="text-xs font-medium text-muted">Starting book</p>
-                  <div className="mt-2 grid grid-cols-2 rounded-md border border-slate-300 p-1 dark:border-slate-700" role="group" aria-label="Paper account starting book">
-                    <button
-                      type="button"
-                      onClick={() => setAccountBasis("clone_portfolio")}
-                      className={`rounded px-3 py-2 text-sm font-medium ${accountBasis === "clone_portfolio" ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950" : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"}`}
-                    >
-                      Clone live book
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAccountBasis("cash_only")}
-                      className={`rounded px-3 py-2 text-sm font-medium ${accountBasis === "cash_only" ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950" : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"}`}
-                    >
-                      Cash only
-                    </button>
-                  </div>
-                  {accountBasis === "cash_only" ? (
-                    <label className="mt-3 block text-xs font-medium text-muted">
-                      Starting paper cash
-                      <input
-                        value={startingCash}
-                        onChange={(event) => setStartingCash(event.target.value)}
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        className="mt-2 block w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-slate-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                      />
-                    </label>
-                  ) : null}
-                  <p className="mt-2 text-xs text-muted">
-                    {accountBasis === "clone_portfolio"
-                      ? "Starts with a deterministic copy of current tracked positions and buying power."
-                      : "Starts with only the paper cash entered above."}
-                  </p>
-                </div>
-              ) : null}
-            </div>
+            <fieldset className="space-y-3 text-sm">
+              <legend className="mb-2 font-medium">Who makes the paper decisions?</legend>
+              <label className="flex gap-2"><input type="radio" name="simulation-mode" checked={autoRun} onChange={() => setAutoRun(true)} />
+                <span>Prophet tests a policy<span className="block text-muted">Start with a copy of your portfolio, then compare results over the period you choose.</span></span>
+              </label>
+              <label className="flex gap-2"><input type="radio" name="simulation-mode" checked={!autoRun} onChange={() => setAutoRun(false)} />
+                <span>I place paper orders<span className="block text-muted">Practice in an account that only acts on your orders.</span></span>
+              </label>
+            </fieldset>
 
             <div className="space-y-4">
-              <div>
-                <p className="text-xs font-medium text-muted">Account mode</p>
-                <div className="mt-2 grid grid-cols-2 rounded-md border border-slate-300 p-1 dark:border-slate-700" role="group" aria-label="Paper account mode">
-                  <button
-                    type="button"
-                    onClick={() => setAutoRun(true)}
-                    className={`rounded px-3 py-2 text-sm font-medium ${autoRun ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950" : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"}`}
-                  >
-                    Autonomous
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAutoRun(false)}
-                    className={`rounded px-3 py-2 text-sm font-medium ${!autoRun ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950" : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"}`}
-                  >
-                    Manual
-                  </button>
-                </div>
-                <p className="mt-2 text-xs text-muted">
-                  {autoRun
-                    ? "Prophet proposes bounded target weights; the paper broker alone validates and fills orders."
-                    : "You submit simulated orders through a ticket. No model action and no real-broker routing."}
-                </p>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-muted">Experiment name</label>
+              <label className="block text-sm font-medium">{autoRun ? "Run name" : "Account name"}
                 <input
-                  value={name}
+                  required value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="mt-2 block w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:focus:ring-white/10"
+                  className="mt-1 w-full border border-line bg-background px-3 py-2"
                 />
-              </div>
+              </label>
+              {!autoRun ? <label className="block text-sm font-medium">Starting portfolio
+                <select value={accountBasis} onChange={event => setAccountBasis(event.target.value === "cash_only" ? "cash_only" : "clone_portfolio")} className="mt-1 w-full border border-line bg-background px-3 py-2">
+                  <option value="clone_portfolio">Copy current positions and buying power</option>
+                  <option value="cash_only">Start with paper cash</option>
+                </select>
+              </label> : null}
+              {!autoRun && accountBasis === "cash_only" ? <label className="block text-sm font-medium">Starting paper cash
+                <input required value={startingCash} onChange={event => setStartingCash(event.target.value)} type="number" min="0.01" step="0.01" className="mt-1 w-full border border-line bg-background px-3 py-2" />
+              </label> : null}
+              <label className="block text-sm font-medium">{autoRun ? "What should Prophet do during this test?" : "Account note (optional)"}
+                <textarea required={autoRun} value={operatorPrompt} onChange={(e) => setOperatorPrompt(e.target.value)} rows={3} className="mt-1 w-full border border-line bg-background px-3 py-2" />
+              </label>
 
-              {autoRun ? <div className="space-y-3 text-xs">
-                <label className="block">Hypothesis family
+              {autoRun ? <div className="space-y-3 text-sm">
+                {status.families?.error ? <p className="text-sm text-muted">Earlier test definitions could not load. <button type="button" className="text-action underline" onClick={() => void read<ShadowFamily[]>("families", "/shadow/families", setFamilies)}>Retry</button></p> : null}
+                {families.some(family => family.identity.identity_status === "structured" && family.identity.subjects?.length === 1 && family.identity.subjects[0] === "portfolio") ? <label className="block">Test definition
                   <select value={familyId} onChange={event => {
                     const id = event.target.value; setFamilyId(id);
                     const identity = families.find(row => row.id === id)?.identity;
                     if (identity) { setMechanism(identity.mechanism ?? ""); setCounterfactual(identity.counterfactual ?? ""); setHorizonDays(String((identity.horizon_seconds ?? 604800) / 86400)); }
                   }} className="mt-2 w-full rounded border border-slate-300 bg-transparent p-2 dark:border-slate-700">
-                    <option value="">Define a new family</option>
+                    <option value="">Define a new test</option>
                     {families.filter(row => row.identity.identity_status === "structured" && row.identity.subjects?.length === 1 && row.identity.subjects[0] === "portfolio").map(row => <option key={row.id} value={row.id}>{row.description}</option>)}
                   </select>
-                </label>
-                <label className="block">Underlying mechanism<input required value={mechanism} readOnly={Boolean(familyId)} onChange={event => setMechanism(event.target.value)} className="mt-1 w-full rounded border border-slate-300 bg-transparent p-2 dark:border-slate-700" /></label>
-                <label className="block">Counterfactual to test<input required value={counterfactual} readOnly={Boolean(familyId)} onChange={event => setCounterfactual(event.target.value)} className="mt-1 w-full rounded border border-slate-300 bg-transparent p-2 dark:border-slate-700" /></label>
-                <label className="block">Observation horizon in days<input type="number" min="0.0000115741" max="1825" step="any" required value={horizonDays} readOnly={Boolean(familyId)} onChange={event => setHorizonDays(event.target.value)} className="mt-1 w-full rounded border border-slate-300 bg-transparent p-2 dark:border-slate-700" /></label>
-                <p className="text-slate-500">Reuse the family when only the wording changes. Different mechanisms, counterfactuals or horizons create separate tests.</p>
+                </label> : null}
+                <label className="block">Why might the policy work?<input required value={mechanism} readOnly={Boolean(familyId)} onChange={event => setMechanism(event.target.value)} className="mt-1 w-full border border-line bg-background px-3 py-2" /></label>
+                <label className="block">What should it be compared with?<input required value={counterfactual} readOnly={Boolean(familyId)} onChange={event => setCounterfactual(event.target.value)} className="mt-1 w-full border border-line bg-background px-3 py-2" /></label>
+                <label className="block">How many days should it run?<input type="number" min="0.0000115741" max="1825" step="any" required value={horizonDays} readOnly={Boolean(familyId)} onChange={event => setHorizonDays(event.target.value)} className="mt-1 w-full border border-line bg-background px-3 py-2" /></label>
               </div> : null}
-              <div>
-                <label className="block text-xs font-medium text-muted">{autoRun ? "Policy prompt" : "Account note (for you; Prophet does not act on it)"}</label>
-                <textarea
-                  value={operatorPrompt}
-                  onChange={(e) => setOperatorPrompt(e.target.value)}
-                  rows={4}
-                  placeholder={autoRun ? "Example: Act more defensively if the thesis is thin, keep 20% cash, and test exiting non-conviction positions." : "Optional note describing what this manual paper account is testing."}
-                  className="mt-2 block min-h-[140px] w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:focus:ring-white/10"
-                />
-              </div>
             </div>
 
-            <button disabled={saving || (autoRun && (!operatorPrompt.trim() || !mechanism.trim() || !counterfactual.trim() || !(Number(horizonDays) > 0 && Number(horizonDays) <= 1825))) || (!autoRun && accountBasis === "cash_only" && !(Number(startingCash) > 0))} className="w-full rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-slate-300">
-              {saving ? "Creating..." : autoRun ? "Start shadow run" : "Open paper account"}
+            <button type="submit" disabled={saving || !name.trim() || (autoRun && (!operatorPrompt.trim() || !mechanism.trim() || !counterfactual.trim() || !(Number(horizonDays) > 0 && Number(horizonDays) <= 1825))) || (!autoRun && accountBasis === "cash_only" && !(Number(startingCash) > 0))} className="workspace-control bg-foreground text-background hover:bg-foreground/90">
+              {saving ? "Creating…" : autoRun ? "Start paper test" : "Open paper account"}
             </button>
           </form>
-          </DeferredDisclosure>
+        </section> : null}
 
-          <details className="rounded-lg border border-line bg-panel p-5">
-            <summary className="list-none cursor-pointer">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h2 className="text-sm font-semibold text-foreground">Automation</h2>
-                  <p className="mt-2 text-sm text-muted">
-                    Shadow refresh and agent reflection keep parallel experiments moving even when you are not on this page.
-                  </p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <button onClick={() => void loadState()} className="text-xs font-medium text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white">
-                    Refresh
-                  </button>
-                </div>
-              </div>
-            </summary>
-            <div className="mt-4 divide-y divide-line">
-              {automation?.jobs.map((job) => (
-                <div key={job.name} className="py-4 first:pt-0 last:pb-0">
-                  <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                    <div className="min-w-0">
-                      <p className="font-medium">{job.name}</p>
-                      <p className="text-sm text-muted">{readableMachineText(job.detail) || "No detail yet."}</p>
-                    </div>
-                    <button
-                      onClick={() => void triggerAutomation(job.name)}
-                      disabled={runningJob !== null}
-                      className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-50 dark:border-slate-700"
-                    >
-                      Run now
-                    </button>
-                  </div>
-                  <p className="mt-2 text-xs font-mono text-slate-400">
-                    status={job.last_status} interval={job.interval_seconds ?? 0}s last={job.last_run_at ?? "never"}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </details>
-        </section>
-
-        <div id="early-warning-trial" className="scroll-mt-[calc(var(--app-header-height)+1rem)] xl:col-span-2"><AdvisoryTrialPanel /></div>
-        <div className="xl:col-span-2"><ShadowLifecycleSummary counts={counts} reviewLink={false} /></div>
-        <ShadowLabProcess />
-
+        {showTrial ? <div id="early-warning-trial" className="scroll-mt-[calc(var(--app-header-height)+1rem)]"><AdvisoryTrialPanel /></div> : null}
+        {showList ? <Link href="/settings?tab=status" className="inline-block text-sm text-action hover:underline">Automation status</Link> : null}
       </main>
     </div>
   );
@@ -1464,46 +1236,34 @@ function OpportunitySummary({
   );
 }
 
-function ShadowLabProcess() {
-  const steps = [
-    ["1", "Snapshot", "Freeze the starting portfolio and evidence state."],
-    ["2", "Policy", "State the behavior, expected edge, and guardrails."],
-    ["3", "Paper path", "Simulate orders through the paper broker only."],
-    ["4", "Observe", "Record checkpoints, evidence changes, and decisions."],
-    ["5", "Compare", "Measure against the live book and retain the lesson."],
-  ];
+function PaperRunRow({ experiment }: { experiment: ShadowExperiment }) {
+  const finished = isFinishedPaperRun(experiment);
+  const checkpoint = experiment.run_details.latest_checkpoint;
+  const result = experiment.result;
+  const outcome = finished && result
+    ? `Paper ${formatPct(result.shadow_return)} · Live ${formatPct(result.actual_return)}`
+    : shadowCheckpointActivity(checkpoint);
+  const date = new Date(experiment.completed_at ?? experiment.created_at);
   return (
-    <section className="border-y border-line py-3 xl:col-span-2">
-      <p className="mb-2 text-xs text-muted">Paper accounts only · No real orders or money movement</p>
-      <DeferredDisclosure title="How shadow experiments work">
-      <p className="text-sm text-muted">Every run preserves its starting point, simulated decisions, comparison, and learning trail.</p>
-      <ol className="mt-4 grid gap-4 sm:grid-cols-5">
-        {steps.map(([number, label, detail]) => (
-          <li key={label} className="min-w-0 border-l-2 border-slate-300 pl-2 sm:pl-3 dark:border-slate-700">
-            <p className="text-xs font-semibold text-slate-400">{number}</p>
-            <p className="mt-1 break-words text-xs font-semibold leading-4 text-slate-800 sm:text-sm dark:text-slate-100">{label}</p>
-            <p className="mt-1 text-xs leading-5 text-muted">{detail}</p>
-          </li>
-        ))}
-      </ol>
-      </DeferredDisclosure>
-    </section>
+    <li>
+      <a aria-labelledby={`run-name-${experiment.id}`} href={`#experiment-${experiment.id}`} className="grid gap-y-1 px-2 py-3 hover:bg-panel focus-visible:bg-panel sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-5">
+        <span id={`run-name-${experiment.id}`} className="min-w-0 font-medium text-action [overflow-wrap:anywhere]">{experiment.name}</span>
+        <span className="text-sm text-muted sm:text-right">{finished ? formatUserLabel(experiment.run_status) : shadowCheckpointStatus(experiment)}</span>
+        <span className="text-sm text-muted">{outcome || (experiment.execution_mode === "manual" ? "Place and review simulated orders" : finished ? "Open run record" : "No checkpoint recorded yet")}</span>
+        <span className="text-xs text-muted sm:text-right">
+          {experiment.initiated_by === "user" ? "Started by you" : "Started by Prophet"}
+          {Number.isFinite(date.getTime()) ? ` · ${date.toLocaleDateString(undefined, { dateStyle: "medium" })}` : null}
+        </span>
+      </a>
+    </li>
   );
 }
 
 function ExperimentJourney({ experiment }: { experiment: ShadowExperiment }) {
-  if (experiment.execution_mode === "manual") {
-    return (
-      <p className="mt-4 border-t border-line pt-3 text-sm text-muted">
-        Manual paper account. Open the paper order ticket below to place an order.
-      </p>
-    );
-  }
-
   const checkpoint = experiment.run_details.latest_checkpoint;
   const progress = experiment.run_details.progress;
-  const live = experiment.report?.actual_outcome?.actual_portfolio_return;
-  const paper = experiment.report?.actual_outcome?.shadow_portfolio_return;
+  const live = experiment.result?.actual_return ?? experiment.report?.actual_outcome?.actual_portfolio_return;
+  const paper = experiment.result?.shadow_return ?? experiment.report?.actual_outcome?.shadow_portfolio_return;
   const final = experiment.run_status === "completed";
   const nextStatus = shadowCheckpointStatus(experiment);
   const failureLabels: Record<string, string> = {
@@ -1539,7 +1299,7 @@ function ExperimentJourney({ experiment }: { experiment: ShadowExperiment }) {
             <p className="text-xs">The live comparison includes deposits and withdrawals.</p>
           ) : null}
         </div>
-      ) : null}
+      ) : final ? <p className="text-muted">A final return comparison is unavailable.</p> : null}
       {!final && ["waiting", "due", "overdue", "queued", "running", "failed"].includes(experiment.lifecycle_state) ? (
         <p className="text-muted">
           {nextStatus}{experiment.lifecycle_state === "waiting" && progress?.next_checkpoint_at ? ". New relevant evidence can bring it forward." : ""}
@@ -1626,7 +1386,7 @@ function StatusBadge({ status }: { status: string }) {
       : normalized === "skipped"
       ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
       : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
-  return <span className={`rounded px-2 py-1 text-xs font-medium ${className}`}>{normalized}</span>;
+  return <span className={`rounded px-2 py-1 text-xs font-medium ${className}`}>{formatUserLabel(normalized)}</span>;
 }
 
 function ShadowComparisonChart({ experiment }: { experiment: ShadowExperiment }) {
