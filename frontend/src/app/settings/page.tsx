@@ -13,21 +13,15 @@ import FloatingNotice from "@/components/FloatingNotice";
 import FloatingSaveBar from "@/components/FloatingSaveBar";
 import PageHeader from "@/components/PageHeader";
 import PushNotificationSettings from "@/components/PushNotificationSettings";
-import WorkspaceState, { WorkspaceSkeleton } from "@/components/WorkspaceState";
+import WorkspaceState, { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
 import {
   API_BASE,
   apiFetch,
   AutomationStatus,
   IntegrationSettings,
-  PortfolioOverview,
-  RiskSummary,
   SetupStatus,
 } from "@/lib/api";
-import {
-  safeFormatCurrency,
-  formatRegimeLabel,
-  readableMachineText,
-} from "@/lib/formatting";
+import { readableMachineText } from "@/lib/formatting";
 import { ArrowRight, Clock, Database, Landmark, Zap, Search, Shield, SlidersHorizontal, Trash2, CheckCircle2, AlertCircle, Terminal } from "lucide-react";
 import LiveLogConsole from "@/components/LiveLogConsole";
 import MailboxIdentityReviews from "@/components/MailboxIdentityReviews";
@@ -44,7 +38,6 @@ const settingsTabs = [
   { id: "status", label: "Status", Icon: CheckCircle2 },
   { id: "system", label: "System", Icon: Shield },
 ] as const;
-const statusReads = ["setup", "automation", "portfolio", "risk"] as const;
 type SettingsTab = typeof settingsTabs[number]["id"];
 type GmailTestResult = {
   matched_messages: number;
@@ -76,8 +69,6 @@ function SettingsWorkspace() {
   const [setup, setSetup] = useState<SetupStatus | null>(null);
   const [automation, setAutomation] = useState<AutomationStatus | null>(null);
   const [runningJob, setRunningJob] = useState<string | null>(null);
-  const [portfolioOverview, setPortfolioOverview] = useState<PortfolioOverview | null>(null);
-  const [riskSummary, setRiskSummary] = useState<RiskSummary | null>(null);
 
   const [isDirty, setIsDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -101,20 +92,16 @@ function SettingsWorkspace() {
 
   const dirtyRef = useRef(false);
 
-  const { read, status } = useWorkspaceReads<"settings" | "setup" | "automation" | "portfolio" | "risk">();
+  const { read, status } = useWorkspaceReads<"settings" | "setup" | "automation">();
   const loadError = status.settings?.error;
   const loading = !status.settings?.ready && !loadError;
-  const unavailablePanels = (activeTab === "status" ? statusReads : activeTab === "system" ? ["setup"] as const : [])
+  const unavailablePanels = (activeTab === "system" ? ["setup"] as const : [])
     .filter(key => status[key]?.error);
 
   const loadState = useCallback(async () => {
     const reads = [read<IntegrationSettings>("settings", "/integrations/settings", data => setSettings(prev => prev && dirtyRef.current ? prev : data))];
     if (activeTab === "status" || activeTab === "system") reads.push(read<SetupStatus>("setup", "/setup/status", setSetup));
-    if (activeTab === "status") reads.push(
-      read<AutomationStatus>("automation", "/automation/status", setAutomation),
-      read<PortfolioOverview>("portfolio", "/portfolio/overview?refresh=false", setPortfolioOverview),
-      read<RiskSummary>("risk", "/risk/summary?refresh=false", setRiskSummary),
-    );
+    if (activeTab === "status") reads.push(read<AutomationStatus>("automation", "/automation/status", setAutomation));
     await Promise.all(reads);
   }, [activeTab, read]);
 
@@ -334,132 +321,110 @@ function SettingsWorkspace() {
             </div>
           )}
 
-          {activeTab === "status" && <RunningBuilds />}
           {activeTab === "status" && (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.72fr)]">
-              <section className="space-y-5">
-                <Card title="System Readiness" icon={<Zap className="h-5 w-5 text-slate-500" />}>
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium">Configuration Progress</span>
-                      <span className="text-sm font-semibold text-foreground">{Math.round((setup?.completion_ratio ?? 0) * 100)}%</span>
-                    </div>
-                    <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-none overflow-hidden">
-                      <div className="h-full bg-slate-900 transition-all duration-1000 dark:bg-slate-100" style={{ width: `${(setup?.completion_ratio ?? 0) * 100}%` }} />
-                    </div>
-                    <p className="text-xs text-slate-500">
-                      Next step: <span className="font-bold text-foreground">{setup?.next_recommended_step ?? "All core setup steps are complete"}</span>
-                    </p>
-                    <p className="text-xs leading-relaxed text-muted">
-                      Readiness covers data, credentials, safety gates, and automation prerequisites. Local evidence can still work while a live provider is incomplete.
-                    </p>
-                  </div>
-                </Card>
-
-                <div className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-line bg-panel dark:divide-slate-800">
-                  {setup?.steps.map(step => {
-                    const tone = setupStepTone(step.status);
-                    const targetTab = setupStepTargetTab(step.id);
-                    return (
-                      <div key={step.id} className="p-4">
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="flex items-start gap-3">
-                            {step.status === "complete" ? (
-                              <CheckCircle2 className={`mt-0.5 h-5 w-5 ${tone.icon}`} />
-                            ) : (
-                              <AlertCircle className={`mt-0.5 h-5 w-5 ${tone.icon}`} />
-                            )}
-                            <div className="min-w-0">
-                              <p className="text-sm font-bold">{step.label}</p>
-                              <p className="mt-1 text-xs leading-relaxed text-muted">{step.description}</p>
-                            </div>
-                          </div>
-                          <span className={`shrink-0 rounded px-2 py-1 text-xs font-medium ${tone.badge}`} title={`Raw status: ${step.status}`}>
-                            {step.status_label ?? formatStatusText(step.status)}
-                          </span>
-                        </div>
-                        {step.detail ? (
-                          <p className="mt-3 border-l-2 border-slate-200 pl-3 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
-                            {step.detail}
-                          </p>
-                        ) : null}
-                        {step.hint ? (
-                          <p className="mt-2 text-xs leading-relaxed text-muted">
-                            {step.hint}
-                          </p>
-                        ) : null}
-                        {targetTab ? (
-                          <Link
-                            href={`/settings?tab=${targetTab}`}
-                            className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
-                          >
-                            {step.action_label ?? "Open settings"}
-                            <ArrowRight className="h-3.5 w-3.5" />
-                          </Link>
-                        ) : step.href ? (
-                          <a
-                            href={step.href}
-                            className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
-                          >
-                            {step.action_label ?? "Open"}
-                            <ArrowRight className="h-3.5 w-3.5" />
-                          </a>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-
-              <aside className="space-y-6">
-                <Card title="Live Status" icon={<Shield className="h-5 w-5 text-slate-500" />}>
-                  <div className="grid grid-cols-2 gap-4">
-                    <StatItem label="Holdings" value={String(portfolioOverview?.holdings.length ?? 0)} />
-                    <StatItem label="Market Value" value={safeFormatCurrency(portfolioOverview?.valuation_coverage?.complete ? portfolioOverview.valuation_coverage.covered_market_value : null)} />
-                    <StatItem label="Benchmark" value={riskSummary?.active_benchmark?.ticker || "SPY"} />
-                    <StatItem label="Regime" value={formatRegimeLabel(riskSummary?.current_regime?.regime_type)} />
-                  </div>
-                </Card>
-
-                <Card title="Automation Status">
+            <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+              <Card title="Background jobs">
+                <WorkspaceRead name="Background jobs" state={status.automation} retry={() => void loadState()}>
+                  {automation && !automation.automation_enabled ? <p className="mb-3 text-sm text-muted">Background automation is off.</p> : null}
                   <div className="divide-y divide-line">
-                    {automation?.jobs.map(job => {
+                    {automation?.jobs.length ? automation.jobs.map(job => {
                       const statusView = automationStatusView(job);
                       return (
-                      <div key={job.name} className="py-3 first:pt-0 last:pb-0">
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="min-w-0">
-                            <span className="text-xs font-bold text-foreground">{formatJobName(job.name)}</span>
-                            <p className="mt-1 text-xs leading-relaxed text-muted">
-                              {automationJobDescription(job.name)} {statusView.meaning}
-                            </p>
+                        <div key={job.name} className="py-3 first:pt-0 last:pb-0">
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="min-w-0">
+                              <span className="text-xs font-bold text-foreground">{formatJobName(job.name)}</span>
+                              <p className="mt-1 text-xs leading-relaxed text-muted">
+                                {automationJobDescription(job.name)} {statusView.meaning}
+                              </p>
+                            </div>
+                            <span className={`shrink-0 text-xs font-medium ${statusView.text}`} title={`Raw status: ${job.last_status}`}>
+                              {formatStatusText(job.last_status)}
+                            </span>
                           </div>
-                          <span className={`shrink-0 text-xs font-medium ${statusView.text}`} title={`Raw status: ${job.last_status}`}>
-                            {formatStatusText(job.last_status)}
-                          </span>
+                          {job.detail ? (
+                            <p className="mt-2 border-l-2 border-slate-200 pl-2 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                              {humanizeJobDetail(job.detail)}
+                            </p>
+                          ) : null}
+                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="h-3 w-3" />
+                              {formatInterval(job.interval_seconds)}
+                            </span>
+                            <span>{formatJobTime(job.last_run_at)}</span>
+                            {automation.automation_enabled && job.enabled ? <button type="button"
+                              disabled={runningJob !== null || job.is_running} onClick={() => void runAutomationJob(job.name)}
+                              aria-label={`Run ${formatJobName(job.name)} now`} className="workspace-control ml-auto">
+                              {runningJob === job.name || job.is_running ? "Running…" : "Run now"}
+                            </button> : null}
+                          </div>
                         </div>
-                        {job.detail ? (
-                          <p className="mt-2 border-l-2 border-slate-200 pl-2 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
-                            {humanizeJobDetail(job.detail)}
-                          </p>
-                        ) : null}
-                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="h-3 w-3" />
-                            {formatInterval(job.interval_seconds)}
-                          </span>
-                          <span>{formatJobTime(job.last_run_at)}</span>
-                          {automation.automation_enabled && job.enabled ? <button type="button"
-                            disabled={runningJob !== null || job.is_running} onClick={() => void runAutomationJob(job.name)}
-                            aria-label={`Run ${formatJobName(job.name)} now`} className="workspace-control ml-auto">
-                            {runningJob === job.name || job.is_running ? "Running…" : "Run now"}
-                          </button> : null}
-                        </div>
-                      </div>
                       );
-                    }) ?? <p className="text-sm text-slate-400">No active jobs.</p>}
+                    }) : <p className="text-sm text-muted">No background jobs are registered.</p>}
                   </div>
+                </WorkspaceRead>
+              </Card>
+              <aside className="min-w-0 space-y-4">
+                <Card title="Setup checks" icon={<Zap className="h-5 w-5 text-muted" />}>
+                  <WorkspaceRead name="Setup checks" state={status.setup} retry={() => void loadState()}>
+                    {setup?.next_recommended_step ? <p className="mb-3 text-sm text-foreground">{setup.next_recommended_step}</p> : setup?.completion_ratio === 1 ? <p className="mb-3 text-sm text-muted">All core setup steps are complete.</p> : null}
+                    <div className="divide-y divide-line">
+                      {setup?.steps.map(step => {
+                        const tone = setupStepTone(step.status);
+                        const targetTab = setupStepTargetTab(step.id);
+                        return (
+                          <div key={step.id} className="p-4">
+                            <div className="flex items-start justify-between gap-4">
+                              <div className="flex items-start gap-3">
+                                {step.status === "complete" ? (
+                                  <CheckCircle2 className={`mt-0.5 h-5 w-5 ${tone.icon}`} />
+                                ) : (
+                                  <AlertCircle className={`mt-0.5 h-5 w-5 ${tone.icon}`} />
+                                )}
+                                <div className="min-w-0">
+                                  <p className="text-sm font-bold">{step.label}</p>
+                                  <p className="mt-1 text-xs leading-relaxed text-muted">{step.description}</p>
+                                </div>
+                              </div>
+                              <span className={`shrink-0 rounded px-2 py-1 text-xs font-medium ${tone.badge}`} title={`Raw status: ${step.status}`}>
+                                {step.status_label ?? formatStatusText(step.status)}
+                              </span>
+                            </div>
+                            {step.detail ? (
+                              <p className="mt-3 border-l-2 border-slate-200 pl-3 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                                {step.detail}
+                              </p>
+                            ) : null}
+                            {step.hint ? (
+                              <p className="mt-2 text-xs leading-relaxed text-muted">
+                                {step.hint}
+                              </p>
+                            ) : null}
+                            {targetTab ? (
+                              <Link
+                                href={`/settings?tab=${targetTab}`}
+                                className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                              >
+                                {step.action_label ?? "Open settings"}
+                                <ArrowRight className="h-3.5 w-3.5" />
+                              </Link>
+                            ) : step.href ? (
+                              <a
+                                href={step.href}
+                                className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                              >
+                                {step.action_label ?? "Open"}
+                                <ArrowRight className="h-3.5 w-3.5" />
+                              </a>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </WorkspaceRead>
                 </Card>
+                <RunningBuilds />
               </aside>
             </div>
           )}
@@ -1411,15 +1376,6 @@ function SecretStatus({ saved, pending }: { saved: boolean; pending: boolean }) 
     <p className={`text-xs font-medium ${tone}`}>
       {label}
     </p>
-  );
-}
-
-function StatItem({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="border-l-2 border-slate-200 py-1 pl-3 dark:border-slate-700">
-      <p className="text-xs text-muted">{label}</p>
-      <p className="mt-1 truncate text-lg font-semibold">{value}</p>
-    </div>
   );
 }
 

@@ -411,18 +411,21 @@ test("New simulation explains both modes and opens a new manual order ticket", a
 test("Automation status owns the manual job control and displays its result", async ({ page }) => {
   const job = { name: "shadow_refresh", enabled: true, last_status: "idle", interval_seconds: 300 };
   const path = "/api_proxy/automation/run/shadow_refresh";
+  const reads: string[] = [];
   const mutations = await useFixtureApi(page, url => {
+    reads.push(url.pathname);
     if (url.pathname === "/api_proxy/automation/status") return { automation_enabled: true, jobs: [job] };
     if (url.pathname === "/api_proxy/integrations/settings") return { llm: {}, gmail: {}, plaid: {}, research: {} };
-    if (url.pathname === "/api_proxy/setup/status") return { steps: [] };
-    if (url.pathname === "/api_proxy/portfolio/overview") return { holdings: [] };
-    if (url.pathname === "/api_proxy/risk/summary") return {};
+    if (url.pathname === "/api_proxy/setup/status") return { steps: [], completion_ratio: 1 };
   }, (request, url) => request.method() === "POST" && url.pathname === path
     ? { automation_enabled: true, jobs: [{ ...job, last_status: "completed", detail: "Fixture checkpoint recorded." }] } : undefined);
   await page.goto("/settings?tab=status");
+  await expect(page.getByRole("heading", { name: "Background jobs", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Run Paper portfolio refresh now" }).click();
   await expect(page.getByText("Fixture checkpoint recorded.")).toBeVisible();
   expect(mutations).toEqual([path]);
+  expect(reads).not.toContain("/api_proxy/risk/summary");
+  expect(reads).not.toContain("/api_proxy/portfolio/overview");
 });
 
 test("Sources can open and clear a flag past the first screenful", async ({ page }) => {
