@@ -327,6 +327,7 @@ class PushNotificationService:
             ).all()
         )
         event_key = f"watcher:{watcher.id}:{watcher.status}"
+        is_portfolio_risk = watcher.condition_type == "portfolio_loss_budget"
         title, body = {
             "triggered": (
                 "A Prophet watch triggered",
@@ -340,6 +341,8 @@ class PushNotificationService:
             watcher.status,
             ("A Prophet watch needs review", "Open the watch to see what changed."),
         )
+        if is_portfolio_risk:
+            body = "Open Portfolio Risk to review the saved assessment and watch."
         event_id = await self.session.scalar(
             insert(PushNotificationEvent)
             .values(
@@ -348,7 +351,11 @@ class PushNotificationService:
                 category="watcher_transition",
                 title=title,
                 body=body,
-                navigate_path=f"/watch/{watcher.id}",
+                navigate_path=(
+                    "/risk"
+                    if is_portfolio_risk
+                    else f"/watch/{watcher.id}"
+                ),
                 created_at=datetime.now(UTC),
             )
             .on_conflict_do_nothing(constraint="uq_push_notification_events_event_key")
