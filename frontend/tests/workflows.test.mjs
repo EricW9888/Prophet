@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { briefingResearchHref, readResearchEntry, researchHref, researchTurnContext, reviewRecordLink, reviewSubject, reviewResearchQuestion, reviewChallengeHref, selectReviewContext } from "../src/lib/workflows.ts";
+import { briefingResearchHref, readResearchEntry, researchHref, researchTurnContext, reviewRecordLink, reviewSubject, reviewResearchHref, reviewResearchQuestion, reviewChallengeHref, selectReviewContext } from "../src/lib/workflows.ts";
 
 const subject = { subject_id: "11111111-1111-4111-8111-111111111111", subject_type: "entity", subject_name: "Synthetic A & B" };
 const profile = "22222222-2222-4222-8222-222222222222";
@@ -76,9 +76,22 @@ test("a prepared research question retains why now and the requested check", () 
   assert.doesNotMatch(question, /older summary/);
 });
 
-test("a queue refresh between click and navigation retains the exact subject and unsent question", () => {
+test("a Review handoff carries a record ID and leaves the saved concern out of the URL", () => {
+  const item = { id: session, item_label: "Synthetic dated conflict" };
+  const url = new URL(reviewResearchHref(item), "http://localhost");
+  assert.deepEqual([...url.searchParams], [["review_item_id", session]]);
+  const entry = readResearchEntry(url.searchParams);
+  assert.equal(entry.reviewItemId, session);
+  assert.equal(entry.hasEntry, true);
+  assert.equal(entry.question, "What should I understand or check about this concern?");
+  const challenge = new URL(reviewChallengeHref(item), "http://localhost");
+  assert.deepEqual([...challenge.searchParams], [["item_id", session]]);
+  assert.equal(challenge.hash, "#manual-challenge");
+});
+
+test("a legacy challenge link can still restore its saved draft for an exact profile", () => {
   const item = { id: session, item_id: subject.subject_id, item_type: "entity", ...subject, profile_id: profile, item_label: subject.subject_name, why_now_summary: "Synthetic dated conflict", next_action: "Check original source" };
-  const params = new URL(reviewChallengeHref(item), "http://localhost").searchParams;
+  const params = new URLSearchParams({ item_id: item.id, ...subject, q: reviewResearchQuestion(item) });
   const profiles = [{ id: profile, ...subject }, { id: session, subject_id: profile, subject_type: "theme", subject_name: "Other subject" }];
   const context = selectReviewContext(profiles, [], params);
   assert.equal(context.subject.subject_id, subject.subject_id);
@@ -91,7 +104,7 @@ test("a missing review never silently selects another subject", () => {
   const context = selectReviewContext([{ id: profile, ...subject }], [], new URLSearchParams({ item_id: session }));
   assert.equal(context.subject, null);
   assert.equal(context.profile, null);
-  assert.match(context.notice, /Choose a subject explicitly/);
+  assert.match(context.notice, /choose a subject to challenge/);
 });
 
 test("a live queue item overrides stale subject and question parameters", () => {

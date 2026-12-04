@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { apiFetch, type ReviewQueueItem } from "@/lib/api";
-import { isRecordId, receiptReviewHref, researchHref, reviewChallengeHref, reviewRecordLink, reviewResearchQuestion, reviewSubject } from "@/lib/workflows";
+import { isRecordId, receiptReviewHref, reviewChallengeHref, reviewRecordLink, reviewResearchHref, reviewSubject } from "@/lib/workflows";
 
 /** Verdicts for a source claim, in the values the claim record stores. */
 export const CLAIM_VERDICTS = [
@@ -71,7 +71,7 @@ export default function ReviewItemActions({ item, onChallenge, onResolved, disab
       <div className="flex flex-wrap gap-2">
         {fix && <Link href={fix.href} className={style}>{fix.label}</Link>}
         {record && <Link href={record.href} className={style}>{record.label}</Link>}
-        {(subject || researchEvidenceId) && <Link href={researchHref(subject, reviewResearchQuestion(item), researchEvidenceId)} className={style}>Investigate this concern</Link>}
+        {(subject || researchEvidenceId) && <Link href={reviewResearchHref(item)} className={style}>Investigate this concern</Link>}
         {subject && (onChallenge
           ? <button type="button" disabled={disabled} onClick={onChallenge} className={`${style} disabled:opacity-50`}>Prepare a challenge</button>
           : <Link href={reviewChallengeHref(item)} className={style}>Prepare a challenge</Link>)}
