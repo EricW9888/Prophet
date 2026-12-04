@@ -75,6 +75,7 @@ function SettingsWorkspace() {
   const [settings, setSettings] = useState<IntegrationSettings | null>(null);
   const [setup, setSetup] = useState<SetupStatus | null>(null);
   const [automation, setAutomation] = useState<AutomationStatus | null>(null);
+  const [runningJob, setRunningJob] = useState<string | null>(null);
   const [portfolioOverview, setPortfolioOverview] = useState<PortfolioOverview | null>(null);
   const [riskSummary, setRiskSummary] = useState<RiskSummary | null>(null);
 
@@ -133,6 +134,19 @@ function SettingsWorkspace() {
   function updateSettings(updater: (current: IntegrationSettings) => IntegrationSettings) {
     markDirty();
     setSettings(current => current ? updater(current) : current);
+  }
+
+  async function runAutomationJob(name: string) {
+    setError(null);
+    setNotice(null);
+    setRunningJob(name);
+    try {
+      setAutomation(await apiFetch<AutomationStatus>(`/automation/run/${encodeURIComponent(name)}`, { method: "POST" }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not run the automation job.");
+    } finally {
+      setRunningJob(null);
+    }
   }
 
   async function handleSave() {
@@ -435,6 +449,11 @@ function SettingsWorkspace() {
                             {formatInterval(job.interval_seconds)}
                           </span>
                           <span>{formatJobTime(job.last_run_at)}</span>
+                          {automation.automation_enabled && job.enabled ? <button type="button"
+                            disabled={runningJob !== null || job.is_running} onClick={() => void runAutomationJob(job.name)}
+                            aria-label={`Run ${formatJobName(job.name)} now`} className="workspace-control ml-auto">
+                            {runningJob === job.name || job.is_running ? "Running…" : "Run now"}
+                          </button> : null}
                         </div>
                       </div>
                       );

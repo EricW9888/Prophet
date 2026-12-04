@@ -37,8 +37,8 @@ export default function ShadowRunHistory({ experiment, experiments, loadDetails,
         {experiment.run_details.observation_window.calibration_allowed === false ? " Excluded from family calibration." : ""}
         {" "}Valuation basis: current or retained deterministic marks.
       </p> : null}
-      {experiment.previous_run_id ? <p className="mt-2">New run from retained run {experiment.previous_run_id}.</p> : null}
-      {experiment.superseded_by_id ? <p className="mt-2">Superseded by {experiments.find(row => row.id === experiment.superseded_by_id)?.name ?? experiment.superseded_by_id}. {experiment.skip_reason}</p> : null}
+      {experiment.previous_run_id ? <p className="mt-2">Repeated from <a className="text-action underline" href={`#experiment-${experiment.previous_run_id}`}>{experiments.find(row => row.id === experiment.previous_run_id)?.name ?? "a previous run"}</a>.</p> : null}
+      {experiment.superseded_by_id ? <p className="mt-2">Replaced by <a className="text-action underline" href={`#experiment-${experiment.superseded_by_id}`}>{experiments.find(row => row.id === experiment.superseded_by_id)?.name ?? "a newer run"}</a>. {experiment.skip_reason}</p> : null}
       {experiment.lifecycle_history?.map(event => (
         <div key={event.id} className="mt-3 border-t border-slate-100 pt-2 dark:border-slate-800">
           <p>{event.event_type.replaceAll("_", " ")} · {new Date(event.created_at).toLocaleString()}</p>

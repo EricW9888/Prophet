@@ -19,7 +19,7 @@ import {
 } from "@/lib/api";
 import { safeFormatCurrency, safeFormatSignedCurrency } from "@/lib/formatting";
 import { dayChangeTotal } from "@/lib/positions-table";
-import { shadowCheckpointActivity, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
+import { isFinishedPaperRun, shadowCheckpointActivity, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { rankedBy } from "@/lib/briefing-label";
 import { briefingResearchHref, reviewChallengeHref, reviewRecordLink, reviewSubject } from "@/lib/workflows";
@@ -42,7 +42,7 @@ const paths: Record<keyof Reads, string> = {
   summary: "/dashboard/summary",
   overview: "/portfolio/overview?refresh=false",
   reviews: `/review/queue/page?domain=investment&limit=${REVIEWS}`,
-  experiments: "/shadow/experiments?include_archived=false",
+  experiments: "/shadow/experiments",
 };
 
 export default function TodayPage() {
@@ -73,7 +73,7 @@ export default function TodayPage() {
   const briefing = reads.stories;
   const stories = briefing ? briefing.stories.slice(0, STORIES) : null;
   const day = reads.overview ? dayChangeTotal(reads.overview.holdings ?? []) : null;
-  const mine = (reads.experiments ?? []).filter((experiment) => !experiment.archived_at && experiment.initiated_by === "user" && !["completed", "superseded"].includes(experiment.run_status));
+  const mine = (reads.experiments ?? []).filter((experiment) => experiment.initiated_by === "user" && !isFinishedPaperRun(experiment));
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -183,12 +183,15 @@ export default function TodayPage() {
 
             <section aria-labelledby="today-experiments" className="space-y-3">
               <div className="flex items-baseline justify-between gap-3">
-                <h2 id="today-experiments" className="text-lg font-semibold">Your experiments</h2>
-                <Link href="/shadow" className="text-sm font-medium text-action hover:underline">Simulate</Link>
+                <h2 id="today-experiments" className="text-lg font-semibold">Your active simulations</h2>
+                <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-sm font-medium text-action">
+                  <Link href="/shadow" className="hover:underline">Simulate</Link>
+                  <Link href="/shadow#finished-runs" className="hover:underline">Finished runs</Link>
+                </div>
               </div>
               <WorkspaceRead name="experiments" state={status.experiments} retry={() => void refresh("experiments")}>
               {mine.length === 0 ? (
-                <p className="text-sm text-muted">No active experiments.</p>
+                <p className="text-sm text-muted">No active simulations.</p>
               ) : (
                 <ol className="divide-y divide-line border-y border-line">
                   {mine.map((experiment) => {

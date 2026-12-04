@@ -278,9 +278,9 @@ paper accounts are local simulations. Their fill, timing, liquidity, fee,
 corporate-action, and market-impact models are intentionally simpler than a real
 venue. A profitable simulated result is not evidence that the same trade was
 executable or would have produced the same return.
-Finished paper runs can be archived and restored in Simulate. Archiving keeps
-the run, its receipts, and its direct links available. Runs still executing or
-waiting for checkpoints stay in the active workspace.
+Simulate puts completed, failed, skipped, and superseded runs in Finished runs
+automatically. Earlier archived runs appear there too, with their receipts and
+direct links. Paper accounts and runs still in progress appear in Active runs.
 
 Portfolio attribution is only as reliable as the transaction ledger, cash
 flows, corporate actions, price history, and selected measurement window.
