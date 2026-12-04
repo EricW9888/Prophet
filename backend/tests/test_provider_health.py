@@ -1854,6 +1854,67 @@ async def test_a_service_error_uses_the_next_connection_with_the_remaining_budge
     assert 0 < attempts[1][1] < 30
 
 
+@pytest.mark.parametrize("role", ["chat", "bulk", "planning"])
+@pytest.mark.parametrize("budget", [60, 39])
+async def test_a_slow_model_leaves_time_for_an_observed_fallback_when_both_fit(
+    role,
+    budget,
+    monkeypatch,
+    isolated_health,
+):
+    from investos.core.provider_health import active_connection
+
+    backup = synthetic_connection()
+    isolated_health.llm.connections = [backup]
+    registry = ProviderHealthStore._read()
+    for connection, seconds in ((None, 30), (backup, 10)):
+        token = active_connection.set(connection)
+        try:
+            key, provider = ProviderHealthStore.configuration(
+                "nvidia_nim", connection.model if connection else None
+            )
+        finally:
+            active_connection.reset(token)
+        registry.records[key] = ProviderHealthRecord(
+            provider=provider, state="healthy", recent_latency_seconds=[seconds] * 3
+        )
+    ProviderHealthStore._write(registry)
+    clock = 0
+    attempts = []
+
+    async def generate(**kwargs):
+        nonlocal clock
+        timeout = kwargs["timeout_seconds"]
+        attempts.append((kwargs["model"], timeout))
+        if kwargs["model"] != backup.model:
+            clock += timeout
+            raise TimeoutError("first route took its whole allowance")
+        clock += 10
+        return {"ok": True}
+
+    async def record(*_):
+        nonlocal clock
+        clock += 1
+
+    monkeypatch.setattr(
+        "investos.core.llm.time", SimpleNamespace(monotonic=lambda: clock)
+    )
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", generate)
+    monkeypatch.setattr("investos.core.llm._record_model_call", record)
+
+    if budget == 39:
+        with pytest.raises(TimeoutError):
+            await call_llm_json(
+                "system", "user", {"type": "object"}, timeout_seconds=budget, role=role
+            )
+        assert attempts == [(None, budget)]
+    else:
+        assert await call_llm_json(
+            "system", "user", {"type": "object"}, timeout_seconds=budget, role=role
+        ) == {"ok": True}
+        assert attempts == [(None, 49), (backup.model, 10)]
+
+
 async def test_a_service_error_does_not_replay_visible_stream_output(
     monkeypatch, isolated_health
 ):
@@ -1879,6 +1940,22 @@ async def test_a_service_error_does_not_replay_visible_stream_output(
         await call_llm_json("system", "user", {"type": "object"}, on_chunk=on_chunk)
     assert len(calls) == 1
     assert emitted == ["first progress update"]
+
+
+async def test_tools_use_a_compatible_fallback_from_a_non_tool_main_connection(
+    monkeypatch,
+    isolated_health,
+):
+    from investos.core.llm import call_llm_tools
+
+    backup = synthetic_connection()
+    isolated_health.llm.provider = "codex_cli"
+    isolated_health.llm.connections = [backup]
+    generate = AsyncMock(return_value={"tool_calls": []})
+    monkeypatch.setattr("investos.core.llm._call_nvidia_tools", generate)
+    assert await call_llm_tools("system", "user", []) == {"tool_calls": []}
+    assert generate.await_count == 1
+    assert generate.await_args.kwargs["model"] == backup.model
 
 
 async def test_scheduler_admits_a_ready_backup_only_for_eligible_context(

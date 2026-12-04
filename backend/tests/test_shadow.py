@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 
+from investos.models.shadow import ShadowExperiment
 from investos.schemas.lesson import LessonResponse
 from investos.schemas.shadow import ShadowExperimentCreate
 from investos.services.operating_loop import OperatingLoopService
@@ -995,7 +996,7 @@ async def test_new_manual_account_serializes_initial_paper_balance():
         def scalar_one_or_none(self):
             return None
 
-    experiment = SimpleNamespace(
+    experiment = ShadowExperiment(
         id=uuid4(),
         name="New manual account",
         policy_description="Manual paper account.",
@@ -1033,7 +1034,7 @@ async def test_experiment_summary_omits_heavy_run_history():
         def scalar_one_or_none(self):
             return None
 
-    experiment = SimpleNamespace(
+    experiment = ShadowExperiment(
         id=uuid4(),
         name="Long-running paper account",
         policy_description="Test a source-backed policy.",

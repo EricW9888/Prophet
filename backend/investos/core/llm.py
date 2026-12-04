@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import math
 import random
 import re
 import shutil
@@ -12,6 +13,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
+from statistics import median
 from typing import Any, Awaitable, Callable, TypeVar
 
 import fastjsonschema
@@ -889,6 +891,28 @@ def _worth_failing_over(exc: Exception) -> bool:
     return retryable_provider_failure(exc)
 
 
+def _observed_route_seconds(route, role, model, images) -> int | None:
+    token = active_connection.set(route)
+    try:
+        target_model = (
+            model if route is None else (route.vision_model if images else route.model)
+        )
+        health = ProviderHealthStore.public_status(
+            connection_provider(route) if route is not None else None,
+            model_for_role(role, target_model or None),
+        )
+    finally:
+        active_connection.reset(token)
+    if not ProviderHealthStore.can_admit_work(health):
+        return None
+    samples = [
+        seconds
+        for seconds in health.get("recent_latency_seconds") or []
+        if math.isfinite(seconds) and seconds > 0
+    ]
+    return math.ceil(median(samples)) if samples else None
+
+
 async def _with_failover(
     call,
     *,
@@ -901,6 +925,8 @@ async def _with_failover(
     provider_override: str | None = None,
     timeout_seconds: int | None = None,
     can_retry: Callable[[], bool] | None = None,
+    reserve_for_fallback: bool = True,
+    route_eligible: Callable[[Any], bool] | None = None,
 ):
     """Try the main provider (``call(None)``) and each connection that takes this
     kind of work (``call(connection)``) in the owner's order, moving on when one
@@ -914,16 +940,37 @@ async def _with_failover(
         or settings.CODEX_TIMEOUT_SECONDS
     )
     deadline = time.monotonic() + budget
+    routes = _routes(role, public, images) if allowed else [None]
+    if route_eligible is not None:
+        routes = [route for route in routes if route_eligible(route)]
+        if not routes:
+            raise RuntimeError("No enabled model can choose tools for this request.")
+    observed = (
+        [_observed_route_seconds(route, role, model, images) for route in routes]
+        if reserve_for_fallback and len(routes) > 1
+        else [None] * len(routes)
+    )
     caller = _calling_function()
     recorded_role = "health_check" if _probe_call.get() else role
     served_by.set(None)
     answered_by.set(None)
-    for route in _routes(role, public, images) if allowed else [None]:
+    for index, route in enumerate(routes):
         attempt_timeout = timeout_seconds
+        remaining = int(deadline - time.monotonic())
         if last is not None:
-            attempt_timeout = int(deadline - time.monotonic())
+            attempt_timeout = remaining
             if attempt_timeout < 1:
                 raise last
+        typical = observed[index]
+        if typical is not None:
+            for fallback in observed[index + 1 :]:
+                if fallback is None:
+                    continue
+                # Leave room for the previous attempt's receipt before the next dispatch.
+                available = remaining - fallback - MODEL_HISTORY_WRITE_TIMEOUT_SECONDS
+                if available >= typical:
+                    attempt_timeout = int(available)
+                    break
         token = active_connection.set(route) if route is not None else None
         resolved_token = _resolved_model.set(None)
         started_at = datetime.now(UTC)
@@ -1163,6 +1210,7 @@ async def call_llm_json(
         provider_override=provider_override,
         timeout_seconds=timeout_seconds,
         can_retry=lambda: not emitted,
+        reserve_for_fallback=on_chunk is None,
     )
 
 
@@ -1740,13 +1788,15 @@ async def call_llm_tools(
 ) -> dict[str, Any]:
     """A tool-choosing model call, failing over like ``call_llm_json``."""
 
+    def supports_tools(connection):
+        provider = (
+            _runtime_llm_provider()
+            if connection is None
+            else connection_provider(connection)
+        )
+        return provider == "nvidia_nim"
+
     async def call(connection, attempt_timeout):
-        if connection is not None and connection_provider(connection) != "nvidia_nim":
-            # Tool calling is an OpenAI-compatible request; Codex and Ollama
-            # connections are passed over for it.
-            raise LLMProviderCooldownError(
-                f"{connection.name} does not take tool calls."
-            )
         return await _call_llm_tools_once(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
@@ -1764,6 +1814,7 @@ async def call_llm_tools(
         input_chars=len(system_prompt) + len(user_prompt),
         model=model,
         timeout_seconds=timeout_seconds,
+        route_eligible=supports_tools,
     )
 
 

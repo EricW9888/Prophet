@@ -42,7 +42,7 @@ const paths: Record<keyof Reads, string> = {
   summary: "/dashboard/summary",
   overview: "/portfolio/overview?refresh=false",
   reviews: `/review/queue/page?domain=investment&limit=${REVIEWS}`,
-  experiments: "/shadow/experiments",
+  experiments: "/shadow/experiments?include_archived=false",
 };
 
 export default function TodayPage() {
@@ -73,7 +73,7 @@ export default function TodayPage() {
   const briefing = reads.stories;
   const stories = briefing ? briefing.stories.slice(0, STORIES) : null;
   const day = reads.overview ? dayChangeTotal(reads.overview.holdings ?? []) : null;
-  const mine = (reads.experiments ?? []).filter((experiment) => experiment.initiated_by === "user" && !["completed", "superseded"].includes(experiment.run_status));
+  const mine = (reads.experiments ?? []).filter((experiment) => !experiment.archived_at && experiment.initiated_by === "user" && !["completed", "superseded"].includes(experiment.run_status));
 
   return (
     <div className="min-h-screen bg-background text-foreground">

@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.db import get_session
 from investos.schemas.shadow import (
+    ShadowExperimentArchiveUpdate,
     ShadowExperimentCreate,
     ShadowExperimentResponse,
     ShadowFamilyReconcile,
@@ -63,9 +64,11 @@ async def reconcile_shadow_family(
 
 
 @router.get("/experiments", response_model=list[ShadowExperimentResponse])
-async def list_shadow_experiments(session: AsyncSession = Depends(get_session)):
+async def list_shadow_experiments(
+    include_archived: bool = True, session: AsyncSession = Depends(get_session)
+):
     service = ShadowService(session)
-    experiments = await service.list_experiments()
+    experiments = await service.list_experiments(include_archived=include_archived)
     serialized = [
         await service.serialize_experiment(item, include_details=False)
         for item in experiments
@@ -83,6 +86,24 @@ async def get_shadow_experiment(
     if experiment is None:
         raise HTTPException(status_code=404, detail="Shadow experiment not found")
     return await service.serialize_experiment(experiment)
+
+
+@router.patch("/experiments/{experiment_id}", response_model=ShadowExperimentResponse)
+async def update_shadow_experiment_archive(
+    experiment_id: UUID,
+    payload: ShadowExperimentArchiveUpdate,
+    session: AsyncSession = Depends(get_session),
+):
+    service = ShadowService(session)
+    try:
+        experiment = await service.set_experiment_archive(
+            experiment_id, archived=payload.archived
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if experiment is None:
+        raise HTTPException(status_code=404, detail="Shadow experiment not found")
+    return await service.serialize_experiment(experiment, include_details=False)
 
 
 @router.post("/experiments", response_model=ShadowExperimentResponse)

@@ -32,7 +32,7 @@ from investos.models.portfolio import CashLedgerEntry, Position
 from investos.models.profile import Profile
 from investos.models.reasoning import ReasoningRun
 from investos.models.review import ReviewQueueItem
-from investos.models.shadow import ShadowFill, ShadowOrder
+from investos.models.shadow import ShadowExperiment, ShadowFill, ShadowOrder
 from investos.models.source import Source
 from investos.schemas.portfolio import TransactionCorrectionRequest, TransactionCreate
 from investos.schemas.shadow import (
@@ -1613,6 +1613,66 @@ async def test_backfilled_forecast_can_use_dated_outcomes_from_before_discovery(
         {"ticker": "ARCHIVE", "linked_evidence_count": 1},
         {"ticker": "NO-LINK", "linked_evidence_count": 0},
     ]
+
+
+async def test_archived_paper_runs_keep_their_history_and_active_runs_stay_visible(
+    workflow_session,
+    monkeypatch,
+):
+    session = workflow_session
+    now = datetime.now(UTC)
+    finished, running = [
+        ShadowExperiment(
+            name=f"Synthetic paper run {status}",
+            policy_description="Compare a paper allocation",
+            start_point=now - timedelta(days=1),
+            end_point=now + timedelta(days=1),
+            run_status=status,
+            initial_portfolio_state_json={"snapshot_summary": {"holding_count": 2}},
+        )
+        for status in ("failed", "running")
+    ]
+    session.add_all([finished, running])
+    await session.commit()
+
+    async def session_override():
+        yield session
+
+    monkeypatch.setitem(app.dependency_overrides, get_session, session_override)
+    path = "/api/shadow/experiments"
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://127.0.0.1:8000"
+    ) as client:
+        original = (await client.get(f"{path}/{finished.id}")).json()
+        assert original["can_archive"]
+        denied = await client.patch(f"{path}/{running.id}", json={"archived": True})
+        assert denied.status_code == 409
+        assert (
+            await client.patch(f"{path}/{finished.id}", json={"archived": True})
+        ).status_code == 200
+        assert (
+            await client.patch(f"{path}/{finished.id}", json={"archived": True})
+        ).status_code == 200
+        visible = (await client.get(path, params={"include_archived": False})).json()
+        assert str(finished.id) not in {row["id"] for row in visible}
+        assert str(running.id) in {row["id"] for row in visible}
+        history = (await client.get(path)).json()
+        assert str(finished.id) in {row["id"] for row in history}
+        linked = (await client.get(f"{path}/{finished.id}")).json()
+        assert linked["archived_at"] and linked["run_status"] == original["run_status"]
+        assert linked["snapshot_summary"] == original["snapshot_summary"]
+        assert [row["event_type"] for row in linked["lifecycle_history"]] == [
+            "archived"
+        ]
+        assert (
+            await client.patch(f"{path}/{finished.id}", json={"archived": False})
+        ).status_code == 200
+        restored = (await client.get(f"{path}/{finished.id}")).json()
+        assert restored["archived_at"] is None
+        assert {row["event_type"] for row in restored["lifecycle_history"]} == {
+            "archived",
+            "restored",
+        }
 
 
 @pytest.mark.parametrize("legacy_cash_basis", [False, True])
