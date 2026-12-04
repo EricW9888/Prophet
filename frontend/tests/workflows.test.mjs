@@ -6,13 +6,18 @@ const subject = { subject_id: "11111111-1111-4111-8111-111111111111", subject_ty
 const profile = "22222222-2222-4222-8222-222222222222";
 const session = "33333333-3333-4333-8333-333333333333";
 
-test("asking about a briefing carries the source and original statement into an unsent question", () => {
-  const url = briefingResearchHref({ title: "Test licensing change", statements: ["The regulator shortened the license."], source_name: "Regulator", url: "https://example.test/decision", when: "2026-08-02", when_label: "published" });
+test("asking about a briefing carries the exact evidence ID and a short unsent question", () => {
+  const story = { title: "Test licensing change", evidence_id: profile };
+  const url = briefingResearchHref(story);
   const entry = readResearchEntry(new URL(url, "http://localhost").searchParams);
   assert.equal(entry.hasEntry, true);
   assert.equal(entry.subject, null);
-  assert.match(entry.question, /Regulator · published 2026-08-02 · https:\/\/example.test\/decision/);
-  assert.match(entry.question, /> The regulator shortened the license\./);
+  assert.equal(entry.evidenceId, profile);
+  assert.equal(entry.question, "What changed, why does it matter, and what should I check next?");
+  assert.equal(url.includes("licensing"), false);
+  const fallback = readResearchEntry(new URL(briefingResearchHref({ ...story, evidence_id: null }), "http://localhost").searchParams);
+  assert.equal(fallback.evidenceId, null);
+  assert.match(fallback.question, /Test licensing change/);
 });
 
 test("a concern travels from its profile into an unsent draft with exact subject identity", () => {

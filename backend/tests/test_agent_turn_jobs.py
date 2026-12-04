@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from investos.api.routes.agent import create_agent_turn_job
@@ -20,6 +21,7 @@ from investos.core.provider_health import (
 from investos.core.storage import LocalStorage
 from investos.models.entity import Entity
 from investos.models.evidence import RawEvidence
+from investos.models.knowledge import Fact
 from investos.models.portfolio import Transaction
 from investos.models.watcher import ActiveWatcher
 from investos.schemas.agent import AgentTurnRequest
@@ -32,7 +34,7 @@ from investos.services.reasoning import ReasoningService
 from investos.services.retrieval import RetrievalService
 from investos.services.runtime_settings import RuntimeSettings, RuntimeSettingsStore
 from tests.test_chat_attachments import pdf_bytes, upload
-from tests.test_investor_workflows import workflow_session
+from tests.test_investor_workflows import source_records, workflow_session
 
 
 @pytest.fixture(autouse=True)
@@ -59,6 +61,24 @@ def quota_error(status=429):
     )
 
 
+async def test_missing_referenced_evidence_does_not_start_a_generic_chat(
+    workflow_session, monkeypatch
+):
+    start = AsyncMock()
+    monkeypatch.setattr("investos.api.routes.agent.start_agent_turn_job", start)
+    tracker = LiveJobTracker()
+    with pytest.raises(HTTPException) as error:
+        await create_agent_turn_job(
+            AgentTurnRequest(message="Why does this matter?", evidence_id=uuid4()),
+            SimpleNamespace(
+                app=SimpleNamespace(state=SimpleNamespace(live_jobs=tracker))
+            ),
+            workflow_session,
+        )
+    assert error.value.status_code == 404
+    start.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "failure_stage",
     ["scope", "research_planning", "analysis", "independent_review", "answer_coverage"],
@@ -71,6 +91,22 @@ async def test_text_analysis_resumes_frozen_stages_after_restart_without_repeati
     session = workflow_session
     entity = Entity(name=f"Synthetic issuer {uuid4()}", entity_type="company")
     session.add(entity)
+    await session.flush()
+    source, source_item = await source_records(session)
+    source_item.extracted_text = "The regulator shortened the license to six months."
+    source_reference = {"id": str(source.id), "title": source.title}
+    fact = Fact(
+        statement=source_item.extracted_text,
+        fact_type="operating",
+        source_item_id=source_item.id,
+        confidence=0.9,
+        tier="hard_fact",
+        importance="medium",
+        directness="primary",
+        novelty="breaking",
+        contradiction_role="neutral",
+    )
+    session.add(fact)
     await session.flush()
 
     @asynccontextmanager
@@ -202,18 +238,21 @@ async def test_text_analysis_resumes_frozen_stages_after_restart_without_repeati
     monkeypatch.setattr(tracker, "defer", capture)
     result = await create_agent_turn_job(
         AgentTurnRequest(
-            message="Investigate the issuer's current demand.",
+            message="Why does this matter?",
             subject_id=entity.id,
             subject_type="entity",
+            evidence_id=source.id,
             auto_execute=False,
         ),
         SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(live_jobs=tracker))),
         session,
     )
+    assert result.request_evidence_id == source.id
     await asyncio.wait_for(deferred.wait(), 10)
     record = tracker.get(result.job_id)
     stages = record.request_context["turn_state"]["stages"]
     assert "intent" in stages
+    assert stages["referenced_source"]["value"]["id"] == str(source.id)
     snapshot = stages.get("evidence", {}).get("value")
     if failure_stage not in {"scope", "research_planning"}:
         assert {"context", "evidence", "fresh_research"} <= stages.keys()
@@ -270,6 +309,11 @@ async def test_text_analysis_resumes_frozen_stages_after_restart_without_repeati
             == snapshot
         )
     assert recovered.result["research_receipt"]["evidence_prepared_at"]
+    assert recovered.result["evidence_reference"] == source_reference
+    packet_prompt = analysis.await_args.args[1]
+    reference_prompt = packet_prompt["referenced_source"]
+    assert reference_prompt["excerpt"] == source_item.extracted_text
+    assert packet_prompt["direct_evidence"][0]["id"] == str(fact.id)
     answer = recovered.result["assistant_message"]
     messages = list(
         await session.scalars(
@@ -282,6 +326,14 @@ async def test_text_analysis_resumes_frozen_stages_after_restart_without_repeati
         "assistant",
         "user",
     ]
+    history = await AgentService(session).conversation_history(
+        session_id=result.session_id, subject_id=None, subject_type="portfolio"
+    )
+    assert history.entries[0].content == "Why does this matter?"
+    assert (
+        history.entries[-1].evidence_reference.model_dump(mode="json")
+        == source_reference
+    )
 
     # A crash after the answer's DB commit and before its file checkpoint must
     # still recover the committed answer, without another model or search call.

@@ -18,6 +18,7 @@ class AgentTurnRequest(BaseModel):
     subject_type: str | None = None
     message: str
     auto_execute: bool = True
+    evidence_id: UUID | None = None
     attachments: list[AgentTextAttachment] = Field(default_factory=list, max_length=3)
     attachment_ids: list[UUID] = Field(default_factory=list)
     use_session_attachments: bool = True
@@ -65,6 +66,11 @@ class ChatAttachmentResponse(BaseModel):
     reader_model: str | None = None
     warnings: list[str] = Field(default_factory=list)
     created_at: datetime
+
+
+class AgentEvidenceReference(BaseModel):
+    id: UUID
+    title: str | None = None
 
 
 class AgentResearchReceipt(BaseModel):
@@ -117,6 +123,7 @@ class AgentTurnResponse(BaseModel):
     thesis_summary: Optional[str] = None
     rationale_summary: Optional[str] = None
     research_receipt: AgentResearchReceipt | None = None
+    evidence_reference: AgentEvidenceReference | None = None
     source_feedback_influence: dict | None = None
     historical_analogy_lenses: list[dict] | None = None
     actions: list[AgentActionResponse] = Field(default_factory=list)
@@ -137,6 +144,7 @@ class AgentTurnJobResponse(BaseModel):
     request_message: str
     request_subject_id: UUID | None = None
     request_subject_type: str | None = None
+    request_evidence_id: UUID | None = None
     request_attachments: list[ChatAttachmentResponse] = Field(default_factory=list)
     use_session_attachments: bool = True
     session_id: UUID | None = None
@@ -187,6 +195,7 @@ class AgentConversationEntryResponse(BaseModel):
     thesis_summary: str | None = None
     rationale_summary: str | None = None
     research_receipt: AgentResearchReceipt | None = None
+    evidence_reference: AgentEvidenceReference | None = None
     source_feedback_influence: dict | None = None
     historical_analogy_lenses: list[dict] | None = None
     actions: list[AgentActionResponse] = Field(default_factory=list)

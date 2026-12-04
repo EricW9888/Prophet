@@ -12,6 +12,7 @@ import EvidenceTranslationPanel from "@/components/EvidenceTranslationPanel";
 import { apiFetch, EvidenceProcessingState, SourceEvidenceDetail } from "@/lib/api";
 import { formatUserLabel } from "@/lib/formatting";
 import { normalizeSourceOrigin } from "@/lib/sourceOrigin";
+import { researchHref } from "@/lib/workflows";
 
 export default function EvidenceReceipt({ evidenceId }: { evidenceId: string }) {
   return <Receipt key={evidenceId} evidenceId={evidenceId} />;
@@ -92,6 +93,10 @@ function Receipt({ evidenceId }: { evidenceId: string }) {
                   Evidence ID {receipt.id}
                 </p>
               </div>
+              <div className="flex flex-wrap gap-2">
+              <Link href={researchHref(null, "", receipt.id)} className="workspace-control">
+                Ask about this evidence
+              </Link>
               {receipt.url ? (
                 <a
                   href={receipt.url}
@@ -103,6 +108,7 @@ function Receipt({ evidenceId }: { evidenceId: string }) {
                   <ExternalLink className="h-4 w-4" />
                 </a>
               ) : null}
+              </div>
             </div>
 
             <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

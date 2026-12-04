@@ -8,7 +8,7 @@ const subjectTypes = new Set(["entity", "position", "theme", "portfolio"]);
 export const portfolioReviewHref = "/verification?domain=portfolio_data";
 export const receiptReviewHref = `${portfolioReviewHref}#receipt-identity-review`;
 
-export function researchHref(subject: ResearchSubject | null, question = "") {
+export function researchHref(subject: ResearchSubject | null, question = "", evidenceId?: string | null) {
   const params = new URLSearchParams();
   if (subject) {
     params.set("subject_id", subject.subject_id);
@@ -16,33 +16,32 @@ export function researchHref(subject: ResearchSubject | null, question = "") {
     if (subject.subject_name) params.set("subject_name", subject.subject_name);
   }
   if (question) params.set("q", question);
-  return question || subject ? `/chat?${params}` : "/chat";
+  if (isRecordId(evidenceId)) params.set("evidence_id", evidenceId);
+  return params.size ? `/chat?${params}` : "/chat";
 }
 
-export function briefingResearchHref(story: Pick<BriefingStory, "title" | "statements" | "source_name" | "url" | "when" | "when_label">) {
-  const source = [story.source_name, story.when && `${story.when_label || "dated"} ${story.when}`, story.url].filter(Boolean).join(" · ");
-  const quotedEvidence = story.statements.map((text) => `> ${text}`).join("\n>\n");
-  return researchHref(null, [
-    `Investigate this briefing item${story.title ? `: ${story.title}` : "."}`,
-    source,
-    quotedEvidence,
-    "Verify what happened and when using the original source and independent evidence. Explain the economic mechanism and what could disprove it. Tell me whether there is anything to research, track, or review next, and why.",
-  ].filter(Boolean).join("\n\n"));
+export function briefingResearchHref(story: Pick<BriefingStory, "title" | "evidence_id">) {
+  if (isRecordId(story.evidence_id)) {
+    return researchHref(null, "What changed, why does it matter, and what should I check next?", story.evidence_id);
+  }
+  return researchHref(null, story.title ? `What changed and why does it matter?\n\n${story.title}` : "");
 }
 
 export function readResearchEntry(params: URLSearchParams) {
   const session = params.get("session_id");
+  const evidenceId = params.get("evidence_id");
   const id = params.get("subject_id");
   const type = params.get("subject_type");
   const name = params.get("subject_name")?.slice(0, 200);
   const question = params.get("q")?.slice(0, 6000) ?? "";
   const invalid = Boolean((session && !isRecordId(session)) || (!session && (id || type) && !(isRecordId(id) && type && subjectTypes.has(type))));
   return {
-    hasEntry: Boolean(session || id || type || question),
+    hasEntry: Boolean(session || id || type || question || evidenceId),
     invalid,
     sessionId: isRecordId(session) ? session : null,
     subject: !session && !invalid && id && type ? { subject_id: id, subject_type: type, subject_name: name } as ResearchSubject : null,
     question,
+    evidenceId,
   };
 }
 

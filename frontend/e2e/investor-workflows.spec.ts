@@ -1,9 +1,9 @@
-import { expect, test, type Page, type ViewportSize } from "@playwright/test";
+import { expect, test, type Page, type Request, type ViewportSize } from "@playwright/test";
 import type { PortfolioHistory } from "../src/lib/api";
 
 type FixtureResponse = (url: URL) => object | undefined;
 
-async function useFixtureApi(page: Page, resolve: FixtureResponse) {
+async function useFixtureApi(page: Page, resolve: FixtureResponse, write?: (request: Request, url: URL) => object | undefined) {
   const mutations: string[] = [];
   await page.route("**/*", async route => {
     const request = route.request();
@@ -12,7 +12,8 @@ async function useFixtureApi(page: Page, resolve: FixtureResponse) {
     if (!url.pathname.startsWith("/api_proxy/")) return route.continue();
     if (request.method() !== "GET") {
       mutations.push(url.pathname);
-      return route.fulfill({ status: 405 });
+      const response = write?.(request, url);
+      return response ? route.fulfill({ json: response }) : route.fulfill({ status: 405 });
     }
     const response = resolve(url);
     return response === undefined ? route.fulfill({ status: 404 }) : route.fulfill({ json: response });
@@ -117,6 +118,75 @@ test("Today opens the email comparison and the holding check in Review", async (
   await page.getByRole("link", { name: "Compare a broker statement" }).click();
   await expect(page.getByRole("textbox", { name: "Statement rows" })).toBeVisible();
   expect(mutations).toEqual([]);
+});
+
+test("Today hands off a saved source through the first question and follow-up", async ({ page }) => {
+  const evidenceId = "11111111-1111-4111-8111-111111111111";
+  const sessionId = "22222222-2222-4222-8222-222222222222";
+  const record = { id: evidenceId, title: "Synthetic licensing change from the regulator" };
+  const posts: Array<{ message: string; evidence_id?: string; session_id?: string }> = [];
+  const jobPath = "/api_proxy/agent/turn-jobs";
+  const historyPath = "/api_proxy/agent/history";
+  const job = (index: number) => ({
+    job_id: `job-${index}`, created_at: start, updated_at: end, events: [],
+    request_message: posts[index]?.message,
+    request_evidence_id: posts[index]?.evidence_id,
+    request_attachments: [],
+    session_id: sessionId, resumable: true,
+  });
+  const reply = (index: number) => ({
+    session_id: sessionId, subject_id: sessionId, subject_type: "entity",
+    assistant_message: `Synthetic answer ${index + 1}`, responded_at: end,
+    actions: [], evidence_reference: posts[index]?.evidence_id ? record : null,
+  });
+  const mutations = await useFixtureApi(page, (url) => {
+    if (url.pathname === "/api_proxy/briefing") return {
+      basis: "recall", stories: [{ key: "test", title: "Licensing report", evidence_id: evidenceId, subjects: [], statements: ["Source text stays in the receipt."] }],
+    };
+    if (url.pathname === `/api_proxy/sources/evidence/${evidenceId}`) return record;
+    if (url.pathname === "/api_proxy/agent/conversations") return { conversations: [] };
+    if (url.pathname === jobPath) return { jobs: [] };
+    if (url.pathname.startsWith(`${jobPath}/job-`)) {
+      const index = Number(url.pathname.split("job-")[1]);
+      return { ...job(index), status: "completed", result: reply(index) };
+    }
+    if (url.pathname === historyPath) return {
+      session_id: sessionId, subject_id: sessionId, subject_type: "entity",
+      entries: posts.flatMap((post, index) => [
+        { role: "user", content: post.message, created_at: start },
+        { ...reply(index), role: "assistant", content: reply(index).assistant_message, created_at: end },
+      ]),
+    };
+  }, (request, url) => {
+    if (url.pathname !== jobPath) return;
+    posts.push(request.postDataJSON());
+    return { ...job(posts.length - 1), status: "running" };
+  });
+  await page.goto("/today");
+  await page.getByRole("link", { name: "Ask in Chat" }).click();
+  const composer = page.getByPlaceholder("Tell Prophet what you think, what changed, or what to analyze next...");
+  await expect(composer).toHaveValue("What changed, why does it matter, and what should I check next?");
+  const pinned = page.getByLabel("Referenced evidence", { exact: true });
+  await expect(pinned.getByRole("link")).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
+  expect(mutations).toEqual([]);
+  const send = page.getByRole("button", { name: "Send message" });
+  await send.click();
+  await expect(page.getByText("Synthetic answer 1", { exact: true })).toBeVisible();
+  await page.goto(`/chat?session_id=${sessionId}`);
+  await expect(pinned.getByRole("link")).toHaveText(`Evidence · ${record.title}`);
+  await composer.fill("Who is affected?");
+  await send.click();
+  await expect(page.getByText("Synthetic answer 2", { exact: true })).toBeVisible();
+  expect(posts.map(post => [post.message, post.evidence_id])).toEqual([
+    ["What changed, why does it matter, and what should I check next?", evidenceId],
+    ["Who is affected?", evidenceId],
+  ]);
+  expect(posts[1].session_id).toBe(sessionId);
+  await page.goto("/chat?evidence_id=33333333-3333-4333-8333-333333333333&q=Why");
+  await expect(pinned).toContainText("This evidence record is no longer available.");
+  await expect(send).toBeDisabled();
+  await pinned.getByRole("button", { name: "Remove evidence" }).click();
+  await expect(send).toBeEnabled();
 });
 
 test("Review offers a challenge only when it has a usable target", async ({ page }) => {

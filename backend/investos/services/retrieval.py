@@ -104,7 +104,13 @@ class RetrievalService:
         subject_type: str,
         max_depth: int = 5,
         recent_portfolio_update: bool = False,
+        referenced_evidence_id: UUID | None = None,
     ) -> EvidencePacket:
+        referenced_ids = (
+            await self._referenced_node_ids(referenced_evidence_id, query, max_depth)
+            if referenced_evidence_id
+            else []
+        )
         lesson_ids = await self._relevant_lesson_ids(
             query=query,
             subject_id=subject_id,
@@ -118,6 +124,7 @@ class RetrievalService:
                 max_depth=max_depth,
                 lesson_ids=lesson_ids,
                 recent_update=recent_portfolio_update,
+                referenced_ids=referenced_ids,
             )
         direct_edges = list(
             (
@@ -270,7 +277,9 @@ class RetrievalService:
             reversed(interleave(modern_fact_ids, modern_claim_ids, modern_event_ids))
         )
         direct_ids, connected_ids, historical_ids = distinct_sections(
-            direct_ids, connected_ids, anchors + older_ids
+            list(dict.fromkeys(referenced_ids + direct_ids))[: max_depth * 3],
+            connected_ids,
+            anchors + older_ids,
         )
         historical_ids = historical_ids[:max_depth]
 
@@ -335,6 +344,32 @@ class RetrievalService:
         await self.session.refresh(packet)
         return packet
 
+    async def _referenced_node_ids(
+        self, evidence_id: UUID, query: str, limit: int
+    ) -> list[UUID]:
+        terms = self._query_terms(query)
+        layers = []
+        for model in (Fact, Claim):
+            layers.append(
+                list(
+                    await self.session.scalars(
+                        select(model.id)
+                        .join(SourceItem, model.source_item_id == SourceItem.id)
+                        .where(
+                            SourceItem.raw_evidence_id == evidence_id,
+                            model.is_deprecated.is_(False),
+                        )
+                        .order_by(
+                            self._query_rank(terms, model.statement).desc(),
+                            desc(model.created_at),
+                            model.id,
+                        )
+                        .limit(limit)
+                    )
+                )
+            )
+        return interleave(*layers)[:limit]
+
     async def _retrieve_portfolio_packet(
         self,
         *,
@@ -343,6 +378,7 @@ class RetrievalService:
         max_depth: int,
         lesson_ids: list[UUID],
         recent_update: bool = False,
+        referenced_ids: list[UUID] | None = None,
     ) -> EvidencePacket:
         if recent_update:
             facts, claims, events = [], [], []
@@ -458,7 +494,9 @@ class RetrievalService:
                 if row.contradiction == "contradicts_consensus"
             ][:max_depth]
         direct_ids, connected_ids, historical_ids = distinct_sections(
-            direct_ids, connected_ids, historical_ids
+            list(dict.fromkeys((referenced_ids or []) + direct_ids))[: max_depth * 3],
+            connected_ids,
+            historical_ids,
         )
         portfolio["selected_holding_evidence"] = await self._selected_holding_evidence(
             portfolio.get("holdings", []), set(direct_ids)
