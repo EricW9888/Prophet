@@ -3319,6 +3319,11 @@ class AgentService:
                 user_prompt=json.dumps(
                     {
                         "question": payload.message,
+                        **(
+                            {"referenced_source": packet_context["referenced_source"]}
+                            if packet_context.get("referenced_source")
+                            else {}
+                        ),
                         "answer_needs": plan.get("answer_information_needs")
                         or plan.get("information_needs")
                         or [payload.message],
