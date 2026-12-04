@@ -1,21 +1,20 @@
 # Investor workflows
 
-Prophet's primary navigation groups recurring investor tasks. Portfolio is the
-daily starting point; Research investigates a question; Monitor reviews changed
-evidence; Knowledge follows mechanisms and their source support; Review checks
-material uncertainty; Simulate observes a paper-only hypothesis. The secondary
-menu holds portfolio records, the research library and system activity. Settings
-owns setup, connector configuration and presentation preferences.
+Today opens the briefing, Feed shows arrivals, and Activity records work and
+failures. Portfolio owns holdings, ledger history, exposure and decisions. Chat
+handles investigations. Research holds Sources, Knowledge and Ideas. Review is
+where a concern can be inspected or challenged. Simulate shows paper runs and
+their outcomes. Settings owns setup, connections and system status.
 
 Workspace navigation and task surfaces use the available window width with a
 shared gutter. Reading areas, forms and dialogs can still constrain their own
-line length. On wide screens, drag the Knowledge inspector or Research sidebar
+line length. On wide screens, drag the Knowledge inspector or Chat sidebar
 divider, or focus it and use the arrow keys. Double-click the divider or press
 Enter to restore its default width. Each pane can collapse and keeps its layout
 in that browser. On compact screens, the Knowledge inspector stacks below the
-map and Research uses a compact workspace drawer.
+map and Chat uses a compact workspace drawer.
 
-Research separates **Chats**, **Autonomous**, and **Watches**. Chats are user
+The Chat sidebar separates **Chats**, **Autonomous**, and **Watches**. Chats are user
 conversations and their drafts. Autonomous contains saved background findings
 with their trigger and evidence, and opens independently of the current draft.
 The latest finding for each subject is visible first; earlier reviews remain searchable.
@@ -26,14 +25,14 @@ deferrals, and errors.
 | Task | Starting surface | Context and next action |
 | --- | --- | --- |
 | Establish portfolio truth | Settings, Positions, History | Configure a scoped connector, inspect imported receipts and identity reviews, then reconcile holdings and cash against broker records. Setup readiness does not certify external reconciliation. |
-| Review the day | Portfolio, Monitor | Inspect changes, relevance to holdings and review items. Follow the subject or source record before deciding whether more research is needed. Source event/publication time stays distinct from ingestion time. |
-| Investigate a question | Research | Keep the subject and conversation context, resolve ambiguity, inspect sources and material gaps, then request deeper work or verification. Model prose does not imply accepted state. |
+| Review the day | Today, Feed | Inspect changes, relevance and review items. Follow the subject or source record. Source event and publication times stay distinct from ingestion time. |
+| Investigate a question | Chat | Carry the subject, saved concern or evidence into a question. Inspect the answer's sources and remaining gaps before accepting a conclusion. |
 | Assess a source | Sources, evidence receipt | Inspect origin, source text, processing stage and provenance. Retry a failed stage or review trust. Quarantine retains a receipt while excluding it from investment knowledge. |
 | Understand mechanisms | Knowledge, subject profile | Follow focused neighborhoods, source-backed relationships, contradictions and history. System bookkeeping is progressively disclosed. |
 | Check conclusions | Review, Decisions | Inspect evidence and verification outcomes before recording a decision. Retained analyses, critiques, accepted views and investment decisions have distinct meanings. |
-| Monitor a hypothesis | Research watches, Monitor | Inspect the monitoring condition, evaluation state and source times. Deferred checks remain pending; an unexecuted check is not a successful observation. |
-| Learn from a paper outcome | Simulate | Inspect the frozen baseline, policy, paper receipts and measured result. Compare dated observations with the baseline, then inspect retained lessons. A retry starts a new run. |
-| Recover unavailable work | Activity, Settings, Agent Desk | Identify whether configuration, provider, storage or a processing stage is unavailable. Deterministic work can continue during model deferral; the shared structured-generation probe owns recovery. |
+| Monitor a hypothesis | Chat → Watches, Activity | Inspect the monitoring condition, evaluation state, source times and deferrals. |
+| Learn from a paper outcome | Simulate → Finished runs | Open the run and compare dated observations with its frozen baseline. Inspect the decisions, fills and retained lessons. A retry starts a new run. |
+| Recover unavailable work | Activity, Settings → Status | Find the affected job and whether it is waiting, failed or needs configuration. Open related receipts and provider details from there. |
 
 The Portfolio watchlist includes open holdings and explicitly tracked names,
 one row per security. Its order is a workspace preference and does not change
@@ -62,7 +61,7 @@ the close timeline. Each point links to its retained receipt and shows when the
 holdings were captured. Values exclude cash and use the positions known at
 capture time, so changes can reflect trades as well as price changes.
 Risk's what-if still requires full coverage in the latest capture.
-Shadow shows retained paper equity at checkpoints. Fill and decision markers
+Simulate shows retained paper equity at checkpoints. Fill and decision markers
 use their own dates without assigning them an unobserved equity value.
 Hover over a chart to inspect the nearest dated observation. Click or tap to
 keep its details and receipt in view. Keyboard users can tab to the chart and
@@ -142,7 +141,7 @@ Activity keeps successful routine price, risk and backup refreshes behind
 **Include routine refreshes**, so those receipts cannot push research,
 deferrals or failures out of the default catch-up feed.
 
-Monitor shows a claim's target date separately from when its review became
+Review shows a claim's target date separately from when its review became
 eligible. Late discovery can inform outcome learning using dated evidence
 without backdating Prophet's knowledge. A pasted broker statement can be
 previewed before adding discrepancies to Review. Paper simulation measures each
@@ -220,17 +219,14 @@ Holdings and tracked names open fresh, unsent research drafts for their position
 Profile facts and claims link through their source item to the unchanged receipt;
 nodes without that provenance say so explicitly.
 
-Investigate opens an unsent draft with the concern and its subject attached.
-Prepare a challenge selects that concern's subject and question; verification
-runs only when the user submits the form. Opening either link does not start
-research or verification. Research conversation links open the specified session,
-and an existing session takes precedence over an unrelated subject parameter.
-Users can release a draft's subject context or start a new unscoped chat. A late
-history or context-preview response cannot overwrite a newer selection.
-If computed reviews refresh between a click and navigation, a challenge link
-retains its original subject and unsent question only when that subject still
-has a current profile. The UI discloses that the concern is no longer queued;
-missing context never silently selects a different subject.
+Investigate this concern opens Chat with a short draft and the exact Review
+record attached. The card reveals why it was raised and the suggested check.
+Sending the draft captures that context and its original evidence link with the
+turn, so a saved conversation can still refer to it after the queue moves on.
+Prepare a challenge opens the Review record and selects its subject. Verification
+starts when the user submits the form. A routine refresh preserves the IDs of
+unchanged computed concerns. If a linked concern has left the queue, Review
+shows that state and Chat can continue from a concern it already captured.
 
 The interaction choices draw on subject-scoped alert navigation in
 [Koyfin](https://www.koyfin.com/help/release-notes/v3-66-desktop-alerts/) and
@@ -239,7 +235,7 @@ These references inform presentation; Prophet's evidence and state contracts
 remain authoritative.
 
 Representative browser verification covers setup and imported receipts; daily
-review through Monitor to a source; research through evidence and verification;
+review through Today and Feed to a source; research through evidence and verification;
 question retirement/renewal; paper lifecycle history/retry; provider failure and
 recovery; and language preference/translation/original traversal. Exercise desktop
 and compact widths, inspect overflow and control visibility, and distinguish

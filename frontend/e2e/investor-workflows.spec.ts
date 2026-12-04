@@ -265,6 +265,80 @@ test("Today hands off a saved source through the first question and follow-up", 
   await expect(send).toBeEnabled();
 });
 
+for (const width of [390, 1280]) test(`a Review concern stays attached when Chat opens, sends, and reopens at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  const itemId = "44444444-4444-4444-8444-444444444444";
+  const sessionId = "55555555-5555-4555-8555-555555555555";
+  const reference = { id: itemId, title: "Synthetic supplier renewal", summary: "Renewal terms differ across two saved reports.", next_action: "Read the dated agreement." };
+  const item = {
+    id: itemId, item_id: sessionId, subject_id: sessionId, subject_type: "entity",
+    item_type: "entity", review_domain: "investment", item_label: reference.title,
+    why_now_summary: reference.summary, next_action: reference.next_action, signal_tags: [], priority_score: 91,
+  };
+  const posts: Array<{ message: string; review_item_id?: string; session_id?: string }> = [];
+  const jobPath = "/api_proxy/agent/turn-jobs";
+  let queued = true;
+  const answer = {
+    session_id: sessionId, subject_id: sessionId, subject_type: "entity",
+    assistant_message: "The two reports give different renewal dates.", responded_at: end,
+    actions: [], review_reference: reference,
+  };
+  const job = {
+    job_id: "review-job", request_review_reference: reference,
+    created_at: start, updated_at: end, events: [], request_attachments: [],
+    session_id: sessionId, resumable: true,
+  };
+  const mutations = await useFixtureApi(page, (url) => {
+    if (url.pathname === "/api_proxy/review/queue/page") return { items: [], total: 0, counts: { investment: 1, portfolio_data: 0 } };
+    if (url.pathname === `/api_proxy/review/queue/${itemId}` && queued) return item;
+    if (["/api_proxy/profiles", "/api_proxy/integrations/gmail/identity-reviews/identical"].includes(url.pathname)) return [];
+    if (url.pathname === "/api_proxy/agent/conversations") return { conversations: [] };
+    if (url.pathname === jobPath) return { jobs: [] };
+    if (url.pathname === `${jobPath}/${job.job_id}`) return { ...job, request_message: posts.at(-1)?.message, status: "completed", result: answer };
+    if (url.pathname === "/api_proxy/agent/history") return {
+      session_id: sessionId, subject_id: sessionId, subject_type: "entity",
+      entries: posts.flatMap(post => [
+        { role: "user", content: post.message, created_at: start },
+        { ...answer, role: "assistant", content: answer.assistant_message, created_at: end },
+      ]),
+    };
+  }, (request, url) => {
+    if (url.pathname !== jobPath) return;
+    posts.push(request.postDataJSON());
+    return { ...job, request_message: posts.at(-1)?.message, status: "running" };
+  });
+
+  const reviewPath = `/verification?item_id=${itemId}`;
+  await page.goto(reviewPath);
+  const concern = page.getByRole("region", { name: "Linked concern" });
+  await expect(concern).toContainText(reference.next_action);
+  await concern.getByRole("link", { name: "Investigate this concern" }).click();
+  await expect(page).toHaveURL(`/chat?review_item_id=${itemId}`);
+  const composer = page.getByPlaceholder("Tell Prophet what you think, what changed, or what to analyze next...");
+  await expect(composer).toHaveValue("What should I understand or check about this concern?");
+  const pinned = page.getByLabel("Referenced review concern", { exact: true });
+  await expect(pinned.getByRole("link")).toHaveAttribute("href", reviewPath);
+  await pinned.getByText("Why it was raised").click();
+  await expect(pinned.getByText(reference.summary)).toBeVisible();
+  expect(mutations).toEqual([]);
+
+  await composer.fill("What would settle this?");
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByText(answer.assistant_message)).toBeVisible();
+  expect(posts[0]).toMatchObject({ message: "What would settle this?", review_item_id: itemId });
+  queued = false;
+  await page.goto(`/chat?session_id=${sessionId}`);
+  await expect(pinned.getByRole("link")).toHaveText(`Review concern · ${reference.title}`);
+
+  await page.goto(`/chat?review_item_id=${itemId}`);
+  await expect(pinned.getByRole("alert")).toBeVisible();
+  const send = page.getByRole("button", { name: "Send message" });
+  await expect(send).toBeDisabled();
+  await pinned.getByRole("button", { name: "Remove concern" }).click();
+  await expect(composer).toHaveValue("");
+  await expect(pinned).toHaveCount(0);
+});
+
 test("archive and restore a saved chat without closing it or losing its history", async ({ page }) => {
   const sessionId = "22222222-2222-4222-8222-222222222222";
   const conversation = { session_id: sessionId, title: "Saved investigation", updated_at: end, archived: false };

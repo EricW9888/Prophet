@@ -19,6 +19,7 @@ class AgentTurnRequest(BaseModel):
     message: str
     auto_execute: bool = True
     evidence_id: UUID | None = None
+    review_item_id: UUID | None = None
     attachments: list[AgentTextAttachment] = Field(default_factory=list, max_length=3)
     attachment_ids: list[UUID] = Field(default_factory=list)
     use_session_attachments: bool = True
@@ -73,6 +74,16 @@ class AgentEvidenceReference(BaseModel):
     title: str | None = None
 
 
+class AgentReviewReference(BaseModel):
+    id: UUID
+    title: str
+    summary: str
+    next_action: str
+    subject_id: UUID | None = None
+    subject_type: str | None = None
+    evidence_id: UUID | None = None
+
+
 class AgentResearchReceipt(BaseModel):
     evidence_prepared_at: datetime | None = None
     question_scope: dict[str, str] | None = None
@@ -124,6 +135,7 @@ class AgentTurnResponse(BaseModel):
     rationale_summary: Optional[str] = None
     research_receipt: AgentResearchReceipt | None = None
     evidence_reference: AgentEvidenceReference | None = None
+    review_reference: AgentReviewReference | None = None
     source_feedback_influence: dict | None = None
     historical_analogy_lenses: list[dict] | None = None
     actions: list[AgentActionResponse] = Field(default_factory=list)
@@ -145,6 +157,7 @@ class AgentTurnJobResponse(BaseModel):
     request_subject_id: UUID | None = None
     request_subject_type: str | None = None
     request_evidence_id: UUID | None = None
+    request_review_reference: AgentReviewReference | None = None
     request_attachments: list[ChatAttachmentResponse] = Field(default_factory=list)
     use_session_attachments: bool = True
     session_id: UUID | None = None
@@ -196,6 +209,7 @@ class AgentConversationEntryResponse(BaseModel):
     rationale_summary: str | None = None
     research_receipt: AgentResearchReceipt | None = None
     evidence_reference: AgentEvidenceReference | None = None
+    review_reference: AgentReviewReference | None = None
     source_feedback_influence: dict | None = None
     historical_analogy_lenses: list[dict] | None = None
     actions: list[AgentActionResponse] = Field(default_factory=list)

@@ -17,6 +17,8 @@ import ReviewDomainFilters, { reviewDomain, reviewDomainLabel, reviewPagePath, r
 import { isRecordId, reviewResearchQuestion, reviewSubject, selectReviewContext } from "@/lib/workflows";
 import { API_BASE, apiFetch, ProfileListItem, ReviewDomain, ReviewQueueCounts, ReviewQueueItem, ReviewQueuePage, VerificationResult } from "@/lib/api";
 
+const defaultChallenge = "Are you sure? Re-check contradictions, missing evidence, and whether the current stance should change.";
+
 /** Profiles, the domain's first queue page, and a linked item not on that page. */
 async function readReviewWorkspace(domain: ReturnType<typeof reviewDomain>, requestedId: string | null) {
   const [views, page] = await Promise.all([
@@ -28,9 +30,14 @@ async function readReviewWorkspace(domain: ReturnType<typeof reviewDomain>, requ
       ),
     apiFetch<ReviewQueuePage>(reviewPagePath(domain)),
   ]);
-  const linkedItem = isRecordId(requestedId) && !page.items.some(item => item.id === requestedId)
-    ? await apiFetch<ReviewQueueItem | null>(`/review/queue/${requestedId}`) : null;
-  return { ...views, page, linkedItem };
+  const listed = page.items.find(item => item.id === requestedId);
+  const linked = isRecordId(requestedId) && !listed
+    ? await apiFetch<ReviewQueueItem | null>(`/review/queue/${requestedId}`).then(
+      item => ({ item, failed: false }),
+      () => ({ item: null, failed: true }),
+    )
+    : { item: listed ?? null, failed: false };
+  return { ...views, page, linked };
 }
 
 export default function VerificationPage() {
@@ -45,6 +52,8 @@ function VerificationWorkspace() {
   const [profiles, setProfiles] = useState<ProfileListItem[]>([]);
   const [viewsUnavailable, setViewsUnavailable] = useState(false);
   const [queue, setQueue] = useState<ReviewQueueItem[]>([]);
+  const [linkedConcern, setLinkedConcern] = useState<ReviewQueueItem | null>(null);
+  const [linkedReadFailed, setLinkedReadFailed] = useState(false);
   const [visibleQueueCount, setVisibleQueueCount] = useState(8);
   const [queueTotal, setQueueTotal] = useState(0);
   const [queueCounts, setQueueCounts] = useState<ReviewQueueCounts>({ investment: 0, portfolio_data: 0 });
@@ -57,7 +66,7 @@ function VerificationWorkspace() {
   const [selectedSubjectType, setSelectedSubjectType] = useState("entity");
   const [selectedSubjectName, setSelectedSubjectName] = useState("");
   const [contextNotice, setContextNotice] = useState<string | null>(null);
-  const [challengeText, setChallengeText] = useState("Are you sure? Re-check contradictions, missing evidence, and whether the current stance should change.");
+  const [challengeText, setChallengeText] = useState(defaultChallenge);
   const [result, setResult] = useState<VerificationResult | null>(null);
   // The view the last load settled on; loading means it is not the one asked for.
   const [settledKey, setSettledKey] = useState<string | null>(null);
@@ -74,12 +83,14 @@ function VerificationWorkspace() {
     const params = new URLSearchParams(targetKey);
     const domain = reviewDomain(params.get("domain") ?? "investment");
     const selectionKey = reviewSelectionKey(targetKey);
-    return readReviewWorkspace(domain, params.get("item_id")).then(({ items, unavailable, page, linkedItem }) => {
+    return readReviewWorkspace(domain, params.get("item_id")).then(({ items, unavailable, page, linked }) => {
       const queueItems = page.items;
       if (request !== workspaceRequestRef.current) return;
       setProfiles(items);
       setViewsUnavailable(unavailable);
       setQueue(queueItems);
+      setLinkedConcern(linked.item);
+      setLinkedReadFailed(linked.failed);
       setQueueTotal(page.total);
       setQueueCounts(page.counts);
       setTypeCounts(page.type_counts ?? {});
@@ -87,8 +98,8 @@ function VerificationWorkspace() {
       setVisibleQueueCount(8);
       setQueueOffset(queueItems.length);
       if (selectionKeyRef.current !== selectionKey) {
-        selectionKeyRef.current = selectionKey;
-        const context = selectReviewContext(items, linkedItem ? [...queueItems, linkedItem] : queueItems, new URLSearchParams(targetKey));
+        if (!linked.failed) selectionKeyRef.current = selectionKey;
+        const context = selectReviewContext(items, linked.item ? [linked.item] : [], params);
         const subject = context.subject;
         const selected = context.profile;
         setSelectedId(selected?.id ?? "");
@@ -96,8 +107,8 @@ function VerificationWorkspace() {
         setSelectedSubjectType(selected?.subject_type ?? subject?.subject_type ?? "entity");
         setSelectedSubjectName(selected?.subject_name ?? subject?.subject_name ?? "");
         setResult(null);
-        if (context.question) setChallengeText(context.question);
-        setContextNotice(context.notice);
+        setChallengeText(context.question ?? defaultChallenge);
+        setContextNotice(linked.failed ? null : context.notice);
         setError(null);
       }
       setLoaded(true);
@@ -140,9 +151,9 @@ function VerificationWorkspace() {
   }
 
   // Repeated identical checks show as one entry; paging counts entries, not items.
-  const queueEntries = groupReviewItems(queue);
+  const queueEntries = groupReviewItems(queue.filter(item => item.id !== linkedConcern?.id));
   const shownEntries = queueEntries.slice(0, visibleQueueCount);
-  const shownItemCount = shownEntries.reduce((sum, entry) => sum + (entry.kind === "item" ? 1 : entry.items.length), 0);
+  const shownItemCount = shownEntries.reduce((sum, entry) => sum + (entry.kind === "item" ? 1 : entry.items.length), Number(queue.some(item => item.id === linkedConcern?.id)));
   const showChallenge = loaded && (profiles.length > 0 || selectedSubjectId !== "");
   const showReceipts = loaded && (
     loadedDomain === "portfolio_data" || (loadedDomain === null && queueCounts.portfolio_data > 0)
@@ -334,9 +345,14 @@ function VerificationWorkspace() {
             </div>
             <ReviewDomainFilters domain={loadedDomain} counts={queueCounts} targetKey={targetKey} />
             {loading && <p role="status" className="mt-3 text-sm text-muted">Loading the requested view; the last loaded queue remains visible.</p>}
+            {linkedReadFailed && <WorkspaceState kind="degraded" compact title="Could not open the linked concern" description="The rest of the review queue is available." actionLabel="Retry" onAction={() => void loadWorkspace()} />}
+            {linkedConcern && <section aria-label="Linked concern" className="mt-4 space-y-2">
+              <h2 className="text-base font-semibold">Linked concern</h2>
+              {renderReviewItem(linkedConcern)}
+            </section>}
             <div className="mt-4 space-y-3">
               {showReceipts && <h2 className="text-base font-semibold">{loadedDomain === "portfolio_data" ? "Other portfolio checks" : "Other review items"}</h2>}
-              {queue.length === 0 ? (
+              {queue.length === 0 && !linkedConcern ? (
                 <WorkspaceState
                   kind="empty"
                   compact
