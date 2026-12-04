@@ -184,6 +184,7 @@ async def test_conditional_explanation_keeps_its_limit_and_falsifier(monkeypatch
     assert "Conditional interpretation" in answer
     assert "not a measured backlog or forecast" in answer
     assert "Independent backup dispatch" in answer
+    assert "Still unresolved" not in answer
 
 
 @pytest.mark.parametrize("url", ["https://[broken", "javascript:alert(1)"])
