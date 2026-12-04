@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.core.llm import chosen_route, interactive_work
 from investos.db import get_session
+from investos.models.evidence import RawEvidence
 from investos.schemas.agent import (
     AgentActionLogEntryResponse,
     AgentActionLogResponse,
@@ -85,6 +86,9 @@ def _job_response(tracker: LiveJobTracker, job_id: UUID) -> AgentTurnJobResponse
         request_message=record.request_message,
         request_subject_id=record.request_context.get("subject_id"),
         request_subject_type=record.request_context.get("subject_type"),
+        request_evidence_id=(record.request_context.get("resume_payload") or {}).get(
+            "evidence_id"
+        ),
         request_attachments=record.request_context.get("attachments", []),
         use_session_attachments=record.request_context.get(
             "use_session_attachments", True
@@ -192,6 +196,10 @@ async def create_agent_turn_job(
 ):
     tracker: LiveJobTracker = request.app.state.live_jobs
     attachments = ChatAttachmentService(session)
+    if payload.evidence_id and not await session.get(RawEvidence, payload.evidence_id):
+        raise HTTPException(
+            status_code=404, detail="The linked evidence record is no longer available."
+        )
     original = payload
     payload = await AgentService(session).resolve_file_context(payload)
     try:

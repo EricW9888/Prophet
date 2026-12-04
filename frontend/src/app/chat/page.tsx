@@ -26,6 +26,7 @@ import ResearchReceipt from "@/components/ResearchReceipt";
 import { AttachmentButton, AttachmentDrafts, AttachmentReceipts, transferredFiles, useChatAttachments } from "@/components/ChatAttachments";
 import {
   API_BASE,
+  ApiError,
   AgentConversationHistory,
   AgentConversationList,
   AgentConversationSummary,
@@ -36,10 +37,11 @@ import {
   ActiveWatcher,
   apiFetch,
   ReasoningTrace,
+  SourceEvidenceDetail,
 } from "@/lib/api";
 
 import { formatModelUsedLabel, formatUserLabel, readableMachineText, sentence } from "@/lib/formatting";
-import { readResearchEntry, researchTurnContext, type ResearchSubject } from "@/lib/workflows";
+import { isRecordId, readResearchEntry, researchTurnContext, type ResearchSubject } from "@/lib/workflows";
 import { ACTIVE_JOB_STORAGE_KEY, COMPLETED_JOB_NOTICE_KEY, clearActiveJobReference, clearCompletedJobNotice } from "@/lib/job-notifications";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { ARCHIVED_GROUP, groupConversations } from "@/lib/chat-sidebar";
@@ -71,6 +73,7 @@ type Message = {
     thesis_summary?: string | null;
     rationale_summary?: string | null;
     research_receipt?: AgentResearchReceipt | null;
+    evidence_reference?: AgentTurn["evidence_reference"];
     source_feedback_influence?: AgentTurn["source_feedback_influence"];
     historical_analogy_lenses?: AgentTurn["historical_analogy_lenses"];
     actions?: AgentTurn["actions"];
@@ -586,6 +589,9 @@ function ChatWorkspace() {
   const conversationChosenRef = useRef(entry.hasEntry || Boolean(savedJob));
   const selectionEpochRef = useRef(0);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [referenceChoice, setReferenceChoice] = useState<string | null | undefined>(entry.evidenceId ?? undefined);
+  const [referencePreview, setReferencePreview] = useState<{ id: string; title?: string | null; error?: string }>();
+  const [referenceRetry, setReferenceRetry] = useState(0);
   const [draftMessagesBySession, setDraftMessagesBySession] = useState<Record<string, Message[]>>({});
   const [input, setInput] = useState(entry.hasEntry ? entry.question : "");
   const [isTyping, setIsTyping] = useState(Boolean(savedJob));
@@ -634,6 +640,31 @@ function ChatWorkspace() {
   const loadingHistory = historyKey !== null && settledHistory?.key !== historyKey;
   const historyError = historyKey !== null && settledHistory?.key === historyKey ? settledHistory.error : null;
   const [activeJob, setActiveJob] = useState<AgentTurnJob | null>(null);
+  const previousReference = messages.findLast((message) => message.role === "assistant")?.meta?.evidence_reference;
+  const evidenceId = referenceChoice === undefined
+    ? activeJob?.request_evidence_id ?? previousReference?.id ?? null
+    : referenceChoice;
+  const preview = referencePreview?.id === evidenceId ? referencePreview : null;
+  const referenceError = evidenceId && !isRecordId(evidenceId) ? "This evidence link is invalid." : preview?.error;
+  const referenceBlocked = Boolean(evidenceId && (!preview || referenceError));
+  useEffect(() => {
+    if (!isRecordId(evidenceId)) return;
+    const controller = new AbortController();
+    void apiFetch<SourceEvidenceDetail>(`/sources/evidence/${evidenceId}`, { signal: controller.signal })
+      .then((receipt) => {
+        if (!controller.signal.aborted) setReferencePreview({ id: evidenceId, title: receipt.title });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setReferencePreview({
+          id: evidenceId,
+          error: error instanceof ApiError && error.status === 404
+            ? "This evidence record is no longer available."
+            : "Could not open the evidence record.",
+        });
+      });
+    return () => controller.abort();
+  }, [evidenceId, referenceRetry]);
   const [restoringJobId, setRestoringJobId] = useState<string | null>(savedJob?.job_id ?? null);
   const [jobConnectionError, setJobConnectionError] = useState<string | null>(savedJob ? "Restoring your saved question. Checking its current status." : null);
   const [failedJob, setFailedJob] = useState<AgentTurnJob | null>(null);
@@ -730,6 +761,7 @@ function ChatWorkspace() {
     restorationRef.current = null;
     setRestoringJobId(null);
     setPinnedSubject(null);
+    setReferenceChoice(job.request_evidence_id ?? undefined);
     conversationChosenRef.current = true;
     if (entryKey) router.replace("/chat", { scroll: false });
     setActiveJob(job);
@@ -789,6 +821,7 @@ function ChatWorkspace() {
         thesis_summary: turn.thesis_summary,
         rationale_summary: turn.rationale_summary,
         research_receipt: turn.research_receipt,
+        evidence_reference: turn.evidence_reference,
         attachments: turn.attachments,
         source_feedback_influence: turn.source_feedback_influence,
         historical_analogy_lenses: turn.historical_analogy_lenses,
@@ -961,6 +994,7 @@ function ChatWorkspace() {
                   thesis_summary: entry.thesis_summary,
                   rationale_summary: entry.rationale_summary,
                   research_receipt: entry.research_receipt,
+                  evidence_reference: entry.evidence_reference,
                   source_feedback_influence: entry.source_feedback_influence,
                   historical_analogy_lenses: entry.historical_analogy_lenses,
                   actions: entry.actions,
@@ -1107,7 +1141,7 @@ function ChatWorkspace() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!input.trim() || fileInputs.blocked || isTyping || Boolean(activeJob && isActiveTurnJob(activeJob))) return;
+    if (!input.trim() || fileInputs.blocked || referenceBlocked || isTyping || Boolean(activeJob && isActiveTurnJob(activeJob))) return;
 
     conversationChosenRef.current = true;
     const userMessage = input.trim();
@@ -1133,6 +1167,7 @@ function ChatWorkspace() {
         body: JSON.stringify({
           ...researchTurnContext(activeSessionId, pinnedSubject),
           message: userMessage,
+          ...(evidenceId ? { evidence_id: evidenceId } : {}),
           auto_execute: allowActions && !submittedAttachments.length && !usingSessionFiles,
           model_choice: modelChoice,
           attachment_ids: submittedAttachments.flatMap((file) => file.receipt ? [file.receipt.id] : []),
@@ -1149,6 +1184,7 @@ function ChatWorkspace() {
       setMessages((current) => current.map((message) => message === optimisticUserMessage ? {...message, meta: {...message.meta, job_id: job.job_id, attachments: job.request_attachments}} : message));
       if (job.resumable && job.session_id && !activeSessionId) setActiveSessionId(job.session_id);
       persistActiveJob(job);
+      if (entry.evidenceId) router.replace("/chat", { scroll: false });
     } catch (err) {
       if (submissionEpoch !== selectionEpochRef.current) return;
       setError(err instanceof Error ? err.message : "Unable to start this turn.");
@@ -1197,6 +1233,7 @@ function ChatWorkspace() {
     setRestoringJobId(null);
     conversationChosenRef.current = true;
     setPinnedSubject(null);
+    setReferenceChoice(undefined);
     setSelectedSubjectName("Portfolio");
     setInput("");
     setActiveJob(null);
@@ -1440,6 +1477,7 @@ function ChatWorkspace() {
                             setRestoringJobId(null);
                             conversationChosenRef.current = true;
                             setPinnedSubject(null);
+                            setReferenceChoice(undefined);
                             setInput("");
                             setActiveJob(null);
                             setActiveJobRequestMessage(null);
@@ -1611,6 +1649,7 @@ function ChatWorkspace() {
                 setRestoringJobId(null);
                 conversationChosenRef.current = true;
                 setPinnedSubject(job.request_subject_id && job.request_subject_type ? {subject_id: job.request_subject_id, subject_type: job.request_subject_type} : null);
+                setReferenceChoice(job.request_evidence_id ?? null);
                 setInput(job.request_message);
                 fileInputs.restore((job.request_attachments ?? []).map((receipt) => ({key: receipt.id, name: receipt.name, bytes: receipt.size_bytes, state: "ready", receipt})));
                 setUseSessionAttachments(job.use_session_attachments ?? true);
@@ -1694,6 +1733,11 @@ function ChatWorkspace() {
                           <button type="button" className="workspace-control mt-3" onClick={() => draftFollowUp("What evidence would change your conclusion, and how would you check it?")}>Draft follow-up</button>
                         ) : null}
                         <AttachmentReceipts attachments={m.meta?.attachments} showReadStatus={m.role === "assistant"} />
+                        {m.meta?.evidence_reference ? (
+                          <Link className="mt-2 inline-block max-w-full break-words text-xs text-action underline" href={`/sources/evidence/${m.meta.evidence_reference.id}`}>
+                            Referenced evidence · {m.meta.evidence_reference.title || "Open record"}
+                          </Link>
+                        ) : null}
                         {m.meta?.research_receipt ? <ResearchReceipt receipt={m.meta.research_receipt} /> : null}
                         {m.role === "assistant" && m.meta ? (
                           <div className="mt-4 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
@@ -1774,6 +1818,15 @@ function ChatWorkspace() {
             {linkedReport ? <button type="button" className="workspace-control" onClick={() => setOpenReport(linkedReport)}>Open autonomous review</button> : <form onSubmit={handleSubmit} className="w-full" onPointerDownCapture={() => {conversationChosenRef.current = true;}} onKeyDownCapture={(event) => {if (event.key !== "Tab") conversationChosenRef.current = true;}} onDragOver={(event) => {if (event.dataTransfer.types.includes("Files")) event.preventDefault();}} onDrop={(event) => {if (event.dataTransfer.files.length) {event.preventDefault(); conversationChosenRef.current = true; fileInputs.addFiles(event.dataTransfer.files);}}}>
               {sessionAttachments.length ? <label className="mb-2 flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={useSessionAttachments} disabled={isTyping} onChange={(event) => setUseSessionAttachments(event.target.checked)} /> Include files from this chat: {sessionAttachments.map((file) => file.name).join(", ")}</label> : null}
               <AttachmentDrafts files={fileInputs} />
+              {evidenceId ? (
+                <div aria-label="Referenced evidence" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-line bg-panel px-3 py-2 text-xs">
+                  {referenceError ? <span role="alert" className="text-negative">{referenceError}</span>
+                    : preview ? <Link className="min-w-0 max-w-full break-words text-action underline" href={`/sources/evidence/${evidenceId}`}>Evidence · {preview.title || "Open record"}</Link>
+                    : <span role="status" className="text-muted">Opening evidence record…</span>}
+                  {preview?.error ? <button type="button" className="text-action underline" onClick={() => { setReferencePreview(undefined); setReferenceRetry((attempt) => attempt + 1); }}>Retry</button> : null}
+                  <button type="button" className="text-action underline disabled:opacity-50" disabled={isTyping} onClick={() => { setReferenceChoice(null); if (entry.evidenceId) router.replace("/chat", { scroll: false }); }}>Remove evidence</button>
+                </div>
+              ) : null}
               <div className="rounded-lg border border-line-strong bg-panel transition-[border-color,box-shadow] focus-within:border-action focus-within:ring-2 focus-within:ring-action/20">
                 <textarea
                   ref={composerRef}
@@ -1828,7 +1881,7 @@ function ChatWorkspace() {
                     >{!activeJobId || stoppingJobId ? <ActivityIndicator state="working" /> : <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />}</button> : <button
                       type="submit"
                       aria-label="Send message"
-                      disabled={fileInputs.blocked || Boolean(activeJob && isActiveTurnJob(activeJob)) || !input.trim()}
+                      disabled={fileInputs.blocked || referenceBlocked || Boolean(activeJob && isActiveTurnJob(activeJob)) || !input.trim()}
                       className="inline-flex h-9 w-9 shrink-0 items-center justify-center bg-foreground text-background hover:opacity-80 disabled:opacity-40"
                     ><ArrowUp className="h-4 w-4" aria-hidden="true" /></button>}
                   </div>
@@ -1842,6 +1895,7 @@ function ChatWorkspace() {
         startNewChat();
         if (openReport.subject_id && openReport.subject_type) {
           setPinnedSubject({ subject_id: openReport.subject_id, subject_type: openReport.subject_type, subject_name: openReport.subject_name ?? undefined });
+          setReferenceChoice(undefined);
         }
         const draft = `Follow up on Prophet’s autonomous review of ${openReport.subject_name ?? "this subject"}. What evidence supports the finding, and what is still uncertain?\n\nFinding to check: ${summary}`;
         setInput(draft);

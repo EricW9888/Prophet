@@ -1922,6 +1922,8 @@ export type ChatAttachment = {
   created_at: string;
 };
 
+export type AgentEvidenceReference = { id: string; title?: string | null };
+
 export type AgentTurn = {
   session_id: string;
   assistant_message: string;
@@ -1937,6 +1939,7 @@ export type AgentTurn = {
   thesis_summary?: string | null;
   rationale_summary?: string | null;
   research_receipt?: AgentResearchReceipt | null;
+  evidence_reference?: AgentEvidenceReference | null;
   source_feedback_influence?: SourceFeedbackInfluence | null;
   historical_analogy_lenses?: HistoricalAnalogyLens[] | null;
   actions: Array<{
@@ -1978,6 +1981,7 @@ export type AgentTurnJob = {
   request_message: string;
   request_subject_id?: string | null;
   request_subject_type?: string | null;
+  request_evidence_id?: string | null;
   request_attachments?: ChatAttachment[];
   use_session_attachments?: boolean;
   session_id?: string | null;
@@ -2036,6 +2040,7 @@ export type AgentConversationHistory = {
     thesis_summary?: string | null;
     rationale_summary?: string | null;
     research_receipt?: AgentResearchReceipt | null;
+    evidence_reference?: AgentEvidenceReference | null;
     source_feedback_influence?: SourceFeedbackInfluence | null;
     historical_analogy_lenses?: HistoricalAnalogyLens[] | null;
     actions: Array<{

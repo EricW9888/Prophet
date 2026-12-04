@@ -389,6 +389,11 @@ def compact_packet_context(
         "packet_assembled_at": packet_context.get("packet_assembled_at"),
         "coverage": packet_context.get("coverage") or {},
         "gap_flags": (packet_context.get("gap_flags") or [])[:6],
+        **(
+            {"referenced_source": packet_context["referenced_source"]}
+            if packet_context.get("referenced_source")
+            else {}
+        ),
         "portfolio_context": prompt_portfolio,
         "quantity_measurements": (
             (

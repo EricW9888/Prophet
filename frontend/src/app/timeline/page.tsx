@@ -14,6 +14,7 @@ import { feedDisplayTime, formatFeedCalendarDate, groupIntoStories } from "@/lib
 import SourceProvenanceLinks from "@/components/SourceProvenanceLinks";
 import { apiFetch, TimelineItem, API_BASE, SourceRecord, GraphNodeDetail, GraphConnection, KnowledgeChangeSummary } from "@/lib/api";
 import { readableMachineText } from "@/lib/formatting";
+import { briefingResearchHref, isRecordId } from "@/lib/workflows";
 
 const HIDDEN_DETAIL_PROPERTY_KEYS = new Set([
   "portfolio_significance",
@@ -546,7 +547,7 @@ export default function TimelinePage() {
                       </p>
                       {story.title ? <h3 className="mt-1 text-sm font-semibold text-foreground">{story.title}</h3> : null}
                       {document ? (
-                        <div className="mt-2">
+                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                           <SourceProvenanceLinks
                             evidenceId={document.raw_evidence_id}
                             sourceName={document.source_name}
@@ -556,6 +557,11 @@ export default function TimelinePage() {
                             compact
                             showUnavailable
                           />
+                          {isRecordId(document.raw_evidence_id) ? (
+                            <Link href={briefingResearchHref({ title: story.title, evidence_id: document.raw_evidence_id })} prefetch={false} className="text-xs font-medium text-action hover:underline">
+                              Ask in Chat
+                            </Link>
+                          ) : null}
                         </div>
                       ) : <p className="mt-1 text-xs text-muted">No source receipt attached</p>}
                     </header>
