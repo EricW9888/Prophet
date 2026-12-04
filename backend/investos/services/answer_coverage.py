@@ -50,7 +50,10 @@ INFORMATION_NEED_REVIEW_RULES = (
     "Conditional reasoning is allowed as an explicitly contingent explanation, never as an established event, cause, forecast or investment recommendation: "
     "cite an assumption_index with a concrete falsifier and explain its limitation. "
     "Use unanswered with an empty answer when no supported or appropriately conditional response is possible. "
-    "Do not insert operating promises, future answers or claims that research was queued into these answers; actual admitted work is reported separately. "
+    "For a partial answer, name the specific missing evidence or unresolved link once, in limitation. "
+    "When asked what to check next, name the observable evidence that would change the conclusion and say why. "
+    "Keep proposed checks separate from operations. Do not claim that Prophet did, will do, or cannot do monitoring or other work. Actual operations are reported separately. "
+    "When a referenced source is included, use its saved title and capture status to understand the question. An excluded source is retained for audit and cannot establish a fact about the research target. "
     "Judge partial coverage by the core question, not by missing optional enrichment. Keep acceptance of an investment conclusion separate from explanation. "
 )
 
@@ -209,7 +212,11 @@ def assess_answer_coverage(
                 or (
                     "The reviewed evidence does not establish this part."
                     if not admitted
-                    else ""
+                    else (
+                        "The reviewed evidence supports only part of the answer."
+                        if status == "partial"
+                        else ""
+                    )
                 ),
                 "supporting_evidence_ids": (
                     list(
@@ -289,7 +296,7 @@ def render_answer_coverage(coverage: dict | None) -> str | None:
             else row["need"]
         )
         for row in rows
-        if row["status"] != "answered"
+        if row["status"] == "unanswered"
     ]
     if missing:
         sections.append(
