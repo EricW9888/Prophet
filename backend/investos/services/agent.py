@@ -1626,24 +1626,44 @@ class AgentService:
                     "confidence_band": reasoning_result.get("confidence_band"),
                 },
             )
+        (
+            reasoning_run,
+            reasoning_result,
+            packet,
+            packet_context,
+            gap_checks,
+        ) = await self._continue_reviewed_research(
+            payload=payload,
+            resolved=resolved,
+            best=(reasoning_run, reasoning_result, packet, packet_context),
+            corroboration=corroboration,
+            progress_callback=progress_callback,
+        )
         followup_cached = state.has_completed("followup_research")
-        if not followup_cached:
+        pursued_gap = bool(gap_checks) or self._can_continue_reviewed_research(
+            reasoning_result
+        )
+        if not followup_cached and not pursued_gap:
             await self._emit_progress(
                 progress_callback,
                 "research",
                 "Deciding whether to search for more.",
             )
-        auto_research = await state.run(
-            "followup_research",
-            lambda: self._maybe_auto_research_after_gap(
-                payload=payload,
-                resolved_subject_id=resolved.subject_id,
-                resolved_subject_type=resolved.subject_type,
-                resolved_subject_name=resolved.subject_name,
-                packet_context=packet_context,
-                reasoning_result=reasoning_result,
-            ),
-            session=self.session,
+        auto_research = (
+            None
+            if pursued_gap
+            else await state.run(
+                "followup_research",
+                lambda: self._maybe_auto_research_after_gap(
+                    payload=payload,
+                    resolved_subject_id=resolved.subject_id,
+                    resolved_subject_type=resolved.subject_type,
+                    resolved_subject_name=resolved.subject_name,
+                    packet_context=packet_context,
+                    reasoning_result=reasoning_result,
+                ),
+                session=self.session,
+            )
         )
         if auto_research is not None:
             if not followup_cached:
@@ -1715,7 +1735,7 @@ class AgentService:
             state.block_replay()
         if self._state_updates_allowed(
             auto_execute=execute_subject_actions,
-            has_fresh_research=bool(fresh_research_context),
+            has_fresh_research=bool(fresh_research_context or gap_checks),
         ):
             state_updated = await reasoning_service._update_conclusion_state(
                 packet.subject_id,
@@ -1733,7 +1753,7 @@ class AgentService:
             reasoning_result["state_update_blocked_reason"] = (
                 "question_subject_unresolved"
             )
-        elif fresh_research_context:
+        elif fresh_research_context or gap_checks:
             reasoning_result.setdefault(
                 "state_update_blocked_reason", "fresh_search_context_not_promoted"
             )
@@ -1881,19 +1901,22 @@ class AgentService:
                     if row["linked_evidence_count"]
                 ],
                 "holding_search_coverage": fresh.get("holding_search_coverage", []),
-                "checks": fresh.get("checks")
-                or (
-                    [
-                        {
-                            "lane": "Focused search",
-                            "query": fresh["query"],
-                            "status": fresh["status"],
-                            "result_count": len(fresh["results"]),
-                        }
-                    ]
-                    if fresh.get("query")
-                    else []
-                ),
+                "checks": (
+                    fresh.get("checks")
+                    or (
+                        [
+                            {
+                                "lane": "Focused search",
+                                "query": fresh["query"],
+                                "status": fresh["status"],
+                                "result_count": len(fresh["results"]),
+                            }
+                        ]
+                        if fresh.get("query")
+                        else []
+                    )
+                )
+                + gap_checks,
                 "candidate_sources": [
                     {
                         key: item.get(key)
@@ -1913,6 +1936,7 @@ class AgentService:
             }
             if portfolio_scope
             or fresh
+            or gap_checks
             or state.enabled
             or question_research_plan.get("question_scope")
             else None
@@ -5991,12 +6015,20 @@ class AgentService:
                 status=answerability,
                 information_need_coverage=coverage,
                 # A need that only repeats the question names no gap.
-                missing_information=[
-                    row["need"]
-                    for row in coverage["needs"]
-                    if row["status"] != "answered"
-                    and " ".join(str(row["need"]).casefold().split()) != question
-                ],
+                missing_information=list(
+                    dict.fromkeys(
+                        [
+                            *missing,
+                            *(
+                                row["need"]
+                                for row in coverage["needs"]
+                                if row["status"] != "answered"
+                                and " ".join(str(row["need"]).casefold().split())
+                                != question
+                            ),
+                        ]
+                    )
+                ),
             )
             rendered = render_answer_coverage(coverage)
             if (
@@ -6755,6 +6787,238 @@ class AgentService:
             return assistant_message
         return f"{assistant_message}\n\n{note}".strip()
 
+    @staticmethod
+    def _can_continue_reviewed_research(result: dict) -> bool:
+        review = result.get("answerability") or {}
+        plan = result.get("research_plan") or {}
+        return bool(
+            settings.CHAT_RESEARCH_GAP_ROUNDS
+            and review.get("status") in {"inadequate", "partial"}
+            and review.get("missing_information")
+            and plan.get("coverage_scope") not in {"portfolio_wide", "market_wide"}
+            and plan.get("research_mode") != "opportunity_universe"
+        )
+
+    @staticmethod
+    def _improves_reviewed_answer(original: dict, candidate: dict) -> bool:
+        def coverage(result):
+            return (result.get("answerability") or {}).get(
+                "information_need_coverage"
+            ) or {}
+
+        levels = {"unanswered": 0, "partial": 1, "answered": 2}
+        previous = {
+            row["need_index"]: levels[row["status"]]
+            for row in coverage(original).get("needs", [])
+        }
+        revised = {
+            row["need_index"]: levels[row["status"]]
+            for row in coverage(candidate).get("needs", [])
+        }
+        return all(
+            revised.get(index, 0) >= level for index, level in previous.items()
+        ) and any(level > previous.get(index, 0) for index, level in revised.items())
+
+    async def _continue_reviewed_research(
+        self,
+        *,
+        payload: AgentTurnRequest,
+        resolved: AgentResolveResponse,
+        best: tuple[ReasoningRun, dict, EvidencePacket, dict],
+        corroboration: CorroborationService,
+        progress_callback=None,
+    ):
+        state = self._turn_state
+        checks: list[dict] = []
+        retained_ids: list[UUID] = []
+        initial_fresh = best[3].get("fresh_research_context") or {}
+        queries = [
+            str(check["query"])
+            for check in [initial_fresh, *(initial_fresh.get("checks") or [])]
+            if check.get("query")
+        ]
+        for index in range(settings.CHAT_RESEARCH_GAP_ROUNDS):
+            _, result, packet, context = best
+            if not self._can_continue_reviewed_research(result):
+                break
+            stage = f"reviewed_gap_{index}"
+            if not state.has_completed(f"{stage}_capture"):
+                await self._emit_progress(
+                    progress_callback,
+                    "research",
+                    "Looking for evidence the first review found missing.",
+                    {"gaps": result["answerability"]["missing_information"]},
+                )
+            capture = await state.run(
+                f"{stage}_capture",
+                lambda: self._maybe_auto_research_after_gap(
+                    payload=payload,
+                    resolved_subject_id=resolved.subject_id,
+                    resolved_subject_type=resolved.subject_type,
+                    resolved_subject_name=resolved.subject_name,
+                    packet_context=context,
+                    reasoning_result=result,
+                    process_after_ingest=True,
+                    prior_queries=tuple(queries),
+                ),
+                session=self.session,
+            )
+            if not capture:
+                break
+            query = capture["query"]
+            queries.append(query)
+            check = {
+                "lane": "Follow-up research",
+                "query": query,
+                "status": capture["reason"],
+                "result_count": int(bool(capture.get("evidence_id"))),
+                "evidence_id": capture.get("evidence_id"),
+            }
+            checks.append(check)
+            if capture["reason"] in SEARCH_BLOCKED_REASONS:
+                break
+            if not capture.get("evidence_id") or capture["reason"] not in {
+                "ok",
+                "duplicate_recent_research",
+            }:
+                continue
+            source_id = UUID(capture["evidence_id"])
+            if source_id in retained_ids or source_id == payload.evidence_id:
+                continue
+            retained_ids.append(source_id)
+
+            try:
+                reviewed = await self._review_research_round(
+                    stage=stage,
+                    payload=payload,
+                    resolved=resolved,
+                    packet=packet,
+                    context=context,
+                    plan=result["research_plan"],
+                    source_ids=tuple(retained_ids),
+                    corroboration=corroboration,
+                )
+            except Exception as exc:
+                if provider_failure_cause(exc) is None:
+                    raise
+                check["status"] = "review_deferred"
+                break
+            if reviewed and self._improves_reviewed_answer(result, reviewed[1]):
+                best = reviewed
+                check["status"] = "answer_improved"
+            elif reviewed:
+                check["status"] = "reviewed_gap_remains"
+            else:
+                check["status"] = "no_new_reviewed_evidence"
+        return (*best, checks)
+
+    async def _review_research_round(
+        self,
+        *,
+        stage: str,
+        payload: AgentTurnRequest,
+        resolved: AgentResolveResponse,
+        packet: EvidencePacket,
+        context: dict,
+        plan: dict,
+        source_ids: tuple[UUID, ...],
+        corroboration: CorroborationService,
+    ):
+        state = self._turn_state
+        retrieval = RetrievalService(self.session)
+        reasoning = ReasoningService(self.session)
+
+        async def gather():
+            # A retained page that still awaits extraction is a receipt, not a
+            # new assertion that can fill a gap in the current answer.
+            new_ids = await retrieval._referenced_node_ids(
+                source_ids[-1], packet.query_text, limit=6
+            )
+            if not set(new_ids).difference(
+                {
+                    *packet.direct_evidence_ids,
+                    *packet.connected_evidence_ids,
+                    *packet.historical_evidence_ids,
+                }
+            ):
+                return None
+            revised = await retrieval.retrieve_evidence(
+                query=packet.query_text,
+                subject_id=resolved.subject_id,
+                subject_type=resolved.subject_type,
+                max_depth=6,
+                referenced_evidence_id=(
+                    payload.evidence_id
+                    if (context.get("referenced_source") or {}).get("excluded")
+                    is not True
+                    else None
+                ),
+                additional_source_ids=source_ids,
+            )
+            revised_context = {**context, **await retrieval.hydrate_packet(revised)}
+            self._apply_question_research_plan(revised_context, plan)
+            return {"id": str(revised.id), "context": revised_context}
+
+        gathered = await state.run(f"{stage}_evidence", gather, session=self.session)
+        if not gathered:
+            return None
+        revised = await self.session.get(EvidencePacket, UUID(gathered["id"]))
+        if revised is None:
+            return None
+        revised_context = gathered["context"]
+
+        async def analyze():
+            run, proposal = await reasoning.run_analysis(
+                revised.id,
+                evidence_context=revised_context,
+                include_critique=False,
+                allow_state_update=False,
+                defer_on_provider_failure=state.enabled,
+            )
+            return {"id": str(run.id), "proposal": proposal}
+
+        analysis = await state.run(f"{stage}_analysis", analyze, session=self.session)
+        candidate = analysis["proposal"]
+        if candidate.get("is_fallback"):
+            return None
+        run = await self.session.get(ReasoningRun, UUID(analysis["id"]))
+        if run is None:
+            return None
+        candidate["research_plan"] = plan
+        corroboration.assess_result(candidate, revised_context)
+        review = await state.run(
+            f"{stage}_review",
+            lambda: reasoning._create_critique(
+                run,
+                revised_context,
+                candidate,
+                defer_on_provider_failure=state.enabled,
+            ),
+            session=self.session,
+        )
+        if not review:
+            return None
+        corroboration.apply_independent_review(candidate, review)
+        coverage = assess_answer_coverage(plan, review, revised_context) or {}
+        if coverage.get("status") != "adequate":
+            answers = await state.run(
+                f"{stage}_coverage",
+                lambda: self._answer_from_review(
+                    payload, plan, revised_context, review
+                ),
+            )
+            if answers is not None:
+                review["information_need_reviews"] = answers.get(
+                    "information_need_reviews", []
+                )
+        self._apply_independent_answerability_gate(
+            candidate,
+            review,
+            question_research_plan=plan,
+            packet_context=revised_context,
+        )
+        return run, candidate, revised, revised_context
+
     async def _maybe_auto_research_after_gap(
         self,
         *,
@@ -6764,6 +7028,8 @@ class AgentService:
         resolved_subject_name: str,
         packet_context: dict[str, Any],
         reasoning_result: dict[str, Any],
+        process_after_ingest: bool = False,
+        prior_queries: tuple[str, ...] = (),
     ) -> dict[str, Any] | None:
         normalized_message = " ".join((payload.message or "").lower().split())
         if self._is_low_value_prompt(normalized_message):
@@ -6775,10 +7041,15 @@ class AgentService:
         # Fire research for any thin-evidence, low-confidence result
         stance = reasoning_result.get("stance") or "no_view"
         confidence = str(reasoning_result.get("confidence_band") or "")
-        if stance not in {"no_view", "uncertain"} and confidence not in {
-            "very_low",
-            "low",
-        }:
+        if (
+            not process_after_ingest
+            and stance not in {"no_view", "uncertain"}
+            and confidence
+            not in {
+                "very_low",
+                "low",
+            }
+        ):
             return None
         research_plan = await self._auto_research_plan(
             message=payload.message,
@@ -6786,9 +7057,10 @@ class AgentService:
             subject_name=resolved_subject_name,
             packet_context=packet_context,
             reasoning_result=reasoning_result,
+            prior_queries=prior_queries,
         )
         if not research_plan["should_research"]:
-            if reasoning_result.get("is_fallback"):
+            if process_after_ingest or reasoning_result.get("is_fallback"):
                 return None
             if not await self._should_broaden_research(
                 message=payload.message,
@@ -6806,7 +7078,14 @@ class AgentService:
 
         target_label = str(research_plan["target_label"])
         query = str(research_plan["query"])
-        title = f"Auto research: {target_label}"
+        query_key = " ".join(query.casefold().split())
+        if query_key in {" ".join(prior.casefold().split()) for prior in prior_queries}:
+            return None
+        title = (
+            f"Follow-up research: {query}"
+            if process_after_ingest
+            else f"Auto research: {target_label}"
+        )
         result = await ResearchService(self.session).run_ad_hoc_request(
             query=query,
             title=title,
@@ -6814,13 +7093,19 @@ class AgentService:
                 "trigger": "chat_auto_research_gap",
                 "subject_id": str(resolved_subject_id),
                 "subject_type": resolved_subject_type,
+                "subject_name": (
+                    resolved_subject_name
+                    if resolved_subject_type != "portfolio"
+                    else target_label
+                ),
+                "research_question": payload.message,
                 "requested_via": payload.message[:240],
                 "information_needs": research_plan.get("information_needs") or [],
                 "research_plan_reason": research_plan.get("reason"),
                 "focus_label": target_label,
                 "query": query[:400],
             },
-            process_after_ingest=False,
+            process_after_ingest=process_after_ingest,
         )
         return {
             "started": result.started,
@@ -6842,6 +7127,7 @@ class AgentService:
         subject_name: str,
         packet_context: dict[str, Any],
         reasoning_result: dict[str, Any],
+        prior_queries: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         normalized = " ".join((message or "").lower().split())
         if self._is_low_value_prompt(normalized):
@@ -6862,6 +7148,9 @@ class AgentService:
         )
         has_research_trigger = (
             bool(reasoning_result.get("is_fallback"))
+            or bool(
+                (reasoning_result.get("answerability") or {}).get("missing_information")
+            )
             or direct == 0
             or bool(gaps)
             or bool(focus_gap.get("should_broaden"))
@@ -6888,6 +7177,11 @@ class AgentService:
             "coverage": packet_context.get("coverage") or {},
             "gap_flags": gaps[:6],
             "query_focus_gap": focus_gap,
+            "reviewed_answer_gaps": (reasoning_result.get("answerability") or {}).get(
+                "missing_information"
+            )
+            or [],
+            "queries_already_tried": prior_queries,
             "packet": compact_packet_context(
                 packet_context, max_items_per_layer=3, max_chars=220
             ),
@@ -6936,6 +7230,7 @@ class AgentService:
             "Use semantic reasoning from the user's question, subject, evidence packet, coverage gaps, "
             "and current holdings. Do not use hidden ticker/topic templates. Do not invent company-specific "
             "drivers unless they are implied by the prompt, subject, or evidence.\n"
+            "When reviewed_answer_gaps are present, target the most consequential gap with an independent source or a different way of searching. Avoid queries_already_tried. Return should_research=false when external evidence cannot resolve the gap.\n"
             "Research only real external market, company, macro, or industry questions. Reject greetings, "
             "internal artifacts, and recursive prompts such as 'additional evidence would strengthen the current view'.\n"
             "For earnings, guidance, deals, announcements, or other market events, frame the information need around "

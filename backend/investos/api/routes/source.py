@@ -299,7 +299,7 @@ async def retry_source_evidence_extraction(
 
 @router.get("/feedback", response_model=list[SourceFeedbackResponse])
 async def list_source_feedback(
-    limit: int = 80,
+    limit: int = Query(default=80, ge=1),
     session: AsyncSession = Depends(get_session),
 ):
     return await SourceService(session).list_feedback(limit=limit)

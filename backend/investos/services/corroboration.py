@@ -369,6 +369,8 @@ class CorroborationService:
             status = "corroborated"
         elif support_groups:
             status = "single_source"
+        elif any(node.get("relationship_unverified") for node in support_nodes):
+            status = "provisional_relationship"
         else:
             status = "unsupported"
 
@@ -520,6 +522,8 @@ class CorroborationService:
         seen_signatures: list[tuple[str, int]] = []
         duplicate_count = 0
         for node in nodes:
+            if node.get("relationship_unverified"):
+                continue
             source = node.get("source") if isinstance(node.get("source"), dict) else {}
             lineage_key = str(source.get("lineage_key") or "").strip()
             if not lineage_key:

@@ -679,9 +679,7 @@ async def _your_world(session: AsyncSession, followed: list) -> set:
 
 
 async def _exposure_by_entity(session: AsyncSession) -> dict:
-    """Each subject's share of the money you hold: a holding's own share, and
-    for a company a cited relationship ties to it, the holding's share times
-    that relationship's confidence."""
+    """Each held issuer's measured share of the portfolio."""
     rows = (
         await session.execute(
             select(Security.entity_id, func.sum(Position.market_value))
@@ -694,31 +692,7 @@ async def _exposure_by_entity(session: AsyncSession) -> dict:
     total = sum(value for value in values.values() if value > 0)
     if total <= 0:
         return {}
-    exposure = {entity: value / total for entity, value in values.items() if value > 0}
-    mine = aliased(Edge)
-    other = aliased(Edge)
-    related = await session.execute(
-        select(mine.target_id, other.target_id, func.max(other.confidence))
-        .join(other, other.source_id == mine.source_id)
-        .join(Claim, Claim.id == mine.source_id)
-        .where(
-            mine.source_type == "claim",
-            other.source_type == "claim",
-            mine.target_type == "entity",
-            other.target_type == "entity",
-            mine.relationship_type.in_(RELATIONSHIP_ROLES),
-            other.relationship_type.in_(RELATIONSHIP_ROLES),
-            mine.target_id.in_(list(exposure)),
-            other.target_id != mine.target_id,
-            Claim.is_deprecated.is_(False),
-        )
-        .group_by(mine.target_id, other.target_id)
-    )
-    for held, entity, confidence in related.all():
-        share = exposure[held] * max(0.0, min(1.0, float(confidence or 0.0)))
-        if share > exposure.get(entity, 0.0):
-            exposure[entity] = share
-    return exposure
+    return {entity: value / total for entity, value in values.items() if value > 0}
 
 
 async def _subjects_by_node(session: AsyncSession, kind: str, node_ids: list) -> dict:

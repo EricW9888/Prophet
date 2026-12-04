@@ -2095,6 +2095,31 @@ async def source_records(session):
     return raw, source_item
 
 
+async def test_flagged_evidence_stays_clearable_after_new_unflagged_intake(
+    workflow_session,
+):
+    session = workflow_session
+    raw, _ = await source_records(session)
+    raw.updated_at = datetime(2026, 1, 1, tzinfo=UTC)
+    raw.metadata_json = {"user_feedback": {"rating": "not_useful"}}
+    session.add_all(
+        RawEvidence(
+            source_id=raw.source_id,
+            source_item_type="news",
+            metadata_json={"intake": "example"},
+            updated_at=datetime(2026, 1, 2, tzinfo=UTC),
+        )
+        for _ in range(1001)
+    )
+    await session.flush()
+    service = SourceService(session)
+    flags = await service.list_feedback()
+    assert raw.id in [flag["evidence_id"] for flag in flags]
+    assert await service.clear_evidence_feedback(raw.id)
+    assert raw.id not in [flag["evidence_id"] for flag in await service.list_feedback()]
+    assert await session.get(RawEvidence, raw.id) is raw
+
+
 async def test_archiving_a_chat_is_reversible_and_a_new_turn_brings_it_back(
     workflow_session,
 ):

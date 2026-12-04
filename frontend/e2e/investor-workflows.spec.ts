@@ -207,6 +207,10 @@ test("Today hands off a saved source through the first question and follow-up", 
     session_id: sessionId, subject_id: sessionId, subject_type: "entity",
     assistant_message: `Synthetic answer ${index + 1}`, responded_at: end,
     actions: [], evidence_reference: posts[index]?.evidence_id ? record : null,
+    research_receipt: index === 1 ? {
+      holdings_with_linked_evidence: [], candidate_sources: [],
+      checks: [{ lane: "Follow-up research", query: "Synthetic schedule", status: "answer_improved", result_count: 1, evidence_id: evidenceId }],
+    } : null,
   });
   const mutations = await useFixtureApi(page, (url) => {
     if (url.pathname === "/api_proxy/briefing") return {
@@ -246,6 +250,9 @@ test("Today hands off a saved source through the first question and follow-up", 
   await composer.fill("Who is affected?");
   await send.click();
   await expect(page.getByText("Synthetic answer 2", { exact: true })).toBeVisible();
+  await page.getByText("Evidence coverage", { exact: true }).click();
+  await expect(page.getByText("Answer improved", { exact: false })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Capture receipt" })).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
   expect(posts.map(post => [post.message, post.evidence_id])).toEqual([
     ["What changed, why does it matter, and what should I check next?", evidenceId],
     ["Who is affected?", evidenceId],
@@ -256,6 +263,78 @@ test("Today hands off a saved source through the first question and follow-up", 
   await expect(send).toBeDisabled();
   await pinned.getByRole("button", { name: "Remove evidence" }).click();
   await expect(send).toBeEnabled();
+});
+
+test("archive and restore a saved chat without closing it or losing its history", async ({ page }) => {
+  const sessionId = "22222222-2222-4222-8222-222222222222";
+  const conversation = { session_id: sessionId, title: "Saved investigation", updated_at: end, archived: false };
+  const path = `/api_proxy/agent/conversations/${sessionId}`;
+  const mutations = await useFixtureApi(page, url => {
+    if (url.pathname === "/api_proxy/agent/conversations") return { conversations: [conversation] };
+    if (url.pathname === "/api_proxy/agent/turn-jobs") return { jobs: [] };
+    if (url.pathname === "/api_proxy/agent/history") return {
+      session_id: sessionId, subject_type: "portfolio",
+      entries: [
+        { role: "user", content: "What changed?", created_at: start },
+        { role: "assistant", content: "Saved research answer.", created_at: end },
+      ],
+    };
+  }, (request, url) => {
+    if (url.pathname !== path || request.method() !== "PATCH") return;
+    conversation.archived = request.postDataJSON().archived;
+    return conversation;
+  });
+  await page.goto(`/chat?session_id=${sessionId}`);
+  const answer = page.getByText("Saved research answer.", { exact: true });
+  await expect(answer).toBeVisible();
+  await page.getByRole("button", { name: "Hide sidebar" }).click();
+  await page.getByRole("button", { name: "Archive chat", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Restore chat", exact: true })).toBeEnabled();
+  await expect(answer).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Restore chat", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Show sidebar" }).click();
+  await page.getByText("Archived (1)", { exact: true }).click();
+  const actions = page.getByRole("button", { name: "Actions for Saved investigation" });
+  await actions.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Rename", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+  await actions.click();
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Archive chat", exact: true })).toBeEnabled();
+  await expect(page.getByText("Archived (1)", { exact: true })).toHaveCount(0);
+  await expect(answer).toBeVisible();
+  expect(mutations).toEqual([path, path]);
+});
+
+test("Sources can open and clear a flag past the first screenful", async ({ page }) => {
+  const evidence = Array.from({ length: 9 }, (_, index) => ({
+    evidence_id: `11111111-1111-4111-8111-11111111111${index}`,
+    title: `Flagged source ${index + 1}`, source_name: "Example publisher",
+    source_type: "web", source_item_type: "news", rating: "not_useful", created_at: start,
+  }));
+  const evidenceId = evidence[8].evidence_id;
+  const path = `/api_proxy/sources/feedback/${evidenceId}`;
+  const mutations = await useFixtureApi(page, url => {
+    if (url.pathname === "/api_proxy/sources/feedback") return evidence;
+    if (["/api_proxy/sources/recent-evidence", "/api_proxy/sources/notes"].includes(url.pathname)) return [];
+  }, (request, url) => {
+    if (request.method() !== "DELETE" || url.pathname !== path) return;
+    evidence.pop();
+    return {};
+  });
+  await page.goto("/sources");
+  await page.getByRole("button", { name: "Feedback", exact: true }).click();
+  await page.getByRole("button", { name: "Show 1 more", exact: true }).click();
+  const record = page.getByRole("link", { name: "Flagged source 9" });
+  await expect(record).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
+  await page.getByRole("button", { name: "Clear flag for Flagged source 9" }).click();
+  await expect(record).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Flagged source 8" })).toBeVisible();
+  expect(mutations).toEqual([path]);
 });
 
 test("Review offers a challenge only when it has a usable target", async ({ page }) => {

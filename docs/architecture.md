@@ -460,7 +460,13 @@ resolves the subject and requested operation. `services/retrieval.py` assembles
 a bounded packet from direct evidence, connected evidence, contradictions,
 historical analogies, lessons, source feedback, portfolio exposure, peers, and
 cached risk context. Fresh external research may be requested when the stored
-packet is stale or insufficient.
+packet is stale or insufficient. If independent review identifies a concrete
+gap in a focused question, Chat can acquire a new source and reassess the
+answer in the same turn. Each round records its query, capture, and review
+outcome. The follow-up uses the existing provider settings and stops when the
+answer is adequate, providers are unavailable, or `CHAT_RESEARCH_GAP_ROUNDS`
+is reached. The revised answer must improve assessed coverage without losing
+coverage of a previously answered part.
 
 All model calls go through `backend/investos/core/llm.py` and the provider
 capability registry in `core/providers.py`. The default path uses a hosted

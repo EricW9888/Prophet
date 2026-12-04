@@ -41,7 +41,8 @@ export default function ResearchReceipt({ receipt }: { receipt: AgentResearchRec
         <ul className="mt-3 space-y-2">
           {receipt.checks.map((check) => (
             <li key={`${check.lane}:${check.query}`} className="border-l border-line pl-2">
-              <span className="font-medium">{check.lane}</span> · {check.result_count ? `${check.result_count} candidate${check.result_count === 1 ? "" : "s"}` : formatUserLabel(check.status)}
+              <span className="font-medium">{check.lane}</span> · {check.evidence_id || !check.result_count ? formatUserLabel(check.status) : `${check.result_count} candidate${check.result_count === 1 ? "" : "s"}`}
+              {check.evidence_id ? <Link className="ml-2 text-action underline" href={`/sources/evidence/${encodeURIComponent(check.evidence_id)}`}>Capture receipt</Link> : null}
               {check.fresh_feeds != null && check.enabled_feeds != null
                 ? <span className="text-muted"> · {check.fresh_feeds} of {check.enabled_feeds} enabled feeds checked recently</span>
                 : null}

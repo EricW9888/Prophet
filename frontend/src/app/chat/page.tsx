@@ -7,7 +7,7 @@ import QuantityEvidence from "@/components/QuantityEvidence";
 import WorkspaceDivider, { useWorkspacePane } from "@/components/WorkspaceDivider";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowUp, Check, Maximize2, PanelLeftOpen, Pencil, Square, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUp, Check, Maximize2, PanelLeftOpen, Pencil, Square, X } from "lucide-react";
 import ChatTurnStatus from "@/components/ChatTurnStatus";
 import ActivityIndicator from "@/components/ActivityIndicator";
 import WorkspaceState, { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
@@ -685,6 +685,8 @@ function ChatWorkspace() {
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
   const [renameBusy, setRenameBusy] = useState(false);
+  const [archivingSessionId, setArchivingSessionId] = useState<string | null>(null);
+  const [archiveAnnouncement, setArchiveAnnouncement] = useState("");
   const [mobileWorkspaceOpen, setMobileWorkspaceOpen] = useState(false);
   const researchPane = useWorkspacePane("research-sidebar", RESEARCH_SIDEBAR_WIDTH);
   const endRef = useRef<HTMLDivElement>(null);
@@ -1299,7 +1301,16 @@ function ChatWorkspace() {
     }
   }
 
+  function archiveDisabled(sessionId: string) {
+    return Boolean(archivingSessionId || renamingSessionId)
+      || (isTyping && activeSessionId === sessionId)
+      || activeJobs.some((job) => job.session_id === sessionId);
+  }
+
   async function setArchived(sessionId: string, archived: boolean) {
+    if (archiveDisabled(sessionId)) return;
+    setArchivingSessionId(sessionId);
+    setArchiveAnnouncement("");
     setError(null);
     try {
       const updated = await apiFetch<AgentConversationSummary>(`/agent/conversations/${sessionId}`, {
@@ -1309,8 +1320,11 @@ function ChatWorkspace() {
       setConversations((current) =>
         current.map((conversation) => (conversation.session_id === sessionId ? { ...conversation, ...updated } : conversation)),
       );
+      setArchiveAnnouncement(archived ? "Chat moved to Archived." : "Chat restored to saved chats.");
     } catch (err) {
       setError(err instanceof Error ? err.message : archived ? "Unable to archive this chat." : "Unable to restore this chat.");
+    } finally {
+      setArchivingSessionId(null);
     }
   }
 
@@ -1322,6 +1336,7 @@ function ChatWorkspace() {
   return (
     <div className="flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden bg-background font-sans text-foreground">
       <AppNav active="research" />
+      <p role="status" className="sr-only">{archiveAnnouncement}</p>
 
       <main className="flex min-h-0 w-full flex-1 overflow-hidden" style={researchPane.style}>
         {mobileWorkspaceOpen ? (
@@ -1418,7 +1433,7 @@ function ChatWorkspace() {
                 return (
                   <div
                     key={conversation.session_id}
-                    className={`group w-full border px-3 py-2 transition ${
+                    className={`w-full border px-3 py-2 transition ${
                       isActive ? "border-action bg-panel-muted" : "border-transparent hover:bg-panel-muted"
                     }`}
                   >
@@ -1498,6 +1513,7 @@ function ChatWorkspace() {
                         <ChatActionsMenu
                           title={conversation.title}
                           archived={Boolean(conversation.archived)}
+                          archiveDisabled={archiveDisabled(conversation.session_id)}
                           onRename={() => startRename(conversation)}
                           onArchive={() => void setArchived(conversation.session_id, !conversation.archived)}
                         />
@@ -1586,6 +1602,7 @@ function ChatWorkspace() {
                         <span className="sr-only">Rename chat</span>
                       </button>
                     ) : null}
+                    {activeConversation?.archived ? <span className="text-sm text-muted">Archived</span> : null}
                   </div>
                 )}
                 <p className="mt-1 text-sm text-muted">
@@ -1606,6 +1623,19 @@ function ChatWorkspace() {
                 </div>}
               </div>
               <div className="flex flex-wrap gap-2">
+                {activeConversation ? (
+                  <button
+                    type="button"
+                    className="workspace-control"
+                    disabled={archiveDisabled(activeConversation.session_id)}
+                    onClick={() => void setArchived(activeConversation.session_id, !activeConversation.archived)}
+                  >
+                    {activeConversation.archived ? <ArchiveRestore size={16} aria-hidden="true" /> : <Archive size={16} aria-hidden="true" />}
+                    {archivingSessionId === activeConversation.session_id
+                      ? activeConversation.archived ? "Restoring…" : "Archiving…"
+                      : activeConversation.archived ? "Restore chat" : "Archive chat"}
+                  </button>
+                ) : null}
                 <button
                   ref={mobileWorkspaceTriggerRef}
                   type="button"

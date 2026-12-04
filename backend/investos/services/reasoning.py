@@ -54,6 +54,7 @@ CURRENT_CONTEXT_RULES = (
     "hypotheses; absence of a holding ticker in a headline is not a relevance verdict. "
     "Evaluate indirect effects by tracing the event, each intervening dependency, and the potentially material outcome in time order. "
     "Cite evidence for each link and identify where the chain first lacks support. State what evidence would resolve that link before treating downstream effects as established. "
+    "A relationship_unverified entry is a source-attributed lead. Use its original passage to guide research and keep the relationship provisional until independent evidence establishes it. "
     "When referenced_source.excluded is true, explain the saved source as an audit record. Its contents cannot support a conclusion about the intended subject. "
     "selected_holding_evidence counts only links in this packet, not all external news. "
     "Use checked_at and packet_assembled_at for temporal context. A pending or undated "
