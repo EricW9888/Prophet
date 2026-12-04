@@ -5,6 +5,7 @@ from uuid import uuid4
 from investos.api.routes.timeline import (
     FOLLOWED_SUBJECT_BONUS,
     IMPORTANCE_SCORE,
+    _exposure_by_entity,
     get_timeline,
 )
 from investos.models.entity import Entity, Security
@@ -382,7 +383,11 @@ async def test_needs_attention_is_your_world_and_newest_is_everything(
     await session.flush()
     session.add(
         Position(
-            security_id=security.id, direction="long", list_type="holding", quantity=1
+            security_id=security.id,
+            direction="long",
+            list_type="holding",
+            quantity=1,
+            market_value=100,
         )
     )
     # A cited relationship: the supplier supplies the held company.
@@ -427,6 +432,7 @@ async def test_needs_attention_is_your_world_and_newest_is_everything(
     }
     assert f"Held{tag} expects a plant to open." in attention
     assert f"Supplier{tag} expects a price increase." in attention
+    assert await _exposure_by_entity(session) == {held.id: 1.0}
     assert f"Shell{tag} must complete a business combination." not in attention
     # Market-wide news stays, with or without a link to a holding.
     assert f"Central bank {tag} will decide on rates." in attention

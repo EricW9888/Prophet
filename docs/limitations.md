@@ -60,6 +60,9 @@ Document name anchors and a matching quotation do not establish that a model cor
 interpreted the predicate, negation, dates or entity identity. Model confidence
 is not verification, a relationship does not prove a market transmission
 mechanism, and assisted recovery is not autonomous detection before an event.
+Unverified relationship claims remain available as investigation leads and
+do not count as corroboration. Feed uses actual held weights for measured
+portfolio exposure; a related issuer can still surface through a research lead.
 A completed extraction pass is not a claim of exhaustive relationship coverage;
 generation budgets and model interpretation can still omit material connections.
 New extraction records retain contiguous source-window coverage and resume unseen

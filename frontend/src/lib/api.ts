@@ -1896,6 +1896,7 @@ export type AgentResearchReceipt = {
     query: string;
     status: string;
     result_count: number;
+    evidence_id?: string | null;
     fresh_feeds?: number;
     enabled_feeds?: number;
   }[];

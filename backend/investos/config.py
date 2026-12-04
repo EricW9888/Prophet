@@ -105,6 +105,7 @@ class Settings(BaseSettings):
     LLM_MAX_CONCURRENCY: int = 2
     CHAT_RESEARCH_HOLDINGS_PER_QUERY: int = Field(default=3, ge=1, le=10)
     CHAT_RESEARCH_MAX_HOLDING_QUERIES: int = Field(default=0, ge=0)
+    CHAT_RESEARCH_GAP_ROUNDS: int = Field(default=2, ge=0)
     CHAT_ATTACHMENT_MAX_FILES: int = Field(default=10, ge=1)
     CHAT_ATTACHMENT_MAX_FILE_MB: int = Field(default=25, ge=1)
     CHAT_ATTACHMENT_MAX_TURN_MB: int = Field(default=50, ge=1)

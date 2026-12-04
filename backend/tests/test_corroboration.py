@@ -76,6 +76,21 @@ def test_independent_publishers_corroborate_a_material_assertion():
     assert result["confidence_band"] == "very_high"
 
 
+def test_structurally_bound_relationships_remain_leads_across_publishers():
+    first = _node(publisher="issuer.example", content_hash="a")
+    second = _node(publisher="wire.example", content_hash="b")
+    for node in (first, second):
+        node.update(type="claim", relationship_unverified=True)
+    result = _result([first["id"], second["id"]])
+    assessment = CorroborationService().assess_result(result, _packet(first, second))
+
+    assertion = assessment["assertions"][0]
+    assert assertion["supporting_evidence_ids"] == [first["id"], second["id"]]
+    assert assertion["independent_supporting_source_count"] == 0
+    assert assertion["status"] == "provisional_relationship"
+    assert not assessment["can_promote"]
+
+
 @pytest.mark.parametrize("late_defect", ["assertion", "assumption"])
 def test_reasoning_preparation_cannot_discard_a_late_promotion_blocker(late_defect):
     from copy import deepcopy

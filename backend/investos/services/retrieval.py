@@ -105,12 +105,17 @@ class RetrievalService:
         max_depth: int = 5,
         recent_portfolio_update: bool = False,
         referenced_evidence_id: UUID | None = None,
+        additional_source_ids: tuple[UUID, ...] = (),
     ) -> EvidencePacket:
-        referenced_ids = (
-            await self._referenced_node_ids(referenced_evidence_id, query, max_depth)
-            if referenced_evidence_id
-            else []
+        source_ids = dict.fromkeys(
+            value for value in (referenced_evidence_id, *additional_source_ids) if value
         )
+        referenced_ids = interleave(
+            *[
+                await self._referenced_node_ids(source_id, query, max_depth)
+                for source_id in source_ids
+            ]
+        )[: max_depth * 3]
         lesson_ids = await self._relevant_lesson_ids(
             query=query,
             subject_id=subject_id,
@@ -368,6 +373,30 @@ class RetrievalService:
                     )
                 )
             )
+        event_ids = (
+            select(Edge.source_id)
+            .join(SourceItem, Edge.target_id == SourceItem.id)
+            .where(
+                Edge.source_type == "event",
+                Edge.target_type == "source_item",
+                Edge.relationship_type == "extracted_from",
+                SourceItem.raw_evidence_id == evidence_id,
+            )
+        )
+        layers.append(
+            list(
+                await self.session.scalars(
+                    select(Event.id)
+                    .where(Event.id.in_(event_ids), Event.is_deprecated.is_(False))
+                    .order_by(
+                        self._query_rank(terms, Event.title, Event.description).desc(),
+                        desc(Event.created_at),
+                        Event.id,
+                    )
+                    .limit(limit)
+                )
+            )
+        )
         return interleave(*layers)[:limit]
 
     async def _retrieve_portfolio_packet(
@@ -1076,6 +1105,13 @@ class RetrievalService:
                         "importance": claim.importance,
                         "directness": claim.directness,
                         "is_verified": bool(claim.is_verified),
+                        "relationship_unverified": (
+                            (
+                                claim.claim_type == "relationship"
+                                or claim.claim_type.startswith("relationship:")
+                            )
+                            and not claim.is_verified
+                        ),
                         "promotion_eligible": bool(claim.promotion_eligible),
                         "horizon": getattr(claim, "target_horizon", "strategic"),
                         "horizon_reasoning": getattr(claim, "horizon_reasoning", None),
@@ -1139,7 +1175,7 @@ class RetrievalService:
             "source_text_coverage": metadata.get("source_text_coverage")
             or {"status": "unknown"},
             "is_trusted": bool(source.is_trusted),
-            "evidence_title": evidence.title,
+            "evidence_title": evidence.display_title,
             "url": evidence.url,
             **build_source_provenance(
                 source_id=getattr(source, "id", None),

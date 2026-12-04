@@ -470,16 +470,20 @@ class SourceService:
         return detail
 
     async def list_feedback(self, limit: int = 80) -> list[dict]:
-        await self._ensure_feedback_lesson_links()
         rows = (
             await self.session.execute(
                 select(RawEvidence, Source)
                 .join(Source, RawEvidence.source_id == Source.id)
-                .where(RawEvidence.metadata_json.is_not(None))
-                .order_by(desc(RawEvidence.updated_at))
-                .limit(1000)
+                .where(
+                    RawEvidence.metadata_json["user_feedback"]["rating"]
+                    .as_string()
+                    .in_(USER_FEEDBACK_RATINGS)
+                )
+                .order_by(desc(RawEvidence.updated_at), RawEvidence.id)
+                .limit(limit)
             )
         ).all()
+        await self._ensure_feedback_lesson_links(rows)
         feedback_rows: list[dict] = []
         for evidence, source in rows:
             metadata = evidence.metadata_json or {}
@@ -490,8 +494,6 @@ class SourceService:
             if rating not in USER_FEEDBACK_RATINGS:
                 continue
             feedback_rows.append(self._feedback_summary(evidence, source, feedback))
-            if len(feedback_rows) >= limit:
-                break
         return feedback_rows
 
     async def update_evidence_feedback(
@@ -2525,16 +2527,7 @@ class SourceService:
             "originating_experiment_result_id": None,
         }
 
-    async def _ensure_feedback_lesson_links(self, limit: int = 1000) -> None:
-        rows = (
-            await self.session.execute(
-                select(RawEvidence, Source)
-                .join(Source, RawEvidence.source_id == Source.id)
-                .where(RawEvidence.metadata_json.is_not(None))
-                .order_by(desc(RawEvidence.updated_at))
-                .limit(limit)
-            )
-        ).all()
+    async def _ensure_feedback_lesson_links(self, rows) -> None:
         mutated = False
         for evidence, source in rows:
             metadata = dict(evidence.metadata_json or {})

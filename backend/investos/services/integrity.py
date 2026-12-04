@@ -5,7 +5,8 @@ import os
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, delete, exists, func, or_, select
+from sqlalchemy import and_, any_, delete, exists, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
@@ -62,6 +63,11 @@ CORRUPT_THESIS_MARKERS = (
 )
 LINEAGE_SIGNATURE_VERSION = 1
 VIRTUAL_GRAPH_NODE_TYPES = frozenset({"portfolio"})
+
+
+def _matches_ids(column, ids):
+    # A single array bind keeps the entire cohort within the driver's parameter limit.
+    return column == any_(literal(list(ids), type_=ARRAY(UUID(as_uuid=True))))
 
 
 class IntegrityService:
@@ -356,7 +362,7 @@ class IntegrityService:
             rows = (
                 (
                     await self.session.execute(
-                        select(model.id).where(model.id.in_(list(ids)))
+                        select(model.id).where(_matches_ids(model.id, ids))
                     )
                 )
                 .scalars()
@@ -565,10 +571,9 @@ class IntegrityService:
                 change_type="deleted_orphan",
                 reason="Integrity repair removed an edge whose source or target node no longer exists.",
             )
+            orphan_ids = set(orphan_edge_ids)
             duplicate_only_edge_ids = [
-                edge_id
-                for edge_id in duplicate_edge_ids
-                if edge_id not in set(orphan_edge_ids)
+                edge_id for edge_id in duplicate_edge_ids if edge_id not in orphan_ids
             ]
             await self._record_edge_repairs(
                 duplicate_only_edge_ids,
@@ -642,12 +647,12 @@ class IntegrityService:
             stale_edge_ids = list({*orphan_edge_ids, *duplicate_edge_ids})
             if stale_edge_ids:
                 await self.session.execute(
-                    delete(Edge).where(Edge.id.in_(stale_edge_ids))
+                    delete(Edge).where(_matches_ids(Edge.id, stale_edge_ids))
                 )
             if corrupt_conclusion_ids:
                 await self.session.execute(
                     ConclusionState.__table__.update()
-                    .where(ConclusionState.id.in_(corrupt_conclusion_ids))
+                    .where(_matches_ids(ConclusionState.id, corrupt_conclusion_ids))
                     .values(
                         current_stance="no_view",
                         current_thesis_summary="",
@@ -658,7 +663,7 @@ class IntegrityService:
             if artifact_question_ids:
                 await self.session.execute(
                     UnresolvedQuestion.__table__.update()
-                    .where(UnresolvedQuestion.id.in_(artifact_question_ids))
+                    .where(_matches_ids(UnresolvedQuestion.id, artifact_question_ids))
                     .values(status="obsolete")
                 )
             if dup_coverage_ids:
@@ -668,7 +673,7 @@ class IntegrityService:
             if stale_holding_ids:
                 await self.session.execute(
                     Position.__table__.update()
-                    .where(Position.id.in_(stale_holding_ids))
+                    .where(_matches_ids(Position.id, stale_holding_ids))
                     .values(list_type="closed")
                 )
             await self.session.commit()
@@ -912,7 +917,11 @@ class IntegrityService:
         if not edge_ids:
             return
         rows = (
-            (await self.session.execute(select(Edge).where(Edge.id.in_(edge_ids))))
+            (
+                await self.session.execute(
+                    select(Edge).where(_matches_ids(Edge.id, edge_ids))
+                )
+            )
             .scalars()
             .all()
         )
@@ -950,7 +959,11 @@ class IntegrityService:
         if not row_ids:
             return
         rows = (
-            (await self.session.execute(select(model).where(model.id.in_(row_ids))))
+            (
+                await self.session.execute(
+                    select(model).where(_matches_ids(model.id, row_ids))
+                )
+            )
             .scalars()
             .all()
         )
@@ -983,7 +996,7 @@ class IntegrityService:
             (
                 await self.session.execute(
                     select(UnresolvedQuestion.id).where(
-                        UnresolvedQuestion.coverage_map_id.in_(cov_ids)
+                        _matches_ids(UnresolvedQuestion.coverage_map_id, cov_ids)
                     )
                 )
             )
@@ -994,7 +1007,7 @@ class IntegrityService:
             (
                 await self.session.execute(
                     select(MissingEvidenceClass.id).where(
-                        MissingEvidenceClass.coverage_map_id.in_(cov_ids)
+                        _matches_ids(MissingEvidenceClass.coverage_map_id, cov_ids)
                     )
                 )
             )
@@ -1005,33 +1018,33 @@ class IntegrityService:
             await self.session.execute(
                 delete(Resolution).where(
                     or_(
-                        Resolution.unresolved_question_id.in_(q_ids or [None]),
-                        Resolution.missing_evidence_class_id.in_(c_ids or [None]),
+                        _matches_ids(Resolution.unresolved_question_id, q_ids),
+                        _matches_ids(Resolution.missing_evidence_class_id, c_ids),
                     )
                 )
             )
         await self.session.execute(
             delete(UnresolvedQuestion).where(
-                UnresolvedQuestion.coverage_map_id.in_(cov_ids)
+                _matches_ids(UnresolvedQuestion.coverage_map_id, cov_ids)
             )
         )
         await self.session.execute(
             delete(MissingEvidenceClass).where(
-                MissingEvidenceClass.coverage_map_id.in_(cov_ids)
+                _matches_ids(MissingEvidenceClass.coverage_map_id, cov_ids)
             )
         )
         await self.session.execute(
-            delete(CoverageMap).where(CoverageMap.id.in_(cov_ids))
+            delete(CoverageMap).where(_matches_ids(CoverageMap.id, cov_ids))
         )
 
     async def _cascade_delete_conclusions(self, conc_ids: list) -> None:
         await self.session.execute(
             delete(ConclusionRevision).where(
-                ConclusionRevision.conclusion_state_id.in_(conc_ids)
+                _matches_ids(ConclusionRevision.conclusion_state_id, conc_ids)
             )
         )
         await self.session.execute(
-            delete(ConclusionState).where(ConclusionState.id.in_(conc_ids))
+            delete(ConclusionState).where(_matches_ids(ConclusionState.id, conc_ids))
         )
 
     @staticmethod

@@ -9,6 +9,7 @@ import pytest
 
 from investos.core.prompting import compact_evidence_nodes, compact_packet_context
 from investos.models.coverage import CoverageMap, UnresolvedQuestion
+from investos.models.evidence import RawEvidence
 from investos.schemas.agent import AgentConversationEntryResponse, AgentTurnResponse
 from investos.schemas.graph import GraphConnectionResponse
 from investos.schemas.integrations import ResearchUsageSnapshot
@@ -1760,17 +1761,18 @@ def test_compact_evidence_nodes_preserves_source_feedback():
 
 
 def test_retrieval_source_context_includes_quality_profiles():
-    evidence = SimpleNamespace(
+    evidence = RawEvidence(
         title="Memory prices again",
         source_item_type="url",
         url="https://example.com/memory",
         metadata_json={
+            "page_title": "Producer reports prices",
             "user_feedback": {
                 "rating": "not_useful",
                 "note": "No direct NAND/HBM mechanism.",
                 "context": "source_workspace",
                 "flagged_at": "2026-06-20T12:00:00+00:00",
-            }
+            },
         },
     )
     source = SimpleNamespace(
@@ -1809,6 +1811,7 @@ def test_retrieval_source_context_includes_quality_profiles():
     )
 
     assert context["is_trusted"] is False
+    assert context["evidence_title"] == "Producer reports prices"
     assert context["quality"]["quality_score"] == 0.35
     assert context["trust_profile"]["trust_trajectory"] == "degrading"
     assert "correction_quality" not in context["trust_profile"]

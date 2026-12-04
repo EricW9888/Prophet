@@ -1551,20 +1551,24 @@ function AddNotePanel({
 }
 
 function FlaggedPanel({ feedback, onClear }: { feedback: SourceFeedbackRecord[]; onClear: (evidenceId: string) => Promise<void> }) {
+  const [expanded, setExpanded] = useState(false);
+  const previewCount = 8;
+  const visible = expanded ? feedback : feedback.slice(0, previewCount);
   return (
     <section className="rounded-lg border border-line bg-panel p-4">
-      <h2 className="text-sm font-bold text-muted">Flagged later</h2>
-      <div className="mt-3 space-y-2">
+      <h2 className="text-sm font-bold text-muted">Evidence flags</h2>
+      <p className="mt-1 text-xs text-muted">Clearing a flag removes your feedback. The evidence record stays available.</p>
+      <div id="source-feedback-records" className="mt-3 space-y-2">
         {feedback.length === 0 ? (
           <p className="text-sm text-muted">No useful/noisy flags yet.</p>
         ) : (
-          feedback.slice(0, 8).map((item) => {
+          visible.map((item) => {
             const origin = normalizeSourceOrigin(item);
             return (
             <div key={item.evidence_id} className="rounded-lg border border-slate-100 px-3 py-3 text-sm dark:border-slate-800">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="truncate font-medium">{item.title || "Untitled evidence"}</p>
+                  <Link className="block truncate font-medium text-action hover:underline" href={`/sources/evidence/${item.evidence_id}`}>{item.title || "Untitled evidence"}</Link>
                   <p className="mt-1 text-xs text-muted">{item.source_name} · {origin.origin_label} · {formatDate(item.flagged_at || item.created_at)}</p>
                 </div>
                 <StatusPill tone={item.rating === "useful" ? "good" : "bad"}>
@@ -1577,7 +1581,7 @@ function FlaggedPanel({ feedback, onClear }: { feedback: SourceFeedbackRecord[];
                   Preference lesson: {item.lesson_title}
                 </p>
               ) : null}
-              <button type="button" onClick={() => void onClear(item.evidence_id)} className="mt-2 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200">
+              <button type="button" aria-label={`Clear flag for ${item.title || "untitled evidence"}`} onClick={() => void onClear(item.evidence_id)} className="mt-2 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200">
                 <RotateCcw className="h-3.5 w-3.5" />
                 Clear flag
               </button>
@@ -1586,6 +1590,11 @@ function FlaggedPanel({ feedback, onClear }: { feedback: SourceFeedbackRecord[];
           })
         )}
       </div>
+      {feedback.length > previewCount ? (
+        <button type="button" aria-expanded={expanded} aria-controls="source-feedback-records" className="workspace-control mt-3" onClick={() => setExpanded((current) => !current)}>
+          {expanded ? "Show fewer" : `Show ${feedback.length - previewCount} more`}
+        </button>
+      ) : null}
     </section>
   );
 }
