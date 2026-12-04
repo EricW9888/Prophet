@@ -44,6 +44,7 @@ from investos.services.agent import PORTFOLIO_SUBJECT_ID, AgentService
 from investos.services.dashboard import DashboardService
 from investos.services.entity_hygiene import EntityHygieneService
 from investos.services.graph_edge_state import GraphEdgeStateService
+from investos.services.integrity import IntegrityService
 from investos.services.market_data import MarketDataService
 from investos.services.operating_state import OperatingStateService
 from investos.services.portfolio import PortfolioService
@@ -2093,6 +2094,61 @@ async def source_records(session):
     session.add(source_item)
     await session.flush()
     return raw, source_item
+
+
+async def test_graph_integrity_audits_above_postgres_driver_parameter_limit(
+    workflow_session,
+):
+    session = workflow_session
+    portfolio_id, orphan_id, unknown_id = uuid4(), uuid4(), uuid4()
+    await session.execute(
+        text("""
+            WITH metrics AS (
+                INSERT INTO fundamental_metrics (
+                    id, metric_name, metric_family, confidence, freshness_status,
+                    is_deprecated, created_at, updated_at, ingest_time
+                )
+                SELECT gen_random_uuid(), 'capacity', 'operating', 0.9, 'current',
+                       false, now(), now(), now()
+                FROM generate_series(1, 33000)
+                RETURNING id
+            )
+            INSERT INTO edges (id, source_type, source_id, target_type, target_id,
+                               relationship_type, confidence, created_at)
+            SELECT gen_random_uuid(), 'portfolio', :portfolio_id, 'fundamental_metric',
+                   id, 'tracks', 1.0, now()
+            FROM metrics
+            """),
+        {"portfolio_id": portfolio_id},
+    )
+    session.add_all(
+        [
+            Edge(
+                id=orphan_id,
+                source_type="portfolio",
+                source_id=portfolio_id,
+                target_type="fundamental_metric",
+                target_id=uuid4(),
+                relationship_type="tracks",
+            ),
+            Edge(
+                id=unknown_id,
+                source_type="portfolio",
+                source_id=portfolio_id,
+                target_type="future_test_record",
+                target_id=uuid4(),
+                relationship_type="tracks",
+            ),
+        ]
+    )
+    await session.flush()
+    service = IntegrityService(session)
+    assert set(await service._orphan_edge_ids()) == {orphan_id}
+    assert "future_test_record" in await service._unknown_edge_node_types()
+    repaired = await service.repair_state()
+    assert repaired["actions"]["orphan_edges_removed"] == 1
+    assert not await service._orphan_edge_ids()
+    assert await session.get(Edge, unknown_id) is not None
 
 
 async def test_flagged_evidence_stays_clearable_after_new_unflagged_intake(
