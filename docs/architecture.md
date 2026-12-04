@@ -461,8 +461,9 @@ a bounded packet from direct evidence, connected evidence, contradictions,
 historical analogies, lessons, source feedback, portfolio exposure, peers, and
 cached risk context. Fresh external research may be requested when the stored
 packet is stale or insufficient. If independent review identifies a concrete
-gap in a focused question, Chat can acquire a new source and reassess the
-answer in the same turn. Each round records its query, capture, and review
+gap, Chat can acquire a new source and reassess the answer in the same turn.
+Portfolio-wide and market-wide questions can use the same follow-up while
+preserving their original scope. Each round records its query, capture, and review
 outcome. The follow-up uses the existing provider settings and stops when the
 answer is adequate, providers are unavailable, or `CHAT_RESEARCH_GAP_ROUNDS`
 is reached. The revised answer must improve assessed coverage without losing

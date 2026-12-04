@@ -6795,7 +6795,6 @@ class AgentService:
             settings.CHAT_RESEARCH_GAP_ROUNDS
             and review.get("status") in {"inadequate", "partial"}
             and review.get("missing_information")
-            and plan.get("coverage_scope") not in {"portfolio_wide", "market_wide"}
             and plan.get("research_mode") != "opportunity_universe"
         )
 
@@ -6947,6 +6946,12 @@ class AgentService:
                 subject_id=resolved.subject_id,
                 subject_type=resolved.subject_type,
                 max_depth=6,
+                recent_portfolio_update=(
+                    resolved.subject_type == "portfolio"
+                    and not context.get("referenced_source")
+                    and not context.get("referenced_review")
+                    and self._is_broad_portfolio_update(payload.message, plan)
+                ),
                 referenced_evidence_id=(
                     payload.evidence_id
                     if (context.get("referenced_source") or {}).get("excluded")
