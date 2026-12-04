@@ -10,8 +10,10 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, TimestampMixin, utcnow
@@ -39,6 +41,20 @@ class RawEvidence(TimestampMixin, Base):
 
     metadata_json: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     is_processed: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    @hybrid_property
+    def display_title(self) -> str | None:
+        return (
+            str((self.metadata_json or {}).get("page_title") or "").strip()
+            or self.title
+        )
+
+    @display_title.expression
+    def display_title(cls):
+        return func.coalesce(
+            func.nullif(func.btrim(cls.metadata_json["page_title"].astext), ""),
+            cls.title,
+        )
 
 
 class SourceItem(Base):

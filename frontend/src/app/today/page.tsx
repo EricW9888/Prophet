@@ -84,7 +84,7 @@ export default function TodayPage() {
 
         <section aria-labelledby="today-account" className="flex flex-wrap items-baseline gap-x-6 gap-y-1 border-y border-line py-3">
           <h2 id="today-account" className="text-sm font-semibold">Estimated account value</h2>
-          <WorkspaceRead name="account value" state={status.summary} retry={() => void refresh("summary")} placeholder={<span className="text-sm text-muted">Loading estimate…</span>}>
+          <WorkspaceRead inline name="Account value" state={status.summary} retry={() => void refresh("summary")} placeholder={<span className="text-sm text-muted">Loading estimate…</span>}>
             <span className="text-lg font-semibold tabular-nums">{safeFormatCurrency(reads.summary?.total_value, 2)}</span>
           </WorkspaceRead>
           {day?.covered ? (

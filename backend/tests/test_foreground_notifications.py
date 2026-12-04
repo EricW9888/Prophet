@@ -62,7 +62,8 @@ async def test_watch_event_survives_without_push_setup_or_subscriptions(
     assert await service.enqueue_watch_transition(watcher) == 0
     page = await service.foreground_events(cursor=baseline["next_cursor"])
     assert len(page["items"]) == 1
-    assert page["items"][0]["url"] == "/timeline"
+    assert page["items"][0]["url"] == f"/watch/{watcher.id}"
+    assert page["items"][0]["title"] == "A Prophet watch triggered"
     assert "PRIVATE" not in str(page["items"])
     assert "Private plan" not in str(page["items"])
     assert (

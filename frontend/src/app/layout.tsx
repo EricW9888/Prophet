@@ -55,6 +55,7 @@ export default function RootLayout({
           <WorkStatusProvider>
           <MobileRefreshControl />
           <JobCompletionNoticeHost />
+          <div id="workspace-read-notices" className="pointer-events-none fixed inset-x-3 bottom-3 z-40 flex max-h-[45dvh] flex-col items-end gap-2 overflow-auto empty:hidden sm:left-auto sm:w-96" />
           <PresentationLanguageProvider>{children}</PresentationLanguageProvider>
           </WorkStatusProvider>
         </PwaRegistration>

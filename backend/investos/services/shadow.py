@@ -999,6 +999,7 @@ class ShadowService:
             "A multi-session drawdown can coexist with a rising latest session. Missing or historical_capture_required tape is a coverage gap, never a healthy market signal. "
             "Cite exact evidence_refs from the packet for every launch; use only facts available by captured_at and treat stale, weak, or contradictory evidence accordingly. "
             "Do not invent dollar notionals, quantities, leverage, or portfolio weights. Use only supplied values or express sizing as a bounded percentage of an existing position. "
+            "Describe portfolio transmission in terms of exposure, correlation, and risk. The application displays the dated account balance separately. Keep cash and buying-power figures out of narrative fields; any sizing or funding discussion is conditional on the recorded cash available at execution. "
             "A launchable idea must name why now, the portfolio transmission route, expected edge, evidence references, falsification tests, uncertainty, and risk controls. "
             "Use should_launch=false when the portfolio state is too thin, the idea lacks a measurable edge, or the experiment would be generic. "
             "Use priority_score for supervision and sorting, not as a substitute for the explicit evidence/falsifier/risk-control contract. "
@@ -1190,7 +1191,7 @@ class ShadowService:
         deduped_registry = {
             str(item["ref"]): item for item in evidence_registry if item.get("ref")
         }
-        buying_power, _ = await self._recorded_cash()
+        buying_power, cash_basis = await self._recorded_cash()
         return {
             "captured_at": captured_at.isoformat(),
             "portfolio": {
@@ -1200,6 +1201,7 @@ class ShadowService:
                 "opportunity_universe_subject_count": len(subject_rows) - len(rows),
                 "total_market_value": round(total_market_value, 2),
                 "remaining_buying_power": round(buying_power, 2),
+                "cash_basis": cash_basis,
                 "pct_capital_deployed": (
                     round(
                         (total_market_value / (total_market_value + buying_power))

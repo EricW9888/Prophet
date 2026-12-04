@@ -1965,7 +1965,7 @@ class SourceService:
             "source_id": source.id,
             "source_name": source.name,
             "source_type": source.source_type,
-            "title": evidence.title,
+            "title": evidence.display_title,
             "url": evidence.url,
             "source_item_type": evidence.source_item_type,
             "is_processed": evidence.is_processed,

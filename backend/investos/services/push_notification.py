@@ -327,21 +327,32 @@ class PushNotificationService:
             ).all()
         )
         event_key = f"watcher:{watcher.id}:{watcher.status}"
+        is_portfolio_risk = watcher.condition_type == "portfolio_loss_budget"
+        title, body = {
+            "triggered": (
+                "A Prophet watch triggered",
+                "Its condition was met. Open the watch to see what changed and the planned response.",
+            ),
+            "expired": (
+                "A Prophet watch reached its deadline",
+                "Open the watch to see what was being monitored and the planned follow-up.",
+            ),
+        }.get(
+            watcher.status,
+            ("A Prophet watch needs review", "Open the watch to see what changed."),
+        )
+        if is_portfolio_risk:
+            body = "Open Portfolio Risk to review the saved assessment and watch."
         event_id = await self.session.scalar(
             insert(PushNotificationEvent)
             .values(
                 id=uuid4(),
                 event_key=event_key,
                 category="watcher_transition",
-                title="Prophet watch needs review",
-                body=(
-                    "A monitored condition changed. Open Prophet to review the "
-                    "evidence and adjustment plan."
-                ),
+                title=title,
+                body=body,
                 navigate_path=(
-                    "/risk"
-                    if watcher.condition_type == "portfolio_loss_budget"
-                    else "/timeline"
+                    "/risk" if is_portfolio_risk else f"/watch/{watcher.id}"
                 ),
                 created_at=datetime.now(UTC),
             )

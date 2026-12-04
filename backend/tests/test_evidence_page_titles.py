@@ -1,20 +1,25 @@
 """A page captured by research is named by its own title in source references."""
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
+from investos.models.evidence import RawEvidence
 from investos.services.evidence_provenance import build_evidence_source_reference
+from investos.services.graph import GraphService
+from investos.services.source import SourceService
+from tests.test_investor_workflows import source_records, workflow_session  # noqa: F401
 
 
 def _evidence(metadata):
-    return SimpleNamespace(
+    return RawEvidence(
         id=uuid4(),
         url="https://synthetic.test/article",
         title="Research on Synthetic Co: What changed in the quarter?",
         source_item_type="web_research",
         metadata_json=metadata,
         author=None,
-        created_at="2026-12-02T00:00:00Z",
+        created_at=datetime(2026, 12, 2, tzinfo=UTC),
     )
 
 
@@ -44,3 +49,23 @@ def test_a_research_capture_is_named_by_its_page(monkeypatch):
         source_item_id=None, raw_evidence=_evidence({}), source=_source()
     )
     assert legacy.title.startswith("Research on Synthetic Co")
+
+
+async def test_wrong_subject_receipt_is_searchable_by_page_title(workflow_session):
+    session = workflow_session
+    record, _ = await source_records(session)
+    record.title = "Discovery for Example Materials"
+    record.metadata_json = {
+        "page_title": "Regional utility rate schedule",
+        "knowledge_promotion_status": "quarantined",
+    }
+    await session.commit()
+    source = await SourceService(session).get_evidence_detail(record.id)
+    assert source["title"] == "Regional utility rate schedule"
+    result = await GraphService(session).search_nodes(query=source["title"], limit=10)
+    assert any(
+        hit.node_id == record.id
+        and hit.label == source["title"]
+        and hit.subtitle == "Excluded from active knowledge"
+        for hit in result
+    )

@@ -169,6 +169,8 @@ class OpportunityCandidateResponse(BaseModel):
     ranking: dict
     review_reason: str | None
     captured_at: datetime
+    buying_power_at_capture: float | None = None
+    cash_basis_at_capture: str | None = None
     first_seen_at: datetime
     last_seen_at: datetime
     expires_at: datetime

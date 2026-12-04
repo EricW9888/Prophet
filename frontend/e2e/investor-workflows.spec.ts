@@ -25,6 +25,75 @@ const start = "2026-01-08T21:00:00Z";
 const end = "2026-01-09T21:00:00Z";
 const longTitle = "An unusually long research headline for a tracked security with a detailed account of the underlying operating changes ".repeat(4).trim();
 const nearbyTitle = "Follow-up alert";
+
+test("a failed Today refresh keeps the briefing and nearby content in place", async ({ page }) => {
+  let feedAvailable = true;
+  await page.clock.install();
+  await useFixtureApi(page, (url) => {
+    if (url.pathname === "/api_proxy/briefing" && feedAvailable) return {
+      basis: "recall", stories: [{
+        key: "retained-story", title: "Dated licensing decision", subjects: [],
+        statements: ["A synthetic licensing decision is available in the saved briefing."],
+      }],
+    };
+    if (url.pathname === "/api_proxy/dashboard/summary") return { total_value: 100 };
+    if (url.pathname === "/api_proxy/portfolio/overview") return { holdings: [] };
+    if (url.pathname === "/api_proxy/review/queue/page") return { items: [], total: 0 };
+    if (url.pathname === "/api_proxy/shadow/experiments") return [];
+  });
+  await page.goto("/today");
+  const saved = page.getByText("A synthetic licensing decision is available in the saved briefing.");
+  await expect(saved).toBeVisible();
+  const before = await saved.boundingBox();
+  feedAvailable = false;
+  await page.clock.fastForward(60_001);
+  await expect(page.getByText("Feed refresh failed. Showing the last loaded data.")).toBeVisible();
+  expect(await saved.boundingBox()).toEqual(before);
+  feedAvailable = true;
+  await page.getByRole("button", { name: "Retry Feed", exact: true }).click();
+  await expect(page.getByText("Feed refresh failed. Showing the last loaded data.")).toHaveCount(0);
+});
+
+test("an opened watch explains its recorded reason, follow-up and source", async ({ page }) => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const evidenceId = "22222222-2222-4222-8222-222222222222";
+  await useFixtureApi(page, (url) => url.pathname === `/api_proxy/watcher/${id}` ? {
+    id, ticker: "SYNTH", status: "triggered", condition_type: "news_sentiment",
+    objective: "Check for a regulator decision.", trigger_detail: "The regulator issued the decision.",
+    adjustment_plan: "Read the decision before revising the thesis.", triggered_at: end,
+    trigger_evidence_id: evidenceId,
+  } : undefined);
+  await page.goto(`/watch/${id}`);
+  await expect(page.getByRole("heading", { name: "SYNTH watch" })).toBeVisible();
+  await expect(page.getByText("The regulator issued the decision.")).toBeVisible();
+  await expect(page.getByText("Read the decision before revising the thesis.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open supporting evidence" })).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
+});
+
+test("Ideas separates current buying power from the model's saved input", async ({ page }) => {
+  await useFixtureApi(page, (url) => {
+    if (url.pathname === "/api_proxy/dashboard/summary") return { buying_power: 85.75 };
+    if (url.pathname === "/api_proxy/opportunities/candidates") return [{
+      id: "idea", ticker: "SYNTH", status: "new", title: "Synthetic earnings idea",
+      captured_at: start, expires_at: end, priority_score: 0.5,
+      why_now: "A measurement changed.", investable_thesis: "Test whether the change persists.",
+      portfolio_transmission: "Legacy model wording about account capacity.",
+      expected_edge: "A timely new measurement.", falsification_tests: ["The measurement reverses."],
+      assumptions: [], uncertainties: [], evidence_snapshot: [], evidence_refs: [], observations: [],
+      buying_power_at_capture: 0,
+    }];
+    if (["/api_proxy/opportunities/universe", "/api_proxy/opportunities/runs"].includes(url.pathname)) return [];
+  });
+  await page.goto("/opportunities");
+  await expect(page.getByRole("heading", { name: "Synthetic earnings idea" })).toBeVisible();
+  await expect(page.getByText("$85.75", { exact: true })).toBeVisible();
+  await expect(page.getByText("$0.00", { exact: true })).toBeVisible();
+  await expect(page.getByText("Historical input · balance source unrecorded")).toBeVisible();
+  await expect(page.getByText("Legacy model wording about account capacity.")).toHaveCount(0);
+  await page.getByText("Model notes from capture").click();
+  await expect(page.getByText("Legacy model wording about account capacity.")).toBeVisible();
+});
+
 const history: PortfolioHistory = {
   receipt_id: "calculation",
   computed_at: end,

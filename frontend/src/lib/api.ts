@@ -668,6 +668,8 @@ export type OpportunityCandidate = {
   ranking: Record<string, unknown>;
   review_reason?: string | null;
   captured_at: string;
+  buying_power_at_capture?: number | null;
+  cash_basis_at_capture?: string | null;
   first_seen_at: string;
   last_seen_at: string;
   expires_at: string;
@@ -1335,6 +1337,7 @@ export type ActiveWatcher = {
   last_checked_at?: string | null;
   triggered_at?: string | null;
   trigger_detail?: string | null;
+  trigger_evidence_id?: string | null;
   created_at?: string | null;
   countdown_seconds?: number | null;
   is_overdue?: boolean;
