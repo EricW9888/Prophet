@@ -755,19 +755,25 @@ def connection_provider(connection) -> str:
     }.get(getattr(connection, "provider", "openai_compatible"), "nvidia_nim")
 
 
-def connection_usable(connection) -> bool:
-    """Whether a connection has what its kind needs. Ollama runs models on this
-    computer, so it is used only when local models are allowed."""
+def connection_configuration_issue(connection) -> str | None:
     provider = getattr(connection, "provider", "openai_compatible")
     if provider in ("codex_cli", "claude_code"):
-        return True
+        return None
     if provider == "ollama":
-        return bool(
-            local_models_allowed()
-            and connection.model
-            and not _ollama_cloud_tag(connection.model)
-        )
-    return bool(connection.api_key and connection.base_url and connection.model)
+        if not local_models_allowed():
+            return "local_models_disabled"
+        if _ollama_cloud_tag(connection.model):
+            return "ollama_cloud_model"
+        return None if connection.model else "model_missing"
+    if not connection.base_url:
+        return "url_missing"
+    if not connection.model:
+        return "model_missing"
+    return None if connection.api_key else "credential_missing"
+
+
+def connection_usable(connection) -> bool:
+    return connection_configuration_issue(connection) is None
 
 
 # Which entry answered the last model call in this task: a connection's name,

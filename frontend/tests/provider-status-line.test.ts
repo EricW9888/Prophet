@@ -6,7 +6,7 @@ import { describeModelHealth, failureWords, providerStatusSentence } from "../sr
 test("the main model's error is distinct from eligible fallback work", () => {
   const line = providerStatusSentence({ provider: "nvidia_nim", state: "open", failure_code: "http_503", last_success_at: null, next_probe_at: null });
   assert.equal(line.paused, true);
-  assert.match(line.text, /Main model · NVIDIA NIM · Unavailable \(it returns server errors \(503\)\)/);
+  assert.match(line.text, /Main connection · NVIDIA NIM · Unavailable \(it returns server errors \(503\)\)/);
   const alternate = providerStatusSentence({
     provider: "nvidia_nim", state: "open", failure_code: "http_503",
     connections: [{ name: "alternate", model: "m", state: "healthy" }],
@@ -18,7 +18,7 @@ test("the main model's error is distinct from eligible fallback work", () => {
 test("a saved connection, a passing test, and work success are distinct", () => {
   assert.equal(describeModelHealth({ state: "unobserved" }).label, "Not checked yet");
   assert.equal(describeModelHealth({ state: "recovering", failure_code: "http_503" }).label, "Test passed");
-  assert.equal(describeModelHealth({ state: "healthy" }).label, "Working");
+  assert.equal(describeModelHealth({ state: "healthy" }).label, "Available");
   assert.equal(describeModelHealth({ state: "storage_unavailable" }).label, "Health record unavailable");
 });
 

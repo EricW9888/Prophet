@@ -358,6 +358,32 @@ test("Review offers a challenge only when it has a usable target", async ({ page
   expect(mutations).toEqual([]);
 });
 
+test("Today opens model work with answers, deferrals, failures and tests counted separately", async ({ page }) => {
+  const mutations = await useFixtureApi(page, url => {
+    if (url.pathname === "/api_proxy/automation/provider-health") return { provider: "nvidia_nim", state: "healthy", last_success_at: end };
+    if (url.pathname === "/api_proxy/automation/model-calls") return {
+      hours: 24,
+      recent: [],
+      models: [{
+        connection: "example", provider: "gemini", model: "test-model",
+        calls: 12, answered: 3, deferred: 8, health_checks: 2, health_passed: 1,
+        failures: { LLMProviderCooldownError: 8, http_503: 1 },
+        defer_reasons: { LLMProviderCooldownError: 8 },
+        last_work_answer_at: end,
+      }],
+    };
+    if (url.pathname === "/api_proxy/activity/agent") return [];
+  });
+  await page.goto("/today");
+  await expect(page.getByLabel("Model provider")).toContainText("Main connection · NVIDIA NIM · Available");
+  await page.getByRole("link", { name: "Model work" }).click();
+  await expect(page).toHaveURL(/\/activity#model-work$/);
+  const work = page.getByRole("region", { name: "Model work" });
+  await expect(work).toContainText("3 work answers · 1 failed · 8 deferred · 1 of 2 tests passed");
+  await expect(work).toContainText("Deferred by provider availability (8)");
+  expect(mutations).toEqual([]);
+});
+
 test("Models and Web search have direct settings pages and keep an unsaved edit", async ({ page }) => {
   const reads: string[] = [];
   const mutations = await useFixtureApi(page, url => {

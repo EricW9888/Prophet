@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 
 import type { ConnectionHealth, DashboardSummary, ProviderHealth } from "@/lib/api";
 import ProviderWorkSummary from "@/components/ProviderWorkSummary";
@@ -14,6 +15,17 @@ const PROVIDER_NAMES: Record<string, string> = {
   ollama: "Ollama",
   openai_compatible: "the model service",
 };
+
+export function modelConfigurationLabel(code?: string | null): string {
+  switch (code) {
+    case "local_models_disabled": return "Local models off";
+    case "ollama_cloud_model": return "Cloud tag needs a hosted connection";
+    case "model_missing": return "Needs a model";
+    case "url_missing": return "Needs a base URL";
+    case "credential_missing": return "Needs an API key";
+    default: return "Needs configuration";
+  }
+}
 
 /** The failure codes provider_health.py records, in words. */
 export function failureWords(code?: string | null): string {
@@ -38,7 +50,7 @@ function clock(value?: string | null) {
 }
 
 type StatusTone = "positive" | "negative" | "caution" | "muted";
-type ModelHealth = Pick<ConnectionHealth, "state" | "failure_code" | "next_probe_at" | "last_success_at" | "last_probe_success_at">;
+type ModelHealth = Pick<ConnectionHealth, "state" | "configuration_issue" | "failure_code" | "next_probe_at" | "last_success_at" | "last_probe_success_at">;
 
 export function describeModelHealth(health: ModelHealth): { label: string; tone: StatusTone; detail?: string } {
   const answered = clock(health.last_success_at);
@@ -46,7 +58,7 @@ export function describeModelHealth(health: ModelHealth): { label: string; tone:
   const retry = clock(health.next_probe_at);
   switch (health.state) {
     case "healthy":
-      return { label: "Working", tone: "positive", detail: answered ? `Last answered ${answered}` : undefined };
+      return { label: "Available", tone: "positive", detail: answered ? `Last answered ${answered}` : undefined };
     case "recovering":
       return { label: "Test passed", tone: "caution", detail: passed ? `Passed at ${passed}. Waiting for a new work result.` : "Waiting for a new work result." };
     case "open":
@@ -54,7 +66,7 @@ export function describeModelHealth(health: ModelHealth): { label: string; tone:
     case "probing":
       return { label: "Checking connection…", tone: "muted" };
     case "waiting_for_config":
-      return { label: "Needs configuration", tone: "caution" };
+      return { label: modelConfigurationLabel(health.configuration_issue), tone: "caution" };
     case "storage_unavailable":
       return { label: "Health record unavailable", tone: "caution" };
     default:
@@ -66,11 +78,11 @@ export function describeModelHealth(health: ModelHealth): { label: string; tone:
 export function providerStatusSentence(health: ProviderHealth): { paused: boolean; text: string } {
   const name = PROVIDER_NAMES[health.provider ?? ""] ?? health.provider ?? "The model provider";
   const status = describeModelHealth(health);
-  const alternateWorking = health.connections?.some(connection => connection.state === "healthy");
+  const alternateWorking = health.connections?.some(connection => connection.available ?? connection.state === "healthy");
   return {
     paused: status.tone === "negative" && !alternateWorking,
     text: [
-      `Main model · ${name} · ${status.label}`,
+      `Main connection · ${name} · ${status.label}`,
       status.detail,
       status.tone === "negative" && alternateWorking ? "Other connections can serve eligible work." : null,
     ].filter(Boolean).join(" · "),
@@ -99,7 +111,12 @@ export default function ProviderStatusLine({ compact = false }: { compact?: bool
   return (
     <section aria-label="Model provider" className={`border ${compact ? "px-3 py-2" : "mb-6 p-4"} ${display?.paused ? "border-caution" : "border-line"}`}>
       <WorkspaceRead name="model health" state={status.provider} retry={() => void refresh()} placeholder={<p role="status" className="text-sm text-muted">Checking model health…</p>}>
-        {display ? <p className={`text-sm font-medium ${display.paused ? "text-caution" : "text-foreground"}`} role="status">{display.text}</p> : null}
+        {display ? (
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <p className={`text-sm font-medium ${display.paused ? "text-caution" : "text-foreground"}`} role="status">{display.text}</p>
+            {compact ? <Link href="/activity#model-work" className="text-sm text-action hover:underline">Model work</Link> : null}
+          </div>
+        ) : null}
       </WorkspaceRead>
       {summary ? <div className="mt-3"><ProviderWorkSummary usage={summary.llm_usage} operations={summary.recent_research_actions} /></div> : null}
     </section>

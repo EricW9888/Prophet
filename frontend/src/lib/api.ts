@@ -1251,6 +1251,8 @@ export type ConnectionHealth = {
   kind?: string | null;
   model: string;
   state?: string | null;
+  available?: boolean;
+  configuration_issue?: string | null;
   failure_code?: string | null;
   next_probe_at?: string | null;
   last_success_at?: string | null;
@@ -1267,9 +1269,13 @@ export type ModelAttemptSummary = {
     calls: number;
     answered: number;
     health_checks: number;
+    health_passed?: number;
+    deferred?: number;
+    defer_reasons?: Record<string, number>;
     failures: Record<string, number>;
     median_answer_ms: number | null;
     last_at: string | null;
+    last_work_answer_at?: string | null;
   }>;
   recent: Array<{
     started_at: string;
@@ -1280,6 +1286,7 @@ export type ModelAttemptSummary = {
     provider: string;
     model: string | null;
     outcome: string;
+    deferred?: boolean;
   }>;
 };
 
