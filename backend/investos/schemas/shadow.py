@@ -189,6 +189,8 @@ class ShadowExperimentResponse(BaseModel):
     skip_reason: Optional[str] = None
     created_at: datetime
     completed_at: Optional[datetime] = None
+    archived_at: Optional[datetime] = None
+    can_archive: bool = False
     actions: list[ShadowActionResponse] = Field(default_factory=list)
     orders: list[ShadowOrderResponse] = Field(default_factory=list)
     fills: list[ShadowFillResponse] = Field(default_factory=list)
@@ -203,3 +205,7 @@ class ShadowExperimentResponse(BaseModel):
 class ShadowFamilyReconcile(BaseModel):
     retained_experiment_id: UUID
     reason: str = Field(min_length=1, max_length=500)
+
+
+class ShadowExperimentArchiveUpdate(BaseModel):
+    archived: bool

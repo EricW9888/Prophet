@@ -720,6 +720,8 @@ export type ShadowExperiment = {
   lifecycle_state: string;
   lifecycle_history: Array<{ id: string; event_type: string; detail: Record<string, unknown>; created_at: string }>;
   id: string;
+  archived_at?: string | null;
+  can_archive?: boolean;
   name: string;
   policy_description: string;
   start_point: string;

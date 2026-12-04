@@ -24,6 +24,7 @@ import { shadowCheckpointActivity, shadowCheckpointStatus } from "@/lib/shadow-c
 export default function ShadowPage() {
   const [experiments, setExperiments] = useState<ShadowExperiment[]>([]);
   const [showSystemRuns, setShowSystemRuns] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [linkedExperimentId, setLinkedExperimentId] = useState("");
   const [counts, setCounts] = useState<ShadowLifecycleCounts | null>(null);
   const [families, setFamilies] = useState<ShadowFamily[]>([]);
@@ -139,7 +140,9 @@ export default function ShadowPage() {
       const detail = await apiFetch<ShadowExperiment>(`/shadow/experiments/${id}`);
       markDetailed(id, true);
       setExperiments((previous) =>
-        previous.map((item) => (item.id === id ? detail : item)),
+        previous.map((item) => item.id === id
+          ? { ...detail, archived_at: item.archived_at ?? null }
+          : item),
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load experiment details.");
@@ -311,9 +314,36 @@ export default function ShadowPage() {
     }
   }
 
-  const systemRuns = experiments.filter((experiment) => experiment.initiated_by !== "user");
+  async function changeArchive(experiment: ShadowExperiment) {
+    if (runningJob !== null) return;
+    const archived = !experiment.archived_at;
+    setRunningJob(`archive:${experiment.id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await apiFetch<ShadowExperiment>(`/shadow/experiments/${experiment.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ archived }),
+      });
+      setExperiments((current) => current.map((run) => run.id === updated.id
+        ? { ...run, archived_at: updated.archived_at, can_archive: updated.can_archive }
+        : run));
+      setNotice(archived ? "Paper run moved to Archived." : "Paper run restored to experiments.");
+      await loadState();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to change the paper run archive.");
+    } finally {
+      setRunningJob(null);
+    }
+  }
+
+  const archivedCount = experiments.filter((experiment) => experiment.archived_at).length;
+  const systemRuns = experiments.filter((experiment) => !experiment.archived_at && experiment.initiated_by !== "user");
   const visibleRuns = experiments
-    .filter((experiment) => experiment.initiated_by === "user" || showSystemRuns || experiment.id === linkedExperimentId)
+    .filter((experiment) =>
+      experiment.id === linkedExperimentId
+      || (showArchived ? Boolean(experiment.archived_at)
+        : !experiment.archived_at && (experiment.initiated_by === "user" || showSystemRuns)))
     .sort((left, right) => Number(right.initiated_by === "user") - Number(left.initiated_by === "user"));
 
   return (
@@ -346,12 +376,19 @@ export default function ShadowPage() {
         ) : null}
         <section className="min-w-0 space-y-4 overflow-hidden">
           <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-            <h2 className="text-sm font-semibold text-foreground">Your experiments</h2>
-            {systemRuns.length ? (
-              <button type="button" aria-pressed={showSystemRuns} onClick={() => setShowSystemRuns((current) => !current)} className="border border-line px-3 py-2 text-xs font-medium text-action hover:bg-panel">
-                {showSystemRuns ? "Hide" : "Show"} {systemRuns.length} system {systemRuns.length === 1 ? "run" : "runs"}
-              </button>
-            ) : null}
+            <h2 className="text-sm font-semibold text-foreground">{showArchived ? "Archived experiments" : "Your experiments"}</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              {!showArchived && systemRuns.length ? (
+                <button type="button" aria-pressed={showSystemRuns} onClick={() => setShowSystemRuns((current) => !current)} className="workspace-control">
+                  {showSystemRuns ? "Hide" : "Show"} {systemRuns.length} system {systemRuns.length === 1 ? "run" : "runs"}
+                </button>
+              ) : null}
+              {archivedCount > 0 || showArchived ? (
+                <button type="button" onClick={() => setShowArchived((current) => !current)} className="workspace-control">
+                  {showArchived ? "Back to experiments" : `Archived (${archivedCount})`}
+                </button>
+              ) : null}
+            </div>
           </div>
           {loadedOnce && loadError ? (
             <WorkspaceState
@@ -380,8 +417,8 @@ export default function ShadowPage() {
           ) : visibleRuns.length === 0 ? (
             <WorkspaceState
               kind="empty"
-              title="No experiments of your own yet"
-              description="Launch an experiment to compare a paper portfolio with your real one."
+              title={showArchived ? "No archived experiments" : "No experiments of your own here"}
+              description={showArchived ? "Finished paper runs appear here when you archive them." : "Launch an experiment to compare a paper portfolio with your real one."}
             />
           ) : (
             visibleRuns.map((experiment) => (
@@ -391,20 +428,31 @@ export default function ShadowPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-xl font-semibold tracking-tight">{experiment.name}</h2>
                       <StatusBadge status={experiment.lifecycle_state ?? experiment.run_status} />
+                      {experiment.archived_at ? <span className="text-sm text-muted">Archived</span> : null}
                     </div>
                   </div>
-                  {experiment.execution_mode !== "manual" ? (
-                    <button
-                      onClick={() => {
-                        if (experiment.lifecycle_state === "waiting") void loadState();
-                        else void rerunExperiment(experiment.id);
-                      }}
-                      disabled={runningJob !== null}
-                      className="rounded-lg border border-line-strong px-4 py-2 text-sm disabled:opacity-50"
-                    >
-                      {runningJob === `experiment:${experiment.id}` ? "Queueing…" : experiment.lifecycle_state === "waiting" ? "Refresh status" : ["queued", "running", "pending"].includes(experiment.run_status) ? "Request checkpoint" : "Start new run"}
-                    </button>
-                  ) : null}
+                  <div className="flex flex-wrap gap-2">
+                    {!experiment.archived_at && experiment.execution_mode !== "manual" ? (
+                      <button
+                        onClick={() => {
+                          if (experiment.lifecycle_state === "waiting") void loadState();
+                          else void rerunExperiment(experiment.id);
+                        }}
+                        disabled={runningJob !== null}
+                        className="workspace-control"
+                      >
+                        {runningJob === `experiment:${experiment.id}` ? "Queueing…" : experiment.lifecycle_state === "waiting" ? "Refresh status" : ["queued", "running", "pending"].includes(experiment.run_status) ? "Request checkpoint" : "Start new run"}
+                      </button>
+                    ) : null}
+                    {experiment.archived_at || experiment.can_archive ? (
+                      <button type="button" className="workspace-control" disabled={runningJob !== null}
+                        onClick={() => void changeArchive(experiment)}>
+                        {runningJob === `archive:${experiment.id}`
+                          ? experiment.archived_at ? "Restoring…" : "Archiving…"
+                          : experiment.archived_at ? "Restore paper run" : "Archive paper run"}
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
 
                 <ExperimentJourney experiment={experiment} />

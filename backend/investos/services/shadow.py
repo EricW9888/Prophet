@@ -267,18 +267,13 @@ class ShadowService:
             return "queued"
         return status or "queued"
 
-    async def list_experiments(self) -> list[ShadowExperiment]:
-        return list(
-            (
-                await self.session.execute(
-                    select(ShadowExperiment).order_by(
-                        ShadowExperiment.created_at.desc()
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
+    async def list_experiments(
+        self, *, include_archived: bool = True
+    ) -> list[ShadowExperiment]:
+        query = select(ShadowExperiment).order_by(ShadowExperiment.created_at.desc())
+        if not include_archived:
+            query = query.where(ShadowExperiment.archived_at.is_(None))
+        return list((await self.session.scalars(query)).all())
 
     @classmethod
     def next_actionable_experiment(
@@ -331,6 +326,23 @@ class ShadowService:
         if for_update:
             query = query.with_for_update().execution_options(populate_existing=True)
         return await self.session.scalar(query)
+
+    async def set_experiment_archive(
+        self, experiment_id: UUID, *, archived: bool
+    ) -> ShadowExperiment | None:
+        experiment = await self.get_experiment(experiment_id, for_update=True)
+        if experiment is None:
+            return None
+        if archived and (
+            experiment.run_status not in TERMINAL_SHADOW_STATUSES
+            or self.experiment_run_is_active(experiment_id)
+        ):
+            raise ValueError("Only finished paper runs can be archived.")
+        if archived != (experiment.archived_at is not None):
+            experiment.archived_at = datetime.now(UTC) if archived else None
+            self._record_lifecycle(experiment, "archived" if archived else "restored")
+        await self.session.commit()
+        return experiment
 
     async def create_experiment(
         self, payload: ShadowExperimentCreate, *, previous_run_id: UUID | None = None
@@ -4258,6 +4270,8 @@ class ShadowService:
             "skip_reason": experiment.skip_reason,
             "created_at": experiment.created_at,
             "completed_at": experiment.completed_at,
+            "archived_at": experiment.archived_at,
+            "can_archive": experiment.run_status in TERMINAL_SHADOW_STATUSES,
             "actions": actions,
             "orders": orders,
             "fills": fills,

@@ -310,6 +310,58 @@ test("archive and restore a saved chat without closing it or losing its history"
   expect(mutations).toEqual([path, path]);
 });
 
+test("finished paper runs can be archived and restored without hiding active work or breaking links", async ({ page }) => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const path = `/api_proxy/shadow/experiments/${id}`;
+  const finished = {
+    id, name: "Synthetic finished paper run", policy_description: "Compare paper choices",
+    start_point: start, end_point: end, created_at: start, completed_at: end,
+    execution_mode: "autonomous", initiated_by: "user", run_status: "failed",
+    can_archive: true, archived_at: null as string | null,
+    snapshot_summary: { holding_count: 2 }, run_details: {}, report: {},
+    actions: [], orders: [], fills: [], account_events: [], paper_positions: [],
+  };
+  const active = {
+    ...finished, id: "22222222-2222-4222-8222-222222222222",
+    name: "Synthetic active paper run", run_status: "running", lifecycle_state: "waiting", can_archive: false,
+  };
+  const mutations = await useFixtureApi(page, url => {
+    if (url.pathname === path) return finished;
+    if (url.pathname === "/api_proxy/shadow/experiments") {
+      return finished.archived_at && url.searchParams.get("include_archived") === "false" ? [active] : [finished, active];
+    }
+    if (url.pathname === "/api_proxy/automation/status") return { jobs: [] };
+    if (url.pathname === "/api_proxy/shadow/families") return [];
+  }, (request, url) => {
+    if (url.pathname !== path || request.method() !== "PATCH") return;
+    finished.archived_at = request.postDataJSON().archived ? end : null;
+    return finished;
+  });
+  await page.goto("/shadow");
+  const finishedHeading = page.getByRole("heading", { name: finished.name });
+  const activeHeading = page.getByRole("heading", { name: active.name });
+  await expect(finishedHeading).toBeVisible();
+  await expect(activeHeading).toBeVisible();
+  await expect(page.getByRole("button", { name: "Archive paper run" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Archive paper run" }).click();
+  await expect(finishedHeading).toHaveCount(0);
+  await expect(activeHeading).toBeVisible();
+  await page.goto("/today");
+  await expect(page.getByRole("link", { name: active.name })).toBeVisible();
+  await expect(page.getByRole("link", { name: finished.name })).toHaveCount(0);
+  await page.goto(`/shadow#experiment-${id}`);
+  await expect(finishedHeading).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restore paper run" })).toBeVisible();
+  await page.goto("/shadow");
+  await expect(finishedHeading).toHaveCount(0);
+  await page.getByRole("button", { name: "Archived (1)" }).click();
+  await expect(finishedHeading).toBeVisible();
+  await page.getByRole("button", { name: "Restore paper run" }).click();
+  await page.getByRole("button", { name: "Back to experiments" }).click();
+  await expect(finishedHeading).toBeVisible();
+  expect(mutations).toEqual([path, path]);
+});
+
 test("Sources can open and clear a flag past the first screenful", async ({ page }) => {
   const evidence = Array.from({ length: 9 }, (_, index) => ({
     evidence_id: `11111111-1111-4111-8111-11111111111${index}`,
