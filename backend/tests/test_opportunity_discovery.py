@@ -636,6 +636,9 @@ async def test_candidate_assumptions_are_separate_and_candidate_is_deduplicated(
             run_ids.append(first_run.id)
             first_id = first.id
             assert (
+                service._serialize_candidate(first)["buying_power_at_capture"] is None
+            )
+            assert (
                 timedelta(days=2, hours=23)
                 < (first.expires_at - first.last_seen_at)
                 < timedelta(days=3, minutes=1)
@@ -657,7 +660,13 @@ async def test_candidate_assumptions_are_separate_and_candidate_is_deduplicated(
                 run=second_run,
                 security=await session.get(Security, security.id),
                 entity=await session.get(Entity, entity.id),
-                profile=profile,
+                profile={
+                    **profile,
+                    "portfolio_snapshot": {
+                        "remaining_buying_power": 0.0,
+                        "cash_basis": "cash_ledger",
+                    },
+                },
             )
             await session.commit()
             run_ids.append(second_run.id)
@@ -666,6 +675,11 @@ async def test_candidate_assumptions_are_separate_and_candidate_is_deduplicated(
             assert second.assumptions_json == profile["assumptions"]
             assert second.uncertainties_json == profile["uncertainties"]
             assert second.evidence_snapshot_json == profile["evidence_snapshot"]
+            assert service._serialize_candidate(second)["buying_power_at_capture"] == 0
+            assert (
+                service._serialize_candidate(second)["cash_basis_at_capture"]
+                == "cash_ledger"
+            )
             observations = list(
                 (
                     await session.execute(

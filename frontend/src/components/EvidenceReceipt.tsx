@@ -45,6 +45,13 @@ function Receipt({ evidenceId }: { evidenceId: string }) {
 
   const metadataRows = useMemo(() => evidenceMetadataRows(receipt?.metadata), [receipt?.metadata]);
   const origin = useMemo(() => normalizeSourceOrigin(receipt), [receipt]);
+  const promotion = receipt?.metadata.knowledge_promotion_status;
+  const assessment = receipt?.metadata.relevance_assessment;
+  const excluded = promotion === "quarantined" || promotion === "reextraction_required";
+  const relevanceReason = assessment && typeof assessment === "object" && "reason" in assessment && typeof assessment.reason === "string"
+    ? assessment.reason
+    : null;
+  const intendedSubject = receipt?.metadata.subject_name;
 
   async function queueRetry() {
     if (!evidenceId) return;
@@ -110,6 +117,14 @@ function Receipt({ evidenceId }: { evidenceId: string }) {
               ) : null}
               </div>
             </div>
+
+            {excluded ? (
+              <section aria-label="Relevance decision" className="mt-4 border-l-2 border-caution pl-3 text-sm">
+                <h2 className="font-semibold">Excluded from active knowledge</h2>
+                {typeof intendedSubject === "string" && intendedSubject ? <p className="mt-1 text-muted">Research target · {intendedSubject}</p> : null}
+                <p className="mt-1 text-muted">{relevanceReason || "The source is retained for inspection."}</p>
+              </section>
+            ) : null}
 
             <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <ReceiptMetric label="Source type" value={formatUserLabel(receipt.source_type)} />

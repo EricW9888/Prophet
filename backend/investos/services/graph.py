@@ -774,7 +774,7 @@ class GraphService:
                 (),
             ),
             ("source_item", SourceItem, (SourceItem.summary,), ()),
-            ("raw_evidence", RawEvidence, (RawEvidence.title,), ()),
+            ("raw_evidence", RawEvidence, (RawEvidence.display_title,), ()),
             ("source", Source, (Source.name,), ()),
             ("shadow_experiment", ShadowExperiment, (ShadowExperiment.name,), ()),
         )
@@ -3214,7 +3214,7 @@ class GraphService:
         if node_type == "source_item":
             return node.summary or "Processed source item"
         if node_type == "raw_evidence":
-            return node.title or "Raw evidence"
+            return node.display_title or "Raw evidence"
         if node_type == "source":
             return node.name
         if node_type == "coverage_map":
@@ -3367,7 +3367,7 @@ class GraphService:
                 node.summary or node.extracted_text, max_chars=1100
             )
         if node_type == "raw_evidence":
-            return self._compact_body(node.title)
+            return self._compact_body(node.display_title)
         if node_type == "source":
             return self._compact_body(node.description)
         if node_type == "coverage_map":
@@ -3423,6 +3423,11 @@ class GraphService:
         if node_type == "source_item":
             return node.processing_status
         if node_type == "raw_evidence":
+            if (node.metadata_json or {}).get("knowledge_promotion_status") in {
+                "quarantined",
+                "reextraction_required",
+            }:
+                return "Excluded from active knowledge"
             return node.source_item_type
         if node_type == "source":
             return node.source_type

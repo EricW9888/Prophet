@@ -26,7 +26,7 @@ async def get_watcher(watcher_id: UUID, session: AsyncSession = Depends(get_sess
     watcher = await session.get(ActiveWatcher, watcher_id)
     if watcher is None:
         raise HTTPException(status_code=404, detail="Watch not found")
-    return watcher
+    return WatcherService.to_response(watcher)
 
 
 @router.post("/{watcher_id}/deactivate")

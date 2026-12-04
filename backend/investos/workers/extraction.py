@@ -652,7 +652,7 @@ class ExtractionWorker:
             }
         try:
             extracted = await self._extract_structured_data(
-                evidence.title or "Untitled evidence",
+                evidence.display_title or "Untitled evidence",
                 text_content[window["input_start"] : window["end"]],
                 public=public_prompt,
                 target_context={
@@ -2151,19 +2151,29 @@ class ExtractionWorker:
         relevance = EvidenceRelevanceAssessment.from_payload(
             extracted.get("relevance_assessment")
         )
-        if (
-            target_subject
-            and relevance.status == "relevant"
-            and not relevance.target_supported
-        ):
+        unsupported_target = bool(target_subject and not relevance.target_supported)
+        target_key = normalize_subject_name(target_subject).casefold()
+
+        def names_target(name: str | None) -> bool:
+            return normalize_subject_name(name).casefold() == target_key
+
+        if unsupported_target and relevance.knowledge_eligible:
+            conflicts = names_target(extracted["primary_subject"])
             relevance = EvidenceRelevanceAssessment(
-                status="adjacent",
+                status="uncertain" if conflicts else "adjacent",
                 target_supported=False,
                 reason=(
-                    "The source may contain investment context, but the extraction did not "
-                    f"support the intended subject {target_subject}. {relevance.reason}"
+                    "The extraction named the intended subject as primary while reporting "
+                    "that the source does not support it. "
+                    if conflicts
+                    else "The source may contain adjacent context. "
+                )
+                + relevance.reason,
+                supported_subjects=tuple(
+                    name
+                    for name in relevance.supported_subjects
+                    if not names_target(name)
                 ),
-                supported_subjects=relevance.supported_subjects,
             )
         extracted["relevance_assessment"] = relevance.as_metadata()
         for field in (
@@ -2183,6 +2193,34 @@ class ExtractionWorker:
             extracted["fundamental_metrics"] = []
             extracted["market_setup_signals"] = []
         else:
+            if unsupported_target:
+                for field in (
+                    "events",
+                    "facts",
+                    "claims",
+                    "fundamental_metrics",
+                    "market_setup_signals",
+                ):
+                    extracted[field] = [
+                        item
+                        for item in extracted[field]
+                        if not any(
+                            names_target(item.get(key))
+                            for key in ("subject_name", "ticker")
+                        )
+                    ]
+                relationships = []
+                for item in extracted["relationships"]:
+                    if names_target((item.get("source") or {}).get("name")):
+                        continue
+                    targets = [
+                        endpoint
+                        for endpoint in item.get("targets", [])
+                        if not names_target(endpoint.get("name"))
+                    ]
+                    if targets:
+                        relationships.append({**item, "targets": targets})
+                extracted["relationships"] = relationships
             for key in ("events", "facts", "claims"):
                 for payload in extracted[key]:
                     payload["subject_name"] = compact_text(

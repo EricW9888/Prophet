@@ -8,6 +8,31 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type { WorkspaceReadState } from "@/lib/workspace-reads";
+import { createPortal } from "react-dom";
+
+function ReadErrorNotice({ name, error, pending, retry }: {
+  name: string;
+  error: string;
+  pending: boolean;
+  retry: () => void;
+}) {
+  const host = typeof document === "undefined" ? null : document.getElementById("workspace-read-notices");
+  const notice = (
+    <div className="pointer-events-auto w-fit max-w-full border border-line bg-panel px-3 py-2 text-sm shadow-lg">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <p role="status" className="text-muted">{name} refresh failed. Showing the last loaded data.</p>
+        <button type="button" onClick={retry} disabled={pending} className="text-action underline disabled:opacity-60">
+          {pending ? `Retrying ${name}…` : `Retry ${name}`}
+        </button>
+      </div>
+      <details className="mt-1 text-xs text-muted">
+        <summary className="cursor-pointer">Error details</summary>
+        <p className="mt-1 break-words">{error}</p>
+      </details>
+    </div>
+  );
+  return host ? createPortal(notice, host) : notice;
+}
 
 type WorkspaceStateKind = "loading" | "empty" | "error" | "degraded";
 
@@ -28,32 +53,45 @@ const stateIcon = {
 };
 
 export function WorkspaceRead({
-  name, state, retry, children, placeholder,
+  name, state, retry, children, placeholder, inline = false,
 }: {
   name: string;
   state?: WorkspaceReadState;
   retry: () => void;
   children: React.ReactNode;
   placeholder?: React.ReactNode;
+  inline?: boolean;
 }) {
   const pending = Boolean(state?.pending);
+  const fallback = placeholder ?? <WorkspaceSkeleton label={`Loading ${name}`} />;
+  if (state?.ready) return (
+    <div className="min-w-0">
+      {children}
+      {state.error ? <ReadErrorNotice name={name} error={state.error} retry={retry} pending={pending} /> : null}
+    </div>
+  );
+  if (!state?.error) return <div className="min-w-0">{fallback}</div>;
+  if (inline) return (
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
+      <span role="status" className="text-muted">{name} unavailable</span>
+      <button className="text-action underline disabled:opacity-60" onClick={retry} disabled={pending}>
+        {pending ? `Retrying ${name}…` : `Retry ${name}`}
+      </button>
+    </div>
+  );
   return (
-    <div className="min-w-0 space-y-3">
-      {!state?.ready && !state?.error ? (
-        placeholder ?? <WorkspaceSkeleton label={`Loading ${name}`} />
-      ) : null}
-      {state?.error ? (
-        <WorkspaceState
-          compact
-          kind={state.ready ? "degraded" : "error"}
-          title={state.ready ? `Could not refresh ${name}` : `Could not load ${name}`}
-          description={state.ready ? `${state.error} Showing the last loaded data.` : state.error}
-          actionLabel={pending ? `Retrying ${name}…` : `Retry ${name}`}
-          onAction={retry}
-          actionDisabled={pending}
-        />
-      ) : null}
-      {state?.ready ? children : null}
+    <div className="grid min-w-0">
+      <div aria-hidden="true" inert className="invisible [grid-area:1/1]">{fallback}</div>
+      <WorkspaceState
+        compact
+        kind="error"
+        title={`Could not load ${name}`}
+        description={state.error}
+        actionLabel={pending ? `Retrying ${name}…` : `Retry ${name}`}
+        onAction={retry}
+        actionDisabled={pending}
+        className="self-start [grid-area:1/1]"
+      />
     </div>
   );
 }

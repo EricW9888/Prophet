@@ -98,6 +98,9 @@ class WatcherService:
         else:
             reminder_kind = "condition"
 
+        trigger_evidence = (watcher.action_taken_json or {}).get(
+            "trigger_evidence"
+        ) or {}
         return {
             "id": watcher.id,
             "source": watcher.source,
@@ -114,6 +117,7 @@ class WatcherService:
             "last_checked_at": cls._aware_datetime(watcher.last_checked_at),
             "triggered_at": cls._aware_datetime(watcher.triggered_at),
             "trigger_detail": watcher.trigger_detail,
+            "trigger_evidence_id": trigger_evidence.get("raw_evidence_id"),
             "created_at": cls._aware_datetime(watcher.created_at),
             "countdown_seconds": countdown_seconds,
             "is_overdue": is_overdue,

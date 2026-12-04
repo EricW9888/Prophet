@@ -21,6 +21,7 @@ class ActiveWatcherResponse(BaseModel):
     last_checked_at: datetime | None = None
     triggered_at: datetime | None = None
     trigger_detail: str | None = None
+    trigger_evidence_id: UUID | None = None
     created_at: datetime | None = None
     countdown_seconds: int | None = None
     is_overdue: bool = False

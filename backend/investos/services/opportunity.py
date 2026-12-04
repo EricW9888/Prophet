@@ -1825,6 +1825,9 @@ class OpportunityDiscoveryService:
         *,
         observations: list[OpportunityCandidateObservation] | None = None,
     ) -> dict[str, Any]:
+        snapshot = (candidate.discovery_profile_json or {}).get(
+            "portfolio_snapshot"
+        ) or {}
         return {
             "id": candidate.id,
             "run_id": candidate.run_id,
@@ -1849,6 +1852,8 @@ class OpportunityDiscoveryService:
             "ranking": dict(candidate.ranking_json or {}),
             "review_reason": candidate.review_reason,
             "captured_at": candidate.captured_at,
+            "buying_power_at_capture": snapshot.get("remaining_buying_power"),
+            "cash_basis_at_capture": snapshot.get("cash_basis"),
             "first_seen_at": candidate.first_seen_at,
             "last_seen_at": candidate.last_seen_at,
             "expires_at": candidate.expires_at,

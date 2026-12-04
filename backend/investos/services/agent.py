@@ -1358,7 +1358,7 @@ class AgentService:
                 recent_portfolio_update=broad_portfolio_update,
                 **(
                     {"referenced_evidence_id": payload.evidence_id}
-                    if payload.evidence_id
+                    if evidence_reference and not evidence_reference["excluded"]
                     else {}
                 ),
             )
@@ -4312,7 +4312,9 @@ class AgentService:
                     text_basis = "original_text"
         return {
             "id": str(evidence.id),
-            "title": evidence.title,
+            "title": evidence.display_title,
+            "excluded": (evidence.metadata_json or {}).get("knowledge_promotion_status")
+            in {"quarantined", "reextraction_required"},
             "source_url": evidence.url,
             "published_at": (
                 evidence.public_time.isoformat() if evidence.public_time else None

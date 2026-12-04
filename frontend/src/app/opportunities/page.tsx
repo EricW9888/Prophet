@@ -1,6 +1,6 @@
 "use client";
 
-import { labelText } from "@/lib/formatting";
+import { labelText, safeFormatCurrency } from "@/lib/formatting";
 import { evidenceTitle } from "@/lib/opportunity-evidence";
 import Link from "next/link";
 import {
@@ -27,6 +27,7 @@ import { useNow } from "@/lib/use-now";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import WorkspaceState from "@/components/WorkspaceState";
 import AppNav from "@/components/AppNav";
+import DeferredDisclosure from "@/components/DeferredDisclosure";
 import FloatingNotice from "@/components/FloatingNotice";
 import PageHeader from "@/components/PageHeader";
 import RecordFields from "@/components/RecordFields";
@@ -35,6 +36,7 @@ import { DISCOVERY_RUN_TIMEOUT_MS } from "@/lib/request-timeouts";
 import {
   apiFetch,
   AutomationStatus,
+  DashboardSummary,
   IntegrationSettings,
   OpportunityCandidate,
   OpportunityDiscoveryRun,
@@ -139,8 +141,9 @@ export default function OpportunitiesPage() {
   const [priority, setPriority] = useState("0.5");
   const [shadowBasis, setShadowBasis] = useState<"cash_only" | "clone_portfolio">("cash_only");
   const [startingCash, setStartingCash] = useState("10000");
+  const [cashSummary, setCashSummary] = useState<DashboardSummary | null>(null);
 
-  const { read, status } = useWorkspaceReads<WorkspaceTab | "settings" | "automation" | "import">();
+  const { read, status } = useWorkspaceReads<WorkspaceTab | "settings" | "automation" | "import" | "cash">();
   const importPreviewError = status.import?.error;
   const loading = !status[tab]?.ready && !status[tab]?.error;
 
@@ -156,6 +159,7 @@ export default function OpportunitiesPage() {
         setSelectedId(current => current && data.some(candidate => candidate.id === current)
           ? current : data[0]?.id ?? null);
       }));
+      requests.push(read<DashboardSummary>("cash", "/dashboard/summary", setCashSummary));
     } else if (tab === "universe") {
       requests.push(
         read<OpportunityUniverseImportPreview>("import", "/opportunities/universe/import-preview", setImportPreview),
@@ -552,19 +556,41 @@ export default function OpportunitiesPage() {
                       <p className="mt-2 break-words text-sm leading-6 text-foreground">{selected.investable_thesis}</p>
                     </section>
                     <section className="min-w-0">
-                      <h3 className="text-xs font-semibold text-slate-400">Portfolio transmission</h3>
-                      <p className="mt-2 break-words text-sm leading-6 text-foreground">{selected.portfolio_transmission}</p>
-                    </section>
-                    <section className="min-w-0">
                       <h3 className="text-xs font-semibold text-slate-400">Expected edge</h3>
                       <p className="mt-2 break-words text-sm leading-6 text-foreground">{selected.expected_edge}</p>
                     </section>
                   </div>
 
-                  <div className="grid gap-6 border-y border-slate-200 py-6 lg:grid-cols-3 dark:border-slate-800">
+                  <dl className="grid gap-x-6 gap-y-3 border-y border-line py-4 text-sm sm:grid-cols-2">
+                    <div>
+                      <dt className="font-medium text-muted">Portfolio buying power now</dt>
+                      <dd className="mt-1 tabular-nums">
+                        <span>{status.cash?.error ? "Current balance unavailable" : cashSummary ? safeFormatCurrency(cashSummary.buying_power, 2) : "Loading balance…"}</span>
+                        {status.cash?.error ? <button type="button" className="ml-2 text-action underline" onClick={() => void read<DashboardSummary>("cash", "/dashboard/summary", setCashSummary)}>Retry</button> : null}
+                        <Link href="/positions" className="ml-2 text-action hover:underline">Open Portfolio</Link>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-medium text-muted">Buying power used in this idea</dt>
+                      <dd className="mt-1 tabular-nums">
+                        <span>{selected.buying_power_at_capture == null ? "Unavailable in saved snapshot" : safeFormatCurrency(selected.buying_power_at_capture, 2)}</span>
+                        {selected.buying_power_at_capture == null ? null : <span className="ml-2 text-xs text-muted">
+                          {selected.cash_basis_at_capture === "cash_ledger" ? "Recorded ledger" : selected.cash_basis_at_capture === "settings" ? "Settings estimate at capture" : "Historical input · balance source unrecorded"}
+                        </span>}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className="space-y-4">
                     <ListSection title="Falsification tests" items={selected.falsification_tests} tone="neutral" />
-                    <ListSection title="Assumptions, not facts" items={selected.assumptions} tone="warning" />
-                    <ListSection title="Uncertainties" items={selected.uncertainties} tone="warning" />
+                    <DeferredDisclosure title="Model notes from capture" className="border border-line px-3 py-2" contentClassName="mt-3 grid gap-4 lg:grid-cols-3">
+                      <section className="min-w-0">
+                        <h3 className="text-xs font-semibold text-muted">Portfolio impact</h3>
+                        <p className="mt-2 break-words text-sm leading-6">{selected.portfolio_transmission}</p>
+                      </section>
+                      <ListSection title="Assumptions" items={selected.assumptions} tone="warning" />
+                      <ListSection title="Uncertainties" items={selected.uncertainties} tone="warning" />
+                    </DeferredDisclosure>
                   </div>
 
                   <OutcomeSection observations={selected.observations} ticker={selected.ticker} />

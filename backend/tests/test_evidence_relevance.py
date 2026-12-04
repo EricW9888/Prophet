@@ -48,6 +48,52 @@ def test_unknown_relevance_status_fails_closed() -> None:
     assert assessment.supported_subjects == ("Example Co.",)
 
 
+@pytest.mark.parametrize("primary", ["Example Materials", "Regional utility"])
+async def test_unsupported_target_cannot_receive_promoted_objects(monkeypatch, primary):
+    target = "Example Materials"
+    actual = "Regional utility"
+    valid_fact = {"subject_name": actual, "statement": "The utility raised rates."}
+    wrong_fact = {
+        "subject_name": target,
+        "statement": "The materials firm raised rates.",
+    }
+    model_payload = {
+        "primary_subject": primary,
+        "subject_type": "entity",
+        "entity_type": "company",
+        "summary": "Regional rate update",
+        "relevance_assessment": {
+            "status": "adjacent",
+            "target_supported": False,
+            "reason": "Only the utility appears in the source.",
+            "supported_subjects": [actual],
+        },
+        "facts": [wrong_fact, valid_fact],
+        "relationships": [
+            {
+                "source": {"name": actual},
+                "targets": [{"name": target}, {"name": "Grid operator"}],
+            }
+        ],
+    }
+    monkeypatch.setattr(
+        "investos.workers.extraction.call_llm_json",
+        AsyncMock(return_value=model_payload),
+    )
+    candidate = await ExtractionWorker(None)._extract_structured_data(
+        "Regional rate update",
+        "The Regional utility raised rates and notified the Grid operator.",
+        target_context={"subject_name": target, "subject_type": "entity"},
+    )
+    if primary == target:
+        assert candidate["relevance_assessment"]["status"] == "uncertain"
+        assert not candidate["facts"] and not candidate["relationships"]
+    else:
+        assert candidate["relevance_assessment"]["status"] == "adjacent"
+        assert candidate["facts"] == [valid_fact]
+        assert candidate["relationships"][0]["targets"] == [{"name": "Grid operator"}]
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_migrated_investment_objects_have_deprecation_lifecycle() -> None:
     def inspect_columns(connection):
