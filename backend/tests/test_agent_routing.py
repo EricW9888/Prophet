@@ -1,4 +1,6 @@
+import json
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -13,6 +15,176 @@ from investos.services.agent import AGENT_TOOLS, PORTFOLIO_SUBJECT_ID, AgentServ
 from investos.services.news_intake import NewsIntakeService
 from investos.services.portfolio_lookahead import PortfolioLookaheadService
 from investos.services.research import ResearchSearchResult, ResearchService
+from investos.services.security_catalog import SecurityCatalogService
+
+
+def operating_tool_call(name, **arguments):
+    return {"function": {"name": name, "arguments": json.dumps(arguments)}}
+
+
+async def test_operating_answer_covers_both_requested_records(monkeypatch):
+    service = AgentService(None)
+    lessons = AsyncMock(
+        return_value={"count": 1, "recent_lessons": [{"title": "Dated supplier disclosure"}]}
+    )
+    queue = AsyncMock(
+        return_value={
+            "count": 1,
+            "top_items": [
+                {"item_label": "Renewal dates disagree", "item_type": "entity"}
+            ],
+        }
+    )
+    monkeypatch.setattr(service, "_recent_session_topic", AsyncMock(return_value=None))
+    monkeypatch.setattr(service, "_lessons_payload", lessons)
+    monkeypatch.setattr(service, "_review_queue_payload", queue)
+    router = AsyncMock(
+        return_value={
+            "tool_calls": [
+                operating_tool_call("get_lessons"),
+                operating_tool_call("get_review_queue"),
+                operating_tool_call("get_lessons"),
+            ]
+        }
+    )
+    monkeypatch.setattr("investos.services.agent.call_llm_tools", router)
+    synthesize = AsyncMock(
+        side_effect=AssertionError("Deterministic answers need no synthesis request")
+    )
+    monkeypatch.setattr("investos.services.agent.call_llm_json", synthesize)
+
+    answer = await service._maybe_operating_context_answer(
+        session_id=uuid4(),
+        message="What have we learned and what needs review?",
+        resolved_subject_id=PORTFOLIO_SUBJECT_ID,
+        resolved_subject_type="portfolio",
+        resolved_subject_name="Portfolio",
+        allow_actions=False,
+    )
+
+    assert "Dated supplier disclosure" in answer["assistant_message"]
+    assert "Renewal dates disagree" in answer["assistant_message"]
+    assert answer["operating_query_type"] == "multi_tool"
+    lessons.assert_awaited_once()
+    queue.assert_awaited_once()
+    router.assert_awaited_once()
+    synthesize.assert_not_awaited()
+
+
+async def test_operating_batch_retains_reads_when_one_call_is_malformed_or_requires_actions(
+    monkeypatch,
+):
+    service = AgentService(None)
+    monkeypatch.setattr(service, "_recent_session_topic", AsyncMock(return_value=None))
+    monkeypatch.setattr(service, "_review_queue_payload", AsyncMock(return_value={}))
+    research = AsyncMock(
+        side_effect=AssertionError("Analysis-only calls cannot start research")
+    )
+    monkeypatch.setattr(service, "_run_research_from_chat", research)
+    calls = [
+        {"function": {"name": "get_portfolio_state", "arguments": "[1]"}},
+        operating_tool_call("start_research_pass", query="Example industry"),
+        operating_tool_call("get_review_queue"),
+    ]
+    monkeypatch.setattr(
+        "investos.services.agent.call_llm_tools",
+        AsyncMock(return_value={"tool_calls": calls}),
+    )
+    answer = await service._maybe_operating_context_answer(
+        session_id=uuid4(),
+        message="Show the review queue and check the industry.",
+        resolved_subject_id=PORTFOLIO_SUBJECT_ID,
+        resolved_subject_type="portfolio",
+        resolved_subject_name="Portfolio",
+        allow_actions=False,
+    )
+    assert "review queue is currently clear" in answer["assistant_message"]
+    assert "analysis-only mode" in answer["assistant_message"]
+    assert "invalid arguments" in answer["assistant_message"]
+    research.assert_not_awaited()
+
+
+async def test_compound_company_overviews_keep_each_requested_issuer(monkeypatch):
+    service = AgentService(None)
+    first, second = uuid4(), uuid4()
+    monkeypatch.setattr(service, "_recent_session_topic", AsyncMock(return_value=None))
+    router = AsyncMock(
+        return_value={
+            "tool_calls": [
+                operating_tool_call("get_entity_overview", ticker="EXMPL"),
+                operating_tool_call("get_entity_overview", ticker="SYNTH"),
+            ]
+        }
+    )
+    monkeypatch.setattr("investos.services.agent.call_llm_tools", router)
+    lookup = AsyncMock(
+        side_effect=[
+            SimpleNamespace(
+                entity_id=first, entity=SimpleNamespace(name="Example Industrial")
+            ),
+            SimpleNamespace(
+                entity_id=second, entity=SimpleNamespace(name="Synthetic Power")
+            ),
+        ]
+    )
+    monkeypatch.setattr(SecurityCatalogService, "resolve_existing", lookup)
+
+    async def company(_, name):
+        return {"subject_name": name}
+
+    overview = AsyncMock(side_effect=company)
+    monkeypatch.setattr(service, "_entity_overview_payload", overview)
+    answer = await service._maybe_operating_context_answer(
+        session_id=uuid4(),
+        message="Show the saved overviews for EXMPL and SYNTH.",
+        resolved_subject_id=first,
+        resolved_subject_type="entity",
+        resolved_subject_name="Example Industrial",
+        allow_actions=False,
+    )
+    assert [call.args for call in overview.await_args_list] == [
+        (first, "Example Industrial"),
+        (second, "Synthetic Power"),
+    ]
+    assert "Example Industrial" in answer["assistant_message"]
+    assert "Synthetic Power" in answer["assistant_message"]
+
+
+async def test_operating_batch_keeps_known_answers_when_synthesis_fails(monkeypatch):
+    service = AgentService(None)
+    monkeypatch.setattr(service, "_recent_session_topic", AsyncMock(return_value=None))
+    router = AsyncMock(
+        return_value={
+            "tool_calls": [
+                operating_tool_call("get_review_queue"),
+                operating_tool_call(
+                    "watch_youtube_video",
+                    url="https://www.youtube.com/watch?v=exampletest",
+                ),
+            ]
+        }
+    )
+    monkeypatch.setattr("investos.services.agent.call_llm_tools", router)
+    monkeypatch.setattr(service, "_review_queue_payload", AsyncMock(return_value={}))
+    ingest = AsyncMock(return_value={"ok": True})
+    monkeypatch.setattr("investos.services.youtube.YouTubeService.ingest_video", ingest)
+    monkeypatch.setattr(
+        "investos.services.agent.call_llm_json", AsyncMock(side_effect=TimeoutError)
+    )
+    answer = await service._maybe_operating_context_answer(
+        session_id=uuid4(),
+        message="Read this video and show the review queue.",
+        resolved_subject_id=PORTFOLIO_SUBJECT_ID,
+        resolved_subject_type="portfolio",
+        resolved_subject_name="Portfolio",
+        allow_actions=True,
+    )
+    assert "review queue is currently clear" in answer["assistant_message"]
+    assert (
+        "summary of the remaining check results was unavailable"
+        in answer["assistant_message"]
+    )
+    ingest.assert_awaited_once()
 
 
 async def test_semantic_portfolio_scope_wins_over_an_illustrative_held_ticker(

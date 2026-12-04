@@ -456,7 +456,10 @@ history while the original claim and its provenance remain unchanged.
 
 The primary interactive path is `POST /api/agent/turn`, with a persistent job
 variant for work that continues outside the request. `services/agent.py`
-resolves the subject and requested operation. `services/retrieval.py` assembles
+resolves the subject and requested operation. The operating path dispatches
+distinct tool calls from one model response in order, preserving the turn's
+action permission. When established renderers cover every result, Chat can
+answer with those records immediately. `services/retrieval.py` assembles
 a bounded packet from direct evidence, connected evidence, contradictions,
 historical analogies, lessons, source feedback, portfolio exposure, peers, and
 cached risk context. Fresh external research may be requested when the stored
