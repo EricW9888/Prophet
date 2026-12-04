@@ -1,5 +1,6 @@
 """Model requests retain their route, model, timing, and result."""
 
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -133,7 +134,9 @@ async def test_the_summary_groups_answers_and_failures_per_model(
     from investos.api.routes.automation import model_calls
 
     tag = uuid4().hex[:8]
-    for outcome in ("ok", "ok", "http_429"):
+    answered_at = datetime.now(UTC) - timedelta(minutes=1)
+    checked_at = answered_at + timedelta(seconds=30)
+    for outcome in ("ok", "ok", "http_429", "LLMProviderCooldownError"):
         workflow_session.add(
             ModelCall(
                 caller="synthetic",
@@ -142,6 +145,7 @@ async def test_the_summary_groups_answers_and_failures_per_model(
                 model="synthetic-gemini",
                 outcome=outcome,
                 duration_ms=1000,
+                started_at=answered_at,
             )
         )
     workflow_session.add(
@@ -152,14 +156,24 @@ async def test_the_summary_groups_answers_and_failures_per_model(
             model="synthetic-gemini",
             outcome="ok",
             duration_ms=100,
+            started_at=checked_at,
         )
     )
     await workflow_session.commit()
     summary = await model_calls(hours=hours, session=workflow_session)
     [entry] = [m for m in summary["models"] if m["connection"] == f"gemini-{tag}"]
-    assert entry["calls"] == 3 and entry["answered"] == 2
+    assert entry["calls"] == 4 and entry["answered"] == 2
     assert entry["health_checks"] == 1
-    assert entry["failures"] == {"http_429": 1}
+    assert entry["health_passed"] == 1
+    assert entry["last_work_answer_at"] == answered_at
+    assert entry["last_at"] == checked_at
+    assert entry["failures"] == {"http_429": 1, "LLMProviderCooldownError": 1}
+    assert entry["deferred"] == 1
+    assert entry["defer_reasons"] == {"LLMProviderCooldownError": 1}
+    rows = [row for row in summary["recent"] if row["connection"] == f"gemini-{tag}"]
+    assert [row["outcome"] for row in rows if row["deferred"]] == [
+        "LLMProviderCooldownError"
+    ]
     assert entry["median_answer_ms"] == 1000
 
 

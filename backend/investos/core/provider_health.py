@@ -653,7 +653,7 @@ def _connection_provider(connection) -> str:
 
 def connection_statuses():
     """Health of each enabled extra connection, read under its own identity."""
-    from investos.core.llm import connection_usable
+    from investos.core.llm import connection_configuration_issue
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     statuses = []
@@ -667,6 +667,7 @@ def connection_statuses():
             )
         finally:
             active_connection.reset(token)
+        config_issue = connection_configuration_issue(connection)
         latencies = sorted(status.get("recent_latency_seconds") or [])
         statuses.append(
             {
@@ -674,12 +675,13 @@ def connection_statuses():
                 "kind": getattr(connection, "provider", "openai_compatible"),
                 "model": connection.model,
                 "state": (
-                    status.get("state")
-                    if connection_usable(connection)
-                    else "waiting_for_config"
+                    "waiting_for_config" if config_issue else status.get("state")
                 ),
-                "failure_code": status.get("failure_code"),
-                "next_probe_at": status.get("next_probe_at"),
+                "available": not config_issue
+                and ProviderHealthStore.can_admit_work(status),
+                "configuration_issue": config_issue,
+                "failure_code": None if config_issue else status.get("failure_code"),
+                "next_probe_at": None if config_issue else status.get("next_probe_at"),
                 "last_success_at": status.get("last_success_at"),
                 "last_probe_success_at": status.get("last_probe_success_at"),
                 "median_latency_seconds": (

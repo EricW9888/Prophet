@@ -11,6 +11,7 @@ import { useWorkspaceReads } from "@/lib/workspace-reads";
 const failureLabels: Record<string, string> = {
   LLMProviderCooldownError: "Deferred by provider availability",
   LocalAdmissionTimeout: "Timed out waiting for a local slot",
+  BudgetBelowObservedLatency: "Remaining time fell below observed latency",
   ReadTimeout: "Provider timed out",
   TimeoutError: "Request timed out",
   StructuredGenerationError: "Unusable structured answer",
@@ -45,9 +46,9 @@ export default function ModelAttemptHistory() {
   }, [refresh]);
 
   return (
-    <section aria-labelledby="model-work" className="space-y-3 border border-line p-4">
+    <section id="model-work" aria-labelledby="model-work-heading" className="space-y-3 border border-line p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 id="model-work" className="text-sm font-semibold">Model work</h2>
+        <h2 id="model-work-heading" className="text-sm font-semibold">Model work</h2>
         {history ? <span className="text-xs text-muted">Last {history.hours} hours</span> : null}
       </div>
       <WorkspaceRead name="model work" state={status.models} retry={() => void refresh()}
@@ -55,18 +56,24 @@ export default function ModelAttemptHistory() {
         {history?.models.length ? (
           <ul className="divide-y divide-line border-y border-line">
             {history.models.map((model) => {
-              const failures = Object.entries(model.failures).map(([reason, count]) => `${outcomeLabel(reason, false)} (${count})`);
+              const deferrals = model.defer_reasons ?? {};
+              const failures = Object.entries(model.failures).filter(([reason]) => !(reason in deferrals));
+              const failedCount = failures.reduce((total, [, count]) => total + count, 0);
               return (
                 <li key={JSON.stringify([model.connection, model.provider, model.model])} className="space-y-1 py-2">
                   <p className="break-words text-sm font-medium">{modelLabel(model)}</p>
                   <p className="text-xs text-muted">
                     {[
-                      model.calls ? `${model.answered} of ${model.calls} work attempts answered` : "No work attempts recorded",
-                      model.health_checks ? `${model.health_checks} health ${model.health_checks === 1 ? "test" : "tests"}` : null,
+                      model.calls ? `${model.answered} work ${model.answered === 1 ? "answer" : "answers"}` : "No work recorded",
+                      failedCount ? `${failedCount} failed` : null,
+                      model.deferred ? `${model.deferred} deferred` : null,
+                      model.health_checks && model.health_passed != null ? `${model.health_passed} of ${model.health_checks} tests passed` : null,
                       model.median_answer_ms != null ? `Median ${(model.median_answer_ms / 1000).toFixed(1)}s to answer` : null,
                     ].filter(Boolean).join(" · ")}
                   </p>
-                  {failures.length ? <p className="text-xs text-caution">{failures.join(" · ")}</p> : null}
+                  {model.last_work_answer_at ? <p className="text-xs text-muted">Last work answer <time dateTime={model.last_work_answer_at}>{timestamp(model.last_work_answer_at)}</time></p> : null}
+                  {failures.length ? <p className="text-xs text-caution">{failures.map(([reason, count]) => `${outcomeLabel(reason, false)} (${count})`).join(" · ")}</p> : null}
+                  {Object.keys(deferrals).length ? <p className="text-xs text-muted">{Object.entries(deferrals).map(([reason, count]) => `${outcomeLabel(reason, false)} (${count})`).join(" · ")}</p> : null}
                 </li>
               );
             })}

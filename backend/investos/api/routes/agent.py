@@ -134,34 +134,37 @@ async def model_choices():
     """What Chat can answer with: Automatic (the Settings order), then the main
     connection and each enabled connection in that order, with whether it can
     take a Chat turn now and why not."""
-    from investos.core.llm import _routes
+    from investos.core.llm import _route_identity, _routes
     from investos.core.provider_health import ProviderHealthStore, connection_statuses
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     runtime = RuntimeSettingsStore.load().llm
     health = {status["name"]: status for status in connection_statuses()}
-    main = ProviderHealthStore.public_status()
+    _, main_provider, main_model = _route_identity(None, "chat", None, None, False)
+    main = ProviderHealthStore.public_status(main_provider, main_model)
+    main["available"] = ProviderHealthStore.can_admit_work(main)
 
     def entry(key, label, kind, model, status, private):
-        state = (status or {}).get("state") or "unobserved"
+        status = status or {}
         return {
             "key": key,
             "label": label,
             "kind": kind,
             "model": model,
-            "state": state,
-            "failure_code": (status or {}).get("failure_code"),
-            "next_probe_at": (status or {}).get("next_probe_at"),
+            "state": status.get("state") or "unobserved",
+            "failure_code": status.get("failure_code"),
+            "configuration_issue": status.get("configuration_issue"),
+            "next_probe_at": status.get("next_probe_at"),
             "private_context": private,
-            "available": private and state in {"healthy", "recovering", "unobserved"},
+            "available": bool(private and status.get("available")),
         }
 
     entries = {
         None: entry(
             "main",
-            runtime.hosted_model or runtime.provider,
-            runtime.provider,
-            runtime.hosted_model,
+            main_model or main_provider,
+            main_provider,
+            main_model,
             main,
             True,
         )
@@ -180,8 +183,8 @@ async def model_choices():
         entries[None if route is None else route.name]
         for route in _routes("chat", False)
     ]
-    ordered += [item for name, item in entries.items() if item not in ordered]
     automatic = next((item for item in ordered if item["available"]), None)
+    ordered += [item for item in entries.values() if item not in ordered]
     return {
         "automatic_now": automatic["label"] if automatic else None,
         "choices": ordered,

@@ -7,6 +7,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.core.provider_health import (
+    BudgetBelowObservedLatency,
+    LLMProviderCooldownError,
+    LocalAdmissionTimeout,
     ProviderHealthStore,
     connection_statuses,
     probe_connection,
@@ -22,6 +25,15 @@ from investos.services.question_lifecycle import (
 )
 
 router = APIRouter(prefix="/automation", tags=["automation"])
+
+_MODEL_ADMISSION_OUTCOMES = {
+    error.__name__
+    for error in (
+        BudgetBelowObservedLatency,
+        LLMProviderCooldownError,
+        LocalAdmissionTimeout,
+    )
+}
 
 
 @router.get("/provider-health")
@@ -83,22 +95,32 @@ async def model_calls(hours: int = 24, session: AsyncSession = Depends(get_sessi
                 "calls": 0,
                 "answered": 0,
                 "health_checks": 0,
+                "health_passed": 0,
+                "deferred": 0,
+                "defer_reasons": {},
                 "failures": {},
                 "median_answer_ms": None,
                 "last_at": None,
+                "last_work_answer_at": None,
             },
         )
         if is_check:
             entry["health_checks"] += count
+            if outcome == "ok":
+                entry["health_passed"] = count
         else:
             entry["calls"] += count
             if outcome == "ok":
                 entry["answered"] = count
+                entry["last_work_answer_at"] = last_at
                 entry["median_answer_ms"] = (
                     None if median_ms is None else int(median_ms)
                 )
             else:
                 entry["failures"][outcome] = count
+                if outcome in _MODEL_ADMISSION_OUTCOMES:
+                    entry["deferred"] += count
+                    entry["defer_reasons"][outcome] = count
         if last_at and (entry["last_at"] is None or last_at > entry["last_at"]):
             entry["last_at"] = last_at
     recent = (
@@ -111,7 +133,9 @@ async def model_calls(hours: int = 24, session: AsyncSession = Depends(get_sessi
     ).all()
     return {
         "hours": window_hours,
-        "models": sorted(models.values(), key=lambda item: -item["calls"]),
+        "models": sorted(
+            models.values(), key=lambda item: (-item["answered"], -item["calls"])
+        ),
         "recent": [
             {
                 "started_at": call.started_at,
@@ -122,6 +146,10 @@ async def model_calls(hours: int = 24, session: AsyncSession = Depends(get_sessi
                 "provider": call.provider,
                 "model": call.model,
                 "outcome": call.outcome,
+                "deferred": (
+                    call.role != "health_check"
+                    and call.outcome in _MODEL_ADMISSION_OUTCOMES
+                ),
             }
             for call in recent
         ],

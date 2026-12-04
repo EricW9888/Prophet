@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { failureWords } from "@/components/ProviderStatusLine";
+import { failureWords, modelConfigurationLabel } from "@/components/ProviderStatusLine";
 import { apiFetch } from "@/lib/api";
 
 export type ModelChoice = {
@@ -12,6 +12,7 @@ export type ModelChoice = {
   model?: string | null;
   state: string;
   failure_code?: string | null;
+  configuration_issue?: string | null;
   next_probe_at?: string | null;
   private_context: boolean;
   available: boolean;
@@ -39,6 +40,9 @@ export function automaticLabel(now: string | null): string {
 export function unavailableReason(choice: ModelChoice): string {
   if (!choice.private_context) return "public documents only";
   if (choice.available) return "";
+  if (choice.state === "waiting_for_config") return modelConfigurationLabel(choice.configuration_issue);
+  if (choice.state === "recovering" || choice.state === "probing") return "checking availability";
+  if (choice.state === "storage_unavailable") return "health record unavailable";
   const retry = clock(choice.next_probe_at);
   return `${failureWords(choice.failure_code)}${retry ? `, retries ${retry}` : ""}`;
 }
@@ -74,7 +78,7 @@ export default function ChatModelMenu({ value, onChange, disabled }: { value: st
         {choices.choices.map((choice) => {
           const reason = unavailableReason(choice);
           return (
-            <option key={choice.key} value={choice.key} disabled={!choice.private_context}>
+            <option key={choice.key} value={choice.key} disabled={!choice.private_context || choice.state === "waiting_for_config"}>
               {shortModel(choice.label)}{reason ? ` · ${reason}` : ""}
             </option>
           );

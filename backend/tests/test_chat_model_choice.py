@@ -1,6 +1,11 @@
 """The model chosen in Chat goes first; Automatic follows the Settings order."""
 
+from datetime import UTC, datetime, timedelta
+
+import httpx
+
 from investos.core.llm import _routes, chosen_route
+from investos.core.provider_health import ProviderHealthStore, active_connection
 from tests.test_provider_health import isolated_health  # noqa: F401
 from tests.test_provider_health import synthetic_connection
 
@@ -67,3 +72,81 @@ async def test_the_choices_list_marks_what_chat_can_use(isolated_health):  # noq
     assert keys == ["main", "private", "public-only"]
     public = next(item for item in result["choices"] if item["key"] == "public-only")
     assert public["available"] is False and public["private_context"] is False
+
+
+async def test_automatic_ignores_manual_only_routes_and_checks_the_chat_model(
+    isolated_health,
+):
+    from investos.api.routes.agent import model_choices
+
+    runtime = isolated_health.llm
+    runtime.chat_model = "synthetic/chat-model"
+    runtime.connections = [synthetic_connection(name="bulk-only", roles=("bulk",))]
+    result = await model_choices()
+    assert result["automatic_now"] == runtime.chat_model
+
+    key, provider = ProviderHealthStore.configuration("nvidia_nim", runtime.chat_model)
+    ProviderHealthStore.failed(key, provider, httpx.ReadTimeout("synthetic timeout"))
+    result = await model_choices()
+    assert result["automatic_now"] is None
+    main, manual = result["choices"]
+    assert main["model"] == runtime.chat_model and not main["available"]
+    assert manual["available"] and manual["key"] == "bulk-only"
+
+
+async def test_unusable_connection_reports_config_instead_of_historical_failure(
+    isolated_health,
+):
+    from investos.api.routes.agent import model_choices
+
+    connection = synthetic_connection(name="cloud-via-local")
+    connection.provider = "ollama"
+    connection.model = "synthetic:cloud"
+    runtime = isolated_health.llm
+    runtime.allow_local_models = True
+    runtime.connections = [connection]
+    token = active_connection.set(connection)
+    try:
+        key, provider = ProviderHealthStore.configuration("ollama", connection.model)
+        ProviderHealthStore.failed(key, provider, httpx.ReadTimeout("old failure"))
+    finally:
+        active_connection.reset(token)
+    saved = next(
+        choice
+        for choice in (await model_choices())["choices"]
+        if choice["key"] == connection.name
+    )
+    assert saved["state"] == "waiting_for_config"
+    assert saved["configuration_issue"] == "ollama_cloud_model"
+    assert saved["failure_code"] is None and saved["next_probe_at"] is None
+    assert not saved["available"]
+
+
+async def test_automatic_skips_a_recovering_connection_with_a_work_lease(
+    isolated_health,
+):
+    from investos.api.routes.agent import model_choices
+
+    connection = synthetic_connection(name="trial-busy")
+    runtime = isolated_health.llm
+    runtime.connections = [connection]
+    runtime.main_position = 1
+    token = active_connection.set(connection)
+    try:
+        key, provider = ProviderHealthStore.configuration(
+            "nvidia_nim", connection.model
+        )
+        ProviderHealthStore.failed(
+            key, provider, httpx.ReadTimeout("synthetic timeout")
+        )
+    finally:
+        active_connection.reset(token)
+    registry = ProviderHealthStore._read()
+    registry.records[key].state = "recovering"
+    registry.records[key].lease_until = datetime.now(UTC) + timedelta(minutes=1)
+    ProviderHealthStore._write(registry)
+
+    result = await model_choices()
+    assert result["automatic_now"] == runtime.hosted_model
+    assert result["choices"][0]["key"] == connection.name
+    assert result["choices"][0]["available"] is False

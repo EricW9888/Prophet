@@ -14,6 +14,8 @@ test("why a model cannot answer now, in a few words", () => {
   assert.equal(unavailableReason(base), "");
   assert.equal(unavailableReason({ ...base, private_context: false, available: false }), "public documents only");
   assert.match(unavailableReason({ ...base, available: false, state: "open", failure_code: "http_429" }), /^it is rate-limiting requests/);
+  assert.equal(unavailableReason({ ...base, available: false, state: "waiting_for_config", configuration_issue: "ollama_cloud_model" }), "Cloud tag needs a hosted connection");
+  assert.equal(unavailableReason({ ...base, available: false, state: "recovering", failure_code: "http_429" }), "checking availability");
 });
 
 test("Automatic names the model it would use, or says none can answer now", () => {
