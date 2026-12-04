@@ -352,9 +352,7 @@ class PushNotificationService:
                 title=title,
                 body=body,
                 navigate_path=(
-                    "/risk"
-                    if is_portfolio_risk
-                    else f"/watch/{watcher.id}"
+                    "/risk" if is_portfolio_risk else f"/watch/{watcher.id}"
                 ),
                 created_at=datetime.now(UTC),
             )
