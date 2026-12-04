@@ -139,7 +139,7 @@ async def model_choices():
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     runtime = RuntimeSettingsStore.load().llm
-    health = {status["name"]: status for status in connection_statuses()}
+    health = {status["name"]: status for status in connection_statuses(runtime=runtime)}
     _, main_provider, main_model = _route_identity(None, "chat", None, None, False)
     main = ProviderHealthStore.public_status(main_provider, main_model)
     main["available"] = ProviderHealthStore.can_admit_work(main)
@@ -181,7 +181,7 @@ async def model_choices():
             )
     ordered = [
         entries[None if route is None else route.name]
-        for route in _routes("chat", False)
+        for route in _routes("chat", False, runtime=runtime)
     ]
     automatic = next((item for item in ordered if item["available"]), None)
     ordered += [item for item in entries.values() if item not in ordered]

@@ -1914,7 +1914,7 @@ async def test_an_ollama_connection_is_checked_against_ollama_not_nvidia(
     from investos.core.provider_health import connection_statuses, probe_connection
     from investos.services.runtime_settings import LLMConnection
 
-    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: True)
+    isolated_health.llm.allow_local_models = True
     isolated_health.llm.connections = [
         LLMConnection(
             name="local",
@@ -1939,12 +1939,13 @@ async def test_an_ollama_connection_is_checked_against_ollama_not_nvidia(
 
     monkeypatch.setattr("investos.core.llm._call_ollama_json", ollama)
     monkeypatch.setattr("investos.core.llm._call_nvidia_json", hosted)
-    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: False)
+    isolated_health.llm.allow_local_models = False
     disabled = await probe_connection("local")
     assert disabled["state"] == "waiting_for_config"
+    assert disabled["configuration_issue"] == "local_models_disabled"
     assert called == []
 
-    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: True)
+    isolated_health.llm.allow_local_models = True
     result = await probe_connection("local")
     assert called == ["synthetic-local"]
     # A good probe reopens it; real work then confirms it (existing design).
