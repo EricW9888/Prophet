@@ -25,7 +25,10 @@ def operating_tool_call(name, **arguments):
 async def test_operating_answer_covers_both_requested_records(monkeypatch):
     service = AgentService(None)
     lessons = AsyncMock(
-        return_value={"count": 1, "recent_lessons": [{"title": "Dated supplier disclosure"}]}
+        return_value={
+            "count": 1,
+            "recent_lessons": [{"title": "Dated supplier disclosure"}],
+        }
     )
     queue = AsyncMock(
         return_value={
