@@ -1,11 +1,14 @@
 """The model chosen in Chat goes first; Automatic follows the Settings order."""
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import httpx
+import pytest
 
 from investos.core.llm import _routes, chosen_route
 from investos.core.provider_health import ProviderHealthStore, active_connection
+from investos.services.runtime_settings import RuntimeSettings, RuntimeSettingsStore
 from tests.test_provider_health import isolated_health  # noqa: F401
 from tests.test_provider_health import synthetic_connection
 
@@ -20,6 +23,45 @@ def test_automatic_is_the_settings_order(isolated_health):  # noqa: F811
         synthetic_connection(name="b"),
     ]
     assert _names(_routes("chat", False)) == [None, "a", "b"]
+
+
+@pytest.mark.parametrize("role", ("chat", "bulk", "planning"))
+async def test_automatic_routes_use_saved_order_after_settings_deserialization(
+    role,
+    isolated_health,
+    monkeypatch,  # noqa: F811
+):
+    from investos.api.routes.agent import model_choices
+    from investos.core.llm import _with_failover, answered_by
+
+    runtime = isolated_health.llm
+    runtime.connections = [
+        synthetic_connection(name="first"),
+        synthetic_connection(name="disabled"),
+        synthetic_connection(name="last"),
+    ]
+    runtime.connections[1].enabled = False
+    runtime.main_position = 2
+    snapshot = isolated_health.model_dump_json()
+    monkeypatch.setattr(
+        RuntimeSettingsStore,
+        "load",
+        lambda: RuntimeSettings.model_validate_json(snapshot),
+    )
+    monkeypatch.setattr("investos.core.llm._record_model_call", AsyncMock())
+    assert _names(_routes(role, False)) == ["first", None, "last"]
+    if role == "chat":
+        assert (await model_choices())["automatic_now"].startswith("first · ")
+    dispatched = []
+
+    async def accept(route, _timeout):
+        dispatched.append(route.name if route is not None else None)
+        return {"ok": True}
+
+    result = await _with_failover(accept, role=role, public=False)
+    assert result == {"ok": True}
+    assert dispatched == ["first"]
+    assert answered_by.get()[0] == "first"
 
 
 def test_a_chosen_connection_goes_first_even_if_set_for_other_work(

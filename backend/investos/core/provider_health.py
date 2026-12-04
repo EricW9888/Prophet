@@ -651,13 +651,15 @@ def _connection_provider(connection) -> str:
     return connection_provider(connection)
 
 
-def connection_statuses():
+def connection_statuses(*, runtime=None):
     """Health of each enabled extra connection, read under its own identity."""
     from investos.core.llm import connection_configuration_issue
     from investos.services.runtime_settings import RuntimeSettingsStore
 
+    if runtime is None:
+        runtime = RuntimeSettingsStore.load().llm
     statuses = []
-    for connection in RuntimeSettingsStore.load().llm.connections:
+    for connection in runtime.connections:
         if not connection.enabled:
             continue
         token = active_connection.set(connection)
@@ -667,7 +669,9 @@ def connection_statuses():
             )
         finally:
             active_connection.reset(token)
-        config_issue = connection_configuration_issue(connection)
+        config_issue = connection_configuration_issue(
+            connection, local_allowed=runtime.allow_local_models
+        )
         latencies = sorted(status.get("recent_latency_seconds") or [])
         statuses.append(
             {

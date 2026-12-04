@@ -713,7 +713,9 @@ async def _call_llm_json_once(
     raise RuntimeError(f"Unsupported LLM_PROVIDER={settings.LLM_PROVIDER}")
 
 
-def _failover_connections(role: str | None, public: bool = False, images: bool = False):
+def _failover_connections(
+    role: str | None, public: bool = False, images: bool = False, *, runtime=None
+):
     """Enabled extra connections that take this kind of work, in list order.
 
     A connection the owner has not allowed private context receives only
@@ -722,13 +724,14 @@ def _failover_connections(role: str | None, public: bool = False, images: bool =
     """
     from investos.services.runtime_settings import RuntimeSettingsStore
 
-    runtime = RuntimeSettingsStore.load().llm
+    if runtime is None:
+        runtime = RuntimeSettingsStore.load().llm
     kind = role if role in ("chat", "bulk") else "planning"
     return [
         connection
         for connection in runtime.connections
         if connection.enabled
-        and connection_usable(connection)
+        and connection_usable(connection, local_allowed=runtime.allow_local_models)
         and kind in connection.roles
         and (public or connection.private_context)
         # Image work goes only to connections whose image model is named.
@@ -755,12 +758,16 @@ def connection_provider(connection) -> str:
     }.get(getattr(connection, "provider", "openai_compatible"), "nvidia_nim")
 
 
-def connection_configuration_issue(connection) -> str | None:
+def connection_configuration_issue(
+    connection, *, local_allowed: bool | None = None
+) -> str | None:
     provider = getattr(connection, "provider", "openai_compatible")
     if provider in ("codex_cli", "claude_code"):
         return None
     if provider == "ollama":
-        if not local_models_allowed():
+        if local_allowed is None:
+            local_allowed = local_models_allowed()
+        if not local_allowed:
             return "local_models_disabled"
         if _ollama_cloud_tag(connection.model):
             return "ollama_cloud_model"
@@ -772,8 +779,10 @@ def connection_configuration_issue(connection) -> str | None:
     return None if connection.api_key else "credential_missing"
 
 
-def connection_usable(connection) -> bool:
-    return connection_configuration_issue(connection) is None
+def connection_usable(connection, *, local_allowed: bool | None = None) -> bool:
+    return (
+        connection_configuration_issue(connection, local_allowed=local_allowed) is None
+    )
 
 
 # Which entry answered the last model call in this task: a connection's name,
@@ -793,7 +802,9 @@ MODEL_HISTORY_WRITE_TIMEOUT_SECONDS = 1.0
 chosen_route: ContextVar[str | None] = ContextVar("llm_chosen_route", default=None)
 
 
-def _routes(role: str | None, public: bool, images: bool = False) -> list:
+def _routes(
+    role: str | None, public: bool, images: bool = False, *, runtime=None
+) -> list:
     """The main provider (None) and the connections for this work, in the owner's order.
 
     The owner places the main provider anywhere in the list (``main_position``):
@@ -804,13 +815,16 @@ def _routes(role: str | None, public: bool, images: bool = False) -> list:
     """
     from investos.services.runtime_settings import RuntimeSettingsStore
 
-    runtime = RuntimeSettingsStore.load().llm
-    eligible = _failover_connections(role, public, images)
+    if runtime is None:
+        runtime = RuntimeSettingsStore.load().llm
+    eligible = _failover_connections(role, public, images, runtime=runtime)
     position = min(runtime.main_position, len(runtime.connections))
-    ahead = {id(c) for c in runtime.connections[:position]}
-    before = [c for c in eligible if id(c) in ahead]
-    after = [c for c in eligible if id(c) not in ahead]
-    order = [*before, None, *after] if eligible else [None]
+    ahead = {connection.name for connection in runtime.connections[:position]}
+    order = [
+        *(connection for connection in eligible if connection.name in ahead),
+        None,
+        *(connection for connection in eligible if connection.name not in ahead),
+    ]
     choice = chosen_route.get()
     if not choice:
         return order
@@ -822,7 +836,7 @@ def _routes(role: str | None, public: bool, images: bool = False) -> list:
             for c in runtime.connections
             if c.name == choice
             and c.enabled
-            and connection_usable(c)
+            and connection_usable(c, local_allowed=runtime.allow_local_models)
             and (public or c.private_context)
             and (not images or bool(c.vision_model.strip()))
         ),
@@ -830,7 +844,10 @@ def _routes(role: str | None, public: bool, images: bool = False) -> list:
     )
     if chosen is None:
         return order
-    return [chosen, *[route for route in order if route is not chosen]]
+    return [
+        chosen,
+        *(route for route in order if route is None or route.name != chosen.name),
+    ]
 
 
 def model_route_available(
