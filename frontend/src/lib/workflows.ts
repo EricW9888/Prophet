@@ -7,6 +7,7 @@ const subjectTypes = new Set(["entity", "position", "theme", "portfolio"]);
 
 export const portfolioReviewHref = "/verification?domain=portfolio_data";
 export const receiptReviewHref = `${portfolioReviewHref}#receipt-identity-review`;
+const reviewDraft = "What should I understand or check about this concern?";
 
 export function researchHref(subject: ResearchSubject | null, question = "", evidenceId?: string | null) {
   const params = new URLSearchParams();
@@ -29,11 +30,12 @@ export function briefingResearchHref(story: Pick<BriefingStory, "title" | "evide
 
 export function readResearchEntry(params: URLSearchParams) {
   const session = params.get("session_id");
+  const reviewItemId = params.get("review_item_id");
   const evidenceId = params.get("evidence_id");
   const id = params.get("subject_id");
   const type = params.get("subject_type");
   const name = params.get("subject_name")?.slice(0, 200);
-  const question = params.get("q")?.slice(0, 6000) ?? "";
+  const question = params.get("q")?.slice(0, 6000) ?? (reviewItemId ? reviewDraft : "");
   const invalid = Boolean((session && !isRecordId(session)) || (!session && (id || type) && !(isRecordId(id) && type && subjectTypes.has(type))));
   return {
     hasEntry: Boolean(session || id || type || question || evidenceId),
@@ -42,6 +44,7 @@ export function readResearchEntry(params: URLSearchParams) {
     subject: !session && !invalid && id && type ? { subject_id: id, subject_type: type, subject_name: name } as ResearchSubject : null,
     question,
     evidenceId,
+    reviewItemId,
   };
 }
 
@@ -69,22 +72,25 @@ export function reviewResearchQuestion(item: ReviewQueueItem) {
   return `Review ${item.item_label}. ${item.why_now_summary || item.trigger_reason}\nNext check: ${item.next_action}\nSeparate original evidence, contrary evidence, and remaining uncertainty.`;
 }
 
+export function reviewResearchHref(item: Pick<ReviewQueueItem, "id">) {
+  return `/chat?${new URLSearchParams({ review_item_id: item.id })}`;
+}
+
+export function reviewConcernHref(itemId: string) {
+  return `/verification?${new URLSearchParams({ item_id: itemId })}`;
+}
+
 export function reviewChallengeHref(item: ReviewQueueItem) {
-  const subject = reviewSubject(item);
-  const params = new URLSearchParams({ item_id: item.id });
-  if (subject) {
-    params.set("subject_id", subject.subject_id);
-    params.set("subject_type", subject.subject_type);
-    params.set("subject_name", subject.subject_name ?? item.item_label);
-    params.set("q", reviewResearchQuestion(item));
-  }
-  return `/verification?${params}#manual-challenge`;
+  return `${reviewConcernHref(item.id)}#manual-challenge`;
 }
 
 export function selectReviewContext(profiles: ProfileListItem[], queue: ReviewQueueItem[], params: URLSearchParams) {
   const itemId = params.get("item_id");
   const item = queue.find(candidate => candidate.id === itemId);
   const entry = readResearchEntry(params);
+  if (item?.review_domain === "portfolio_data") {
+    return { subject: null, profile: null, question: null, notice: null };
+  }
   const initialSubject = item ? reviewSubject(item) : entry.subject;
   let subject = initialSubject;
   const profile = initialSubject ? profiles.find(candidate => candidate.subject_id === initialSubject.subject_id && candidate.subject_type === initialSubject.subject_type) ?? null : null;
@@ -95,7 +101,7 @@ export function selectReviewContext(profiles: ProfileListItem[], queue: ReviewQu
   if (!item && entry.subject && !profile) subject = null;
   if (itemId && !item) notice = subject && profile
     ? "This concern is no longer queued. Its subject and draft question are retained below; inspect current evidence before running a challenge."
-    : "The linked concern is no longer queued and its subject is unavailable. Choose a subject explicitly.";
+    : "The linked concern is no longer queued. Open another concern or choose a subject to challenge.";
   else if (entry.subject && !subject) notice = "The linked subject is unavailable. Choose a subject explicitly.";
   return {
     subject: subject ?? (profile ? { subject_id: profile.subject_id, subject_type: profile.subject_type, subject_name: profile.subject_name } : null),

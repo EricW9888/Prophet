@@ -23,6 +23,7 @@ from investos.models.entity import Entity
 from investos.models.evidence import RawEvidence
 from investos.models.knowledge import Fact
 from investos.models.portfolio import Transaction
+from investos.models.review import ReviewQueueItem
 from investos.models.watcher import ActiveWatcher
 from investos.schemas.agent import AgentTurnRequest
 from investos.services import agent_turn_jobs
@@ -79,6 +80,36 @@ async def test_missing_referenced_evidence_does_not_start_a_generic_chat(
     start.assert_not_called()
 
 
+async def test_portfolio_data_concern_does_not_start_a_chat_job(
+    workflow_session, monkeypatch
+):
+    start = AsyncMock()
+    monkeypatch.setattr("investos.api.routes.agent.start_agent_turn_job", start)
+    source, _ = await source_records(workflow_session)
+    item = ReviewQueueItem(
+        item_type="mailbox_identity",
+        item_id=source.id,
+        evidence_id=source.id,
+        review_domain="portfolio_data",
+        priority_score=50,
+        trigger_reason="Synthetic receipt conflict",
+    )
+    workflow_session.add(item)
+    await workflow_session.flush()
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(live_jobs=LiveJobTracker()))
+    )
+    for review_id in (item.id, uuid4()):
+        with pytest.raises(HTTPException) as error:
+            await create_agent_turn_job(
+                AgentTurnRequest(message="Why?", review_item_id=review_id),
+                request,
+                workflow_session,
+            )
+        assert error.value.status_code == 404
+    start.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "failure_stage",
     ["scope", "research_planning", "analysis", "independent_review", "answer_coverage"],
@@ -108,6 +139,18 @@ async def test_text_analysis_resumes_frozen_stages_after_restart_without_repeati
     )
     session.add(fact)
     await session.flush()
+    review_payload = {}
+    if failure_stage == "analysis":
+        concern = ReviewQueueItem(
+            item_type="raw_evidence",
+            item_id=source.id,
+            evidence_id=source.id,
+            priority_score=60,
+            trigger_reason="Synthetic licensing concern",
+        )
+        session.add(concern)
+        await session.flush()
+        review_payload["review_item_id"] = concern.id
 
     @asynccontextmanager
     async def same_session():
@@ -243,6 +286,7 @@ async def test_text_analysis_resumes_frozen_stages_after_restart_without_repeati
             subject_type="entity",
             evidence_id=source.id,
             auto_execute=False,
+            **review_payload,
         ),
         SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(live_jobs=tracker))),
         session,
@@ -253,6 +297,11 @@ async def test_text_analysis_resumes_frozen_stages_after_restart_without_repeati
     stages = record.request_context["turn_state"]["stages"]
     assert "intent" in stages
     assert stages["referenced_source"]["value"]["id"] == str(source.id)
+    if review_payload:
+        assert result.request_review_reference.id == concern.id
+        assert stages["referenced_review"]["value"]["id"] == str(concern.id)
+        await session.delete(concern)
+        await session.flush()
     snapshot = stages.get("evidence", {}).get("value")
     if failure_stage not in {"scope", "research_planning"}:
         assert {"context", "evidence", "fresh_research"} <= stages.keys()
@@ -314,6 +363,10 @@ async def test_text_analysis_resumes_frozen_stages_after_restart_without_repeati
     reference_prompt = packet_prompt["referenced_source"]
     assert reference_prompt["excerpt"] == source_item.extracted_text
     assert packet_prompt["direct_evidence"][0]["id"] == str(fact.id)
+    if review_payload:
+        assert (
+            packet_prompt["referenced_review"] == recovered.result["review_reference"]
+        )
     answer = recovered.result["assistant_message"]
     messages = list(
         await session.scalars(
@@ -334,6 +387,15 @@ async def test_text_analysis_resumes_frozen_stages_after_restart_without_repeati
         history.entries[-1].evidence_reference.model_dump(mode="json")
         == source_reference
     )
+    if review_payload:
+        saved = history.entries[-1].review_reference
+        assert saved.model_dump(mode="json") == recovered.result["review_reference"]
+        followup = await AgentService(session).read_review_reference(
+            AgentTurnRequest(
+                session_id=result.session_id, message="What changed?", **review_payload
+            )
+        )
+        assert followup == saved
 
     # A crash after the answer's DB commit and before its file checkpoint must
     # still recover the committed answer, without another model or search call.

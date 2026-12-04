@@ -89,6 +89,12 @@ def _job_response(tracker: LiveJobTracker, job_id: UUID) -> AgentTurnJobResponse
         request_evidence_id=(record.request_context.get("resume_payload") or {}).get(
             "evidence_id"
         ),
+        request_review_reference=(
+            (record.request_context.get("turn_state") or {})
+            .get("stages", {})
+            .get("referenced_review", {})
+            .get("value")
+        ),
         request_attachments=record.request_context.get("attachments", []),
         use_session_attachments=record.request_context.get(
             "use_session_attachments", True
@@ -199,12 +205,22 @@ async def create_agent_turn_job(
 ):
     tracker: LiveJobTracker = request.app.state.live_jobs
     attachments = ChatAttachmentService(session)
+    agent = AgentService(session)
+    turn_state = ChatTurnState(ChatTurnState.initial(), lambda: None)
+    if payload.review_item_id:
+        try:
+            review = await turn_state.run(
+                "referenced_review", lambda: agent.read_review_reference(payload)
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        payload = payload.model_copy(update={"evidence_id": review.evidence_id})
     if payload.evidence_id and not await session.get(RawEvidence, payload.evidence_id):
         raise HTTPException(
             status_code=404, detail="The linked evidence record is no longer available."
         )
     original = payload
-    payload = await AgentService(session).resolve_file_context(payload)
+    payload = await agent.resolve_file_context(payload)
     try:
         files = (
             await attachments.resolve(payload.attachment_ids)
@@ -232,7 +248,7 @@ async def create_agent_turn_job(
             ],
             "use_session_attachments": original.use_session_attachments,
             "resume_payload": payload.model_dump(mode="json"),
-            "turn_state": ChatTurnState.initial(),
+            "turn_state": turn_state.data,
         },
     )
     start_agent_turn_job(tracker, record, payload)

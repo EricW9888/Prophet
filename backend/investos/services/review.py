@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import case, delete, desc, func, or_, select
+from sqlalchemy import case, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.models.catalog import SourceClaimRecord
@@ -185,26 +185,70 @@ class ReviewService:
         )
 
     async def refresh_queue(self) -> list[ReviewQueueItemResponse]:
-        await ReceiptAttentionService(self.session).refresh()
         await self.session.execute(
-            delete(ReviewQueueItem).where(
-                ReviewQueueItem.status == "pending",
-                ReviewQueueItem.queue_owner == "review_refresh",
-            )
+            select(func.pg_advisory_xact_lock(func.hashtext("prophet:review-refresh")))
         )
-        await self.session.flush()
-
-        await self._queue_unresolved_questions()
-        await self._queue_holdings_needing_review()
-        await self._queue_source_claim_assessments()
-        await self._queue_ownership_signals()
-        await self._queue_shadow_followups()
+        await ReceiptAttentionService(self.session).refresh()
+        generated: list[ReviewQueueItem] = []
+        await self._queue_unresolved_questions(generated)
+        await self._queue_holdings_needing_review(generated)
+        await self._queue_source_claim_assessments(generated)
+        await OwnershipSignalService(self.session).queue_review_items()
+        await self._queue_shadow_followups(generated)
+        await self._refresh_computed_items(generated)
 
         # Keep human work in progress; deduplicate only this refresher's output.
         await self._deduplicate_queue()
 
         await self.session.commit()
         return await self.list_queue()
+
+    async def _refresh_computed_items(self, generated: list[ReviewQueueItem]) -> None:
+        pending = list(
+            await self.session.scalars(
+                select(ReviewQueueItem)
+                .where(
+                    ReviewQueueItem.status == "pending",
+                    ReviewQueueItem.queue_owner == "review_refresh",
+                )
+                .order_by(desc(ReviewQueueItem.created_at), ReviewQueueItem.id)
+                .with_for_update()
+            )
+        )
+
+        def identity(item: ReviewQueueItem) -> tuple:
+            return (
+                item.review_domain or "investment",
+                item.item_type,
+                item.item_id,
+                item.trigger_reason,
+                item.evidence_id,
+                item.reasoning_run_id,
+            )
+
+        existing = {}
+        for item in pending:
+            existing.setdefault(identity(item), item)
+        kept = set()
+        for candidate in sorted(generated, key=lambda item: -item.priority_score):
+            previous = existing.pop(identity(candidate), None)
+            if previous is None:
+                self.session.add(candidate)
+                continue
+            kept.add(previous.id)
+            for field in (
+                "priority_score",
+                "size_factor",
+                "evidence_change_factor",
+                "contradiction_pressure",
+                "thesis_drift",
+                "catalyst_proximity",
+                "coverage_weakness",
+            ):
+                setattr(previous, field, getattr(candidate, field))
+        for item in pending:
+            if item.id not in kept:
+                await self.session.delete(item)
 
     async def _deduplicate_queue(self) -> None:
         """Converge computed reviews without deleting another producer's concern."""
@@ -234,7 +278,9 @@ class ReviewService:
             else:
                 seen.add(key)
 
-    async def _queue_unresolved_questions(self) -> None:
+    async def _queue_unresolved_questions(
+        self, generated: list[ReviewQueueItem]
+    ) -> None:
         # Only queue questions for portfolio-relevant subjects
         tracked_entity_ids = await self._tracked_entity_ids()
         tracked_label_keys = await self._tracked_subject_label_keys()
@@ -276,7 +322,7 @@ class ReviewService:
                 0.0, 10.0 - float(coverage.overall_coverage_score or 0.0)
             )
             priority = urgency * 10.0 + coverage_weakness
-            self.session.add(
+            generated.append(
                 ReviewQueueItem(
                     queue_owner="review_refresh",
                     item_type=coverage.subject_type,
@@ -347,7 +393,9 @@ class ReviewService:
                 keys.add(self._label_key(f"{ticker} · {name}"))
         return keys
 
-    async def _queue_holdings_needing_review(self) -> None:
+    async def _queue_holdings_needing_review(
+        self, generated: list[ReviewQueueItem]
+    ) -> None:
         canonical = CanonicalStateService(self.session)
         positions = (
             (
@@ -391,7 +439,7 @@ class ReviewService:
             trigger = "Holding lacks a strong accepted state."
             if conclusion is not None:
                 trigger = f"Holding stance is {conclusion.current_stance} at {conclusion.confidence_band} confidence."
-            self.session.add(
+            generated.append(
                 ReviewQueueItem(
                     queue_owner="review_refresh",
                     item_type="position",
@@ -407,7 +455,7 @@ class ReviewService:
                 )
             )
 
-    async def _queue_shadow_followups(self) -> None:
+    async def _queue_shadow_followups(self, generated: list[ReviewQueueItem]) -> None:
         cutoff = datetime.now(UTC) - timedelta(days=7)
         opportunity_rows = (
             (
@@ -434,7 +482,7 @@ class ReviewService:
             ):
                 continue
             priority = max(0.0, min(1.0, float(profile.get("priority_score") or 0.0)))
-            self.session.add(
+            generated.append(
                 ReviewQueueItem(
                     queue_owner="review_refresh",
                     item_type="shadow_experiment",
@@ -476,7 +524,7 @@ class ReviewService:
             alpha = abs(float(result.alpha or 0.0))
             if alpha < 0.03:
                 continue
-            self.session.add(
+            generated.append(
                 ReviewQueueItem(
                     queue_owner="review_refresh",
                     item_type="shadow_experiment",
@@ -496,7 +544,9 @@ class ReviewService:
                 )
             )
 
-    async def _queue_source_claim_assessments(self) -> None:
+    async def _queue_source_claim_assessments(
+        self, generated: list[ReviewQueueItem]
+    ) -> None:
         now = datetime.now(UTC)
         rows = (
             await self.session.execute(
@@ -520,7 +570,7 @@ class ReviewService:
                 continue
             overdue_days = self._days_between(due_at, now)
             priority = self._source_claim_priority(record, claim, due_at, now)
-            self.session.add(
+            generated.append(
                 ReviewQueueItem(
                     queue_owner="review_refresh",
                     item_type="source_claim_record",
@@ -538,9 +588,6 @@ class ReviewService:
                     ),
                 )
             )
-
-    async def _queue_ownership_signals(self) -> None:
-        await OwnershipSignalService(self.session).queue_review_items()
 
     async def _serialize(self, item: ReviewQueueItem) -> ReviewQueueItemResponse:
         label_id = (

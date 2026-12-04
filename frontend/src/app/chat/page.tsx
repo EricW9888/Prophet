@@ -31,17 +31,19 @@ import {
   AgentConversationList,
   AgentConversationSummary,
   AgentResearchReceipt,
+  AgentReviewReference,
   AgentTurnJob,
   AgentTurn,
   ChatAttachment,
   ActiveWatcher,
   apiFetch,
   ReasoningTrace,
+  ReviewQueueItem,
   SourceEvidenceDetail,
 } from "@/lib/api";
 
 import { formatModelUsedLabel, formatUserLabel, readableMachineText, sentence } from "@/lib/formatting";
-import { isRecordId, readResearchEntry, researchTurnContext, type ResearchSubject } from "@/lib/workflows";
+import { isRecordId, readResearchEntry, researchTurnContext, reviewConcernHref, type ResearchSubject } from "@/lib/workflows";
 import { ACTIVE_JOB_STORAGE_KEY, COMPLETED_JOB_NOTICE_KEY, clearActiveJobReference, clearCompletedJobNotice } from "@/lib/job-notifications";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { ARCHIVED_GROUP, groupConversations } from "@/lib/chat-sidebar";
@@ -74,6 +76,7 @@ type Message = {
     rationale_summary?: string | null;
     research_receipt?: AgentResearchReceipt | null;
     evidence_reference?: AgentTurn["evidence_reference"];
+    review_reference?: AgentReviewReference | null;
     source_feedback_influence?: AgentTurn["source_feedback_influence"];
     historical_analogy_lenses?: AgentTurn["historical_analogy_lenses"];
     actions?: AgentTurn["actions"];
@@ -592,6 +595,9 @@ function ChatWorkspace() {
   const [referenceChoice, setReferenceChoice] = useState<string | null | undefined>(entry.evidenceId ?? undefined);
   const [referencePreview, setReferencePreview] = useState<{ id: string; title?: string | null; error?: string }>();
   const [referenceRetry, setReferenceRetry] = useState(0);
+  const [reviewChoice, setReviewChoice] = useState<string | null | undefined>(entry.reviewItemId ?? undefined);
+  const [reviewRead, setReviewRead] = useState<{ id: string; reference?: AgentReviewReference; error?: string }>();
+  const [reviewRetry, setReviewRetry] = useState(0);
   const [draftMessagesBySession, setDraftMessagesBySession] = useState<Record<string, Message[]>>({});
   const [input, setInput] = useState(entry.hasEntry ? entry.question : "");
   const [isTyping, setIsTyping] = useState(Boolean(savedJob));
@@ -640,9 +646,37 @@ function ChatWorkspace() {
   const loadingHistory = historyKey !== null && settledHistory?.key !== historyKey;
   const historyError = historyKey !== null && settledHistory?.key === historyKey ? settledHistory.error : null;
   const [activeJob, setActiveJob] = useState<AgentTurnJob | null>(null);
-  const previousReference = messages.findLast((message) => message.role === "assistant")?.meta?.evidence_reference;
+  const lastAnswer = messages.findLast((message) => message.role === "assistant")?.meta;
+  const savedReview = activeJob ? activeJob.request_review_reference : lastAnswer?.review_reference;
+  const reviewId = reviewChoice === undefined ? savedReview?.id ?? null : reviewChoice;
+  const review = savedReview?.id === reviewId ? savedReview : reviewRead?.id === reviewId ? reviewRead?.reference : undefined;
+  const reviewError = reviewId && !isRecordId(reviewId) ? "This review link is invalid."
+    : !review && reviewRead?.id === reviewId ? reviewRead?.error : undefined;
+  const reviewBlocked = Boolean(reviewId && !review);
+  useEffect(() => {
+    if (!isRecordId(reviewId) || savedReview?.id === reviewId) return;
+    const controller = new AbortController();
+    void apiFetch<ReviewQueueItem | null>(`/review/queue/${reviewId}`, { signal: controller.signal })
+      .then((item) => {
+        if (controller.signal.aborted) return;
+        if (!item || item.review_domain !== "investment" || !(item.subject_id || item.evidence_id)) {
+          setReviewRead({ id: reviewId, error: "This investment concern is no longer available." });
+          return;
+        }
+        setReviewRead({ id: reviewId, reference: { id: item.id, title: item.item_label, summary: item.why_now_summary || item.trigger_reason, next_action: item.next_action } });
+      }, (error: unknown) => {
+        if (!controller.signal.aborted) setReviewRead({
+          id: reviewId,
+          error: error instanceof ApiError && error.status === 404
+            ? "This investment concern is no longer available."
+            : "Could not open the review concern.",
+        });
+      });
+    return () => controller.abort();
+  }, [reviewId, savedReview?.id, reviewRetry]);
+  const previousReference = lastAnswer?.review_reference ? null : lastAnswer?.evidence_reference;
   const evidenceId = referenceChoice === undefined
-    ? activeJob?.request_evidence_id ?? previousReference?.id ?? null
+    ? (activeJob?.request_review_reference ? null : activeJob?.request_evidence_id) ?? previousReference?.id ?? null
     : referenceChoice;
   const preview = referencePreview?.id === evidenceId ? referencePreview : null;
   const referenceError = evidenceId && !isRecordId(evidenceId) ? "This evidence link is invalid." : preview?.error;
@@ -763,7 +797,8 @@ function ChatWorkspace() {
     restorationRef.current = null;
     setRestoringJobId(null);
     setPinnedSubject(null);
-    setReferenceChoice(job.request_evidence_id ?? undefined);
+    setReferenceChoice(job.request_review_reference ? undefined : job.request_evidence_id ?? undefined);
+    setReviewChoice(undefined);
     conversationChosenRef.current = true;
     if (entryKey) router.replace("/chat", { scroll: false });
     setActiveJob(job);
@@ -824,6 +859,7 @@ function ChatWorkspace() {
         rationale_summary: turn.rationale_summary,
         research_receipt: turn.research_receipt,
         evidence_reference: turn.evidence_reference,
+        review_reference: turn.review_reference,
         attachments: turn.attachments,
         source_feedback_influence: turn.source_feedback_influence,
         historical_analogy_lenses: turn.historical_analogy_lenses,
@@ -997,6 +1033,7 @@ function ChatWorkspace() {
                   rationale_summary: entry.rationale_summary,
                   research_receipt: entry.research_receipt,
                   evidence_reference: entry.evidence_reference,
+                  review_reference: entry.review_reference,
                   source_feedback_influence: entry.source_feedback_influence,
                   historical_analogy_lenses: entry.historical_analogy_lenses,
                   actions: entry.actions,
@@ -1143,7 +1180,7 @@ function ChatWorkspace() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!input.trim() || fileInputs.blocked || referenceBlocked || isTyping || Boolean(activeJob && isActiveTurnJob(activeJob))) return;
+    if (!input.trim() || fileInputs.blocked || referenceBlocked || reviewBlocked || isTyping || Boolean(activeJob && isActiveTurnJob(activeJob))) return;
 
     conversationChosenRef.current = true;
     const userMessage = input.trim();
@@ -1170,6 +1207,7 @@ function ChatWorkspace() {
           ...researchTurnContext(activeSessionId, pinnedSubject),
           message: userMessage,
           ...(evidenceId ? { evidence_id: evidenceId } : {}),
+          ...(reviewId ? { review_item_id: reviewId } : {}),
           auto_execute: allowActions && !submittedAttachments.length && !usingSessionFiles,
           model_choice: modelChoice,
           attachment_ids: submittedAttachments.flatMap((file) => file.receipt ? [file.receipt.id] : []),
@@ -1186,7 +1224,7 @@ function ChatWorkspace() {
       setMessages((current) => current.map((message) => message === optimisticUserMessage ? {...message, meta: {...message.meta, job_id: job.job_id, attachments: job.request_attachments}} : message));
       if (job.resumable && job.session_id && !activeSessionId) setActiveSessionId(job.session_id);
       persistActiveJob(job);
-      if (entry.evidenceId) router.replace("/chat", { scroll: false });
+      if (entry.evidenceId || entry.reviewItemId) router.replace("/chat", { scroll: false });
     } catch (err) {
       if (submissionEpoch !== selectionEpochRef.current) return;
       setError(err instanceof Error ? err.message : "Unable to start this turn.");
@@ -1236,6 +1274,7 @@ function ChatWorkspace() {
     conversationChosenRef.current = true;
     setPinnedSubject(null);
     setReferenceChoice(undefined);
+    setReviewChoice(undefined);
     setSelectedSubjectName("Portfolio");
     setInput("");
     setActiveJob(null);
@@ -1493,6 +1532,7 @@ function ChatWorkspace() {
                             conversationChosenRef.current = true;
                             setPinnedSubject(null);
                             setReferenceChoice(undefined);
+                            setReviewChoice(undefined);
                             setInput("");
                             setActiveJob(null);
                             setActiveJobRequestMessage(null);
@@ -1679,7 +1719,8 @@ function ChatWorkspace() {
                 setRestoringJobId(null);
                 conversationChosenRef.current = true;
                 setPinnedSubject(job.request_subject_id && job.request_subject_type ? {subject_id: job.request_subject_id, subject_type: job.request_subject_type} : null);
-                setReferenceChoice(job.request_evidence_id ?? null);
+                setReferenceChoice(job.request_review_reference ? null : job.request_evidence_id ?? null);
+                setReviewChoice(job.request_review_reference?.id ?? null);
                 setInput(job.request_message);
                 fileInputs.restore((job.request_attachments ?? []).map((receipt) => ({key: receipt.id, name: receipt.name, bytes: receipt.size_bytes, state: "ready", receipt})));
                 setUseSessionAttachments(job.use_session_attachments ?? true);
@@ -1766,6 +1807,11 @@ function ChatWorkspace() {
                         {m.meta?.evidence_reference ? (
                           <Link className="mt-2 inline-block max-w-full break-words text-xs text-action underline" href={`/sources/evidence/${m.meta.evidence_reference.id}`}>
                             Referenced evidence · {m.meta.evidence_reference.title || "Open record"}
+                          </Link>
+                        ) : null}
+                        {m.meta?.review_reference ? (
+                          <Link className="mt-2 block max-w-full break-words text-xs text-action underline" href={reviewConcernHref(m.meta.review_reference.id)}>
+                            Review concern · {m.meta.review_reference.title}
                           </Link>
                         ) : null}
                         {m.meta?.research_receipt ? <ResearchReceipt receipt={m.meta.research_receipt} /> : null}
@@ -1857,6 +1903,28 @@ function ChatWorkspace() {
                   <button type="button" className="text-action underline disabled:opacity-50" disabled={isTyping} onClick={() => { setReferenceChoice(null); if (entry.evidenceId) router.replace("/chat", { scroll: false }); }}>Remove evidence</button>
                 </div>
               ) : null}
+              {reviewId ? (
+                <div aria-label="Referenced review concern" className="mb-2 rounded border border-line bg-panel px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {reviewError ? <span role="alert" className="text-negative">{reviewError}</span>
+                      : review ? <Link className="min-w-0 max-w-full break-words text-action underline" href={reviewConcernHref(review.id)}>Review concern · {review.title}</Link>
+                      : <span role="status" className="text-muted">Opening review concern…</span>}
+                    {reviewError && isRecordId(reviewId) ? <button type="button" className="text-action underline" onClick={() => { setReviewRead(undefined); setReviewRetry((attempt) => attempt + 1); }}>Retry</button> : null}
+                    <button type="button" className="text-action underline disabled:opacity-50" disabled={isTyping} onClick={() => {
+                      setReviewChoice(null);
+                      if (entry.reviewItemId) {
+                        if (input === entry.question) setInput("");
+                        router.replace("/chat", { scroll: false });
+                      }
+                    }}>Remove concern</button>
+                  </div>
+                  {review && <details className="mt-1 text-muted">
+                    <summary className="cursor-pointer">Why it was raised</summary>
+                    <p className="mt-1 break-words">{review.summary}</p>
+                    <p className="mt-1 break-words">{review.next_action}</p>
+                  </details>}
+                </div>
+              ) : null}
               <div className="rounded-lg border border-line-strong bg-panel transition-[border-color,box-shadow] focus-within:border-action focus-within:ring-2 focus-within:ring-action/20">
                 <textarea
                   ref={composerRef}
@@ -1911,7 +1979,7 @@ function ChatWorkspace() {
                     >{!activeJobId || stoppingJobId ? <ActivityIndicator state="working" /> : <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />}</button> : <button
                       type="submit"
                       aria-label="Send message"
-                      disabled={fileInputs.blocked || referenceBlocked || Boolean(activeJob && isActiveTurnJob(activeJob)) || !input.trim()}
+                      disabled={fileInputs.blocked || referenceBlocked || reviewBlocked || Boolean(activeJob && isActiveTurnJob(activeJob)) || !input.trim()}
                       className="inline-flex h-9 w-9 shrink-0 items-center justify-center bg-foreground text-background hover:opacity-80 disabled:opacity-40"
                     ><ArrowUp className="h-4 w-4" aria-hidden="true" /></button>}
                   </div>
@@ -1926,6 +1994,7 @@ function ChatWorkspace() {
         if (openReport.subject_id && openReport.subject_type) {
           setPinnedSubject({ subject_id: openReport.subject_id, subject_type: openReport.subject_type, subject_name: openReport.subject_name ?? undefined });
           setReferenceChoice(undefined);
+          setReviewChoice(undefined);
         }
         const draft = `Follow up on Prophet’s autonomous review of ${openReport.subject_name ?? "this subject"}. What evidence supports the finding, and what is still uncertain?\n\nFinding to check: ${summary}`;
         setInput(draft);

@@ -399,6 +399,11 @@ def compact_packet_context(
             if packet_context.get("referenced_source")
             else {}
         ),
+        **(
+            {"referenced_review": packet_context["referenced_review"]}
+            if packet_context.get("referenced_review")
+            else {}
+        ),
         "portfolio_context": prompt_portfolio,
         "quantity_measurements": (
             (

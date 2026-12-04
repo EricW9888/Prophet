@@ -1012,6 +1012,47 @@ async def test_computed_deduplication_preserves_human_work_and_other_producers(
     assert set(rows) == expected
 
 
+async def test_review_refresh_keeps_same_holding_concern_link(workflow_session):
+    session = workflow_session
+    entity = Entity(name="Synthetic review refresh issuer", entity_type="company")
+    session.add(entity)
+    await session.flush()
+    security = Security(
+        entity_id=entity.id,
+        ticker="SYNRFR",
+        asset_class="equity",
+        instrument_type="common_stock",
+    )
+    session.add(security)
+    await session.flush()
+    position = Position(
+        security_id=security.id,
+        direction="long",
+        list_type="holding",
+        quantity=2,
+        market_value=1000,
+    )
+    session.add(position)
+    await session.flush()
+    review = ReviewService(session)
+    first = next(
+        item for item in await review.refresh_queue() if item.item_id == position.id
+    )
+
+    position.market_value = 3000
+    updated = next(
+        item for item in await review.refresh_queue() if item.item_id == position.id
+    )
+    assert updated.id == first.id
+    assert updated.created_at == first.created_at
+    assert updated.priority_score > first.priority_score
+    assert (await review.queued_item(first.id)).subject_id == position.id
+
+    position.list_type = "watchlist"
+    await review.refresh_queue()
+    assert await review.queued_item(first.id) is None
+
+
 async def test_queue_pagination_and_lookup_keep_lower_priorities_reachable(
     workflow_session,
 ):
