@@ -1,11 +1,13 @@
 from unittest.mock import AsyncMock
 
+import pytest
+
 from investos.config import settings
 from investos.models.entity import Entity
 from investos.models.knowledge import Fact
 from investos.models.reasoning import ReasoningRun
 from investos.schemas.agent import AgentResolveResponse, AgentTurnRequest
-from investos.services.agent import AgentService
+from investos.services.agent import PORTFOLIO_SUBJECT_ID, AgentService
 from investos.services.answer_coverage import render_answer_coverage
 from investos.services.chat_turn_state import ChatTurnState
 from investos.services.corroboration import CorroborationService
@@ -15,8 +17,11 @@ from investos.services.retrieval import RetrievalService
 from tests.test_investor_workflows import source_records, workflow_session  # noqa: F401
 
 
+@pytest.mark.parametrize(
+    "scope", ["question_specific", "portfolio_wide", "market_wide"]
+)
 async def test_gap_search_uses_new_source_before_reply_and_replays_saved_rounds(
-    workflow_session, monkeypatch
+    workflow_session, monkeypatch, scope
 ):
     session = workflow_session
     monkeypatch.setattr(settings, "CHAT_RESEARCH_GAP_ROUNDS", 2)
@@ -40,8 +45,24 @@ async def test_gap_search_uses_new_source_before_reply_and_replays_saved_rounds(
     # Freeze the original packet before the fixture source enters the graph.
     query = "Example Grid Components output schedule"
     retrieval = RetrievalService(session)
-    packet = await retrieval.retrieve_evidence(query, company.id, "entity")
+    subject_id, subject_type, subject_name = (
+        (company.id, "entity", company.name)
+        if scope == "question_specific"
+        else (PORTFOLIO_SUBJECT_ID, "portfolio", "Portfolio")
+    )
+    portfolio_update = scope == "portfolio_wide"
+    packet = await retrieval.retrieve_evidence(
+        query, subject_id, subject_type, recent_portfolio_update=portfolio_update
+    )
     context = await retrieval.hydrate_packet(packet)
+    retrieve = RetrievalService.retrieve_evidence
+    packet_reads = []
+
+    async def track_scope(self, **kwargs):
+        packet_reads.append(kwargs)
+        return await retrieve(self, **kwargs)
+
+    monkeypatch.setattr(RetrievalService, "retrieve_evidence", track_scope)
     initial_run = ReasoningRun(
         evidence_packet_id=packet.id, run_type="analysis", model_used="fixture"
     )
@@ -52,7 +73,7 @@ async def test_gap_search_uses_new_source_before_reply_and_replays_saved_rounds(
         "original_question": need,
         "information_needs": [need],
         "retrieval_query": query,
-        "coverage_scope": "question_specific",
+        "coverage_scope": scope,
     }
     initial = {
         "stance": "no_view",
@@ -63,9 +84,9 @@ async def test_gap_search_uses_new_source_before_reply_and_replays_saved_rounds(
         },
     }
     resolved = AgentResolveResponse(
-        subject_type="entity",
-        subject_id=company.id,
-        subject_name=company.name,
+        subject_type=subject_type,
+        subject_id=subject_id,
+        subject_name=subject_name,
         resolution_reason="Fixture scope",
     )
     observations = []
@@ -182,6 +203,9 @@ async def test_gap_search_uses_new_source_before_reply_and_replays_saved_rounds(
         ]
     )
     assert len(observations) == 2
+    assert len(packet_reads) == 1
+    assert packet_reads[0]["subject_id"] == subject_id
+    assert packet_reads[0]["recent_portfolio_update"] is portfolio_update
     extra_answer.assert_not_awaited()
     assert not first[1]["corroboration"]["can_promote"]
 
