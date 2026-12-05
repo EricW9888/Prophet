@@ -69,7 +69,7 @@ SYSTEM_PROMPT = (
     "tied to one, or of the market they depend on come first. Size matters: the same news means more for a "
     "large position. Routine filings, governance boilerplate, restated history and statements about where "
     "data came from rank low or are left out. Keep at most "
-    f"{RANKED_STORIES} stories; leave out the rest. For each kept story select the exact numbered statement "
+    f"{RANKED_STORIES} stories; leave out the rest. For each kept story cite the exact numbered statement "
     "that supports the card, even if another topic leads the source. Give kind (danger, opportunity or "
     "context) and one sentence explaining what changes for the investor: the economic channel and the "
     "holding, risk or opportunity it affects. An opportunity can be outside the portfolio. "
