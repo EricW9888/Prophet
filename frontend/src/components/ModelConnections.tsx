@@ -13,7 +13,7 @@ import { apiFetch, type ConnectionHealth, type ProviderHealth } from "@/lib/api"
 import { API_PROXY_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 
-export type ModelConnectionKind = "nvidia_nim" | "gemini" | "openai_compatible" | "codex_cli" | "claude_code" | "ollama";
+export type ModelConnectionKind = "nvidia_nim" | "gemini" | "openai_compatible" | "codex_cli" | "claude_code" | "ollama" | "ollama_cloud";
 
 export type ModelConnection = {
   name: string;
@@ -39,12 +39,13 @@ export const CONNECTION_KINDS: Array<{ kind: ModelConnectionKind; label: string;
   { kind: "codex_cli", label: "Codex (command line)", hint: "Uses the Codex command line installed and signed in on this computer. No key here." },
   { kind: "claude_code", label: "Claude Code (command line)", hint: "Uses the Claude Code command line signed in on this computer, and your Claude plan's usage. No key here." },
   { kind: "ollama", label: "Ollama (Local)", hint: "Use a locally installed model tag. For hosted models, add their direct API connection." },
+  { kind: "ollama_cloud", label: "Ollama Cloud", hint: "Runs on Ollama's servers using your account's usage credits." },
 ];
 
 const NVIDIA_URL = "https://integrate.api.nvidia.com/v1";
 const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/";
 const COMMAND_LINE_KINDS: ModelConnectionKind[] = ["codex_cli", "claude_code"];
-const HTTP_KINDS: ModelConnectionKind[] = ["nvidia_nim", "gemini", "openai_compatible"];
+const HTTP_KINDS: ModelConnectionKind[] = ["nvidia_nim", "gemini", "openai_compatible", "ollama_cloud"];
 const WORK: Array<[string, string]> = [
   ["chat", "Quick replies"],
   ["bulk", "Reading documents"],
@@ -78,7 +79,7 @@ export function connectionStatus(connection: ModelConnection, localAllowed: bool
     if (/:(?:[^:]+-)?cloud$/i.test(connection.model.trim())) return { ready: false, label: "Cloud tag needs a hosted connection" };
     return connection.model.trim() ? { ready: true, label: "Ready" } : { ready: false, label: "Needs a model" };
   }
-  if (!connection.base_url.trim()) return { ready: false, label: "Needs a base URL" };
+  if (kind !== "ollama_cloud" && !connection.base_url.trim()) return { ready: false, label: "Needs a base URL" };
   if (!connection.model.trim()) return { ready: false, label: "Needs a model" };
   if (!connection.api_key_set && !connection.api_key?.trim()) return { ready: false, label: "Needs an API key" };
   return { ready: true, label: "Ready" };
@@ -207,7 +208,11 @@ export default function ModelConnections({
   const setKind = (index: number, kind: ModelConnectionKind) =>
     update(index, {
       provider: kind,
-      base_url: kind === "nvidia_nim" ? NVIDIA_URL : kind === "gemini" ? GEMINI_URL : kind === "ollama" ? "http://127.0.0.1:11434" : COMMAND_LINE_KINDS.includes(kind) ? "" : value[index].base_url,
+      base_url: kind === "nvidia_nim" ? NVIDIA_URL : kind === "gemini" ? GEMINI_URL : kind === "ollama" ? "http://127.0.0.1:11434" : "",
+      api_key: "",
+      api_key_set: false,
+      model_catalog_available: false,
+      private_context: false,
     });
 
   const mainCard = (
@@ -291,10 +296,13 @@ export default function ModelConnections({
             <div className="min-w-0 space-y-1">
               <label className="block text-xs text-muted">API model ID<input className={inputClass} value={connection.model} placeholder={kind === "gemini" ? "Enter a Gemini model ID" : "provider/model-name"} onChange={(e) => update(index, { model: e.target.value })} /></label>
               {kind === "nvidia_nim" && <p className="text-xs text-muted">Copy the API model ID from the <a className="text-action underline" href="https://build.nvidia.com/models" target="_blank" rel="noreferrer">NVIDIA model catalog</a>.{(/\s/.test(connection.model.trim()) || record?.failure_code === "http_404") && " Check the exact ID and hosted API availability."}</p>}
+              {kind === "ollama_cloud" && <p className="text-xs text-muted">Copy the model ID from the API example in the <a className="text-action underline" href="https://ollama.com/search?c=cloud" target="_blank" rel="noreferrer">Ollama Cloud model catalog</a>.</p>}
               {connection.model_catalog_available && <ModelCatalogPicker key={`${connection.name}:${connection.base_url}:${settingsSaved}`} connection={connection.name} disabled={!settingsSaved} onSelect={model => update(index, { model })} />}
             </div>
             <label className="text-xs text-muted">Image model ID<input className={inputClass} value={connection.vision_model ?? ""} placeholder="Blank: does not read images" onChange={(e) => update(index, { vision_model: e.target.value })} /></label>
-            <label className="text-xs text-muted sm:col-span-2">Base URL<input className={inputClass} value={connection.base_url} placeholder={kind === "nvidia_nim" ? NVIDIA_URL : kind === "gemini" ? GEMINI_URL : "https://api.example.com/v1"} onChange={(e) => update(index, { base_url: e.target.value })} /></label>
+            {kind !== "ollama_cloud" && (
+              <label className="text-xs text-muted sm:col-span-2">Base URL<input className={inputClass} value={connection.base_url} placeholder={kind === "nvidia_nim" ? NVIDIA_URL : kind === "gemini" ? GEMINI_URL : "https://api.example.com/v1"} onChange={(e) => update(index, { base_url: e.target.value, api_key_set: false, model_catalog_available: false })} /></label>
+            )}
           </div>
         ) : null}
         {kind === "ollama" ? (

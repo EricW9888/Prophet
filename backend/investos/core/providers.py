@@ -1,7 +1,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
+
+LLMConnectionProvider = Literal[
+    "openai_compatible",
+    "nvidia_nim",
+    "gemini",
+    "codex_cli",
+    "claude_code",
+    "ollama",
+    "ollama_cloud",
+]
 
 
 class StructuredGenerationError(ValueError):
@@ -47,6 +57,7 @@ class LLMProviderCapability:
     default_vision_model: str = ""
     max_vision_images: int = 4
     supports_images: bool = False
+    connection_only: bool = False
 
     def public_dict(self) -> dict[str, object]:
         return {
@@ -128,6 +139,19 @@ LLM_PROVIDER_CAPABILITIES: dict[str, LLMProviderCapability] = {
         recovery_priority=30,
         default_base_url="http://localhost:11434",
     ),
+    "ollama_cloud": LLMProviderCapability(
+        provider="ollama_cloud",
+        label="Ollama Cloud",
+        is_local=False,
+        requires_api_key=True,
+        accepts_model=True,
+        accepts_base_url=False,
+        supports_streaming=True,
+        recovery_priority=30,
+        structured_output_mode="prompt_json",
+        default_base_url="https://ollama.com/v1",
+        connection_only=True,
+    ),
 }
 
 
@@ -180,7 +204,7 @@ def selectable_llm_providers(*, allow_local: bool) -> list[LLMProviderCapability
     return [
         capability
         for capability in LLM_PROVIDER_CAPABILITIES.values()
-        if allow_local or not capability.is_local
+        if not capability.connection_only and (allow_local or not capability.is_local)
     ]
 
 

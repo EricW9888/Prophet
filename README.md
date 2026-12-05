@@ -190,6 +190,10 @@ Prophet's implemented LLM provider registry currently contains:
   streaming. It remains unavailable unless the operator explicitly enables
   local-provider use with `LLM_ALLOW_LOCAL_PROVIDER=true`; Prophet never starts
   Ollama.
+- **Ollama Cloud:** add a model connection in Settings with an Ollama API key
+  and the model ID shown in Ollama's direct API example. It runs remotely
+  and uses the account's usage credits. Prophet requests JSON in the prompt
+  and validates it locally because the hosted API lacks structured outputs.
 
 External source discovery is separate from the LLM and from Prophet's stored
 retrieval system. Prophet can query an operator-supplied **SearXNG** endpoint

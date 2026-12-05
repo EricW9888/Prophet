@@ -35,3 +35,10 @@ test("command-line kinds need no key; Gemini needs one like any API", async () =
   assert.equal(connectionStatus({ ...base, provider: "claude_code" }, false).ready, true);
   assert.equal(connectionStatus({ ...base, provider: "gemini", base_url: "https://g.test/v1", model: "m" }, false).label, "Needs an API key");
 });
+
+test("Ollama Cloud uses its hosted endpoint with local models off", async () => {
+  const { connectionStatus } = await import("../src/components/ModelConnections");
+  const cloud = { ...newConnection([]), provider: "ollama_cloud", model: "hosted-model" } as const;
+  assert.equal(connectionStatus(cloud, false).label, "Needs an API key");
+  assert.equal(connectionStatus({ ...cloud, api_key_set: true }, false).ready, true);
+});

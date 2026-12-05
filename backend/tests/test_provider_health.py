@@ -1,6 +1,7 @@
 """Persistent degradation, actual probe leases and domain counter reconciliation."""
 
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
@@ -1823,6 +1824,96 @@ def test_nvidia_keeps_the_json_object_form():
     assert _structured_response_format(_hosted_format_provider(), {})["type"] == (
         "json_object"
     )
+
+
+def test_ollama_cloud_uses_its_documented_endpoint_and_requires_its_own_key():
+    from investos.schemas.integrations import (
+        LLMConnectionUpdate,
+        LLMIntegrationSettingsUpdate,
+    )
+
+    runtime = RuntimeSettings()
+    runtime.llm.connections = [synthetic_connection()]
+    cloud = LLMConnectionUpdate(
+        name="backup",
+        provider="ollama_cloud",
+        model="synthetic-cloud-model",
+    )
+    with pytest.raises(ValueError, match="Enter an API key for the new endpoint"):
+        RuntimeSettingsStore._update_llm(
+            runtime.llm, LLMIntegrationSettingsUpdate(connections=[cloud])
+        )
+    cloud.api_key = "synthetic-cloud-key"
+    saved = RuntimeSettingsStore._update_llm(
+        runtime.llm, LLMIntegrationSettingsUpdate(connections=[cloud])
+    )
+    assert saved.connections[0].base_url == "https://ollama.com/v1"
+    assert saved.connections[0].api_key == "synthetic-cloud-key"
+    assert not saved.connections[0].private_context
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_ollama_cloud_requests_and_validates_prompt_json(
+    monkeypatch, isolated_health, streaming
+):
+    from investos.services.runtime_settings import LLMConnection
+
+    isolated_health.llm.allow_local_models = False
+    isolated_health.llm.connections = [
+        LLMConnection(
+            name="cloud",
+            provider="ollama_cloud",
+            base_url="https://ollama.com/v1",
+            model="synthetic-cloud-model",
+            api_key="synthetic-cloud-key",
+        )
+    ]
+    isolated_health.llm.main_position = 1
+    sent = []
+
+    async def answer(request):
+        assert request.url == "https://ollama.com/v1/chat/completions"
+        assert request.headers["Authorization"] == "Bearer synthetic-cloud-key"
+        sent.append(json.loads(request.content))
+        result = '{"ok": true}'
+        if streaming:
+            chunk = {
+                "choices": [{"delta": {"content": result}, "finish_reason": "stop"}]
+            }
+            return httpx.Response(
+                200, text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n"
+            )
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": result}, "finish_reason": "stop"}]
+            },
+        )
+
+    original_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        "investos.core.llm.httpx.AsyncClient",
+        lambda **kwargs: original_client(
+            transport=httpx.MockTransport(answer), **kwargs
+        ),
+    )
+    schema = {
+        "type": "object",
+        "properties": {"ok": {"type": "boolean"}},
+        "required": ["ok"],
+    }
+    result = await call_llm_json(
+        "system",
+        "public example",
+        schema,
+        on_chunk=AsyncMock() if streaming else None,
+        public=True,
+    )
+    assert result == {"ok": True}
+    assert len(sent) == 1
+    assert sent[0]["model"] == "synthetic-cloud-model"
+    assert "response_format" not in sent[0]
+    assert json.dumps(schema) in sent[0]["messages"][0]["content"]
 
 
 async def test_a_service_error_uses_the_next_connection_with_the_remaining_budget(
