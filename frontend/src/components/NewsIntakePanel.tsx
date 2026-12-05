@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
+import { researchHref } from "@/lib/workflows";
 import { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
 import HintMarker from "@/components/HintMarker";
 
 type Feed = { id: string; name: string; url: string; enabled: boolean; status: string; error: string | null; last_checked_at: string | null; last_success_at: string | null; entry_count: number; new_count: number };
-type Arrival = { id: string; title: string; url: string; published_date: string | null; updated_date: string | null; observed_at: string; outcome: string; error: string | null; evidence_id: string | null };
-type Intake = { enabled: boolean; pending_count: number; oldest_pending_at: string | null; poll_seconds: number; capture_seconds?: number; fetch_batch_size: number; lookback_hours: number; feeds: Feed[]; total: number; current_only: boolean; offset: number; items: Arrival[] };
+type Arrival = { id: string; title: string; url: string; feed_url: string; published_date: string | null; updated_date: string | null; observed_at: string; outcome: string; error: string | null; evidence_id: string | null; fetched_at: string | null; linked_at: string | null; evidence_saved_at: string | null; extraction_status: string | null; extracted_at: string | null };
+type Intake = { enabled: boolean; pending_count: number; oldest_pending_at: string | null; poll_seconds: number; capture_seconds?: number; fetch_batch_size: number; lookback_hours: number; feeds: Feed[]; total: number; match_count: number | null; query: string; current_only: boolean; offset: number; items: Arrival[] };
 
 function displayTime(value: string | null, missing = "Not checked") {
   if (!value) return missing;
@@ -28,18 +29,32 @@ const outcomes: Record<string, string> = {
   superseded_by_feed_update: "Publisher updated this item",
 };
 
+const extractionLabels: Record<string, string> = {
+  pending: "Awaiting extraction", running: "Extracting evidence", completed: "Evidence extracted",
+  retry_scheduled: "Extraction retry pending", retry_exhausted: "Extraction needs review",
+  blocked_missing_content: "Extraction needs source text", not_applicable: "Extraction not applicable",
+};
+
 export default function NewsIntakePanel() {
   const [data, setData] = useState<Intake | null>(null);
   const [offset, setOffset] = useState(0);
   const [showAll, setShowAll] = useState(false);
+  const [queryDraft, setQueryDraft] = useState("");
+  const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const { read, status } = useWorkspaceReads<"news">();
-  const load = useCallback((replace = true) => read<Intake>("news", `/news-intake?offset=${offset}&current_only=${!showAll}`, setData, replace), [offset, read, showAll]);
+  const load = useCallback((replace = true) => {
+    const params = new URLSearchParams({ offset: String(offset), current_only: String(!showAll) });
+    if (query) params.set("query", query);
+    return read<Intake>("news", `/news-intake?${params}`, setData, replace);
+  }, [offset, query, read, showAll]);
   const shownItems = data?.items.slice(0, data.current_only ? 5 : data.items.length) ?? [];
-  const changingView = Boolean(status.news?.pending && data && (data.current_only === showAll || data.offset !== offset));
+  const pageTotal = data?.match_count ?? data?.total ?? 0;
+  const changingView = Boolean(status.news?.pending && data && (data.current_only === showAll || data.offset !== offset || (data.query ?? "") !== query));
+  const feedNames = new Map(data?.feeds.map(feed => [feed.url, feed.name]));
 
   useEffect(() => {
     void load();
@@ -93,21 +108,44 @@ export default function NewsIntakePanel() {
           </form>
         </details>
         {error ? <p role="alert" className="mb-3 text-sm text-red-400">{error}</p> : null}
-        {changingView && <p role="status" className="text-sm text-muted">Loading the requested view. The previous results remain available.</p>}
+        <form className="mb-2 flex flex-wrap items-center gap-2" onSubmit={event => {
+          event.preventDefault();
+          setQuery(queryDraft.trim());
+          setOffset(0);
+          setShowAll(true);
+        }}>
+          <input type="search" aria-label="Search publisher observations" placeholder="Search by title, publisher feed, or URL" maxLength={200} className="min-w-0 flex-1 basis-56 border border-line bg-background px-2 py-2 text-sm" value={queryDraft} onChange={event => setQueryDraft(event.target.value)} />
+          <button className="workspace-control" disabled={changingView}>Search</button>
+        </form>
+        <div className="min-h-5 text-xs text-muted" role="status">
+          {changingView ? "Loading requested results…" : data.query ? `${pageTotal} ${pageTotal === 1 ? "match" : "matches"} for “${data.query}”` : null}
+        </div>
         <div className="divide-y divide-line">{shownItems.map(item => <article key={item.id} className="py-3">
           <div className="flex flex-wrap items-start justify-between gap-2"><a className="min-w-0 flex-1 break-words text-sm font-medium text-action underline" href={item.url} target="_blank" rel="noreferrer">{item.title}</a>
             {item.evidence_id ? <Link className="text-sm text-action underline" href={`/sources/evidence/${item.evidence_id}`}>Evidence receipt</Link> : null}
-            <Link className="text-sm text-action underline" href={`/chat?${new URLSearchParams({ q: `Investigate this provisional publisher report: ${JSON.stringify(item.title)}. Source: ${item.url}. Check the original report, contrary evidence, publication and discovery times, and any material direct or indirect portfolio implications. Separate reported claims from confirmed facts and hypotheses.` })}`}>Research draft</Link>
+            <Link className="text-sm text-action underline" href={researchHref(null, item.evidence_id
+              ? "What changed in this source, what evidence would confirm or challenge it, and why does it matter?"
+              : `Investigate this provisional publisher report: ${JSON.stringify(item.title)}. Source: ${item.url}. Check the original report, contrary evidence, publication and discovery times, and any material direct or indirect portfolio implications. Separate reported claims from confirmed facts and hypotheses.`, item.evidence_id)}>Research draft</Link>
           </div>
           <p className="mt-1 text-xs text-muted">{outcomes[item.outcome] || item.outcome.replaceAll("_", " ")} · Discovered {displayTime(item.observed_at)} · Published {displayTime(item.published_date, "Unverified")}{item.updated_date && <> · Feed updated {displayTime(item.updated_date)}</>}</p>
+          <p className="mt-1 break-words text-xs text-muted">
+            {[
+              item.feed_url && `Feed: ${feedNames.get(item.feed_url) || item.feed_url}`,
+              item.fetched_at && `Fetched ${displayTime(item.fetched_at)}`,
+              item.linked_at && `Linked to saved evidence ${displayTime(item.linked_at)}`,
+              item.evidence_saved_at && `Evidence saved ${displayTime(item.evidence_saved_at)}`,
+              item.extraction_status && (extractionLabels[item.extraction_status] || item.extraction_status.replaceAll("_", " ")),
+              item.extracted_at && displayTime(item.extracted_at),
+            ].filter(Boolean).join(" · ")}
+          </p>
           {item.error ? <p className="mt-1 break-words text-xs text-red-400">{item.error}</p> : null}
         </article>)}</div>
-        {shownItems.length === 0 ? <p className="py-3 text-sm text-muted">{data.current_only ? "No current publisher leads. Check feed status or browse retained observations." : "No publisher observations retained yet."}</p> : null}
-        {data.total > 0 ? <button type="button" className="workspace-control mt-3" disabled={changingView} onClick={() => { setOffset(0); setShowAll(data.current_only); }}>{data.current_only ? "Browse all retained observations" : "Show current leads"}</button> : null}
-        {!data.current_only && data.total > 20 ? <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+        {shownItems.length === 0 ? <p className="py-3 text-sm text-muted">{data.query ? "No publisher observations match your search." : data.current_only ? "No current publisher leads. Check feed status or browse retained observations." : "No publisher observations retained yet."}</p> : null}
+        {(!data.current_only || data.total > 0) ? <button type="button" className="workspace-control mt-3" disabled={changingView} onClick={() => { setOffset(0); setQuery(""); setQueryDraft(""); setShowAll(data.current_only); }}>{data.current_only ? "Browse all retained observations" : "Show current leads"}</button> : null}
+        {!data.current_only && pageTotal > 20 ? <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
           <button type="button" className="workspace-control" disabled={changingView || data.offset === 0} onClick={() => setOffset(Math.max(0, data.offset - 20))}>Previous</button>
-          <span className="text-muted">{data.offset + 1}–{data.offset + data.items.length} of {data.total}</span>
-          <button type="button" className="workspace-control" disabled={changingView || data.offset + 20 >= data.total} onClick={() => setOffset(data.offset + 20)}>Next</button>
+          <span className="text-muted">{data.offset + 1}–{data.offset + data.items.length} of {pageTotal}</span>
+          <button type="button" className="workspace-control" disabled={changingView || data.offset + 20 >= pageTotal} onClick={() => setOffset(data.offset + 20)}>Next</button>
         </div> : null}
       </> : null}
     </WorkspaceRead>

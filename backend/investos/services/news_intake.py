@@ -23,7 +23,11 @@ from investos.core.dates import parse_publication_datetime
 from investos.core.research_providers import normalize_search_results
 from investos.core.uploads import UploadTooLargeError
 from investos.core.url_security import UrlFetchNetworkError, fetch_public_text
-from investos.models.evidence import RawEvidence, ResearchDiscoveryObservation
+from investos.models.evidence import (
+    EvidenceProcessingState,
+    RawEvidence,
+    ResearchDiscoveryObservation,
+)
 from investos.models.news import PublisherFeed
 from investos.schemas.evidence import RawEvidenceCreate
 from investos.services.company_filings import FOLLOWED_FILINGS_FEED_URL
@@ -896,7 +900,7 @@ class NewsIntakeService:
             ],
         }
 
-    async def status(self, *, offset=0, current_only=False):
+    async def status(self, *, offset=0, current_only=False, query=""):
         now = datetime.now(UTC)
         feeds = list(
             await self.session.scalars(
@@ -913,31 +917,55 @@ class NewsIntakeService:
                 ).where(*self._capture_scope(now), pending)
             )
         ).one()
-        observations = select(ResearchDiscoveryObservation)
-        if current_only:
-            observations = observations.where(
+        observation = ResearchDiscoveryObservation
+        publisher_scope = observation.provider == FEED_PROVIDER
+        filters = (
+            [
                 *self._capture_scope(now),
-                ResearchDiscoveryObservation.outcome.not_in(NON_CURRENT_FEED_OUTCOMES),
+                observation.outcome.not_in(NON_CURRENT_FEED_OUTCOMES),
+            ]
+            if current_only
+            else [publisher_scope]
+        )
+        query = query.strip()
+        if query:
+            filters.append(
+                or_(
+                    observation.result_title.icontains(query, autoescape=True),
+                    observation.url.icontains(query, autoescape=True),
+                    observation.query.icontains(query, autoescape=True),
+                    observation.search_title.icontains(query, autoescape=True),
+                )
             )
-        else:
-            observations = observations.where(
-                ResearchDiscoveryObservation.provider == FEED_PROVIDER
-            )
-        rows = list(
-            await self.session.scalars(
-                observations.order_by(
-                    ResearchDiscoveryObservation.observed_at.desc(),
-                    ResearchDiscoveryObservation.result_rank,
-                    ResearchDiscoveryObservation.id.desc(),
+        rows = (
+            await self.session.execute(
+                select(
+                    observation,
+                    RawEvidence.ingest_time,
+                    EvidenceProcessingState.extraction_status,
+                    EvidenceProcessingState.extraction_completed_at,
+                )
+                .outerjoin(RawEvidence, RawEvidence.id == observation.evidence_id)
+                .outerjoin(
+                    EvidenceProcessingState,
+                    EvidenceProcessingState.raw_evidence_id == observation.evidence_id,
+                )
+                .where(*filters)
+                .order_by(
+                    observation.observed_at.desc(),
+                    observation.result_rank,
+                    observation.id.desc(),
                 )
                 .offset(offset)
                 .limit(20)
             )
-        )
-        total = await self.session.scalar(
-            select(func.count())
-            .select_from(ResearchDiscoveryObservation)
-            .where(ResearchDiscoveryObservation.provider == FEED_PROVIDER)
+        ).all()
+        count_observations = select(func.count()).select_from(observation)
+        total = await self.session.scalar(count_observations.where(publisher_scope))
+        match_count = (
+            await self.session.scalar(count_observations.where(*filters))
+            if query
+            else None
         )
         return {
             "enabled": settings.NEWS_INTAKE_ENABLED,
@@ -964,6 +992,8 @@ class NewsIntakeService:
                 for f in feeds
             ],
             "total": total,
+            "match_count": match_count,
+            "query": query,
             "current_only": current_only,
             "offset": offset,
             "items": [
@@ -971,13 +1001,19 @@ class NewsIntakeService:
                     "id": r.id,
                     "title": r.result_title,
                     "url": r.url,
+                    "feed_url": r.query,
                     "published_date": (r.metadata_json or {}).get("published_date"),
                     "updated_date": (r.metadata_json or {}).get("updated_date"),
                     "observed_at": r.observed_at,
                     "outcome": r.outcome,
                     "error": r.error,
                     "evidence_id": r.evidence_id,
+                    "fetched_at": (r.metadata_json or {}).get("fetched_at"),
+                    "linked_at": (r.metadata_json or {}).get("linked_at"),
+                    "evidence_saved_at": evidence_saved_at,
+                    "extraction_status": extraction_status,
+                    "extracted_at": extracted_at,
                 }
-                for r in rows
+                for r, evidence_saved_at, extraction_status, extracted_at in rows
             ],
         }
