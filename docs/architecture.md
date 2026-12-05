@@ -247,7 +247,10 @@ The worker alternates oldest eligible work with a publisher first pass.
 Priority turns favor publisher releases and EDGAR current reports, led by those
 discovered and captured within two feed polls. A release with a publication
 date inside the news lookback can take a priority turn during a followed-company
-filing backlog. Both stay eligible for priority
+filing backlog. When the captured page has no publication date, a recent linked
+observation that passed the feed's publication or update-time check qualifies
+for that first read. The feed timestamp remains separate from the page's
+publication time. Both stay eligible for priority
 within the news lookback through capture delays or model outages. Other newly
 discovered and captured publisher documents can take spare priority turns.
 Oldest-first turns continue to advance the full queue and eligible retries.

@@ -401,16 +401,27 @@ class EvidenceProcessingService:
                 (recently_captured & recently_observed, 1),
                 else_=0,
             )
-            publisher_priority = (
-                select(func.max(source_priority))
+            timely_receipts = (
+                select(observation.id)
                 .where(
                     observation.evidence_id == RawEvidence.id,
                     observation.provider == "publisher_feed",
                     observation.outcome == "ingested_evidence",
                     observation.observed_at.between(eligible_since, now),
                 )
-                .scalar_subquery()
+                .correlate(RawEvidence)
             )
+            publisher_priority = timely_receipts.with_only_columns(
+                func.max(source_priority)
+            ).scalar_subquery()
+            feed_timing_qualified = timely_receipts.where(
+                or_(
+                    observation.metadata_json["publication_basis"].astext
+                    == "publisher_feed_metadata",
+                    observation.metadata_json["intake_time_basis"].astext
+                    == "publisher_feed_updated",
+                )
+            ).exists()
             first_pass_priority = case(
                 (
                     func.coalesce(EvidenceProcessingState.extraction_attempt_count, 0)
@@ -419,9 +430,12 @@ class EvidenceProcessingService:
                 ),
                 else_=0,
             )
-            dated_current_release = RawEvidence.public_time.between(
-                eligible_since, now
-            ) & (first_pass_priority >= 2)
+            # A captured, time-qualified lead can earn a first read even when
+            # the source omits machine-readable publication metadata.
+            dated_current_release = (first_pass_priority >= 2) & or_(
+                RawEvidence.public_time.between(eligible_since, now),
+                RawEvidence.public_time.is_(None) & feed_timing_qualified,
+            )
             order = (
                 case((dated_current_release, 0), else_=1),
                 followed_tier,
