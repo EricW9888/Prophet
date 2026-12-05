@@ -70,6 +70,8 @@ def _in_view(view: str, temporal: KnowledgeTemporalContext, outcome: str | None)
     resolved = outcome is not None and outcome not in OPEN_OUTCOMES
     if view == "history":
         return past or resolved
+    if view == "briefing" and past:
+        return False
     if outcome == "pending":
         return True
     if past or resolved:
@@ -110,6 +112,7 @@ def _temporal_context(
 class TimelineItemResponse(BaseModel):
     id: UUID
     item_type: str  # fact|claim|event
+    claim_kind: str | None = None
     text: str
     tier: str
     importance: str | None = None
@@ -616,7 +619,7 @@ async def _load_timeline_candidates(
             session, rows, kind=kind, view=view, now=now
         )
 
-    if view == "attention" and kind != "claim":
+    if view in {"attention", "briefing"} and kind != "claim":
         # A fact or event with neither a current event date nor a current
         # publication date cannot qualify. Due claims can qualify at any age.
         current_since = now - timedelta(days=CURRENT_WINDOW_DAYS)
@@ -714,7 +717,7 @@ async def _subjects_by_node(session: AsyncSession, kind: str, node_ids: list) ->
 async def get_timeline(
     limit: int = 50,
     item_type: Optional[str] = None,  # fact|claim|event
-    view: Literal["all", "attention", "history"] = "all",
+    view: Literal["all", "attention", "history", "briefing"] = "all",
     session: AsyncSession = Depends(get_session),
 ):
     """Returns a unified timeline of recent knowledge extracted from evidence.
@@ -729,7 +732,9 @@ async def get_timeline(
     followed = [entity.id for entity, _ in await followed_companies(session)]
     # With nothing followed yet, everything stays eligible.
     world = await _your_world(session, followed) if view == "attention" else set()
-    exposure = await _exposure_by_entity(session) if view != "all" else {}
+    exposure = (
+        await _exposure_by_entity(session) if view in {"attention", "history"} else {}
+    )
     for kind, model in (("event", Event), ("fact", Fact), ("claim", Claim)):
         if item_type not in (None, kind):
             continue
@@ -821,7 +826,11 @@ async def get_timeline(
                     if isinstance(node, Event) and not node.importance
                     else _fact_signal_score(node, row.temporal)
                 )
-                + (FOLLOWED_SUBJECT_BONUS if node.id in followed_ids else 0.0)
+                + (
+                    FOLLOWED_SUBJECT_BONUS
+                    if view != "briefing" and node.id in followed_ids
+                    else 0.0
+                )
                 + EXPOSURE_WEIGHT * item_exposure
             )
             candidates.append((score, display_time, kind, label, row))
@@ -857,7 +866,7 @@ async def get_timeline(
             continue
         document = source.raw_evidence_id if source else None
         if (
-            view == "attention"
+            view in {"attention", "briefing"}
             and document is not None
             and per_document.get(document, 0) >= ITEMS_PER_DOCUMENT
         ):
@@ -871,6 +880,7 @@ async def get_timeline(
             TimelineItemResponse(
                 id=node.id,
                 item_type=kind,
+                claim_kind=node.claim_kind if isinstance(node, Claim) else None,
                 text=text,
                 tier="event" if event else node.tier,
                 importance=(

@@ -6,6 +6,12 @@ handles investigations. Research holds Sources, Knowledge and Ideas. Review is
 where a concern can be inspected or challenged. Simulate shows paper runs and
 their outcomes. Settings owns setup, connections and system status.
 
+Today considers recent market developments across issuers. Holdings inform
+ranking alongside broader economic significance and decision timing. One
+development can link to related reporting without counting each article as a
+separate event. A conditional implication links to the retained source passage
+behind it. A next check can be useful when an economic effect remains unclear.
+
 Workspace navigation and task surfaces use the available window width with a
 shared gutter. Reading areas, forms and dialogs can still constrain their own
 line length. On wide screens, drag the Knowledge inspector or Chat sidebar

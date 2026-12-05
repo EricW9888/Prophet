@@ -24,9 +24,9 @@ import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { rankedBy } from "@/lib/briefing-label";
 import { briefingResearchHref, reviewChallengeHref, reviewRecordLink, reviewSubject } from "@/lib/workflows";
 
-const STORIES = 5;
 const KIND_LABEL = { danger: "Potential risk", opportunity: "Potential opportunity", context: "Context" } as const;
 const KIND_TONE = { danger: "text-negative", opportunity: "text-positive", context: "text-muted" } as const;
+const CLAIM_LABEL: Record<string, string> = { forecast: "Source forecast", assessment: "Source assessment", reported_fact: "Reported" };
 const BRIEFING_REFRESH = {
   running: "Refreshing the briefing.",
   waiting_for_model: "Refresh waiting for a model.",
@@ -76,7 +76,7 @@ export default function TodayPage() {
   }, [refresh]);
 
   const briefing = reads.stories;
-  const stories = briefing ? briefing.stories.slice(0, STORIES) : null;
+  const stories = briefing?.stories;
   const day = reads.overview ? dayChangeTotal(reads.overview.holdings ?? []) : null;
   const mine = (reads.experiments ?? []).filter((experiment) => experiment.initiated_by === "user" && !isFinishedPaperRun(experiment));
 
@@ -113,8 +113,8 @@ export default function TodayPage() {
                       <span className="font-medium text-foreground">{BRIEFING_REFRESH[briefing.refresh_state]}{" "}</span>
                     ) : null}
                     {briefing.basis === "model" && briefing.generated_at
-                      ? `Ranked for your portfolio${rankedBy(briefing)} ${new Date(briefing.generated_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
-                      : "Showing the current Feed order."}
+                      ? `Ranked for investment relevance${rankedBy(briefing)} ${new Date(briefing.generated_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
+                      : "Recent developments are awaiting a ranking."}
                   </p>
                 ) : null}
               </div>
@@ -125,19 +125,23 @@ export default function TodayPage() {
               <ol className="divide-y divide-line border-y border-line">
                 {stories.map((story) => {
                   const lead = story.lead_statement ?? story.statements[0];
+                  const claimLabel = story.lead_claim_kind
+                    ? CLAIM_LABEL[story.lead_claim_kind]
+                    : story.evidence_id ? "Reported" : undefined;
                   const when = story.when ? new Date(story.when).toLocaleDateString([], { month: "short", day: "numeric" }) : null;
                   const context = [story.subjects.slice(0, 3).join(", "), story.source_name].filter(Boolean).join(" · ");
+                  const related = story.related_reporting?.filter((report) => report.evidence_id) ?? [];
                   return (
-                    <li key={story.key} className="py-3">
+                    <li key={`${story.key}:${lead ?? ""}`} className="py-3">
                       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                         {story.kind ? <span className={`font-semibold ${KIND_TONE[story.kind]}`}>{KIND_LABEL[story.kind]}</span> : null}
                         {context ? <span>{context}</span> : null}
                         {when ? <span>{story.when_label} {when}</span> : null}
                       </p>
-                      {lead ? <p className="mt-1 font-medium leading-relaxed text-foreground">{lead}</p> : null}
+                      {lead ? <p className="mt-1 font-medium leading-relaxed text-foreground">{claimLabel ? <span className="text-muted">{claimLabel} · </span> : null}{lead}</p> : null}
                       {story.why_it_matters ? (
                         <p className="mt-1 text-sm leading-relaxed text-muted">
-                          <span className="font-medium text-foreground">Why it matters</span>{" "}{story.why_it_matters}
+                          <span className="font-medium text-foreground">What it could change</span>{" "}{story.why_it_matters}
                         </p>
                       ) : null}
                       {story.next_check ? (
@@ -149,12 +153,28 @@ export default function TodayPage() {
                         <Link href={briefingResearchHref(story)} prefetch={false} className="font-medium text-action hover:underline">{story.next_check ? "Investigate in Chat" : "Ask in Chat"}</Link>
                         {story.evidence_id ? <SourceProvenanceLinks evidenceId={story.evidence_id} sourceName={story.source_name ?? "Source"} url={story.url ?? null} urlKind={story.url ? "evidence_item" : "unavailable"} compact /> : null}
                       </div>
+                      {story.impact_basis || related.length ? (
+                        <details className="mt-2 text-xs leading-relaxed text-muted">
+                          <summary className="cursor-pointer font-medium text-action">Evidence and related reporting</summary>
+                          {story.impact_basis ? (
+                            <blockquote className="my-2 border-l-2 border-line pl-2">
+                              {story.impact_basis.source_passage ?? story.impact_basis.statement}
+                              {story.impact_basis.evidence_id ? <Link href={`/sources/evidence/${story.impact_basis.evidence_id}`} prefetch={false} className="ml-2 font-medium text-action hover:underline">{story.impact_basis.source_name ?? "Impact evidence"}</Link> : null}
+                            </blockquote>
+                          ) : null}
+                          {related.map((report) => (
+                            <p key={report.evidence_id} className="mt-1">
+                              <Link href={`/sources/evidence/${report.evidence_id}`} prefetch={false} className="font-medium text-action hover:underline">{report.title ?? report.source_name ?? "Related evidence"}</Link>
+                            </p>
+                          ))}
+                        </details>
+                      ) : null}
                     </li>
                   );
                 })}
               </ol>
             ) : (
-              <p className="text-sm text-muted">Nothing needs your attention right now.</p>
+              <p className="text-sm text-muted">No developments in the current briefing.</p>
             )}
             </WorkspaceRead>
           </section>

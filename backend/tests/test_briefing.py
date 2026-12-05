@@ -11,7 +11,14 @@ from investos.services.briefing import BriefingStory
 def _stories(count):
     return [
         BriefingStory(
-            key=f"evidence:{index}", statements=[f"Synthetic statement {index}"]
+            key=f"evidence:{index}",
+            evidence_id=f"receipt-{index}",
+            statements=[f"Synthetic statement {index}"],
+            statement_context=[
+                briefing.BriefingStatementContext(
+                    source_passage=f"Original synthetic statement {index}."
+                )
+            ],
         )
         for index in range(1, count + 1)
     ]
@@ -26,36 +33,41 @@ def test_the_models_order_is_kept_and_invented_or_repeated_numbers_are_ignored()
                 "story": 3,
                 "statement": 1,
                 "kind": "danger",
-                "why_it_matters": "Synthetic reason 3",
+                "impact": {
+                    "basis": {"story": 3, "statement": 1},
+                    "condition": "the supply delay persists",
+                    "consequence": "customers may postpone production.",
+                },
             },
             {
                 "story": 9,
                 "statement": 1,
                 "kind": "danger",
-                "why_it_matters": "Invented",
             },
             {
                 "story": 3,
                 "statement": 1,
                 "kind": "context",
-                "why_it_matters": "Repeated",
             },
             {
                 "story": 1,
                 "statement": 1,
                 "kind": "opportunity",
-                "why_it_matters": "Synthetic reason 1",
             },
         ],
     )
     assert [story.key for story in ranked] == ["evidence:3", "evidence:1"]
     assert ranked[0].kind == "danger"
-    assert ranked[0].why_it_matters == "Synthetic reason 3"
+    assert ranked[0].why_it_matters == (
+        "If the supply delay persists, customers may postpone production."
+    )
+    assert ranked[0].impact_basis.evidence_id == "receipt-3"
 
 
 def test_the_explanation_uses_its_selected_claim_and_its_own_timing():
     story = BriefingStory(
         key="evidence:multi-topic",
+        evidence_id="receipt-multi-topic",
         subjects=["Acquirer", "Supplier"],
         when="2026-01-03",
         when_label="published",
@@ -65,7 +77,11 @@ def test_the_explanation_uses_its_selected_claim_and_its_own_timing():
                 subject="Acquirer", when="2026-01-03", when_label="published"
             ),
             briefing.BriefingStatementContext(
-                subject="Supplier", when="2026-01-02", when_label="happened"
+                subject="Supplier",
+                when="2026-01-02",
+                when_label="happened",
+                claim_kind="reported_fact",
+                source_passage="Supplier has delayed the new equipment delivery.",
             ),
         ],
     )
@@ -77,7 +93,11 @@ def test_the_explanation_uses_its_selected_claim_and_its_own_timing():
                 "story": 1,
                 "statement": 2,
                 "kind": "danger",
-                "why_it_matters": "If shipment slips further, customer capacity may be delayed.",
+                "impact": {
+                    "basis": {"story": 1, "statement": 2},
+                    "condition": "shipment slips further",
+                    "consequence": "customer capacity may be delayed.",
+                },
                 "next_check": "Has Supplier disclosed a new shipment date?",
             },
         ],
@@ -87,6 +107,72 @@ def test_the_explanation_uses_its_selected_claim_and_its_own_timing():
     assert ranked[0].subjects == ["Supplier"]
     assert (ranked[0].when, ranked[0].when_label) == ("2026-01-02", "happened")
     assert ranked[0].next_check == "Has Supplier disclosed a new shipment date?"
+    assert ranked[0].lead_claim_kind == "reported_fact"
+    assert ranked[0].impact_basis.source_passage == (
+        "Supplier has delayed the new equipment delivery."
+    )
+
+
+def test_grouped_reporting_takes_one_slot_and_same_page_can_cover_another_event():
+    reports = _stories(3)
+    reports[0].statements = [
+        "An agency is considering export licenses.",
+        "A port closure is delaying equipment shipments.",
+    ]
+    reports[1].statements = ["A second outlet relayed the planned licensing change."]
+    reports[2].statements = ["A supplier reports lower transit costs."]
+    ranked = briefing.apply_ranking(
+        reports,
+        [
+            {
+                "story": 1,
+                "statement": 1,
+                "kind": "context",
+                "related_reporting": [
+                    {"story": 2, "statement": 1},
+                    {"story": 3, "statement": 12},
+                ],
+                "impact": {
+                    "basis": {"story": 3, "statement": 1},
+                    "condition": "the license changes",
+                    "consequence": "manufacturers will save on shipping.",
+                },
+            },
+            {"story": 2, "statement": 1, "kind": "opportunity"},
+            {"story": 1, "statement": 2, "kind": "danger"},
+            {"story": 3, "statement": 1, "kind": "context"},
+        ],
+    )
+    assert [story.lead_statement for story in ranked] == [
+        reports[0].statements[0],
+        reports[0].statements[1],
+        reports[2].statements[0],
+    ]
+    assert [r.evidence_id for r in ranked[0].related_reporting] == ["receipt-2"]
+    assert ranked[0].impact_basis is None and ranked[0].why_it_matters is None
+
+
+def test_receipt_without_a_bound_passage_keeps_the_next_check_without_an_impact():
+    story = _stories(1)[0]
+    story.statement_context[0].source_passage = None
+    [card] = briefing.apply_ranking(
+        [story],
+        [
+            {
+                "story": 1,
+                "statement": 1,
+                "kind": "context",
+                "impact": {
+                    "basis": {"story": 1, "statement": 1},
+                    "condition": "orders increase",
+                    "consequence": "capacity utilization may rise.",
+                },
+                "next_check": "Did the company report a change in its orders?",
+            }
+        ],
+    )
+    assert card.next_check is not None
+    assert card.impact_basis is None and card.why_it_matters is None
 
 
 @pytest.fixture
@@ -116,7 +202,6 @@ def isolated(monkeypatch, tmp_path):
                     "story": 2,
                     "statement": 1,
                     "kind": "danger",
-                    "why_it_matters": "Synthetic",
                 }
             ]
         }
@@ -207,6 +292,7 @@ async def test_an_old_ranking_without_linked_statements_falls_back_to_feed(isola
     from datetime import UTC, datetime
 
     legacy = _stories(1)[0]
+    legacy.lead_statement = legacy.statements[0]
     legacy.why_it_matters = "A previously generated assessment"
     briefing._write(
         briefing.Briefing(
