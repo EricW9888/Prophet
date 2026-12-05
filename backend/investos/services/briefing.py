@@ -40,13 +40,21 @@ BRIEFING_SCHEMA = {
                 "additionalProperties": False,
                 "properties": {
                     "story": {"type": "integer"},
+                    "statement": {"type": "integer"},
                     "kind": {
                         "type": "string",
                         "enum": ["danger", "opportunity", "context"],
                     },
                     "why_it_matters": {"type": "string"},
+                    "next_check": {"type": ["string", "null"]},
                 },
-                "required": ["story", "kind", "why_it_matters"],
+                "required": [
+                    "story",
+                    "statement",
+                    "kind",
+                    "why_it_matters",
+                    "next_check",
+                ],
             },
         },
     },
@@ -61,15 +69,26 @@ SYSTEM_PROMPT = (
     "tied to one, or of the market they depend on come first. Size matters: the same news means more for a "
     "large position. Routine filings, governance boilerplate, restated history and statements about where "
     "data came from rank low or are left out. Keep at most "
-    f"{RANKED_STORIES} stories; leave out the rest. For each kept story give kind (danger, opportunity or "
-    "context) and one concrete sentence on why it matters to this investor, naming the holding or exposure. "
-    "Distinguish an observed development from its possible economic effects. "
+    f"{RANKED_STORIES} stories; leave out the rest. For each kept story select the exact numbered statement "
+    "that supports the card, even if another topic leads the source. Give kind (danger, opportunity or "
+    "context) and one sentence explaining what changes for the investor: the economic channel and the "
+    "holding, risk or opportunity it affects. An opportunity can be outside the portfolio. "
+    "Distinguish what the source reports from a possible economic effect. Do not pair separate topics. "
+    "Give a specific next check that could confirm, refute or materially change that implication, "
+    "such as a disclosure, order, decision or measurement. Write it as a standalone research question "
+    "that names its subject. Use null when there is no meaningful check. "
     "Use only supplied evidence when describing actual causation, market reaction, or what was priced in. "
     "If a mechanism is plausible but unverified, describe it as conditional and identify the evidence gap. "
     "Say only what the story's statements say: add no names, events, numbers or motives that are not in "
     "them. Keep the direction they report: a loss that narrowed, or debt that fell, is an improvement, "
     "not distress. A possible consequence is written as a condition ('if ..., ...'), never as a fact."
 )
+
+
+class BriefingStatementContext(BaseModel):
+    subject: str | None = None
+    when: str | None = None
+    when_label: str | None = None
 
 
 class BriefingStory(BaseModel):
@@ -80,10 +99,15 @@ class BriefingStory(BaseModel):
     evidence_id: str | None = None
     subjects: list[str] = Field(default_factory=list)
     statements: list[str] = Field(default_factory=list)
+    statement_context: list[BriefingStatementContext] = Field(
+        default_factory=list, exclude=True
+    )
     when: str | None = None
     when_label: str | None = None
     kind: Literal["danger", "opportunity", "context"] | None = None
+    lead_statement: str | None = None
     why_it_matters: str | None = None
+    next_check: str | None = None
 
 
 class Briefing(BaseModel):
@@ -126,6 +150,8 @@ async def candidate_stories(session: AsyncSession) -> list[BriefingStory]:
     items = await get_timeline(limit=60, view="attention", session=session)
     stories: dict[str, BriefingStory] = {}
     for item in items:
+        if not item.text.strip():
+            continue
         source = item.sources[0] if item.sources else None
         key = f"evidence:{source.raw_evidence_id}" if source else f"item:{item.id}"
         story = stories.get(key)
@@ -145,6 +171,13 @@ async def candidate_stories(session: AsyncSession) -> list[BriefingStory]:
             story.subjects.append(item.subject_name)
         if len(story.statements) < STATEMENTS_PER_STORY:
             story.statements.append(item.text)
+            story.statement_context.append(
+                BriefingStatementContext(
+                    subject=item.subject_name,
+                    when=item.display_time.isoformat() if item.display_time else None,
+                    when_label=item.display_time_label,
+                )
+            )
     return list(stories.values())
 
 
@@ -180,20 +213,29 @@ def apply_ranking(
     used: set[int] = set()
     for entry in ranked:
         index = entry.get("story")
-        if (
-            not isinstance(index, int)
-            or index in used
-            or not 1 <= index <= len(stories)
+        if type(index) is not int or index in used or not 1 <= index <= len(stories):
+            continue
+        candidate = stories[index - 1]
+        statement = entry.get("statement")
+        if type(statement) is not int or not 1 <= statement <= len(
+            candidate.statements
         ):
             continue
         used.add(index)
-        story = stories[index - 1].model_copy(
+        story = candidate.model_copy(
             update={
                 "kind": entry.get("kind"),
+                "lead_statement": candidate.statements[statement - 1],
                 "why_it_matters": str(entry.get("why_it_matters") or "").strip()
                 or None,
+                "next_check": str(entry.get("next_check") or "").strip() or None,
             }
         )
+        if statement <= len(candidate.statement_context):
+            context = candidate.statement_context[statement - 1]
+            story.subjects = [context.subject] if context.subject else []
+            story.when = context.when
+            story.when_label = context.when_label
         chosen.append(story)
         if len(chosen) >= RANKED_STORIES:
             break
@@ -212,7 +254,20 @@ async def refresh_briefing(session: AsyncSession) -> dict:
             "document": story.title,
             "date": story.when,
             "date_kind": story.when_label,
-            "statements": story.statements,
+            "statements": [
+                {
+                    "statement": number,
+                    "text": statement,
+                    **(
+                        story.statement_context[number - 1].model_dump(
+                            exclude_none=True
+                        )
+                        if number <= len(story.statement_context)
+                        else {}
+                    ),
+                }
+                for number, statement in enumerate(story.statements, 1)
+            ],
         }
         for index, story in enumerate(stories, 1)
     ]
@@ -238,7 +293,10 @@ async def refresh_briefing(session: AsyncSession) -> dict:
         user_prompt=json.dumps(payload, ensure_ascii=True),
         schema=BRIEFING_SCHEMA,
     )
-    ranked = apply_ranking(stories, list(result.get("ranked") or []))
+    model_ranking = list(result.get("ranked") or [])
+    ranked = apply_ranking(stories, model_ranking)
+    if model_ranking and not ranked:
+        return {"status": "no_supported_ranking", "candidates": len(stories)}
     connection, provider, model = answered_by.get() or (None, None, None)
     _write(
         Briefing(
@@ -257,7 +315,12 @@ async def refresh_briefing(session: AsyncSession) -> dict:
 async def current_briefing(session: AsyncSession) -> Briefing:
     """The latest model ranking, or the recall order when none exists yet."""
     stored = read_briefing()
-    if stored and stored.basis == "model" and stored.generated_at:
+    if (
+        stored
+        and stored.basis == "model"
+        and stored.generated_at
+        and all(story.lead_statement in story.statements for story in stored.stories)
+    ):
         return stored
     stories = await candidate_stories(session)
     return Briefing(basis="recall", stories=stories[:RANKED_STORIES])

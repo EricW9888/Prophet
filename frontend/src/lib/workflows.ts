@@ -21,10 +21,15 @@ export function researchHref(subject: ResearchSubject | null, question = "", evi
   return params.size ? `/chat?${params}` : "/chat";
 }
 
-export function briefingResearchHref(story: Pick<BriefingStory, "title" | "evidence_id">) {
+export function briefingResearchHref(story: Pick<BriefingStory, "title" | "evidence_id" | "lead_statement" | "next_check">) {
+  const focus = story.lead_statement?.trim();
+  const question = story.next_check?.trim() || (focus
+    ? `What does this specific development imply, and what would change the assessment?\n\nReported statement: ${focus}`
+    : "What changed, why does it matter, and what should I check next?");
   if (isRecordId(story.evidence_id)) {
-    return researchHref(null, "What changed, why does it matter, and what should I check next?", story.evidence_id);
+    return researchHref(null, question, story.evidence_id);
   }
+  if (focus || story.next_check) return researchHref(null, question);
   return researchHref(null, story.title ? `What changed and why does it matter?\n\n${story.title}` : "");
 }
 

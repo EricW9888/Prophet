@@ -156,7 +156,9 @@ export type BriefingStory = {
   when?: string | null;
   when_label?: string | null;
   kind?: "danger" | "opportunity" | "context" | null;
+  lead_statement?: string | null;
   why_it_matters?: string | null;
+  next_check?: string | null;
 };
 export type Briefing = {
   basis: "model" | "recall";
