@@ -383,6 +383,10 @@ class EvidenceProcessingService:
             RawEvidence.created_at.asc(),
             RawEvidence.id,
         )
+        eligible_evidence = select(RawEvidence).outerjoin(
+            EvidenceProcessingState,
+            EvidenceProcessingState.raw_evidence_id == RawEvidence.id,
+        )
         if model_available and prefer_recent_publisher and settings.NEWS_INTAKE_ENABLED:
             recent_since = now - timedelta(
                 seconds=2 * settings.NEWS_INTAKE_POLL_SECONDS
@@ -401,27 +405,45 @@ class EvidenceProcessingService:
                 (recently_captured & recently_observed, 1),
                 else_=0,
             )
-            publisher_priority = (
-                select(func.max(source_priority))
+            feed_timing = or_(
+                observation.metadata_json["publication_basis"].astext
+                == "publisher_feed_metadata",
+                observation.metadata_json["intake_time_basis"].astext
+                == "publisher_feed_updated",
+            )
+            publisher_receipts = (
+                select(
+                    observation.evidence_id,
+                    func.max(source_priority).label("priority"),
+                    func.bool_or(feed_timing).label("time_qualified"),
+                )
+                .join(RawEvidence, RawEvidence.id == observation.evidence_id)
                 .where(
-                    observation.evidence_id == RawEvidence.id,
                     observation.provider == "publisher_feed",
                     observation.outcome == "ingested_evidence",
                     observation.observed_at.between(eligible_since, now),
                 )
-                .scalar_subquery()
+                .group_by(observation.evidence_id)
+                .subquery()
+            )
+            eligible_evidence = eligible_evidence.outerjoin(
+                publisher_receipts, publisher_receipts.c.evidence_id == RawEvidence.id
             )
             first_pass_priority = case(
                 (
                     func.coalesce(EvidenceProcessingState.extraction_attempt_count, 0)
                     == 0,
-                    func.coalesce(publisher_priority, 0),
+                    func.coalesce(publisher_receipts.c.priority, 0),
                 ),
                 else_=0,
             )
-            dated_current_release = RawEvidence.public_time.between(
-                eligible_since, now
-            ) & (first_pass_priority >= 2)
+            # A captured, time-qualified lead can earn a first read even when
+            # the source omits machine-readable publication metadata.
+            dated_current_release = (first_pass_priority >= 2) & or_(
+                RawEvidence.public_time.between(eligible_since, now),
+                RawEvidence.public_time.is_(None)
+                & publisher_receipts.c.time_qualified.is_(True),
+            )
             order = (
                 case((dated_current_release, 0), else_=1),
                 followed_tier,
@@ -454,12 +476,7 @@ class EvidenceProcessingService:
         return (
             (
                 await self.session.execute(
-                    select(RawEvidence)
-                    .outerjoin(
-                        EvidenceProcessingState,
-                        EvidenceProcessingState.raw_evidence_id == RawEvidence.id,
-                    )
-                    .where(RawEvidence.is_processed.is_(False))
+                    eligible_evidence.where(RawEvidence.is_processed.is_(False))
                     .where(RawEvidence.raw_content_ref.is_not(None))
                     .where(model_eligible)
                     .where(

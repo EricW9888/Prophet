@@ -1152,6 +1152,7 @@ async def test_issuer_current_report_keeps_priority_during_a_filing_backlog(
         **(followed.metadata_json or {}),
         "trigger": "company_filing_backfill",
     }
+    records[urls[2]].public_time = now - timedelta(days=90)
     new_story.public_time = now - timedelta(minutes=25)
     await session.flush()
     assert (await queue.next_due_evidence()).id == followed.id
@@ -1159,12 +1160,41 @@ async def test_issuer_current_report_keeps_priority_during_a_filing_backlog(
         await queue.next_due_evidence(prefer_recent_publisher=True)
     ).id == new_story.id
 
-    for date in (None, now + timedelta(minutes=10), now - timedelta(days=90)):
+    # The content can be captured from a dated feed before the source page
+    # provides a machine-readable publication timestamp.
+    new_story.public_time = None
+    await session.flush()
+    assert (
+        await queue.next_due_evidence(prefer_recent_publisher=True)
+    ).id == new_story.id
+    assert new_story.public_time is None
+    assert (await queue.next_due_evidence()).id == followed.id
+
+    for date in (now + timedelta(minutes=10), now - timedelta(days=90)):
         new_story.public_time = date
         await session.flush()
         assert (
             await queue.next_due_evidence(prefer_recent_publisher=True)
         ).id == followed.id
+
+    new_story.public_time = None
+    observation.metadata_json = {
+        **(observation.metadata_json or {}),
+        "publication_basis": None,
+        "intake_time_basis": "publisher_feed_updated",
+    }
+    await session.flush()
+    assert (
+        await queue.next_due_evidence(prefer_recent_publisher=True)
+    ).id == new_story.id
+    observation.metadata_json = {
+        **observation.metadata_json,
+        "intake_time_basis": None,
+    }
+    await session.flush()
+    assert (
+        await queue.next_due_evidence(prefer_recent_publisher=True)
+    ).id == followed.id
 
 
 async def test_public_only_capacity_skips_private_sources_and_private_research_intent(
