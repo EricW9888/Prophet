@@ -193,6 +193,8 @@ test("Today hands off a saved source through the first question and follow-up", 
   const evidenceId = "11111111-1111-4111-8111-111111111111";
   const sessionId = "22222222-2222-4222-8222-222222222222";
   const record = { id: evidenceId, title: "Synthetic licensing change from the regulator" };
+  const selectedStatement = "The regulator revised the license timetable.";
+  const nextCheck = "When does the regulator expect the new license to take effect?";
   const posts: Array<{ message: string; evidence_id?: string; session_id?: string }> = [];
   const jobPath = "/api_proxy/agent/turn-jobs";
   const historyPath = "/api_proxy/agent/history";
@@ -214,7 +216,14 @@ test("Today hands off a saved source through the first question and follow-up", 
   });
   const mutations = await useFixtureApi(page, (url) => {
     if (url.pathname === "/api_proxy/briefing") return {
-      basis: "recall", stories: [{ key: "test", title: "Licensing report", evidence_id: evidenceId, subjects: [], statements: ["Source text stays in the receipt."] }],
+      basis: "model", generated_at: end,
+      stories: [{
+        key: "test", title: "Licensing report", evidence_id: evidenceId, subjects: [],
+        statements: ["An unrelated announcement leads the report.", selectedStatement],
+        lead_statement: selectedStatement,
+        why_it_matters: "A later start could shift when the supplier can ship.",
+        next_check: nextCheck,
+      }],
     };
     if (url.pathname === `/api_proxy/sources/evidence/${evidenceId}`) return record;
     if (url.pathname === "/api_proxy/agent/conversations") return { conversations: [] };
@@ -236,9 +245,14 @@ test("Today hands off a saved source through the first question and follow-up", 
     return { ...job(posts.length - 1), status: "running" };
   });
   await page.goto("/today");
-  await page.getByRole("link", { name: "Ask in Chat" }).click();
+  const briefing = page.getByRole("region", { name: "What matters now" });
+  await expect(briefing.getByText(selectedStatement)).toBeVisible();
+  await expect(briefing.getByText("A later start could shift when the supplier can ship.")).toBeVisible();
+  await expect(briefing.getByText(nextCheck)).toBeVisible();
+  await expect(briefing.getByText("An unrelated announcement leads the report.")).toHaveCount(0);
+  await briefing.getByRole("link", { name: "Investigate in Chat" }).click();
   const composer = page.getByPlaceholder("Tell Prophet what you think, what changed, or what to analyze next...");
-  await expect(composer).toHaveValue("What changed, why does it matter, and what should I check next?");
+  await expect(composer).toHaveValue(nextCheck);
   const pinned = page.getByLabel("Referenced evidence", { exact: true });
   await expect(pinned.getByRole("link")).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
   expect(mutations).toEqual([]);
@@ -254,7 +268,7 @@ test("Today hands off a saved source through the first question and follow-up", 
   await expect(page.getByText("Answer improved", { exact: false })).toBeVisible();
   await expect(page.getByRole("link", { name: "Capture receipt" })).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
   expect(posts.map(post => [post.message, post.evidence_id])).toEqual([
-    ["What changed, why does it matter, and what should I check next?", evidenceId],
+    [nextCheck, evidenceId],
     ["Who is affected?", evidenceId],
   ]);
   expect(posts[1].session_id).toBe(sessionId);

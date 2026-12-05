@@ -22,15 +22,71 @@ def test_the_models_order_is_kept_and_invented_or_repeated_numbers_are_ignored()
     ranked = briefing.apply_ranking(
         stories,
         [
-            {"story": 3, "kind": "danger", "why_it_matters": "Synthetic reason 3"},
-            {"story": 9, "kind": "danger", "why_it_matters": "Invented"},
-            {"story": 3, "kind": "context", "why_it_matters": "Repeated"},
-            {"story": 1, "kind": "opportunity", "why_it_matters": "Synthetic reason 1"},
+            {
+                "story": 3,
+                "statement": 1,
+                "kind": "danger",
+                "why_it_matters": "Synthetic reason 3",
+            },
+            {
+                "story": 9,
+                "statement": 1,
+                "kind": "danger",
+                "why_it_matters": "Invented",
+            },
+            {
+                "story": 3,
+                "statement": 1,
+                "kind": "context",
+                "why_it_matters": "Repeated",
+            },
+            {
+                "story": 1,
+                "statement": 1,
+                "kind": "opportunity",
+                "why_it_matters": "Synthetic reason 1",
+            },
         ],
     )
     assert [story.key for story in ranked] == ["evidence:3", "evidence:1"]
     assert ranked[0].kind == "danger"
     assert ranked[0].why_it_matters == "Synthetic reason 3"
+
+
+def test_the_explanation_uses_its_selected_claim_and_its_own_timing():
+    story = BriefingStory(
+        key="evidence:multi-topic",
+        subjects=["Acquirer", "Supplier"],
+        when="2026-01-03",
+        when_label="published",
+        statements=["Acquirer opened talks.", "Supplier delayed equipment delivery."],
+        statement_context=[
+            briefing.BriefingStatementContext(
+                subject="Acquirer", when="2026-01-03", when_label="published"
+            ),
+            briefing.BriefingStatementContext(
+                subject="Supplier", when="2026-01-02", when_label="happened"
+            ),
+        ],
+    )
+    ranked = briefing.apply_ranking(
+        [story],
+        [
+            {"story": 1, "statement": 3, "kind": "danger"},
+            {
+                "story": 1,
+                "statement": 2,
+                "kind": "danger",
+                "why_it_matters": "If shipment slips further, customer capacity may be delayed.",
+                "next_check": "Has Supplier disclosed a new shipment date?",
+            },
+        ],
+    )
+    assert len(ranked) == 1
+    assert ranked[0].lead_statement == "Supplier delayed equipment delivery."
+    assert ranked[0].subjects == ["Supplier"]
+    assert (ranked[0].when, ranked[0].when_label) == ("2026-01-02", "happened")
+    assert ranked[0].next_check == "Has Supplier disclosed a new shipment date?"
 
 
 @pytest.fixture
@@ -55,7 +111,14 @@ def isolated(monkeypatch, tmp_path):
     )
     model = AsyncMock(
         return_value={
-            "ranked": [{"story": 2, "kind": "danger", "why_it_matters": "Synthetic"}]
+            "ranked": [
+                {
+                    "story": 2,
+                    "statement": 1,
+                    "kind": "danger",
+                    "why_it_matters": "Synthetic",
+                }
+            ]
         }
     )
     monkeypatch.setattr(briefing, "call_llm_json", model)
@@ -82,6 +145,22 @@ async def test_without_a_ranking_the_recall_order_is_served_and_labelled(isolate
     isolated.assert_not_awaited()
 
 
+async def test_an_old_ranking_without_linked_statements_falls_back_to_feed(isolated):
+    from datetime import UTC, datetime
+
+    legacy = _stories(1)[0]
+    legacy.why_it_matters = "A previously generated assessment"
+    briefing._write(
+        briefing.Briefing(
+            basis="model", generated_at=datetime.now(UTC), stories=[legacy]
+        )
+    )
+    current = await briefing.current_briefing(None)
+    assert current.basis == "recall"
+    assert current.stories[0].why_it_matters is None
+    isolated.assert_not_awaited()
+
+
 async def test_changed_market_reaction_invalidates_the_existing_ranking(isolated):
     assert (await briefing.refresh_briefing(None))["status"] == "ranked"
     briefing.holdings_context.return_value[0]["day_change_pct"] = -4.0
@@ -96,7 +175,11 @@ async def test_a_ranking_records_the_model_that_wrote_it(isolated, monkeypatch):
 
     async def answered_by_fallback(**kwargs):
         answered_by.set(("connection-1", "ollama", "synthetic-local:9b"))
-        return {"ranked": [{"story": 1, "kind": "context", "why_it_matters": "x"}]}
+        return {
+            "ranked": [
+                {"story": 1, "statement": 1, "kind": "context", "why_it_matters": "x"}
+            ]
+        }
 
     monkeypatch.setattr(briefing, "call_llm_json", answered_by_fallback)
     assert (await briefing.refresh_briefing(None))["status"] == "ranked"

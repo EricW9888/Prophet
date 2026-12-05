@@ -116,7 +116,7 @@ export default function TodayPage() {
             {stories?.length ? (
               <ol className="divide-y divide-line border-y border-line">
                 {stories.map((story) => {
-                  const lead = story.statements[0];
+                  const lead = story.lead_statement ?? story.statements[0];
                   const when = story.when ? new Date(story.when).toLocaleDateString([], { month: "short", day: "numeric" }) : null;
                   const context = [story.subjects.slice(0, 3).join(", "), story.source_name].filter(Boolean).join(" · ");
                   return (
@@ -126,10 +126,19 @@ export default function TodayPage() {
                         {context ? <span>{context}</span> : null}
                         {when ? <span>{story.when_label} {when}</span> : null}
                       </p>
-                      {story.why_it_matters ? <p className="mt-1 font-medium leading-relaxed text-foreground">{story.why_it_matters}</p> : null}
-                      {lead ? <p className={`mt-1 leading-relaxed ${story.why_it_matters ? "text-sm text-muted" : "font-medium text-foreground"}`}>{lead}</p> : null}
+                      {lead ? <p className="mt-1 font-medium leading-relaxed text-foreground">{lead}</p> : null}
+                      {story.why_it_matters ? (
+                        <p className="mt-1 text-sm leading-relaxed text-muted">
+                          <span className="font-medium text-foreground">Why it matters</span>{" "}{story.why_it_matters}
+                        </p>
+                      ) : null}
+                      {story.next_check ? (
+                        <p className="mt-1 text-sm leading-relaxed text-muted">
+                          <span className="font-medium text-foreground">Check next</span>{" "}{story.next_check}
+                        </p>
+                      ) : null}
                       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-                        <Link href={briefingResearchHref(story)} prefetch={false} className="font-medium text-action hover:underline">Ask in Chat</Link>
+                        <Link href={briefingResearchHref(story)} prefetch={false} className="font-medium text-action hover:underline">{story.next_check ? "Investigate in Chat" : "Ask in Chat"}</Link>
                         {story.evidence_id ? <SourceProvenanceLinks evidenceId={story.evidence_id} sourceName={story.source_name ?? "Source"} url={story.url ?? null} urlKind={story.url ? "evidence_item" : "unavailable"} compact /> : null}
                       </div>
                     </li>

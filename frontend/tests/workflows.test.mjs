@@ -20,6 +20,21 @@ test("asking about a briefing carries the exact evidence ID and a short unsent q
   assert.match(fallback.question, /Test licensing change/);
 });
 
+test("a briefing's next check opens Chat with that question and attached evidence", () => {
+  const story = {
+    title: "Two developments",
+    evidence_id: profile,
+    lead_statement: "Supplier delayed equipment delivery.",
+    next_check: "Has Supplier disclosed a new shipment date?",
+  };
+  const entry = readResearchEntry(new URL(briefingResearchHref(story), "http://localhost").searchParams);
+  assert.equal(entry.evidenceId, profile);
+  assert.equal(entry.question, story.next_check);
+  const withoutCheck = readResearchEntry(new URL(briefingResearchHref({ ...story, next_check: null }), "http://localhost").searchParams);
+  assert.match(withoutCheck.question, /Supplier delayed equipment delivery/);
+  assert.doesNotMatch(withoutCheck.question, /Two developments/);
+});
+
 test("a concern travels from its profile into an unsent draft with exact subject identity", () => {
   const question = "What changed? Compare +12% with −3%. [source 1]";
   const entry = readResearchEntry(new URL(researchHref(subject, question), "http://localhost").searchParams);
