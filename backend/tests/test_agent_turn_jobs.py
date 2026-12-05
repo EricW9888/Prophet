@@ -62,6 +62,74 @@ def quota_error(status=429):
     )
 
 
+async def test_operating_job_saves_the_compound_answer(workflow_session, monkeypatch):
+    session = workflow_session
+
+    @asynccontextmanager
+    async def same_session():
+        yield session
+
+    monkeypatch.setattr(agent_turn_jobs, "async_session_maker", same_session)
+    monkeypatch.setattr(
+        AgentService,
+        "_classify_turn_intent",
+        AsyncMock(return_value={"route": "operate"}),
+    )
+    monkeypatch.setattr(
+        AgentService,
+        "_lessons_payload",
+        AsyncMock(
+            return_value={
+                "count": 7,
+                "recent_lessons": [{"title": "Validate shipment dates"}],
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        AgentService,
+        "_review_queue_payload",
+        AsyncMock(
+            return_value={
+                "count": 1,
+                "top_items": [{"item_label": "Supplier update", "item_type": "entity"}],
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        "investos.services.agent.call_llm_tools",
+        AsyncMock(
+            return_value={
+                "tool_calls": [
+                    {"function": {"name": name, "arguments": "{}"}}
+                    for name in ("get_lessons", "get_review_queue")
+                ],
+            }
+        ),
+    )
+    tracker = LiveJobTracker()
+    created = await create_agent_turn_job(
+        AgentTurnRequest(
+            message="What have we learned and what needs review?", auto_execute=False
+        ),
+        SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(live_jobs=tracker))),
+        session,
+    )
+    record = tracker.get(created.job_id)
+    if record._task is not None:
+        await asyncio.wait_for(record._task, 10)
+    assert record.status == "completed", record.error
+    assert "Validate shipment dates" in record.result["assistant_message"]
+    assert "Supplier update" in record.result["assistant_message"]
+    history = await AgentService(session).conversation_history(
+        session_id=created.session_id, subject_id=None, subject_type="portfolio"
+    )
+    assert history.entries[-1].content == record.result["assistant_message"]
+    assert any(
+        event.message == "Checking the records for your question."
+        for event in record.events
+    )
+
+
 async def test_missing_referenced_evidence_does_not_start_a_generic_chat(
     workflow_session, monkeypatch
 ):

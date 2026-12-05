@@ -101,6 +101,7 @@ from investos.services.retrieval import RetrievalService
 from investos.services.review import ReviewService
 from investos.services.risk import RiskService
 from investos.services.sec_industry import company_name_key
+from investos.services.security_catalog import SecurityCatalogService
 from investos.services.shadow import ShadowService
 from investos.services.subject_alias import SubjectAliasService
 from investos.services.translation import TranslationService
@@ -1191,6 +1192,7 @@ class AgentService:
                     resolved_subject_name=resolved.subject_name,
                     allow_actions=payload.auto_execute,
                     history=recent_turns,
+                    progress_callback=progress_callback,
                 ),
                 session=self.session,
             )
@@ -4992,6 +4994,7 @@ class AgentService:
         resolved_subject_name: str,
         allow_actions: bool,
         history: list[AgentConversationEntryResponse] | None = None,
+        progress_callback=None,
     ) -> dict[str, object] | None:
         """
         The dynamic tool-calling pass for the operating agent.
@@ -5002,7 +5005,7 @@ class AgentService:
         safe_history = history or []
 
         system_prompt = (
-            "Select the best tool for the user's operating-state question, or answer directly for pure conversation. "
+            "Select the tools needed to answer all parts of the user's operating-state question, or answer directly for pure conversation. "
             "Use deterministic tools for portfolio/accounting state, saved Knowledge graph contents, trusted sources, lessons, research automation, review queue, benchmarks, shadow experiments, Gmail, and YouTube ingestion. "
             "Use get_portfolio_lookahead when the user asks what to watch, what is coming up, what to pay attention to, reminders, countdowns, upcoming earnings, or next-week portfolio catalysts. "
             "Use get_knowledge_status when the user asks whether information was saved, stored, visible in Knowledge, present as nodes, or recently ingested into facts/claims/events. "
@@ -5033,7 +5036,7 @@ class AgentService:
                 timeout_seconds=OPERATING_ROUTER_TIMEOUT_SECONDS,
                 role="chat",
             )
-        except Exception as e:
+        except Exception:
             # Fallback for providers that don't support tool calling yet
             if PortfolioLookaheadService.looks_like_lookahead_request(message):
                 payload = {
@@ -5058,7 +5061,8 @@ class AgentService:
             return None
 
         # Handle a direct LLM response with no tool call.
-        if not tool_call_message.get("tool_calls"):
+        calls = tool_call_message.get("tool_calls")
+        if not calls:
             content = tool_call_message.get("content")
             if not content:
                 return None
@@ -5070,17 +5074,85 @@ class AgentService:
                 "subject_name": resolved_subject_name,
                 "resolution_reason": "Handling conversational turn directly.",
             }
+        if not isinstance(calls, list):
+            return None
 
-        # Step 2: Execute first tool call (single dispatch for now for speed)
-        tool_call = tool_call_message["tool_calls"][0]
-        tool_name = tool_call["function"]["name"]
-        args = json.loads(tool_call["function"]["arguments"] or "{}")
+        await self._emit_progress(
+            progress_callback, "retrieval", "Checking the records for your question."
+        )
+        results = []
+        seen = set()
+        for call in calls:
+            try:
+                function = call["function"]
+                tool_name = function["name"]
+                args = json.loads(function.get("arguments") or "{}")
+                if not isinstance(tool_name, str) or not isinstance(args, dict):
+                    raise ValueError("Invalid tool call")
+            except (AttributeError, KeyError, TypeError, ValueError):
+                results.append(
+                    {
+                        "assistant_message": "A requested check returned invalid arguments."
+                    }
+                )
+                continue
 
+            signature = (tool_name, json.dumps(args, sort_keys=True))
+            if signature in seen:
+                continue
+            seen.add(signature)
+            result = await self._execute_operating_tool(
+                tool_name,
+                args,
+                session_id=session_id,
+                message=message,
+                subject_id=resolved_subject_id,
+                subject_type=resolved_subject_type,
+                subject_name=resolved_subject_name,
+                allow_actions=allow_actions,
+                history=safe_history,
+            )
+            results.append(
+                result
+                or {"assistant_message": "A requested check used an unavailable tool."}
+            )
+
+        if len(results) == 1:
+            result = results[0]
+            answer = (
+                {"assistant_message": result["assistant_message"]}
+                if result.get("assistant_message")
+                else await self._llm_operating_answer(result)
+            )
+            query_type = str(result.get("query_type") or "tool_unavailable")
+        else:
+            answer = await self._summarize_operating_tools(message, results)
+            query_type = "multi_tool"
+        if self._looks_like_failed_operating_answer(answer):
+            return None
+        return {
+            **answer,
+            "operating_query_type": query_type,
+            "subject_id": resolved_subject_id,
+            "subject_type": resolved_subject_type,
+            "subject_name": resolved_subject_name,
+            "resolution_reason": "Answered using the tools selected for this question.",
+        }
+
+    async def _execute_operating_tool(
+        self,
+        tool_name: str,
+        args: dict,
+        *,
+        session_id: UUID,
+        message: str,
+        subject_id: UUID,
+        subject_type: str,
+        subject_name: str,
+        allow_actions: bool,
+        history: list[AgentConversationEntryResponse],
+    ) -> dict | None:
         payload = {"query_type": tool_name, "user_message": message}
-        target_subject_id = resolved_subject_id
-        target_subject_type = resolved_subject_type
-        target_subject_name = resolved_subject_name
-
         if tool_name == "get_portfolio_state":
             payload["query_type"] = "portfolio_state"
             payload["portfolio_state"] = await self._portfolio_state_payload()
@@ -5089,7 +5161,7 @@ class AgentService:
             raw_days = args.get("days")
             try:
                 days = int(float(raw_days)) if raw_days is not None else 21
-            except (TypeError, ValueError):
+            except (OverflowError, TypeError, ValueError):
                 days = 21
             days = max(1, min(days, 1825))
             attribution = await RiskService(self.session).get_performance_attribution(
@@ -5099,12 +5171,22 @@ class AgentService:
         elif tool_name == "get_entity_overview":
             payload["query_type"] = "entity_overview"
             ticker = args.get("ticker")
-            if ticker:
-                # Basic ticker resolution if the LLM provided one
-                # but we usually prefer the resolved subject from the agent cycle
-                pass
+            if isinstance(ticker, str) and ticker.strip():
+                try:
+                    security = await SecurityCatalogService(
+                        self.session
+                    ).resolve_existing(ticker)
+                except ValueError:
+                    security = None
+                if not security or not security.entity:
+                    return {
+                        "query_type": "entity_overview",
+                        "assistant_message": f"I could not resolve {ticker.strip().upper()} to a single saved issuer.",
+                    }
+                subject_id = security.entity_id
+                subject_name = security.entity.name
             payload["entity_overview"] = await self._entity_overview_payload(
-                target_subject_id, target_subject_name
+                subject_id, subject_name
             )
         elif tool_name == "get_research_status":
             payload["query_type"] = "research_status"
@@ -5115,9 +5197,9 @@ class AgentService:
             if not isinstance(query, str) or not query.strip():
                 query = message
             payload["knowledge_status"] = await self._knowledge_status_payload(
-                subject_id=target_subject_id,
-                subject_type=target_subject_type,
-                subject_name=target_subject_name,
+                subject_id=subject_id,
+                subject_type=subject_type,
+                subject_name=subject_name,
                 query=query,
             )
         elif tool_name == "get_trusted_sources":
@@ -5127,7 +5209,7 @@ class AgentService:
             if not allow_actions:
                 return {
                     "assistant_message": "I can reassess and quarantine unsupported saved knowledge, but this turn is in analysis-only mode. Enable state updates first.",
-                    "operating_query_type": "knowledge_relevance_review",
+                    "query_type": "knowledge_relevance_review",
                 }
             from investos.services.evidence_relevance import EvidenceRelevanceService
             from investos.workers.extraction import ExtractionWorker
@@ -5171,7 +5253,7 @@ class AgentService:
             raw_days = args.get("days")
             try:
                 days = int(float(raw_days)) if raw_days is not None else None
-            except (TypeError, ValueError):
+            except (OverflowError, TypeError, ValueError):
                 days = None
             payload["portfolio_lookahead"] = await PortfolioLookaheadService(
                 self.session
@@ -5185,7 +5267,7 @@ class AgentService:
             if not allow_actions:
                 return {
                     "assistant_message": "I can start research from here, but this turn is in analysis-only mode. Enable state updates first.",
-                    "operating_query_type": "research_start",
+                    "query_type": "research_start",
                 }
             research_query = args.get("query")
             if not isinstance(research_query, str) or not research_query.strip():
@@ -5194,30 +5276,28 @@ class AgentService:
             if self._is_affirmative_follow_up(
                 " ".join(message.lower().split())
             ) or self._is_low_value_prompt(" ".join(message.lower().split())):
-                prior_message = self._recent_substantive_user_message(
-                    safe_history, message
-                )
+                prior_message = self._recent_substantive_user_message(history, message)
                 if prior_message:
                     research_query = prior_message
                     focus_source = prior_message
             payload["research_start"] = await self._run_research_from_chat(
                 session_id=session_id,
-                subject_id=target_subject_id,
-                subject_type=target_subject_type,
-                subject_name=target_subject_name,
+                subject_id=subject_id,
+                subject_type=subject_type,
+                subject_name=subject_name,
                 user_message=message,
                 research_query=research_query,
                 focus_label=self._research_focus_label(
                     research_query=focus_source,
-                    subject_name=target_subject_name,
-                    subject_type=target_subject_type,
+                    subject_name=subject_name,
+                    subject_type=subject_type,
                 ),
             )
         elif tool_name == "watch_youtube_video":
             if not allow_actions:
                 return {
                     "assistant_message": "I can ingest YouTube caption transcripts, but this turn is in analysis-only mode. Enable state updates first.",
-                    "operating_query_type": "youtube_start",
+                    "query_type": "youtube_start",
                 }
             from investos.services.youtube import YouTubeService
 
@@ -5227,6 +5307,11 @@ class AgentService:
                 url=video_url, title=video_title
             )
         elif tool_name == "discover_gmail_brokers":
+            if not allow_actions:
+                return {
+                    "query_type": "discover_gmail_brokers",
+                    "assistant_message": "This turn is in analysis-only mode. Enable agent actions to scan the connected mailbox for broker senders.",
+                }
             from investos.services.gmail_discovery import GmailDiscoveryService
 
             payload["discovery_result"] = await GmailDiscoveryService(
@@ -5236,16 +5321,37 @@ class AgentService:
             # Unknown tool
             return None
 
-        # Step 3: Final Synthesis
-        result = await self._llm_operating_answer(payload)
-        if self._looks_like_failed_operating_answer(result):
-            return None
-        result["operating_query_type"] = str(payload.get("query_type") or tool_name)
-        result["subject_id"] = target_subject_id
-        result["subject_type"] = target_subject_type
-        result["subject_name"] = target_subject_name
-        result["resolution_reason"] = f"Responded via autonomous tool call: {tool_name}"
-        return result
+        return payload
+
+    async def _summarize_operating_tools(
+        self, message: str, results: list[dict]
+    ) -> dict[str, str]:
+        sections = []
+        needs_summary = []
+        for result in results:
+            if result.get("assistant_message"):
+                sections.append(result["assistant_message"])
+                continue
+            rendered = self._deterministic_operating_answer(result)
+            if rendered:
+                sections.append(rendered["assistant_message"])
+            else:
+                needs_summary.append(result)
+        if needs_summary:
+            synthesis = await self._llm_operating_answer(
+                {
+                    "query_type": "multi_tool",
+                    "user_message": message,
+                    "tool_results": needs_summary,
+                }
+            )
+            if not self._looks_like_failed_operating_answer(synthesis):
+                sections.append(synthesis["assistant_message"])
+            else:
+                sections.append(
+                    "A summary of the remaining check results was unavailable."
+                )
+        return {"assistant_message": "\n\n".join(sections)}
 
     def _looks_like_failed_operating_answer(
         self, result: dict[str, object] | None
@@ -7715,25 +7821,9 @@ class AgentService:
 
     async def _llm_operating_answer(self, payload: dict[str, object]) -> dict[str, str]:
         query_type = str(payload.get("query_type") or "operating_context")
-        deterministic_first = {
-            "benchmark",
-            "entity_overview",
-            "knowledge_status",
-            "lessons",
-            "performance_attribution",
-            "portfolio_state",
-            "portfolio_lookahead",
-            "research_start",
-            "research_status",
-            "review_queue",
-            "shadow_status",
-            "trusted_source_detail",
-            "trusted_sources",
-        }
-        if query_type in deterministic_first:
-            deterministic = self._deterministic_operating_answer(payload)
-            if deterministic is not None:
-                return deterministic
+        deterministic = self._deterministic_operating_answer(payload)
+        if deterministic is not None:
+            return deterministic
         try:
             result = await asyncio.wait_for(
                 call_llm_json(
@@ -7754,10 +7844,6 @@ class AgentService:
                 timeout=8,
             )
             message = str(result["assistant_message"]).strip()
-            if self._looks_like_failed_operating_answer({"assistant_message": message}):
-                deterministic = self._deterministic_operating_answer(payload)
-                if deterministic is not None:
-                    return deterministic
             return {"assistant_message": message}
         except Exception as exc:
             import logging
@@ -7766,9 +7852,6 @@ class AgentService:
                 "Operating answer LLM skipped after failure: %s",
                 self._compact_exception(exc),
             )
-            deterministic = self._deterministic_operating_answer(payload)
-            if deterministic is not None:
-                return deterministic
             if query_type in {"conversation", "smalltalk"}:
                 return {
                     "assistant_message": (
