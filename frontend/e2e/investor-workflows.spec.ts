@@ -28,10 +28,11 @@ const nearbyTitle = "Follow-up alert";
 
 test("a failed Today refresh keeps the briefing and nearby content in place", async ({ page }) => {
   let feedAvailable = true;
+  let rankingFailed = false;
   await page.clock.install();
   await useFixtureApi(page, (url) => {
     if (url.pathname === "/api_proxy/briefing" && feedAvailable) return {
-      basis: "recall", stories: [{
+      basis: "model", generated_at: end, refresh_state: rankingFailed ? "failed" : null, stories: [{
         key: "retained-story", title: "Dated licensing decision", subjects: [],
         statements: ["A synthetic licensing decision is available in the saved briefing."],
       }],
@@ -50,8 +51,11 @@ test("a failed Today refresh keeps the briefing and nearby content in place", as
   await expect(page.getByText("Feed refresh failed. Showing the last loaded data.")).toBeVisible();
   expect(await saved.boundingBox()).toEqual(before);
   feedAvailable = true;
+  rankingFailed = true;
   await page.getByRole("button", { name: "Retry Feed", exact: true }).click();
   await expect(page.getByText("Feed refresh failed. Showing the last loaded data.")).toHaveCount(0);
+  await expect(page.getByText("Latest briefing refresh failed.")).toBeVisible();
+  await expect(saved).toBeVisible();
 });
 
 test("an opened watch explains its recorded reason, follow-up and source", async ({ page }) => {

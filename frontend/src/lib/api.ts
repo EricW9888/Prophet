@@ -162,6 +162,7 @@ export type BriefingStory = {
 };
 export type Briefing = {
   basis: "model" | "recall";
+  refresh_state?: "running" | "waiting_for_model" | "failed" | null;
   generated_at?: string | null;
   /** The model that wrote the ranking; a connection name when it was not the main one. */
   model?: string | null;

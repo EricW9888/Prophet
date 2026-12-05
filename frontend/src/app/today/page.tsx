@@ -27,6 +27,11 @@ import { briefingResearchHref, reviewChallengeHref, reviewRecordLink, reviewSubj
 const STORIES = 5;
 const KIND_LABEL = { danger: "Potential risk", opportunity: "Potential opportunity", context: "Context" } as const;
 const KIND_TONE = { danger: "text-negative", opportunity: "text-positive", context: "text-muted" } as const;
+const BRIEFING_REFRESH = {
+  running: "Refreshing the briefing.",
+  waiting_for_model: "Refresh waiting for a model.",
+  failed: "Latest briefing refresh failed.",
+} as const;
 const REVIEWS = 3;
 
 type Reads = {
@@ -103,10 +108,13 @@ export default function TodayPage() {
               <div>
                 <h2 id="today-stories" className="text-lg font-semibold">What matters now</h2>
                 {briefing ? (
-                  <p className="text-xs text-muted">
+                  <p className="text-xs text-muted" role="status">
+                    {briefing.refresh_state ? (
+                      <span className="font-medium text-foreground">{BRIEFING_REFRESH[briefing.refresh_state]}{" "}</span>
+                    ) : null}
                     {briefing.basis === "model" && briefing.generated_at
                       ? `Ranked for your portfolio${rankedBy(briefing)} ${new Date(briefing.generated_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
-                      : "Portfolio ranking pending. Showing the current Feed order."}
+                      : "Showing the current Feed order."}
                   </p>
                 ) : null}
               </div>

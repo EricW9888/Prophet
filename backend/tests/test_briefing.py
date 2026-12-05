@@ -138,6 +138,64 @@ async def test_a_ranking_is_stored_and_unchanged_candidates_skip_the_model(isola
     assert isolated.await_count == 1
 
 
+async def test_unsupported_new_ranking_keeps_the_last_completed_briefing(isolated):
+    from investos.core.providers import StructuredGenerationError
+
+    await briefing.refresh_briefing(None)
+    saved = briefing.read_briefing()
+    briefing.holdings_context.return_value[0]["day_change_pct"] = -4.0
+    isolated.return_value = {"ranked": [{"story": 1, "statement": 20}]}
+    with pytest.raises(
+        StructuredGenerationError, match="briefing_has_no_supported_statements"
+    ):
+        await briefing.refresh_briefing(None)
+    assert briefing.read_briefing() == saved
+
+
+@pytest.mark.parametrize(
+    ("is_running", "last_status", "expected"),
+    [
+        (True, "deferred", "running"),
+        (False, "deferred", "waiting_for_model"),
+        (False, "error", "failed"),
+        (False, "ok", None),
+    ],
+)
+async def test_briefing_response_reports_refresh_state_without_replacing_cards(
+    isolated, is_running, last_status, expected
+):
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from investos.api.routes.briefing import router
+    from investos.db import get_session
+
+    await briefing.refresh_briefing(None)
+    saved = briefing.read_briefing()
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_session] = lambda: None
+    job = SimpleNamespace(
+        name="briefing_refresh",
+        enabled=True,
+        is_running=is_running,
+        last_status=last_status,
+        detail="private model diagnostic",
+    )
+    app.state.automation = SimpleNamespace(status=lambda: [job])
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get("/briefing")
+    response.raise_for_status()
+    assert briefing.Briefing.model_validate(response.json()) == saved.model_copy(
+        update={"refresh_state": expected}
+    )
+    assert "private model diagnostic" not in response.text
+
+
 async def test_without_a_ranking_the_recall_order_is_served_and_labelled(isolated):
     current = await briefing.current_briefing(None)
     assert current.basis == "recall"

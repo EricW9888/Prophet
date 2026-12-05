@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from investos.config import settings
 from investos.core.llm import answered_by, call_llm_json
 from investos.core.prompting import hash_llm_request
+from investos.core.providers import StructuredGenerationError
 
 # Stories offered to the model, and the most it may keep.
 CANDIDATE_STORIES = 20
@@ -112,6 +113,7 @@ class BriefingStory(BaseModel):
 
 class Briefing(BaseModel):
     basis: Literal["model", "recall"] = "recall"
+    refresh_state: Literal["running", "waiting_for_model", "failed"] | None = None
     generated_at: datetime | None = None
     # The model that wrote this ranking, and whether it was the main
     # connection or a fallback (2026-12-03: rankings alternated between the
@@ -296,7 +298,7 @@ async def refresh_briefing(session: AsyncSession) -> dict:
     model_ranking = list(result.get("ranked") or [])
     ranked = apply_ranking(stories, model_ranking)
     if model_ranking and not ranked:
-        return {"status": "no_supported_ranking", "candidates": len(stories)}
+        raise StructuredGenerationError("briefing_has_no_supported_statements")
     connection, provider, model = answered_by.get() or (None, None, None)
     _write(
         Briefing(
