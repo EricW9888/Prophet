@@ -440,6 +440,64 @@ async def test_needs_attention_is_your_world_and_newest_is_everything(
         item.text for item in await get_timeline(limit=50, view="all", session=session)
     }
     assert f"Shell{tag} must complete a business combination." in newest
+    briefing = {
+        item.text: item.signal_score
+        for item in await get_timeline(limit=50, view="briefing", session=session)
+    }
+    assert (
+        briefing[f"Shell{tag} must complete a business combination."]
+        == briefing[f"Held{tag} expects a plant to open."]
+    )
+
+
+async def test_briefing_supplies_the_bound_original_passage_for_an_unheld_issuer(
+    workflow_session,
+):
+    from datetime import UTC, datetime
+
+    from investos.models.knowledge_mutation import KnowledgeMutation
+    from investos.services.briefing import candidate_stories
+    from investos.services.source_passages import bind_source_passage
+
+    session = workflow_session
+    issuer = Entity(name="Synthetic issuer", entity_type="company")
+    session.add(issuer)
+    await session.flush()
+    session.add(
+        Security(
+            entity_id=issuer.id,
+            ticker="SYNTH",
+            asset_class="equity",
+            instrument_type="common_stock",
+        )
+    )
+    fact = await _fact(session, "The issuer denied approving a new plant.", issuer)
+    fact.public_time = datetime.now(UTC)
+    item = await session.get(SourceItem, fact.source_item_id)
+    quote = "The board has neither approved nor committed funds to the plant."
+    item.extracted_text = f"The paper reported a possible plant. {quote}"
+    binding = bind_source_passage(
+        {"supporting_quote": quote},
+        fact.statement,
+        item.extracted_text,
+        source_item=item,
+    )
+    session.add(
+        KnowledgeMutation(
+            node_id=fact.id,
+            node_type="fact",
+            change_type="created",
+            metadata_json={"source_passage": binding},
+        )
+    )
+    await session.flush()
+    [story] = [
+        story
+        for story in await candidate_stories(session)
+        if story.evidence_id == str(item.raw_evidence_id)
+    ]
+    assert story.statements == [fact.statement]
+    assert story.statement_context[0].source_passage == quote
 
 
 async def test_exposure_lifts_your_larger_holding_and_one_document_gets_three_slots(

@@ -246,9 +246,11 @@ test("Today opens the email comparison and the holding check in Review", async (
 
 test("Today hands off a saved source through the first question and follow-up", async ({ page }) => {
   const evidenceId = "11111111-1111-4111-8111-111111111111";
+  const relatedId = "11111111-1111-4111-8111-111111111112";
   const sessionId = "22222222-2222-4222-8222-222222222222";
   const record = { id: evidenceId, title: "Synthetic licensing change from the regulator" };
   const selectedStatement = "The regulator revised the license timetable.";
+  const implication = "If the license takes effect later, the supplier may have to delay shipments.";
   const nextCheck = "When does the regulator expect the new license to take effect?";
   const posts: Array<{ message: string; evidence_id?: string; session_id?: string }> = [];
   const jobPath = "/api_proxy/agent/turn-jobs";
@@ -276,7 +278,16 @@ test("Today hands off a saved source through the first question and follow-up", 
         key: "test", title: "Licensing report", evidence_id: evidenceId, subjects: [],
         statements: ["An unrelated announcement leads the report.", selectedStatement],
         lead_statement: selectedStatement,
-        why_it_matters: "A later start could shift when the supplier can ship.",
+        lead_claim_kind: "reported_fact",
+        why_it_matters: implication,
+        impact_basis: {
+          evidence_id: evidenceId, statement: selectedStatement, source_name: "Regulator",
+          source_passage: "Shipments under the revised license may begin once the license takes effect.",
+        },
+        related_reporting: [{
+          evidence_id: relatedId, title: "Coverage of the same licensing decision",
+          statement: "The report repeats the revised schedule.",
+        }],
         next_check: nextCheck,
       }],
     };
@@ -302,9 +313,14 @@ test("Today hands off a saved source through the first question and follow-up", 
   await page.goto("/today");
   const briefing = page.getByRole("region", { name: "What matters now" });
   await expect(briefing.getByText(selectedStatement)).toBeVisible();
-  await expect(briefing.getByText("A later start could shift when the supplier can ship.")).toBeVisible();
+  await expect(briefing.getByText(implication, { exact: false })).toBeVisible();
   await expect(briefing.getByText(nextCheck)).toBeVisible();
   await expect(briefing.getByText("An unrelated announcement leads the report.")).toHaveCount(0);
+  const related = briefing.getByRole("link", { name: "Coverage of the same licensing decision" });
+  await expect(related).toBeHidden();
+  await briefing.getByText("Evidence and related reporting", { exact: true }).click();
+  await expect(related).toHaveAttribute("href", `/sources/evidence/${relatedId}`);
+  await expect(briefing.getByText("Shipments under the revised license may begin once the license takes effect.")).toBeVisible();
   await briefing.getByRole("link", { name: "Investigate in Chat" }).click();
   const composer = page.getByPlaceholder("Tell Prophet what you think, what changed, or what to analyze next...");
   await expect(composer).toHaveValue(nextCheck);

@@ -144,7 +144,15 @@ export type PortfolioOverview = {
   build_series: PortfolioBuildPoint[];
 };
 
-/** What matters now, ranked relative to the portfolio (services/briefing.py). */
+export type BriefingReference = {
+  statement: string;
+  evidence_id?: string | null;
+  title?: string | null;
+  source_name?: string | null;
+  source_passage?: string | null;
+};
+
+/** Developments ranked for investment relevance (services/briefing.py). */
 export type BriefingStory = {
   key: string;
   title?: string | null;
@@ -157,7 +165,10 @@ export type BriefingStory = {
   when_label?: string | null;
   kind?: "danger" | "opportunity" | "context" | null;
   lead_statement?: string | null;
+  lead_claim_kind?: string | null;
   why_it_matters?: string | null;
+  impact_basis?: BriefingReference | null;
+  related_reporting?: BriefingReference[];
   next_check?: string | null;
 };
 export type Briefing = {
