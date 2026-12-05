@@ -27,10 +27,11 @@ class FeedUpdate(BaseModel):
 async def status(
     offset: int = Query(0, ge=0),
     current_only: bool = False,
+    query: str = Query("", max_length=200),
     session: AsyncSession = Depends(get_session),
 ):
     return await NewsIntakeService(session).status(
-        offset=offset, current_only=current_only
+        offset=offset, current_only=current_only, query=query
     )
 
 

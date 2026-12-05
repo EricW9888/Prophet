@@ -244,6 +244,17 @@ async def test_overlapping_feed_views_share_one_network_fetch(
     assert reused.metadata_json["fetch_attempts"] == 0
     assert reused.metadata_json["linked_at"]
     assert not reused.metadata_json.get("fetched_at")
+    status = await service.status(query=reused.query)
+    assert status["total"] == 2
+    assert status["match_count"] == 1
+    [lead] = status["items"]
+    assert lead["evidence_id"] == reused.evidence_id
+    assert lead["feed_url"] == reused.query
+    assert lead["linked_at"] == reused.metadata_json["linked_at"]
+    assert lead["fetched_at"] is None
+    assert lead["evidence_saved_at"] is not None
+    assert lead["extraction_status"] == "pending"
+    assert lead["extracted_at"] is None
 
     await service._record(
         second, [{**entry, "title": "The publisher issues a correction"}]
@@ -1384,7 +1395,17 @@ async def test_feed_api_paginates_retained_discoveries_and_pause_is_durable(
     service = NewsIntakeService(session)
     await service._record(
         subscription,
-        [item(url=f"https://example.test/story{i}", rank=i + 1) for i in range(25)],
+        [
+            item(url=f"https://example.test/story{i}", title="50X Jobs", rank=i + 1)
+            for i in range(24)
+        ],
+    )
+    archived = item(title="50% Jobs", url="https://example.test/old_story", rank=25)
+    await service._record(
+        subscription,
+        [archived],
+        observed_at=datetime.now(UTC)
+        - timedelta(hours=settings.NEWS_INTAKE_LOOKBACK_HOURS + 1),
     )
 
     async def override():
@@ -1407,6 +1428,26 @@ async def test_feed_api_paginates_retained_discoveries_and_pause_is_durable(
                 == 25
             )
             assert all("snippet" not in r for r in first.json()["items"])
+            matched = await client.get("/api/news-intake", params={"query": "50% JOBS"})
+            assert matched.status_code == 200
+            assert matched.json()["total"] == 25
+            assert matched.json()["match_count"] == 1
+            [lead] = matched.json()["items"]
+            assert lead["url"] == archived["url"]
+            assert lead["evidence_saved_at"] is None
+            assert lead["extraction_status"] is None
+            by_url = await client.get("/api/news-intake", params={"query": "old_story"})
+            assert by_url.json()["items"] == [lead]
+            by_feed = await client.get(
+                "/api/news-intake",
+                params={"query": "synthetic publisher", "offset": 20},
+            )
+            assert by_feed.json()["match_count"] == 25
+            assert len(by_feed.json()["items"]) == 5
+            within_current = await client.get(
+                "/api/news-intake", params={"query": "50% jobs", "current_only": True}
+            )
+            assert within_current.json()["match_count"] == 0
             paused = await client.patch(
                 f"/api/news-intake/feeds/{subscription.id}", json={"enabled": False}
             )

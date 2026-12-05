@@ -26,6 +26,56 @@ const end = "2026-01-09T21:00:00Z";
 const longTitle = "An unusually long research headline for a tracked security with a detailed account of the underlying operating changes ".repeat(4).trim();
 const nearbyTitle = "Follow-up alert";
 
+test("publisher search finds earlier observations and opens the saved evidence in Chat", async ({ page }) => {
+  const evidenceId = "22222222-2222-4222-8222-222222222222";
+  const feed = {
+    id: "synthetic-publisher", url: "https://example.test/feed", name: "Synthetic publisher",
+    enabled: true, status: "ok", entry_count: 25, new_count: 0, last_checked_at: end, last_success_at: end,
+  };
+  const record = { id: evidenceId, title: "Earlier jobs release" };
+  const mutations = await useFixtureApi(page, url => {
+    if (url.pathname === `/api_proxy/sources/evidence/${evidenceId}`) return record;
+    if (url.pathname === "/api_proxy/agent/conversations") return { conversations: [] };
+    if (url.pathname === "/api_proxy/agent/turn-jobs") return { jobs: [] };
+    if (url.pathname !== "/api_proxy/news-intake") return;
+    const query = url.searchParams.get("query") ?? "";
+    const current = url.searchParams.get("current_only") === "true";
+    const items = query === "jobs" && !current ? [{
+      id: "retained", title: "Earlier jobs release", url: "https://example.test/jobs",
+      feed_url: feed.url, observed_at: start, fetched_at: start,
+      evidence_id: evidenceId, outcome: "ingested_evidence",
+      extraction_status: "completed", extracted_at: end,
+    }] : [];
+    return {
+      enabled: true, feeds: [feed], total: 25, pending_count: 0, oldest_pending_at: null,
+      current_only: current, offset: 0, query, match_count: query ? items.length : null,
+      poll_seconds: 300, fetch_batch_size: 10, lookback_hours: 72, items,
+    };
+  });
+  await page.goto("/sources");
+  await page.getByRole("button", { name: "News intake", exact: true }).click();
+  const search = page.getByRole("searchbox", { name: "Search publisher observations" });
+  await search.fill("jobs");
+  await search.press("Enter");
+  await expect(page.getByText("1 match for “jobs”")).toBeVisible();
+  const observation = page.getByRole("article").filter({ hasText: "Earlier jobs release" });
+  await expect(observation.getByText(/Synthetic publisher.*Evidence extracted/)).toBeVisible();
+  await expect(observation.getByRole("link", { name: "Evidence receipt" })).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
+  await search.fill("unrelated");
+  await search.press("Enter");
+  await expect(page.getByText("No publisher observations match your search.")).toBeVisible();
+  await page.getByRole("button", { name: "Show current leads" }).click();
+  await expect(page.getByText(/No current publisher leads/)).toBeVisible();
+  await expect(search).toHaveValue("");
+  await search.fill("jobs");
+  await search.press("Enter");
+  await observation.getByRole("link", { name: "Research draft" }).click();
+  const pinned = page.getByLabel("Referenced evidence", { exact: true });
+  await expect(pinned.getByRole("link")).toHaveText(`Evidence · ${record.title}`);
+  await expect(pinned.getByRole("link")).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
+  expect(mutations).toEqual([]);
+});
+
 test("a failed Today refresh keeps the briefing and nearby content in place", async ({ page }) => {
   let feedAvailable = true;
   let rankingFailed = false;
