@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from investos.core.providers import LLMConnectionProvider
+
 
 class MailboxIdentityReviewRequest(BaseModel):
     decision: Literal["link_existing", "create_distinct"]
@@ -179,14 +181,7 @@ class LLMConnectionView(BaseModel):
 
 class LLMConnectionUpdate(BaseModel):
     name: str
-    provider: Literal[
-        "openai_compatible",
-        "nvidia_nim",
-        "gemini",
-        "codex_cli",
-        "claude_code",
-        "ollama",
-    ] = "openai_compatible"
+    provider: LLMConnectionProvider = "openai_compatible"
     base_url: str = ""
     model: str = ""
     roles: list[Literal["chat", "bulk", "planning"]] = Field(
@@ -198,7 +193,7 @@ class LLMConnectionUpdate(BaseModel):
     private_context: bool = False
     # The model this connection reads images with; blank: it does not read them.
     vision_model: str = ""
-    # Blank keeps the saved key for a connection with the same name.
+    # Blank keeps the saved key for the same connection and endpoint.
     api_key: str | None = None
 
 

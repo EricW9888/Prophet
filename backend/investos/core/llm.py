@@ -498,19 +498,18 @@ def _hosted_format_provider() -> str:
     OpenAI and Google document (aistudio.google.com/docs/openai, read
     2026-12-02); Google's page does not document the object form."""
     connection = active_connection.get()
-    kind = getattr(connection, "provider", None) if connection is not None else None
-    if kind in ("gemini", "openai_compatible"):
-        return "openai_compatible"
-    return "nvidia_nim"
+    return getattr(connection, "provider", "nvidia_nim")
 
 
 def _structured_response_format(
     provider: str, schema: dict[str, Any]
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     capability = llm_provider_capability(provider)
     mode = capability.structured_output_mode if capability else "json_schema"
     if mode == "json_object":
         return {"type": "json_object"}
+    if mode == "prompt_json":
+        return None
     return {
         "type": "json_schema",
         "json_schema": {
@@ -519,6 +518,18 @@ def _structured_response_format(
             "strict": False,
         },
     }
+
+
+def _hosted_schema_request(schema: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    response_format = _structured_response_format(_hosted_format_provider(), schema)
+    instruction = ""
+    if response_format is None or response_format["type"] == "json_object":
+        instruction = (
+            "\n\nReturn a JSON object matching this schema exactly:\n"
+            f"{json.dumps(schema, ensure_ascii=False)}"
+        )
+    fields = {"response_format": response_format} if response_format else {}
+    return instruction, fields
 
 
 def _normalize_llm_text(raw_text: Any) -> str:
@@ -1663,13 +1674,7 @@ async def _call_nvidia_json(
     request_model = model or runtime.hosted_model or settings.NVIDIA_MODEL
     _resolved_model.set(request_model)
     base_url = (runtime.hosted_base_url or settings.NVIDIA_BASE_URL).rstrip("/")
-    response_format = _structured_response_format(_hosted_format_provider(), schema)
-    schema_instruction = (
-        "\n\nReturn a JSON object matching this schema exactly:\n"
-        f"{json.dumps(schema, ensure_ascii=False)}"
-        if response_format.get("type") == "json_object"
-        else ""
-    )
+    schema_instruction, schema_fields = _hosted_schema_request(schema)
     payload = {
         "model": request_model,
         "messages": [
@@ -1703,8 +1708,8 @@ async def _call_nvidia_json(
         # failed every check of one that answered real work (2026-12-03).
         "max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS,
         "stream": False,
-        "response_format": response_format,
-        **llm_structured_request_options("nvidia_nim", request_model),
+        **schema_fields,
+        **llm_structured_request_options(_hosted_format_provider(), request_model),
     }
 
     async with httpx.AsyncClient(
@@ -1755,8 +1760,10 @@ async def _call_nvidia_json(
                 "temperature": 0.0,
                 "max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS,
                 "stream": False,
-                "response_format": response_format,
-                **llm_structured_request_options("nvidia_nim", request_model),
+                **schema_fields,
+                **llm_structured_request_options(
+                    _hosted_format_provider(), request_model
+                ),
             }
             repaired_text = await _nvidia_chat_json_text(
                 client=client,
@@ -1976,13 +1983,7 @@ async def _call_nvidia_json_streaming(
     request_model = model or runtime.hosted_model or settings.NVIDIA_MODEL
     _resolved_model.set(request_model)
     base_url = (runtime.hosted_base_url or settings.NVIDIA_BASE_URL).rstrip("/")
-    response_format = _structured_response_format(_hosted_format_provider(), schema)
-    schema_instruction = (
-        "\n\nReturn a JSON object matching this schema exactly:\n"
-        f"{json.dumps(schema, ensure_ascii=False)}"
-        if response_format.get("type") == "json_object"
-        else ""
-    )
+    schema_instruction, schema_fields = _hosted_schema_request(schema)
 
     payload = {
         "model": request_model,
@@ -1999,8 +2000,8 @@ async def _call_nvidia_json_streaming(
         "temperature": 0.0,
         "max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS,
         "stream": True,
-        "response_format": response_format,
-        **llm_structured_request_options("nvidia_nim", request_model),
+        **schema_fields,
+        **llm_structured_request_options(_hosted_format_provider(), request_model),
     }
 
     full_text = ""

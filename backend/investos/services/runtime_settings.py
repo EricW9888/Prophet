@@ -14,6 +14,7 @@ from investos.config import settings
 from investos.core.presentation_language import PresentationLanguage
 from investos.core.providers import (
     LLM_PROVIDER_CAPABILITIES,
+    LLMConnectionProvider,
     llm_provider_capability,
     selectable_llm_providers,
 )
@@ -80,6 +81,7 @@ CONNECTION_FIELDS = {
     # The Claude Code command line, signed in on this computer.
     "claude_code": (),
     "ollama": ("base_url", "model"),
+    "ollama_cloud": ("model", "api_key"),
 }
 
 
@@ -94,14 +96,7 @@ class LLMConnection(BaseModel):
     # What kind of service this is, chosen from a list when it is added (the
     # owner's 2026-11-30 decision): any OpenAI-compatible API (NVIDIA NIM is
     # one), the Codex command line, or a local Ollama server.
-    provider: Literal[
-        "openai_compatible",
-        "nvidia_nim",
-        "gemini",
-        "codex_cli",
-        "claude_code",
-        "ollama",
-    ] = "openai_compatible"
+    provider: LLMConnectionProvider = "openai_compatible"
     base_url: str = ""
     model: str = ""
     api_key: str | None = None
@@ -648,6 +643,8 @@ class RuntimeSettingsStore:
                     raise ValueError("Each model connection needs a unique name.")
                 names.add(name)
                 base_url = item.base_url.strip().rstrip("/")
+                if item.provider == "ollama_cloud":
+                    base_url = LLM_PROVIDER_CAPABILITIES[item.provider].default_base_url
                 needs = CONNECTION_FIELDS[item.provider]
                 if "base_url" in needs and not base_url.startswith(
                     ("https://", "http://")
@@ -659,9 +656,18 @@ class RuntimeSettingsStore:
                 if "model" in needs and not item.model.strip():
                     raise ValueError(f"Model connection {name!r} needs a model name.")
                 previous = existing.get(name)
-                key = (item.api_key or "").strip() or (
-                    previous.api_key if previous else None
+                same_endpoint = (
+                    previous is not None
+                    and previous.provider == item.provider
+                    and previous.base_url.rstrip("/") == base_url
                 )
+                key = (item.api_key or "").strip() or (
+                    previous.api_key if same_endpoint else None
+                )
+                if previous and previous.api_key and "api_key" in needs and not key:
+                    raise ValueError(
+                        f"Enter an API key for the new endpoint of model connection {name!r}."
+                    )
                 connections.append(
                     {
                         "name": name,
@@ -822,8 +828,12 @@ class RuntimeSettingsStore:
             )
         capability = llm_provider_capability(runtime.llm.provider)
         if capability is None:
-            supported = ", ".join(LLM_PROVIDER_CAPABILITIES)
+            supported = ", ".join(
+                item.provider for item in selectable_llm_providers(allow_local=True)
+            )
             raise ValueError(f"Unknown LLM provider. Supported providers: {supported}.")
+        if capability.connection_only:
+            raise ValueError(f"Add {capability.label} as a model connection.")
         if capability.is_local and not runtime.llm.allow_local_models:
             raise ValueError(
                 "Local models are off. Turn on Allow local models to use them."
