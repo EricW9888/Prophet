@@ -42,7 +42,7 @@ test("publisher search finds earlier observations and opens the saved evidence i
     const current = url.searchParams.get("current_only") === "true";
     const items = query === "jobs" && !current ? [{
       id: "retained", title: "Earlier jobs release", url: "https://example.test/jobs",
-      feed_url: feed.url, observed_at: start, fetched_at: start,
+      feed_url: feed.url, published_date: start, observed_at: end, fetched_at: end,
       evidence_id: evidenceId, outcome: "ingested_evidence",
       extraction_status: "completed", extracted_at: end,
     }] : [];
@@ -59,6 +59,7 @@ test("publisher search finds earlier observations and opens the saved evidence i
   await search.press("Enter");
   await expect(page.getByText("1 match for “jobs”")).toBeVisible();
   const observation = page.getByRole("article").filter({ hasText: "Earlier jobs release" });
+  await expect(observation.getByText(/Discovered.*Feed date/)).toBeVisible();
   await expect(observation.getByText(/Synthetic publisher.*Evidence extracted/)).toBeVisible();
   await expect(observation.getByRole("link", { name: "Evidence receipt" })).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
   await search.fill("unrelated");

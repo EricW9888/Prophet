@@ -83,7 +83,7 @@ export default function NewsIntakePanel() {
   return <section className="mb-6 border border-line bg-panel p-4" aria-label="Current news intake">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2"><h2 className="font-semibold">Current news intake</h2>
-        <HintMarker label="About news intake">Publisher headlines are provisional leads. Captured means the source page was fetched, not that its claims or portfolio impact were verified. Publisher dates can describe a live page’s original publication; the discovery timestamp records when Prophet saw this version.</HintMarker>
+        <HintMarker label="About news intake">Publisher headlines are provisional leads. Captured means the source page was fetched, not that its claims or portfolio impact were verified. Feed dates come from the publisher’s feed metadata. The discovery timestamp records when Prophet saw this version.</HintMarker>
       </div>
       <button type="button" className="workspace-control" disabled={status.news?.pending} onClick={() => void load()}>{status.news?.pending && data ? "Refreshing…" : "Refresh"}</button>
     </div>
@@ -127,7 +127,7 @@ export default function NewsIntakePanel() {
               ? "What changed in this source, what evidence would confirm or challenge it, and why does it matter?"
               : `Investigate this provisional publisher report: ${JSON.stringify(item.title)}. Source: ${item.url}. Check the original report, contrary evidence, publication and discovery times, and any material direct or indirect portfolio implications. Separate reported claims from confirmed facts and hypotheses.`, item.evidence_id)}>Research draft</Link>
           </div>
-          <p className="mt-1 text-xs text-muted">{outcomes[item.outcome] || item.outcome.replaceAll("_", " ")} · Discovered {displayTime(item.observed_at)} · Published {displayTime(item.published_date, "Unverified")}{item.updated_date && <> · Feed updated {displayTime(item.updated_date)}</>}</p>
+          <p className="mt-1 text-xs text-muted">{outcomes[item.outcome] || item.outcome.replaceAll("_", " ")} · Discovered {displayTime(item.observed_at)} · Feed date {displayTime(item.published_date, "Unknown")}{item.updated_date && <> · Feed updated {displayTime(item.updated_date)}</>}</p>
           <p className="mt-1 break-words text-xs text-muted">
             {[
               item.feed_url && `Feed: ${feedNames.get(item.feed_url) || item.feed_url}`,
