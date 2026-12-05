@@ -91,29 +91,34 @@ def parse_feed(text: str) -> list[dict]:
         feed_time = parse_publication_datetime(dict.get(parsed.feed, "updated"))
         if entry_time and feed_time and entry_time > feed_time:
             shared_update = entry_update
-    rows = []
+    observations = {}
     for rank, entry in enumerate(entries, 1):
         title = _html_to_text(str(entry.get("title") or "")).strip()
         summary = _html_to_text(str(entry.get("summary") or ""))[:4000]
-        rows.append(
+        normalized = normalize_search_results(
+            FEED_PROVIDER,
+            [
+                {
+                    "title": title,
+                    "url": entry.get("link"),
+                    "content": summary,
+                    "published_date": dict.get(entry, "published"),
+                }
+            ],
+        )
+        if not normalized:
+            continue
+        row = normalized[0]
+        row.update(
             {
-                "title": title,
-                "url": entry.get("link"),
-                "content": summary,
-                "published_date": dict.get(entry, "published"),
                 "updated_date": None if shared_update else dict.get(entry, "updated"),
                 "feed_rank": rank,
             }
         )
-    normalized = normalize_search_results(FEED_PROVIDER, rows)
-    by_url = {str(row["url"]).split("#", 1)[0]: row for row in rows}
-    for row in normalized:
-        original = by_url.get(row["url"], {})
-        row["feed_rank"] = original.get("feed_rank", 200)
-        row["updated_date"] = original.get("updated_date")
         if shared_update:
             row["batch_updated_date"] = shared_update
-    return normalized
+        observations.setdefault(row["url"], row)
+    return list(observations.values())
 
 
 class NewsIntakeService:

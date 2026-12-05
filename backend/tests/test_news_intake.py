@@ -80,6 +80,25 @@ def document(url):
     )
 
 
+def test_feed_deduplication_keeps_dates_and_rank_with_the_retained_entry():
+    atom = """<feed xmlns="http://www.w3.org/2005/Atom"><title>News</title>
+      <entry><id>urn:current</id><title>Corrected employment release</title>
+        <link href="https://example.test/latest#current"/>
+        <updated>2026-12-04T13:30:00Z</updated><summary>Revised numbers.</summary>
+      </entry>
+      <entry><id>urn:prior</id><title>Prior employment release</title>
+        <link href="https://example.test/latest#prior"/>
+        <updated>2026-11-06T13:30:00Z</updated><summary>Previous numbers.</summary>
+      </entry>
+    </feed>"""
+    [release] = parse_feed(atom)
+    assert release["url"] == "https://example.test/latest"
+    assert release["title"] == "Corrected employment release"
+    assert release["content"] == "Revised numbers."
+    assert release["updated_date"] == "2026-12-04T13:30:00Z"
+    assert release["feed_rank"] == 1
+
+
 def test_feedparser_handles_rss_and_atom_without_network():
     rss = """<rss version="2.0"><channel><title>News</title><item><title>Supplier update</title><link>https://example.test/a#section</link><pubDate>Wed, 11 Nov 2026 20:00:00 GMT</pubDate><description>Summary</description></item><item><title>Unsafe</title><link>http://127.0.0.1/private</link></item></channel></rss>"""
     rows = parse_feed(rss)
