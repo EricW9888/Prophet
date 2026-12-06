@@ -774,7 +774,12 @@ class GraphService:
                 (),
             ),
             ("source_item", SourceItem, (SourceItem.summary,), ()),
-            ("raw_evidence", RawEvidence, (RawEvidence.display_title,), ()),
+            (
+                "raw_evidence",
+                RawEvidence,
+                (RawEvidence.display_title, RawEvidence.title),
+                (),
+            ),
             ("source", Source, (Source.name,), ()),
             ("shadow_experiment", ShadowExperiment, (ShadowExperiment.name,), ()),
         )

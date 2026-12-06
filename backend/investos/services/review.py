@@ -597,11 +597,19 @@ class ReviewService:
         )
         label = await self._label(item.item_type, label_id)
         ctx = await self._review_context(item, label)
+        source_claim = None
+        if item.item_type == "source_claim_record" and ctx.get("claim_statement"):
+            source_claim = {
+                "statement": ctx["claim_statement"],
+                "source_name": ctx.get("source_name"),
+                "claim_time": ctx.get("claim_time"),
+            }
         return ReviewQueueItemResponse(
             id=item.id,
             item_type=item.item_type,
             item_id=item.item_id,
             item_label=label,
+            source_claim=source_claim,
             review_domain=item.review_domain,
             **await self._navigation_context(item),
             priority_score=float(item.priority_score),

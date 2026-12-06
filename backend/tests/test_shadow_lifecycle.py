@@ -214,6 +214,54 @@ async def test_expired_run_closes_without_provider_or_policy_consumption(
     provider.assert_not_awaited()
 
 
+async def test_discovery_does_not_clone_a_family_when_only_reuse_horizon_changes(
+    session, monkeypatch
+):
+    now = datetime.now(UTC)
+    service = setup_service(session, monkeypatch, snapshot(now))
+    identity = {
+        "mechanism": "urgent shipment delay",
+        "counterfactual": "keep allocation",
+    }
+    first = await service.create_experiment(
+        ShadowExperimentCreate(
+            name="Shipment checkpoint",
+            policy_description="Assess whether to wait for delivery",
+            start_point=now,
+            end_point=now + timedelta(days=30),
+            family_identity=identity,
+        )
+    )
+    profile = {
+        **identity,
+        "existing_family_id": str(first.family_id),
+        "name": first.name,
+        "policy": "Assess whether to wait until the next delivery",
+        "trigger_reason": "Discovery requested the same checkpoint",
+        "horizon": "Until the delivery deadline",
+        "horizon_days": 29,
+    }
+    monkeypatch.setattr(
+        service,
+        "_build_discovery_context",
+        AsyncMock(return_value={"candidates": [{}]}),
+    )
+    monkeypatch.setattr(
+        service,
+        "evaluate_discovery_context",
+        AsyncMock(return_value=(profile, True, None)),
+    )
+    monkeypatch.setattr(service, "_discovery_subject_refs", lambda **kwargs: [])
+
+    assert await service.discover_and_queue_experiments() == 0
+    runs = list(
+        await session.scalars(
+            sa.select(ShadowExperiment).where(ShadowExperiment.name == first.name)
+        )
+    )
+    assert [run.id for run in runs] == [first.id]
+
+
 async def test_semantic_family_reuses_paraphrased_proposals_but_keeps_changed_dimensions(
     session, monkeypatch
 ):

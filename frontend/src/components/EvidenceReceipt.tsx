@@ -159,6 +159,9 @@ function Receipt({ evidenceId }: { evidenceId: string }) {
               <div className="mt-4 space-y-2">
                 <MetadataRow label="External ID" value={receipt.external_id} />
                 <MetadataRow label="Origin detail" value={origin.origin_detail} />
+                {typeof receipt.metadata.search_title === "string" && receipt.metadata.search_title !== receipt.title ? (
+                  <MetadataRow label="Found while researching" value={receipt.metadata.search_title} />
+                ) : null}
                 <MetadataRow label="Captured content" value={captureDescription(receipt.metadata)} />
                 <MetadataRow label="Ingested" value={formatReceiptDate(receipt.ingest_time)} />
                 <MetadataRow label="Action eligible" value={formatReceiptDate(receipt.eligible_action_time)} />

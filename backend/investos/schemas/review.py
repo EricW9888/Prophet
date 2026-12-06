@@ -7,6 +7,12 @@ from pydantic import BaseModel
 ReviewDomain = Literal["investment", "portfolio_data"]
 
 
+class SourceClaimReviewResponse(BaseModel):
+    statement: str
+    source_name: str | None = None
+    claim_time: datetime | None = None
+
+
 class ReviewQueueItemResponse(BaseModel):
     id: UUID
     item_type: str
@@ -17,6 +23,7 @@ class ReviewQueueItemResponse(BaseModel):
     subject_type: str | None = None
     profile_id: UUID | None = None
     evidence_id: UUID | None = None
+    source_claim: SourceClaimReviewResponse | None = None
     experiment_id: UUID | None = None
     priority_score: float
     status: str
