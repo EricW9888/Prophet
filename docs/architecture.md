@@ -255,14 +255,20 @@ for that first read. The feed timestamp remains separate from the page's
 publication time. Both stay eligible for priority
 within the news lookback through capture delays or model outages. Other newly
 discovered and captured publisher documents can take spare priority turns.
+A successful source window counts as a first read even when its retry
+counter is reset. A provider deferral before the first submitted window
+preserves first-read priority.
 Oldest-first turns continue to advance the full queue and eligible retries.
 In those turns a routine EDGAR filing counts as
 `EXTRACTION_ROUTINE_FILING_DELAY_HOURS` (default 72) newer than it is. Routine
 forms are fund administration, structured-note terms, asset-backed servicing
 data, and exempt-offering notices. Substantive work captured within that window
 goes first; older routine filings then compete on age, so none is excluded.
-Continuations and due retries keep their existing eligibility rules. Provider
-cooldown preserves the document's retry budget. The usual provider request
+An unfinished source with a pending check for an open, timed watch keeps
+its capture time in the ordinary queue's age ordering as it advances. The
+watch deadline ends this priority. Continuations and due retries keep
+their eligibility rules. Provider cooldown preserves the document's
+retry budget. The usual provider request
 limits still apply.
 The automatic publisher worker commits its extracted records and monitor checks
 before subject analysis. The same processing receipt keeps that follow-up

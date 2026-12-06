@@ -114,7 +114,7 @@ class WatcherEvidenceService:
                 )
                 .where(
                     WatcherEvidenceEvaluation.status == "deferred",
-                    *self._open_watch_conditions(),
+                    ActiveWatcher.open_at(datetime.now(UTC)),
                 )
                 .order_by(WatcherEvidenceEvaluation.updated_at)
                 .limit(limit)
@@ -188,7 +188,7 @@ class WatcherEvidenceService:
             (
                 await self.session.execute(
                     select(ActiveWatcher).where(
-                        *self._open_watch_conditions(),
+                        ActiveWatcher.open_at(datetime.now(UTC)),
                         ActiveWatcher.condition_type.notin_(
                             self.PRICE_CONDITIONS | self.EVIDENCE_EXCLUDED_CONDITIONS
                         ),
@@ -198,17 +198,6 @@ class WatcherEvidenceService:
             )
             .scalars()
             .all()
-        )
-
-    @staticmethod
-    def _open_watch_conditions():
-        return (
-            ActiveWatcher.is_active.is_(True),
-            ActiveWatcher.status == "pending",
-            or_(
-                ActiveWatcher.deadline.is_(None),
-                ActiveWatcher.deadline > datetime.now(UTC),
-            ),
         )
 
     async def _ensure_evaluations(

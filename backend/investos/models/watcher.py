@@ -2,9 +2,19 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    and_,
+    or_,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql.elements import ColumnElement
 
 from .base import Base, utcnow
 
@@ -70,6 +80,14 @@ class ActiveWatcher(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
+
+    @classmethod
+    def open_at(cls, at: datetime) -> ColumnElement[bool]:
+        return and_(
+            cls.is_active.is_(True),
+            cls.status == "pending",
+            or_(cls.deadline.is_(None), cls.deadline > at),
+        )
 
 
 class WatcherEvidenceEvaluation(Base):

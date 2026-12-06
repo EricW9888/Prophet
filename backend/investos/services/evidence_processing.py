@@ -31,6 +31,7 @@ from investos.models.evidence import (
 )
 from investos.models.news import PublisherFeed
 from investos.models.source import Source
+from investos.models.watcher import ActiveWatcher, WatcherEvidenceEvaluation
 from investos.services.company_filings import FOLLOWED_FILINGS_FEED_URL
 from investos.services.edgar_intake import (
     edgar_items_administrative,
@@ -38,11 +39,11 @@ from investos.services.edgar_intake import (
     is_edgar_current_report,
     is_edgar_routine_filing,
 )
+from investos.services.source_text import source_text_coverage
 
 # A current report announcing a material event (results, an acquisition, a
 # leadership change) is read this much ahead of same-age work.
 MATERIAL_8K_ADVANCE = timedelta(hours=24)
-from investos.services.source_text import source_text_coverage
 
 PUBLIC_SOURCE_TYPES = frozenset(
     {
@@ -330,6 +331,10 @@ class EvidenceProcessingService:
         now = datetime.now(UTC)
         stale_after = _claim_timeout()
         stale_before = now - stale_after
+        submitted_offset = func.coalesce(
+            EvidenceProcessingState.source_text_state_json["next_offset"].as_integer(),
+            0,
+        )
         ready_since = case(
             (
                 EvidenceProcessingState.extraction_status == "retry_scheduled",
@@ -345,6 +350,32 @@ class EvidenceProcessingService:
             ),
         )
         ready_key = func.coalesce(ready_since, RawEvidence.created_at)
+        if model_available:
+            waiting_watches = (
+                select(WatcherEvidenceEvaluation.raw_evidence_id)
+                .join(
+                    ActiveWatcher,
+                    ActiveWatcher.id == WatcherEvidenceEvaluation.watcher_id,
+                )
+                .where(
+                    WatcherEvidenceEvaluation.status == "pending",
+                    ActiveWatcher.open_at(now),
+                    ActiveWatcher.deadline.is_not(None),
+                )
+            )
+            # Once the source is needed by a timed watch, completing a window
+            # should preserve its queue age until the watch closes.
+            ready_key = case(
+                (
+                    and_(
+                        EvidenceProcessingState.extraction_status == "pending",
+                        submitted_offset > 0,
+                        RawEvidence.id.in_(waiting_watches),
+                    ),
+                    RawEvidence.created_at,
+                ),
+                else_=ready_key,
+            )
         routine_delay = timedelta(hours=settings.EXTRACTION_ROUTINE_FILING_DELAY_HOURS)
         if routine_delay:
             # Priority aging: routine filings wait behind substantive work for a
@@ -431,8 +462,13 @@ class EvidenceProcessingService:
             )
             first_pass_priority = case(
                 (
-                    func.coalesce(EvidenceProcessingState.extraction_attempt_count, 0)
-                    == 0,
+                    and_(
+                        func.coalesce(
+                            EvidenceProcessingState.extraction_attempt_count, 0
+                        )
+                        == 0,
+                        submitted_offset == 0,
+                    ),
                     func.coalesce(publisher_receipts.c.priority, 0),
                 ),
                 else_=0,
