@@ -908,6 +908,8 @@ async def test_queued_deadline_does_not_open_provider_health(
     from investos.core import llm
 
     monkeypatch.setattr(settings, "LLM_TIMEOUT_SECONDS", 0.1)
+    # Background work waits in the queue up to its own limit (2026-12-06).
+    monkeypatch.setattr(settings, "LLM_BACKGROUND_QUEUE_SECONDS", 0.1)
     limiter = llm.AsyncRateLimiter(0, 1)
     await limiter.acquire()
     client_type = httpx.AsyncClient

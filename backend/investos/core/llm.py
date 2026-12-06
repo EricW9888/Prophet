@@ -26,6 +26,7 @@ from investos.core.provider_health import (
     ProviderHealthStore,
     _probe_call,
     active_connection,
+    current_deadline,
     guarded_provider_call,
     hosted_runtime,
     model_for_role,
@@ -104,6 +105,24 @@ class AsyncRateLimiter:
     async def acquire(self, *, check: Callable[[], Any] | None = None) -> None:
         if check:
             check()
+        # Work nobody waits for is not charged for its time in Prophet's own
+        # queue: it may wait up to the background queue limit, and its model
+        # budget starts once it is admitted (2026-12-06: about 900 background
+        # calls in 3 days died on time limits, some never reaching the model).
+        # Interactive calls and health probes keep their end-to-end deadline:
+        # someone waits, or the question is whether the provider answers now.
+        state = (
+            None
+            if _interactive_call.get() or _probe_call.get()
+            else current_deadline.get()
+        )
+        if state is not None and state[2]:
+            state = None
+        if state is not None:
+            state[0].reschedule(
+                asyncio.get_running_loop().time()
+                + settings.LLM_BACKGROUND_QUEUE_SECONDS
+            )
         with observe_local_admission():
             while True:
                 await _yield_to_interactive()
@@ -130,6 +149,9 @@ class AsyncRateLimiter:
             except BaseException:
                 self._sem.release()
                 raise
+        if state is not None:
+            state[2] = True
+            state[0].reschedule(asyncio.get_running_loop().time() + state[1])
 
     def release(self) -> None:
         self._sem.release()
