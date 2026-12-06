@@ -282,7 +282,7 @@ export default function PushNotificationSettings() {
         </p>
       )}
 
-      <p className="mt-4 text-sm text-muted">Alerts while open need only browser permission. Closed-app delivery uses Web Push. Mobile browsers may suspend open pages, so use background delivery for alerts while away.</p>
+      <p className="mt-4 text-sm text-muted">While Prophet is open, alerts need only your browser’s permission. To get them when it is closed, or on a phone, set up background delivery below.</p>
       {activeForeground && !activePush && <p role="status" className="mt-2 text-sm text-muted">
         {deliveryHealth.state === "error" || deliveryHealth.state === "host_disabled" ? deliveryHealth.message : deliveryHealth.state === "ready" ? "Watch updates checked. The open app will keep checking." : "Checking for watch updates while Prophet is open."}
       </p>}
