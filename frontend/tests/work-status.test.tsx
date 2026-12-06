@@ -59,7 +59,23 @@ test("workspace activity uses current execution, not a previous running outcome"
   assert.equal(workspaceActivity([], unavailable, true, false).label, "Status unavailable");
   const waiting = automation(false);
   waiting.jobs[0].last_status = "deferred";
-  assert.equal(workspaceActivity([], waiting, true, false).label, "Waiting for inputs");
+  assert.equal(workspaceActivity([], waiting, true, false).label, "Work deferred");
+});
+
+test("a job's deferral reason is independent of main model health", () => {
+  const activity = automation();
+  activity.jobs = [
+    { name: "research_loop", enabled: true, last_status: "deferred", is_running: false, provider_deferred: true },
+    { name: "news_intake", enabled: true, last_status: "deferred", is_running: false, provider_deferred: false },
+    { name: "provider_health_probe", enabled: true, last_status: "deferred", is_running: false },
+  ];
+  activity.provider_health = { state: "healthy" };
+  assert.equal(workspaceActivity([], activity, true, false).label, "Waiting for AI");
+  activity.provider_health = { state: "open" };
+  activity.jobs.shift();
+  assert.equal(workspaceActivity([], activity, true, false).label, "Work deferred");
+  activity.jobs.shift();
+  assert.equal(workspaceActivity([], activity, true, false).label, "Standing by");
 });
 
 test("only an explicit missing job clears recovery, not a proxy error or service outage", () => {
@@ -84,6 +100,24 @@ async function mounted(children: React.ReactNode) {
   await act(async () => root.render(children));
   return { container, dispose: async () => { await act(async () => root.unmount()); container.remove(); } };
 }
+
+test("the activity menu names deferred jobs and only attributes recorded model waits to AI", async () => {
+  const originalFetch = globalThis.fetch;
+  const activity = automation();
+  activity.jobs = [
+    { name: "research_loop", enabled: true, last_status: "deferred", is_running: false, provider_deferred: true },
+    { name: "news_intake", enabled: true, last_status: "deferred", is_running: false },
+  ];
+  globalThis.fetch = async input => Response.json(String(input).includes("turn-jobs") ? { jobs: [] } : activity);
+  const view = await mounted(<WorkStatusProvider><Observe /></WorkStatusProvider>);
+  try {
+    const rows = [...view.container.querySelectorAll("li")].map(row => row.textContent);
+    assert.ok(rows.includes("Research LoopWaiting for AI"));
+    assert.ok(rows.includes("News IntakeDeferred"));
+  } finally {
+    await view.dispose(); globalThis.fetch = originalFetch;
+  }
+});
 
 test("one shared refresh cannot overlap, and late snapshots cannot resurrect a stopped job", async () => {
   const originalFetch = globalThis.fetch;

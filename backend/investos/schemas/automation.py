@@ -1,13 +1,16 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AutomationJobStatus(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     name: str
     enabled: bool
     is_running: bool = False
+    provider_deferred: bool = False
     interval_seconds: Optional[int] = None
     last_run_at: Optional[datetime] = None
     last_status: str = "idle"

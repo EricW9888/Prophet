@@ -318,17 +318,7 @@ async def get_automation_status(request: Request):
     jobs = []
     if coordinator:
         jobs = [
-            AutomationJobStatus(
-                name=item.name,
-                enabled=item.enabled,
-                interval_seconds=item.interval_seconds,
-                last_run_at=item.last_run_at,
-                last_status=item.last_status,
-                detail=item.detail,
-                last_trigger=item.last_trigger,
-                is_running=item.is_running,
-            )
-            for item in coordinator.status()
+            AutomationJobStatus.model_validate(item) for item in coordinator.status()
         ]
     return AutomationStatusResponse(
         automation_enabled=bool(coordinator and coordinator.enabled),
@@ -348,21 +338,4 @@ async def run_automation_job(job_name: str, request: Request):
         await coordinator.run_job(job_name)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
-    jobs = [
-        AutomationJobStatus(
-            name=item.name,
-            enabled=item.enabled,
-            interval_seconds=item.interval_seconds,
-            last_run_at=item.last_run_at,
-            last_status=item.last_status,
-            detail=item.detail,
-            last_trigger=item.last_trigger,
-            is_running=item.is_running,
-        )
-        for item in coordinator.status()
-    ]
-    return AutomationStatusResponse(
-        automation_enabled=bool(coordinator.enabled),
-        jobs=jobs,
-        provider_health=ProviderHealthStore.public_status(),
-    )
+    return await get_automation_status(request)

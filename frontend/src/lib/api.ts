@@ -570,6 +570,7 @@ export type AutomationStatus = {
     name: string;
     enabled: boolean;
     is_running?: boolean;
+    provider_deferred?: boolean;
     interval_seconds?: number | null;
     last_run_at?: string | null;
     last_status: string;

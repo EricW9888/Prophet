@@ -46,6 +46,11 @@ export function elapsedLabel(seconds: number) {
   return `${Math.floor(total / 3600)}h ${Math.floor((total % 3600) / 60)}m`;
 }
 
+export function deferredBackgroundJobs(automation: AutomationStatus | null) {
+  return automation?.jobs.filter(job => job.enabled && !job.is_running
+    && job.last_status === "deferred" && job.name !== "provider_health_probe") ?? [];
+}
+
 export function workspaceActivity(jobs: AgentTurnJob[], automation: AutomationStatus | null, ready: boolean, unavailable: boolean) {
   if (unavailable) return { state: "reconnecting" as ActivityState, label: "Status unavailable" };
   if (!ready) return { state: "working" as ActivityState, label: "Checking activity" };
@@ -55,9 +60,9 @@ export function workspaceActivity(jobs: AgentTurnJob[], automation: AutomationSt
     return { state: "working" as ActivityState, label: !jobs.length && running.length === 1 && running[0].name === "provider_health_probe" ? "Checking AI" : "Working" };
   }
   if (jobs.some((job) => job.status === "queued")) return { state: "queued" as ActivityState, label: "Queued" };
-  const waiting = automation?.jobs.some((job) => job.enabled && job.last_status === "deferred");
-  if (jobs.some((job) => job.status === "deferred") || (waiting && automation?.provider_health && ["open", "probing", "unobserved", "waiting_for_config"].includes(automation.provider_health.state))) return { state: "waiting" as ActivityState, label: "Waiting for AI" };
-  if (waiting) return { state: "waiting" as ActivityState, label: "Waiting for inputs" };
+  const waiting = deferredBackgroundJobs(automation);
+  if (jobs.some((job) => job.status === "deferred") || waiting.some(job => job.provider_deferred)) return { state: "waiting" as ActivityState, label: "Waiting for AI" };
+  if (waiting.length) return { state: "waiting" as ActivityState, label: "Work deferred" };
   if (automation?.jobs.some((job) => job.enabled && ["error", "waiting_for_config"].includes(job.last_status))) return { state: "error" as ActivityState, label: "Needs attention" };
   return { state: "idle" as ActivityState, label: "Standing by" };
 }
