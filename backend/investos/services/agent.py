@@ -8087,6 +8087,7 @@ class AgentService:
                 action = str(item.get("if_it_fires") or "").strip()
                 countdown = item.get("countdown_seconds")
                 source = str(item.get("source") or "")
+                evidence_id = item.get("evidence_id")
                 timing = (
                     f"When: {self._format_lookahead_time(due)}"
                     + (
@@ -8101,6 +8102,12 @@ class AgentService:
                         else "Timing: no date stored."
                     )
                 )
+                if due and item.get("date_status") == "reported":
+                    timing = f"Reported date: {due.split('T', 1)[0]}"
+                    if evidence_id:
+                        timing += (
+                            f" · [Schedule evidence](/sources/evidence/{evidence_id})"
+                        )
                 lines.append(
                     f"\n{index}. {ticker} - {title}\n"
                     f"{timing}"

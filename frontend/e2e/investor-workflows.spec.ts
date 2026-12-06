@@ -309,6 +309,7 @@ test("Today opens the email comparison and the holding check in Review", async (
 test("Today hands off a saved source through the first question and follow-up", async ({ page }) => {
   const evidenceId = "11111111-1111-4111-8111-111111111111";
   const relatedId = "11111111-1111-4111-8111-111111111112";
+  const scheduleId = "11111111-1111-4111-8111-111111111113";
   const sessionId = "22222222-2222-4222-8222-222222222222";
   const record = { id: evidenceId, title: "Synthetic licensing change from the regulator" };
   const selectedStatement = "The regulator revised the license timetable.";
@@ -351,6 +352,10 @@ test("Today hands off a saved source through the first question and follow-up", 
           statement: "The report repeats the revised schedule.",
         }],
         next_check: nextCheck,
+        upcoming: {
+          statement: "The issuer reports on January 12, 2026.",
+          evidence_id: scheduleId, source_name: "Issuer calendar",
+        },
       }],
     };
     if (url.pathname === `/api_proxy/sources/evidence/${evidenceId}`) return record;
@@ -377,6 +382,8 @@ test("Today hands off a saved source through the first question and follow-up", 
   await expect(briefing.getByText(selectedStatement)).toBeVisible();
   await expect(briefing.getByText(implication, { exact: false })).toBeVisible();
   await expect(briefing.getByText(nextCheck)).toBeVisible();
+  await expect(briefing.getByText("The issuer reports on January 12, 2026.")).toBeVisible();
+  await expect(briefing.getByRole("link", { name: "Schedule source · Issuer calendar" })).toHaveAttribute("href", `/sources/evidence/${scheduleId}`);
   await expect(briefing.getByText("An unrelated announcement leads the report.")).toHaveCount(0);
   const related = briefing.getByRole("link", { name: "Coverage of the same licensing decision" });
   await expect(related).toBeHidden();
@@ -420,6 +427,8 @@ test("a claim from Today opens its full text and the exact source receipt in Rev
   const statement = "The supplier expects shipments to resume in April if the licensing authority approves its application.";
   const sourceText = "Shipments could resume in April, contingent on approval.";
   const summary = "The supplier will resume shipments in April.";
+  const indexUrl = "https://www.sec.gov/Archives/edgar/data/123/000000012326000456/0000000123-26-000456-index.htm";
+  const filingUrl = "https://www.sec.gov/Archives/edgar/data/123/000000012326000456/current.htm";
   const item = {
     id: itemId, item_id: itemId, item_type: "source_claim_record", review_domain: "investment",
     item_label: "Synthetic publisher: The supplier expects shipments…",
@@ -432,6 +441,7 @@ test("a claim from Today opens its full text and the exact source receipt in Rev
     if (url.pathname === `/api_proxy/sources/evidence/${evidenceId}`) return {
       id: evidenceId, title: "Synthetic source", source_name: "Synthetic publisher",
       metadata: {}, source_item_excerpt: sourceText, source_item_summary: summary,
+      url: indexUrl, primary_filing_url: filingUrl,
     };
   });
   await page.goto("/today");
@@ -442,6 +452,8 @@ test("a claim from Today opens its full text and the exact source receipt in Rev
   await expect(concern.getByRole("group", { name: "Record how this claim turned out" })).toBeVisible();
   await concern.getByRole("link", { name: "Open source receipt" }).click();
   await expect(page.getByRole("heading", { name: "Source excerpt" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Read primary filing" })).toHaveAttribute("href", filingUrl);
+  await expect(page.getByRole("link", { name: "Filing index" })).toHaveAttribute("href", indexUrl);
   await expect(page.getByText(sourceText, { exact: true })).toBeVisible();
   await expect(page.getByText(summary, { exact: true })).not.toBeVisible();
   await page.getByText("Prophet’s stored summary", { exact: true }).click();

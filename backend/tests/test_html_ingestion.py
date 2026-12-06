@@ -22,6 +22,7 @@ from investos.services.ingestion import (
     IngestionService,
     SourceContentUnavailable,
     _html_to_text,
+    retained_edgar_document_url,
 )
 from investos.services.source import SourceService
 from tests.test_chat_attachments import pdf_bytes
@@ -36,6 +37,35 @@ def test_page_text_excludes_executable_code_and_decodes_entities():
     assert _html_to_text(html) == "Revenue & margins Actual report."
     # A missing closing raw-text tag must not leak executable content either.
     assert _html_to_text("Visible<script>" + "<script>" * 10000) == "Visible"
+
+
+def test_inline_xbrl_text_preserves_visible_facts_and_omits_the_hidden_header():
+    html = (
+        '<html xmlns:report="http://www.xbrl.org/2013/inlineXBRL">'
+        '<div style="display:none"><report:header><report:hidden>'
+        "<report:nonNumeric>internal-only</report:nonNumeric>"
+        "</report:hidden><report:resources>context units</report:resources>"
+        "</report:header></div>"
+        "<main>Revenue <report:nonFraction>120</report:nonFraction> million."
+        "<report:continuation> See note 1.</report:continuation></main></html>"
+    )
+    assert _html_to_text(html) == "Revenue 120 million. See note 1."
+
+
+def test_retained_primary_filing_link_requires_the_same_sec_accession():
+    index = "https://www.sec.gov/Archives/edgar/data/123/000000012326000456/0000000123-26-000456-index.htm"
+    primary = (
+        "https://www.sec.gov/Archives/edgar/data/123/000000012326000456/annual.htm"
+    )
+    assert retained_edgar_document_url(index, primary) == primary
+    assert retained_edgar_document_url(index, index) is None
+    assert (
+        retained_edgar_document_url(index, primary.replace("000456", "000457")) is None
+    )
+    assert (
+        retained_edgar_document_url(index, primary.replace("www.sec.gov", "other.test"))
+        is None
+    )
 
 
 async def test_url_entry_point_retains_assisted_origin_in_source_receipts(monkeypatch):

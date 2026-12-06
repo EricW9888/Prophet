@@ -9,6 +9,7 @@ import WorkspaceState from "@/components/WorkspaceState";
 import HintMarker from "@/components/HintMarker";
 import { evidenceProcessingTone as processingTone } from "@/lib/evidence-state";
 import EvidenceTranslationPanel from "@/components/EvidenceTranslationPanel";
+import { safeExternalUrl } from "@/components/SourceProvenanceLinks";
 import { apiFetch, EvidenceProcessingState, SourceEvidenceDetail } from "@/lib/api";
 import { formatUserLabel } from "@/lib/formatting";
 import { normalizeSourceOrigin } from "@/lib/sourceOrigin";
@@ -25,6 +26,8 @@ function Receipt({ evidenceId }: { evidenceId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const primaryFilingUrl = safeExternalUrl(receipt?.primary_filing_url);
+  const originalUrl = safeExternalUrl(receipt?.url);
 
   useEffect(() => {
     async function loadReceipt() {
@@ -104,14 +107,20 @@ function Receipt({ evidenceId }: { evidenceId: string }) {
               <Link href={researchHref(null, "", receipt.id)} className="workspace-control">
                 Ask about this evidence
               </Link>
-              {receipt.url ? (
+              {primaryFilingUrl ? (
+                <a href={primaryFilingUrl} target="_blank" rel="noreferrer" className="workspace-control font-semibold text-action">
+                  Read primary filing
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                </a>
+              ) : null}
+              {originalUrl ? (
                 <a
-                  href={receipt.url}
+                  href={originalUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-800 dark:text-slate-300 dark:hover:border-slate-700"
                 >
-                  Open source
+                  {primaryFilingUrl ? "Filing index" : "Open source"}
                   <ExternalLink className="h-4 w-4" />
                 </a>
               ) : null}

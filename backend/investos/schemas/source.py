@@ -183,6 +183,7 @@ class SourceEvidenceSummary(BaseModel):
 
 
 class SourceEvidenceDetail(SourceEvidenceSummary):
+    primary_filing_url: Optional[str] = None
     author: Optional[str] = None
     external_id: Optional[str] = None
     raw_content_ref: Optional[str] = None

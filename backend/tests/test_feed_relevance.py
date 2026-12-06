@@ -17,6 +17,7 @@ from investos.models.portfolio import Position
 from investos.models.source import Source
 from investos.services import briefing
 from investos.services.graph import GraphService
+from investos.services.portfolio_lookahead import PortfolioLookaheadService
 from tests.test_investor_workflows import workflow_session  # noqa: F401
 
 
@@ -235,11 +236,18 @@ async def test_reported_period_cannot_resurface_as_a_future_development(
         session, f"The next earnings call is on December 31, {day.year}.", issuer
     )
     cards = []
+    schedule_receipt = None
     for fact in (actual, schedule):
         fact.event_time = day
         fact.public_time = published
         fact.ingest_time = published + timedelta(days=1)
+        fact.created_at = now
         source_item = await session.get(SourceItem, fact.source_item_id)
+        if fact is schedule:
+            schedule_receipt = await session.get(
+                RawEvidence, source_item.raw_evidence_id
+            )
+            schedule_receipt.url = "https://example.test/investor-calendar"
         cards.append(
             briefing.BriefingStory(
                 key=f"evidence:{source_item.raw_evidence_id}",
@@ -268,6 +276,8 @@ async def test_reported_period_cannot_resurface_as_a_future_development(
     restored = await briefing.current_briefing(session)
     assert restored.stories[0].when_label == "published"
     assert restored.stories[0].when == published.isoformat()
+    assert restored.stories[0].upcoming.statement == schedule.statement
+    assert restored.stories[0].upcoming.evidence_id == str(schedule_receipt.id)
     assert restored.stories[1] == cards[1]
     assert stored.stories[0].when_label == "expected"
     detail = await GraphService(session).get_node_detail(
@@ -275,6 +285,17 @@ async def test_reported_period_cannot_resurface_as_a_future_development(
     )
     assert detail.properties.get("event_time") is None
     assert actual.event_time == day
+    dates = await PortfolioLookaheadService(session)._scheduled_events(
+        positions=[{"entity_id": str(issuer.id), "ticker": "SYNTH"}],
+        now=now,
+        horizon=day + timedelta(days=1),
+    )
+    assert [item["event_id"] for item in dates] == [str(schedule.id)]
+    assert dates[0]["evidence_id"] == str(schedule_receipt.id)
+    schedule_receipt.metadata_json = {"knowledge_promotion_status": "quarantined"}
+    await session.flush()
+    restored = await briefing.current_briefing(session)
+    assert restored.stories[0].upcoming is None
 
 
 async def test_views_can_find_eligible_items_beyond_newest_rows(workflow_session):

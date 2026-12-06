@@ -562,6 +562,20 @@ def _edgar_primary_document_url(index_url: str, html: str) -> str:
     return _edgar_index_documents(index_url, html)[0]
 
 
+def retained_edgar_document_url(
+    index_url: str | None, document_url: object
+) -> str | None:
+    """A captured document can be opened directly when it belongs to its SEC index."""
+    if not index_url or not isinstance(document_url, str):
+        return None
+    try:
+        if urlsplit(index_url).scheme == "https" and _edgar_index_match(index_url):
+            return _edgar_document_url(index_url, document_url)
+    except ValueError:
+        return None
+    return None
+
+
 def _edgar_index_documents(
     index_url: str, html: str
 ) -> tuple[str, list[tuple[str, str, str]]]:
@@ -737,15 +751,33 @@ class _TextParser(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.hidden_tag: str | None = None
+        self.hidden_depth = 0
+        self.inline_xbrl_prefixes = {"ix"}
         self.parts: list[str] = []
 
     def handle_starttag(self, tag, attrs):
-        if tag in {"script", "style"}:
+        if self.hidden_tag:
+            if tag == self.hidden_tag:
+                self.hidden_depth += 1
+            return
+        for name, value in attrs:
+            if name.startswith("xmlns:") and value in {
+                "http://www.xbrl.org/2008/inlineXBRL",
+                "http://www.xbrl.org/2013/inlineXBRL",
+            }:
+                self.inline_xbrl_prefixes.add(name.partition(":")[2])
+        prefix, _, local_name = tag.partition(":")
+        if tag in {"script", "style"} or (
+            prefix in self.inline_xbrl_prefixes and local_name in {"header", "hidden"}
+        ):
             self.hidden_tag = tag
+            self.hidden_depth = 1
 
     def handle_endtag(self, tag):
         if tag == self.hidden_tag:
-            self.hidden_tag = None
+            self.hidden_depth -= 1
+            if not self.hidden_depth:
+                self.hidden_tag = None
 
     def handle_data(self, data):
         if self.hidden_tag is None:

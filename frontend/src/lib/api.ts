@@ -170,6 +170,7 @@ export type BriefingStory = {
   impact_basis?: BriefingReference | null;
   related_reporting?: BriefingReference[];
   next_check?: string | null;
+  upcoming?: { statement: string; source_name: string; evidence_id: string } | null;
 };
 export type Briefing = {
   basis: "model" | "recall";
@@ -1753,6 +1754,7 @@ export type SourceEvidenceSummary = {
 };
 
 export type SourceEvidenceDetail = SourceEvidenceSummary & {
+  primary_filing_url?: string | null;
   author?: string | null;
   external_id?: string | null;
   raw_content_ref?: string | null;

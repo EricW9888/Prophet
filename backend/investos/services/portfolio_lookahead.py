@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -10,13 +11,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.core.dates import lookahead_calendar_datetime
 from investos.models.entity import Entity, Security
+from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.graph import Edge
-from investos.models.knowledge import Event
+from investos.models.knowledge import Event, Fact
 from investos.models.portfolio import Position
+from investos.models.source import Source
 from investos.models.watcher import ActiveWatcher
+from investos.services.knowledge_time import supported_fact_event_time
 from investos.services.research import ResearchService
 from investos.services.runtime_settings import RuntimeSettingsStore
 from investos.services.watcher import WatcherService
+
+
+@dataclass(frozen=True)
+class ReportedIssuerDate:
+    issuer_id: UUID
+    fact_id: UUID
+    statement: str
+    when: datetime
+    evidence_id: UUID
+    source_name: str
 
 
 class PortfolioLookaheadService:
@@ -258,20 +272,21 @@ class PortfolioLookaheadService:
             .scalars()
             .all()
         )
-        if not rows:
-            return []
-
         event_ids = [event.id for event in rows]
         linked_edges = (
             (
-                await self.session.execute(
-                    select(Edge).where(
-                        Edge.source_type == "event", Edge.source_id.in_(event_ids)
+                (
+                    await self.session.execute(
+                        select(Edge).where(
+                            Edge.source_type == "event", Edge.source_id.in_(event_ids)
+                        )
                     )
                 )
+                .scalars()
+                .all()
             )
-            .scalars()
-            .all()
+            if event_ids
+            else []
         )
         linked_by_event: dict[str, set[str]] = {}
         for edge in linked_edges:
@@ -303,6 +318,30 @@ class PortfolioLookaheadService:
                     "matched_positions": matched_positions[:4],
                 }
             )
+        positions_by_issuer: dict[UUID, list[dict[str, Any]]] = {}
+        for position in positions:
+            if entity_id := position.get("entity_id"):
+                positions_by_issuer.setdefault(UUID(str(entity_id)), []).append(
+                    position
+                )
+        for date in await self.reported_dates(
+            set(positions_by_issuer), now=now, horizon=horizon
+        ):
+            matches = positions_by_issuer[date.issuer_id]
+            output.append(
+                {
+                    "event_id": str(date.fact_id),
+                    "ticker": matches[0].get("ticker"),
+                    "name": matches[0].get("name"),
+                    "title": date.statement,
+                    "event_type": "reported_date",
+                    "event_time": date.when.isoformat(),
+                    "weight_pct": matches[0].get("weight_pct"),
+                    "matched_positions": matches[:4],
+                    "source_name": date.source_name,
+                    "evidence_id": str(date.evidence_id),
+                }
+            )
         return sorted(
             output,
             key=lambda item: (
@@ -310,6 +349,63 @@ class PortfolioLookaheadService:
                 -float(item.get("weight_pct") or 0.0),
             ),
         )
+
+    async def reported_dates(
+        self, issuer_ids: set[UUID], *, now: datetime, horizon: datetime | None = None
+    ) -> list[ReportedIssuerDate]:
+        """Read explicit upcoming dates from retained sources linked to the issuer."""
+        if not issuer_ids:
+            return []
+        query = (
+            select(Edge.target_id, Fact, RawEvidence.id, Source.name)
+            .select_from(Edge)
+            .join(Fact, Fact.id == Edge.source_id)
+            .join(SourceItem, SourceItem.id == Fact.source_item_id)
+            .join(RawEvidence, RawEvidence.id == SourceItem.raw_evidence_id)
+            .join(Source, Source.id == SourceItem.source_id)
+            .where(
+                Edge.source_type == "fact",
+                Edge.target_type == "entity",
+                Edge.target_id.in_(issuer_ids),
+                Edge.relationship_type.in_(("supports", "mentions")),
+                Fact.is_deprecated.is_(False),
+                Fact.tier == "hard_fact",
+                Fact.event_time >= now,
+                Fact.ingest_time <= now,
+                Fact.created_at <= now,
+                or_(Fact.public_time.is_(None), Fact.public_time <= now),
+                RawEvidence.url.is_not(None),
+                RawEvidence.metadata_json[
+                    "knowledge_promotion_status"
+                ].astext.is_distinct_from("quarantined"),
+            )
+            .order_by(Fact.event_time, Fact.created_at.desc(), Fact.id)
+        )
+        if horizon is not None:
+            query = query.where(Fact.event_time <= horizon)
+        dates = {}
+        for issuer_id, fact, evidence_id, source_name in await self.session.execute(
+            query
+        ):
+            when = supported_fact_event_time(
+                fact.event_time,
+                public_time=fact.public_time,
+                ingest_time=fact.ingest_time,
+                date_evidence=fact.statement,
+            )
+            if when is not None:
+                dates.setdefault(
+                    (issuer_id, when, fact.statement),
+                    ReportedIssuerDate(
+                        issuer_id,
+                        fact.id,
+                        fact.statement,
+                        when,
+                        evidence_id,
+                        source_name,
+                    ),
+                )
+        return list(dates.values())
 
     @staticmethod
     def _matched_positions(
@@ -365,6 +461,7 @@ class PortfolioLookaheadService:
         items: list[dict[str, Any]] = []
         for event in scheduled_events:
             event_time = str(event.get("event_time") or "")
+            reported_date = event.get("event_type") == "reported_date"
             items.append(
                 {
                     "source": "scheduled_event",
@@ -372,7 +469,13 @@ class PortfolioLookaheadService:
                     "title": event.get("title"),
                     "event_type": event.get("event_type"),
                     "due_at": event_time,
-                    "countdown_seconds": self._seconds_until(event_time, now=now),
+                    "countdown_seconds": (
+                        None
+                        if reported_date
+                        else self._seconds_until(event_time, now=now)
+                    ),
+                    "date_status": "reported" if reported_date else None,
+                    "evidence_id": event.get("evidence_id"),
                     "portfolio_weight_pct": event.get("weight_pct"),
                     "why_it_matters": self._why_event_matters(
                         event, weight_by_ticker=weight_by_ticker
