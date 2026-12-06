@@ -89,6 +89,9 @@ class Settings(BaseSettings):
 
     LLM_PROVIDER: str = "nvidia_nim"
     LLM_TIMEOUT_SECONDS: int = 120
+    # How long background model work may wait in Prophet's own queue before its
+    # model budget (above) starts.
+    LLM_BACKGROUND_QUEUE_SECONDS: int = 1800
     # Structured extraction returns large outputs: on 2026-11-29 successful
     # calls took a median 57 s and a 90th percentile of 104 s, so the general
     # 120 s limit cut off about one attempt in four, which then started over.

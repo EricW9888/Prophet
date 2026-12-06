@@ -66,10 +66,20 @@ def observe_local_admission():
         raise
 
 
+# The deadline of the model call in progress and its budget, so the queue can
+# move it: background work's budget starts when it is admitted.
+current_deadline: ContextVar[list | None] = ContextVar(
+    "llm_current_deadline", default=None
+)
+
+
 @asynccontextmanager
 async def request_deadline(seconds):
     interrupted = _admission_interrupted.set(False)
     deadline = asyncio.timeout(seconds)
+    # [deadline, budget, admitted]: the budget restarts at the first admission
+    # only, so a retry or repair inside the same call cannot extend it.
+    state = current_deadline.set([deadline, float(seconds), False])
     try:
         async with deadline:
             yield
@@ -81,6 +91,7 @@ async def request_deadline(seconds):
             ) from exc
         raise
     finally:
+        current_deadline.reset(state)
         _admission_interrupted.reset(interrupted)
 
 
