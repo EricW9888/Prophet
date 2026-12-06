@@ -10,7 +10,9 @@ Today considers recent market developments across issuers. Holdings inform
 ranking alongside broader economic significance and decision timing. One
 development can link to related reporting without counting each article as a
 separate event. A conditional implication links to the retained source passage
-behind it. A next check can be useful when an economic effect remains unclear.
+behind it. A second model pass checks the grouping, economic reasoning and next
+question against the retained evidence before a ranking is published. A next
+check can be useful when an economic effect remains unclear.
 
 Workspace navigation and task surfaces use the available window width with a
 shared gutter. Reading areas, forms and dialogs can still constrain their own

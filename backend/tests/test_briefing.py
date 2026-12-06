@@ -35,8 +35,8 @@ def test_the_models_order_is_kept_and_invented_or_repeated_numbers_are_ignored()
                 "kind": "danger",
                 "impact": {
                     "basis": {"story": 3, "statement": 1},
-                    "condition": "the supply delay persists",
-                    "consequence": "customers may postpone production.",
+                    "condition": "If the supply delay persists,",
+                    "consequence": "then customers may postpone production.",
                 },
             },
             {
@@ -207,6 +207,11 @@ def isolated(monkeypatch, tmp_path):
         }
     )
     monkeypatch.setattr(briefing, "call_llm_json", model)
+    monkeypatch.setattr(
+        briefing,
+        "review_ranking",
+        AsyncMock(side_effect=lambda proposals, *_args, **_kwargs: proposals),
+    )
     return model
 
 
@@ -286,6 +291,83 @@ async def test_without_a_ranking_the_recall_order_is_served_and_labelled(isolate
     assert current.basis == "recall"
     assert [story.key for story in current.stories] == ["evidence:1", "evidence:2"]
     isolated.assert_not_awaited()
+
+
+async def test_review_removes_unrelated_reporting_and_already_answered_check(
+    monkeypatch,
+):
+    from datetime import UTC, datetime
+
+    reporting = {"story": 2, "statement": 1}
+    unrelated = {"story": 3, "statement": 1}
+    proposals = [
+        {
+            "story": 1,
+            "statement": 1,
+            "kind": "context",
+            "related_reporting": [unrelated, reporting],
+            "impact": {
+                "basis": reporting,
+                "condition": "the plant opens",
+                "consequence": "the company will earn higher margins",
+            },
+            "next_check": "Did management say it had approved the plant?",
+        },
+    ]
+    model = AsyncMock(
+        return_value={
+            "decisions": [
+                {
+                    "card": 1,
+                    "keep": True,
+                    "keep_impact": False,
+                    "related_reporting": [reporting, {"story": 4, "statement": 1}],
+                    "next_check": None,
+                }
+            ]
+        }
+    )
+    monkeypatch.setattr(briefing, "call_llm_json", model)
+    [reviewed] = await briefing.review_ranking(
+        proposals,
+        [
+            {
+                "story": 1,
+                "statements": [
+                    {
+                        "statement": 1,
+                        "text": "The issuer denied approving a plant.",
+                        "source_passage": "The board has not approved a plant.",
+                    }
+                ],
+            },
+            {"story": 2},
+            {"story": 3},
+            {"story": 4, "irrelevant": "unselected material"},
+        ],
+        now=datetime.now(UTC),
+    )
+    assert reviewed["impact"] is None
+    assert reviewed["next_check"] is None
+    assert reviewed["related_reporting"] == [reporting]
+    assert (
+        "The board has not approved a plant." in model.await_args.kwargs["user_prompt"]
+    )
+    assert "unselected material" not in model.await_args.kwargs["user_prompt"]
+
+
+async def test_incomplete_review_preserves_the_last_reviewed_briefing(isolated):
+    from investos.core.providers import StructuredGenerationError
+
+    await briefing.refresh_briefing(None)
+    saved = briefing.read_briefing()
+    briefing.holdings_context.return_value[0]["day_change_pct"] = -4.0
+    briefing.review_ranking.side_effect = StructuredGenerationError(
+        "briefing_review_incomplete"
+    )
+    with pytest.raises(StructuredGenerationError, match="briefing_review_incomplete"):
+        await briefing.refresh_briefing(None)
+    assert briefing.read_briefing() == saved
 
 
 async def test_an_old_ranking_without_linked_statements_falls_back_to_feed(isolated):
