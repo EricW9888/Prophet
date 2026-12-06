@@ -32,6 +32,19 @@ class WatcherEvidenceService:
     def __init__(self, session: AsyncSession):
         self.session = session
 
+    async def record_source_pending(
+        self, *, subject_id: UUID, subject_type: str, raw_evidence_id: UUID
+    ) -> None:
+        watchers = await self._matching_watchers(
+            subject_id=subject_id, subject_type=subject_type
+        )
+        if watchers:
+            await self._ensure_evaluations(
+                watchers,
+                raw_evidence_id,
+                pending_detail="Extraction was incomplete when Prophet recorded this source. No evidence check had run yet.",
+            )
+
     async def evaluate_new_evidence(
         self,
         *,
@@ -101,8 +114,7 @@ class WatcherEvidenceService:
                 )
                 .where(
                     WatcherEvidenceEvaluation.status == "deferred",
-                    ActiveWatcher.is_active == True,
-                    ActiveWatcher.status == "pending",
+                    *self._open_watch_conditions(),
                 )
                 .order_by(WatcherEvidenceEvaluation.updated_at)
                 .limit(limit)
@@ -176,8 +188,7 @@ class WatcherEvidenceService:
             (
                 await self.session.execute(
                     select(ActiveWatcher).where(
-                        ActiveWatcher.is_active == True,
-                        ActiveWatcher.status == "pending",
+                        *self._open_watch_conditions(),
                         ActiveWatcher.condition_type.notin_(
                             self.PRICE_CONDITIONS | self.EVIDENCE_EXCLUDED_CONDITIONS
                         ),
@@ -189,8 +200,23 @@ class WatcherEvidenceService:
             .all()
         )
 
+    @staticmethod
+    def _open_watch_conditions():
+        return (
+            ActiveWatcher.is_active.is_(True),
+            ActiveWatcher.status == "pending",
+            or_(
+                ActiveWatcher.deadline.is_(None),
+                ActiveWatcher.deadline > datetime.now(UTC),
+            ),
+        )
+
     async def _ensure_evaluations(
-        self, watchers: list[ActiveWatcher], raw_evidence_id: UUID
+        self,
+        watchers: list[ActiveWatcher],
+        raw_evidence_id: UUID,
+        *,
+        pending_detail: str | None = None,
     ) -> dict[UUID, WatcherEvidenceEvaluation]:
         watcher_ids = [watcher.id for watcher in watchers]
         now = datetime.now(UTC)
@@ -203,6 +229,7 @@ class WatcherEvidenceService:
                         "watcher_id": watcher_id,
                         "raw_evidence_id": raw_evidence_id,
                         "status": "pending",
+                        "detail": pending_detail,
                         "evidence_refs_json": [],
                         "created_at": now,
                         "updated_at": now,

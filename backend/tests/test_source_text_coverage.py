@@ -16,6 +16,7 @@ from investos.models.fundamental import FundamentalMetric
 from investos.models.knowledge import Fact
 from investos.models.market_setup import MarketSetupSignal
 from investos.models.source import Source
+from investos.models.watcher import ActiveWatcher, WatcherEvidenceEvaluation
 from investos.services.evidence_processing import EvidenceProcessingService
 from investos.services.fundamentals import FundamentalMetricService
 from investos.services.investment_object_backfill import InvestmentObjectBackfillService
@@ -30,6 +31,7 @@ from investos.services.source_text import (
     prepare_source_text,
     retain_new_outputs,
 )
+from investos.services.watcher_evidence import WatcherEvidenceService
 from investos.workers.extraction import ExtractionWorker
 from tests.test_extraction_retention import extraction_payload
 from tests.test_investor_workflows import workflow_session
@@ -119,6 +121,42 @@ async def test_normal_extraction_continues_into_missing_middle_and_tail(
 ):
     session = workflow_session
     evidence, item, subject = await setup_source(session)
+    entity = Entity(name=subject, entity_type="company")
+    session.add(entity)
+    await session.flush()
+    base_watch = dict(
+        entity_id=entity.id,
+        source="test",
+        condition_type="license_decision",
+        condition_params_json={},
+        objective="Monitor the license decision",
+        adjustment_plan="Read the decision",
+        status="pending",
+    )
+    watch = ActiveWatcher(**base_watch)
+    overdue = ActiveWatcher(
+        **base_watch, deadline=datetime.now(UTC) - timedelta(days=1)
+    )
+    session.add_all([watch, overdue])
+    await session.flush()
+    watcher_check = isolated_processing["WatcherService.evaluate_new_evidence"]
+    watcher_check.side_effect = WatcherEvidenceService(session).evaluate_new_evidence
+    watcher_model = AsyncMock(
+        return_value={
+            "evaluations": [
+                {
+                    "watcher_id": str(watch.id),
+                    "outcome": "no_match",
+                    "evidence_refs": [],
+                    "confidence": 0.9,
+                    "detail": "The source says the license has not been granted.",
+                }
+            ]
+        }
+    )
+    monkeypatch.setattr(
+        "investos.services.watcher_evidence.call_llm_json", watcher_model
+    )
     seen = []
     monkeypatch.setattr(
         "investos.workers.extraction.call_llm_json", model_for(subject, seen)
@@ -128,7 +166,19 @@ async def test_normal_extraction_continues_into_missing_middle_and_tail(
     assert first["processing"]["source_text_coverage"]["status"] == "partial"
     assert item.extracted_text == DOCUMENT
     isolated_processing["OperatingLoopService.refresh_subject"].assert_not_awaited()
-    isolated_processing["WatcherService.evaluate_new_evidence"].assert_not_awaited()
+    watcher_check.assert_not_awaited()
+    watcher_model.assert_not_awaited()
+    pending = await session.scalar(
+        select(WatcherEvidenceEvaluation).where(
+            WatcherEvidenceEvaluation.raw_evidence_id == evidence.id
+        )
+    )
+    assert pending is not None
+    assert pending.watcher_id == watch.id
+    assert pending.status == "pending"
+    assert pending.evaluated_at is None
+    assert "Extraction was incomplete" in pending.detail
+    assert watch.last_checked_at is None
     outcomes = []
     for _ in range(10):
         if evidence.is_processed:
@@ -136,6 +186,18 @@ async def test_normal_extraction_continues_into_missing_middle_and_tail(
         # Construct a fresh worker on every continuation, as after a restart.
         outcomes.append(await worker_for(session).process_evidence(evidence.id))
     assert evidence.is_processed, outcomes
+    watcher_check.assert_awaited_once()
+    watcher_model.assert_awaited_once()
+    receipts = (
+        await session.scalars(
+            select(WatcherEvidenceEvaluation).where(
+                WatcherEvidenceEvaluation.raw_evidence_id == evidence.id
+            )
+        )
+    ).all()
+    assert [receipt.id for receipt in receipts] == [pending.id]
+    assert receipts[0].status == "no_match"
+    assert receipts[0].evaluated_at is not None
     facts = list(
         await session.scalars(select(Fact).where(Fact.source_item_id == item.id))
     )

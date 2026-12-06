@@ -114,6 +114,8 @@ also continues in windows and does not quarantine a source from a partial view.
 An explicit relevance or relationship repair call advances one window; its
 receipt reports remaining work. Live extraction postpones watcher evaluation
 and subject analysis until every stored text window has been submitted.
+An incomplete source can appear on a matching watch as an unfinished check.
+The receipt records that extraction was incomplete when Prophet found it.
 
 Receipts and retrieval context distinguish unknown, partial and all-text-submitted
 coverage. Offsets count Unicode codepoints and identify the inspected source
