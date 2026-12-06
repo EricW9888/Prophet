@@ -8,6 +8,27 @@ from investos.core.provider_health import ProviderHealthStore
 from investos.services.automation import AutomationCoordinator, JobTelemetry
 
 
+async def test_status_reports_which_job_is_waiting_for_a_provider(monkeypatch):
+    coordinator = AutomationCoordinator()
+    model = JobTelemetry(
+        "briefing_refresh", 900, last_status="deferred", provider_deferred=True
+    )
+    inputs = JobTelemetry("news_intake", 120, last_status="deferred")
+    coordinator.telemetry = {item.name: item for item in (model, inputs)}
+    monkeypatch.setattr(coordinator, "sync_runtime_jobs", lambda: None)
+    monkeypatch.setattr(
+        ProviderHealthStore, "public_status", lambda: {"state": "healthy"}
+    )
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(automation=coordinator))
+    )
+    snapshot = (await get_automation_status(request)).model_dump()
+    assert {item["name"]: item["provider_deferred"] for item in snapshot["jobs"]} == {
+        "briefing_refresh": True,
+        "news_intake": False,
+    }
+
+
 @pytest.mark.parametrize("cancelled", [False, True])
 async def test_current_dispatch_membership_survives_stale_outcomes_and_cleanup(
     monkeypatch, cancelled

@@ -5,7 +5,7 @@ import { useContext, useEffect, useRef } from "react";
 import { ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
 import { WorkStatusContext } from "@/components/WorkStatusProvider";
 import ActivityIndicator from "@/components/ActivityIndicator";
-import { chatActivity, workspaceActivity } from "@/lib/work-status";
+import { chatActivity, deferredBackgroundJobs, workspaceActivity } from "@/lib/work-status";
 import { formatUserLabel } from "@/lib/formatting";
 
 export default function WorkspaceWorkIndicator() {
@@ -21,7 +21,7 @@ export default function WorkspaceWorkIndicator() {
   if (!work) return null;
   const status = workspaceActivity(work.jobs, work.automation, work.jobsReady && work.automationReady, work.jobsError || work.automationError);
   const running = work.automation?.jobs.filter((job) => job.is_running) ?? [];
-  const waiting = work.automation?.jobs.filter((job) => job.enabled && job.last_status === "deferred" && !job.is_running) ?? [];
+  const waiting = deferredBackgroundJobs(work.automation);
   const attention = work.automation?.jobs.filter((job) => job.enabled && !job.is_running && ["error", "waiting_for_config"].includes(job.last_status)) ?? [];
   return <details ref={disclosure} className="relative shrink-0">
     <summary className="flex min-h-9 max-w-40 cursor-pointer list-none items-center gap-2 border border-line px-2.5 text-xs font-medium hover:bg-panel-muted sm:max-w-none [&::-webkit-details-marker]:hidden" aria-label={`Workspace activity: ${status.label}`}>
@@ -40,7 +40,12 @@ export default function WorkspaceWorkIndicator() {
       <h3 className="mt-4 text-xs font-semibold text-muted">Background work</h3>
       {running.length ? <ul className="mt-2 space-y-2">{running.map((job) => <li key={job.name} className="flex items-center gap-2 text-sm"><ActivityIndicator state={work.automationError ? "reconnecting" : "working"} />{work.automationError ? "Last known: " : ""}{formatUserLabel(job.name)}</li>)}</ul> : <p className="mt-2 text-sm text-muted">{work.automationError ? "Background activity is unavailable." : !work.automationReady ? "Checking background work…" : work.automation?.automation_enabled ? "Enabled · no job running right now." : "Background work is off."}</p>}
       {attention.length ? <ul className="mt-3 space-y-2">{attention.map((job) => <li key={job.name} className="flex items-start gap-2 text-sm"><ActivityIndicator state="error" /><span>{formatUserLabel(job.name)}<span className="block text-xs text-muted">{job.last_status === "waiting_for_config" ? "Needs setup" : "Last attempt failed"}</span></span></li>)}</ul> : null}
-      {waiting.length ? <p className="mt-3 text-xs text-muted">{waiting.length} background {waiting.length === 1 ? "job is" : "jobs are"} waiting for {work.automation?.provider_health && ["open", "probing", "unobserved", "waiting_for_config"].includes(work.automation.provider_health.state) ? "the AI service" : "required inputs"}. Work that can run independently may continue.</p> : null}
+      {waiting.length ? <ul className="mt-3 space-y-2">{waiting.map(job => <li key={job.name} className="flex items-start gap-2 text-sm">
+        <ActivityIndicator state={work.automationError ? "reconnecting" : "waiting"} />
+        <span>{formatUserLabel(job.name)}<span className="block text-xs text-muted">
+          {work.automationError ? "Last known · " : ""}{job.provider_deferred ? "Waiting for AI" : "Deferred"}
+        </span></span>
+      </li>)}</ul> : null}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs"><Link href="/activity" className="text-action-strong underline" onClick={() => disclosure.current?.removeAttribute("open")}>Open activity</Link>{work.checkedAt ? <span className="text-muted">Last check {new Date(work.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span> : null}</div>
     </section>
   </details>;
