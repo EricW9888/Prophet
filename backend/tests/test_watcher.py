@@ -5,9 +5,13 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 
-from investos.db import async_session_maker, engine
+from investos.api.routes.watcher import router
+from investos.db import async_session_maker, engine, get_session
 from investos.models.evidence import RawEvidence
+from investos.models.reasoning import EvidencePacket, ReasoningRun
 from investos.models.source import Source
 from investos.models.watcher import ActiveWatcher, WatcherEvidenceEvaluation
 from investos.services.watcher import WatcherService
@@ -691,6 +695,129 @@ async def test_source_without_verified_public_time_cannot_trigger(monkeypatch):
     assert evaluation.status == "no_match"
     assert "lacked timely attributable evidence" in evaluation.detail
     assert watcher.is_active is True
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_watch_detail_returns_the_saved_origin_and_paginated_checks(monkeypatch):
+    monkeypatch.setattr(WatcherService, "CHECK_PAGE_SIZE", 1)
+    monkeypatch.setattr(WatcherService, "FINISHED_PAGE_SIZE", 1)
+    deadline = datetime(2099, 6, 4, tzinfo=UTC)
+    expiry = deadline + timedelta(minutes=2)
+    session_id = uuid4()
+    source = Source(id=uuid4(), name="Synthetic original publisher", source_type="test")
+    packet = EvidencePacket(
+        id=uuid4(), query_text="What establishes the operating baseline?"
+    )
+    run = ReasoningRun(
+        id=uuid4(),
+        evidence_packet_id=packet.id,
+        run_type="analysis",
+        model_used="test-model",
+    )
+    watcher = _watcher(
+        source_id=run.id,
+        status="expired",
+        is_active=False,
+        deadline=deadline,
+        triggered_at=expiry,
+    )
+    legacy = _watcher(
+        status="expired", is_active=False, deadline=deadline, triggered_at=deadline
+    )
+    active = _watcher(created_at=expiry + timedelta(days=1))
+    original_turn = RawEvidence(
+        id=uuid4(),
+        source_id=source.id,
+        source_item_type="conversation_turn",
+        metadata_json={
+            "role": "assistant",
+            "origin": "agent_chat",
+            "reasoning_run_id": str(run.id),
+            "session_id": str(session_id),
+        },
+    )
+    latest = RawEvidence(
+        id=uuid4(),
+        source_id=source.id,
+        source_item_type="test",
+        title="New filing",
+    )
+    earlier = RawEvidence(
+        id=uuid4(),
+        source_id=source.id,
+        source_item_type="test",
+        title="Earlier update",
+    )
+
+    async with async_session_maker() as session:
+        session.add_all([source, packet])
+        await session.flush()
+        session.add_all([run, watcher, legacy, active, original_turn, latest, earlier])
+        await session.flush()
+        session.add_all(
+            [
+                WatcherEvidenceEvaluation(
+                    watcher_id=watcher.id,
+                    raw_evidence_id=latest.id,
+                    status="deferred",
+                    error="Model unavailable",
+                    updated_at=deadline,
+                ),
+                WatcherEvidenceEvaluation(
+                    watcher_id=watcher.id,
+                    raw_evidence_id=earlier.id,
+                    status="no_match",
+                    detail="The results are preliminary.",
+                    evaluated_at=deadline - timedelta(days=1),
+                    updated_at=deadline - timedelta(days=1),
+                ),
+            ]
+        )
+        await session.flush()
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_session] = lambda: session
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.get(f"/watcher/{watcher.id}")
+            older = await client.get(f"/watcher/{watcher.id}?offset=1")
+            empty = await client.get(f"/watcher/{legacy.id}")
+            missing = await client.get(f"/watcher/{uuid4()}")
+            finished = await client.get("/watcher/finished")
+            prior_finished = await client.get("/watcher/finished?offset=1")
+
+        assert response.status_code == older.status_code == empty.status_code == 200
+        assert missing.status_code == 404
+        payload = response.json()
+        assert payload["origin_session_id"] == str(session_id)
+        assert payload["origin_question"] == packet.query_text
+        assert payload["origin_model"] == run.model_used
+        assert payload["origin_evidence_count"] == 0
+        assert payload["deadline"] != payload["triggered_at"]
+        assert payload["evaluation_status"] == "deferred"
+        assert payload["evidence_check_count"] == 2
+        assert payload["evidence_check_has_more"] is True
+        check = payload["evidence_checks"][0]
+        assert check["evidence_id"] == payload["latest_evidence_id"] == str(latest.id)
+        assert check["title"] == latest.display_title
+        assert check["source_name"] == source.name
+        assert check["error"] == "Model unavailable"
+        assert check["evaluated_at"] is None
+        assert older.json()["latest_evidence_id"] == str(latest.id)
+        assert older.json()["evidence_checks"][0]["evidence_id"] == str(earlier.id)
+        assert older.json()["evidence_check_has_more"] is False
+        assert empty.json()["origin_session_id"] is None
+        assert empty.json()["origin_evidence_count"] is None
+        assert empty.json()["evidence_check_count"] == 0
+        assert empty.json()["evidence_checks"] == []
+        assert finished.status_code == prior_finished.status_code == 200
+        assert finished.json()["next_offset"] == 1
+        assert [row["id"] for row in finished.json()["watches"]] == [str(watcher.id)]
+        assert [row["id"] for row in prior_finished.json()["watches"]] == [
+            str(legacy.id)
+        ]
 
 
 @pytest.mark.asyncio(loop_scope="session")

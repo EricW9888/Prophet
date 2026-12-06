@@ -5,9 +5,12 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from investos.models.evidence import RawEvidence
+from investos.models.reasoning import EvidencePacket, ReasoningRun
+from investos.models.source import Source
 from investos.models.watcher import ActiveWatcher, WatcherEvidenceEvaluation
 from investos.services.agent_action_log import AgentActionLogService
 from investos.services.knowledge_audit import KnowledgeAuditService
@@ -19,6 +22,8 @@ from investos.services.watcher_evidence import WatcherEvidenceService
 class WatcherService:
     PRICE_CONDITIONS = {"price_above", "price_below"}
     OBJECTIVE_INSENSITIVE_CONDITIONS = {"earnings_release", "news_sentiment"}
+    CHECK_PAGE_SIZE = 20
+    FINISHED_PAGE_SIZE = 20
 
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -68,6 +73,133 @@ class WatcherService:
             for watcher in await self.list_active()
             if watcher.deadline is not None
         ]
+
+    async def list_finished(self, offset: int) -> dict[str, Any]:
+        watcher = ActiveWatcher
+        ordered_at = func.coalesce(
+            watcher.triggered_at, watcher.last_checked_at, watcher.created_at
+        )
+        rows = (
+            await self.session.scalars(
+                select(watcher)
+                .where(watcher.is_active.is_(False))
+                .order_by(ordered_at.desc(), watcher.id.desc())
+                .offset(offset)
+                .limit(self.FINISHED_PAGE_SIZE + 1)
+            )
+        ).all()
+        return {
+            "watches": rows[: self.FINISHED_PAGE_SIZE],
+            "next_offset": (
+                offset + self.FINISHED_PAGE_SIZE
+                if len(rows) > self.FINISHED_PAGE_SIZE
+                else None
+            ),
+        }
+
+    async def detail(
+        self, watcher_id: UUID, *, offset: int = 0
+    ) -> dict[str, Any] | None:
+        watcher = await self.session.get(ActiveWatcher, watcher_id)
+        if watcher is None:
+            return None
+        check = WatcherEvidenceEvaluation
+        watched = check.watcher_id == watcher_id
+        order = (check.updated_at.desc(), check.id.desc())
+        rows = (
+            await self.session.execute(
+                select(check, RawEvidence.display_title, Source.name)
+                .join(RawEvidence, RawEvidence.id == check.raw_evidence_id)
+                .join(Source, Source.id == RawEvidence.source_id)
+                .where(watched)
+                .order_by(*order)
+                .offset(offset)
+                .limit(self.CHECK_PAGE_SIZE)
+            )
+        ).all()
+        total = await self.session.scalar(
+            select(func.count()).select_from(check).where(watched)
+        )
+        latest = (
+            await self.session.scalar(
+                select(check).where(watched).order_by(*order).limit(1)
+            )
+            if offset
+            else (rows[0][0] if rows else None)
+        )
+        return {
+            **self.to_response(watcher, evaluation=latest),
+            **await self._chat_origin(watcher),
+            "latest_evidence_id": latest.raw_evidence_id if latest else None,
+            "evidence_checks": [
+                {
+                    "evidence_id": row.raw_evidence_id,
+                    "title": title,
+                    "source_name": name,
+                    "status": row.status,
+                    "detail": row.detail,
+                    "error": row.error,
+                    "evaluated_at": row.evaluated_at,
+                    "updated_at": row.updated_at,
+                }
+                for row, title, name in rows
+            ],
+            "evidence_check_count": total,
+            "evidence_check_offset": offset,
+            "evidence_check_has_more": offset + len(rows) < total,
+        }
+
+    async def _chat_origin(self, watcher: ActiveWatcher) -> dict[str, Any]:
+        if watcher.source != "chat" or watcher.source_id is None:
+            return {}
+        run = (
+            await self.session.execute(
+                select(ReasoningRun.model_used, EvidencePacket)
+                .outerjoin(
+                    EvidencePacket, EvidencePacket.id == ReasoningRun.evidence_packet_id
+                )
+                .where(ReasoningRun.id == watcher.source_id)
+            )
+        ).one_or_none()
+        turn = (
+            await self.session.scalar(
+                select(RawEvidence.metadata_json)
+                .where(
+                    RawEvidence.source_item_type == "conversation_turn",
+                    RawEvidence.metadata_json["role"].astext == "assistant",
+                    RawEvidence.metadata_json["reasoning_run_id"].astext
+                    == str(watcher.source_id),
+                )
+                .order_by(RawEvidence.created_at.desc(), RawEvidence.id.desc())
+                .limit(1)
+            )
+            or {}
+        )
+        session_id = turn.get("session_id")
+        try:
+            session_id = UUID(str(session_id)) if session_id else None
+        except ValueError:
+            session_id = None
+        model, packet = run if run else (None, None)
+        evidence_ids = (
+            set().union(
+                packet.direct_evidence_ids or (),
+                packet.connected_evidence_ids or (),
+                packet.historical_evidence_ids or (),
+                packet.contradiction_evidence_ids or (),
+            )
+            if packet is not None
+            else None
+        )
+        return {
+            "origin_session_id": session_id,
+            "origin_kind": turn.get("origin"),
+            "origin_question": packet.query_text if packet else None,
+            "origin_model": model,
+            "origin_evidence_count": (
+                len(evidence_ids) if evidence_ids is not None else None
+            ),
+        }
 
     @classmethod
     def to_response(
@@ -367,7 +499,11 @@ class WatcherService:
                     source="watcher",
                     action_type="trigger",
                     status="ok",
-                    summary=f"Watcher triggered for {w.ticker}: {w.objective}",
+                    summary=(
+                        f"Watch reached its deadline for {w.ticker or 'tracked subject'}: {w.objective}"
+                        if w.status == "expired"
+                        else f"Watch triggered for {w.ticker or 'tracked subject'}: {w.objective}"
+                    ),
                     subject_id=str(w.id),
                     subject_type="watcher",
                     metadata={
