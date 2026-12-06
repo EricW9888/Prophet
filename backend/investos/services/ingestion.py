@@ -10,6 +10,7 @@ from http import HTTPStatus
 from typing import Optional
 from urllib.parse import parse_qs, urljoin, urlsplit
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import UploadFile
 from pypdfium2 import PdfiumError
@@ -237,9 +238,12 @@ class IngestionService:
             return await YouTubeService.fetch_caption_document(url, video_id)
         edgar_index = _edgar_index_match(response.url)
         exhibits: list[tuple[str, str, str]] = []
+        accepted = None
         if edgar_index:
+            index_html = response.text()
+            accepted = edgar_accepted_time(index_html)
             primary_url, exhibits = await asyncio.to_thread(
-                _edgar_index_documents, response.url, response.text()
+                _edgar_index_documents, response.url, index_html
             )
             response = await self._fetch_public_document(
                 primary_url,
@@ -251,6 +255,7 @@ class IngestionService:
             url=url,
             canonical_url=response.url if edgar_index else document.canonical_url,
             source_item_type="filing" if edgar_index else document.source_item_type,
+            public_time=document.public_time or accepted,
         )
         if exhibits:
             document = await self._with_edgar_exhibits(document, exhibits)
@@ -574,6 +579,31 @@ def retained_edgar_document_url(
     except ValueError:
         return None
     return None
+
+
+_EDGAR_ACCEPTED = re.compile(
+    r"Accepted\s*</div>\s*<div[^>]*class=\"info\"[^>]*>\s*"
+    r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})",
+    re.IGNORECASE,
+)
+
+
+def edgar_accepted_time(html: str) -> datetime | None:
+    """When the SEC accepted the filing, from its index page (US Eastern time).
+
+    A statement in a filing is made when the filing is published, whether or
+    not it repeats the date. Without this, 99% of a week's filings had no
+    publication time, and statements such as an issuer's denial counted as
+    undated and left Needs attention and the briefing (2026-12-06).
+    """
+    match = _EDGAR_ACCEPTED.search(html or "")
+    if match is None:
+        return None
+    try:
+        local = datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+    return local.replace(tzinfo=ZoneInfo("America/New_York")).astimezone(UTC)
 
 
 def _edgar_index_documents(

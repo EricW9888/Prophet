@@ -344,3 +344,41 @@ async def test_an_earnings_8k_is_read_with_its_press_release_exhibits():
         release,
         letter,
     ]
+
+
+def test_the_sec_acceptance_time_is_read_from_the_filing_index():
+    """2026-12-06: 99% of a week's filings had no publication time, so an
+    issuer's denial in one counted as undated and left the briefing."""
+    from datetime import UTC, datetime
+
+    from investos.services.ingestion import edgar_accepted_time
+
+    html = """<div class="formGrouping">
+      <div class="infoHead">Filing Date</div><div class="info">2026-12-01</div>
+      <div class="infoHead">Accepted</div>
+      <div class="info">2026-12-01 06:03:49</div></div>"""
+    assert edgar_accepted_time(html) == datetime(2026, 12, 1, 11, 3, 49, tzinfo=UTC)
+    assert edgar_accepted_time("<p>No acceptance block</p>") is None
+
+
+async def test_a_filing_without_its_own_date_takes_the_sec_acceptance_time():
+    from datetime import UTC, datetime
+
+    directory = "/Archives/edgar/data/123456/000012345626000003/"
+    index = f"https://www.sec.gov{directory}0000123456-26-000003-index.htm"
+    document = f"https://www.sec.gov{directory}report.htm"
+    html = f"""<div class="infoHead">Accepted</div>
+       <div class="info">2026-12-01 06:03:49</div>
+       <table summary="Document Format Files">
+       <tr><th>Seq</th><th>Description</th><th>Document</th></tr>
+       <tr><td>1</td><td>Current report</td><td><a href="{directory}report.htm">Main</a></td></tr>
+       </table>"""
+    service = IngestionService(None)
+    service._fetch_public_document = AsyncMock(
+        side_effect=[
+            html_document(index, html),
+            html_document(document, "<p>The company has not decided.</p>"),
+        ]
+    )
+    result = await service.fetch_url_document(index)
+    assert result.public_time == datetime(2026, 12, 1, 11, 3, 49, tzinfo=UTC)
