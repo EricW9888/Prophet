@@ -421,3 +421,56 @@ def test_the_instructions_forbid_added_facts_and_reversed_direction():
     prompt = briefing.SYSTEM_PROMPT
     assert "add no names, events, numbers" in prompt
     assert "a loss that narrowed" in prompt
+
+
+async def test_the_issuers_denial_beside_a_quoted_report_reaches_the_ranker(
+    monkeypatch,
+):
+    """2026-12-06: a denied fab plan was briefed as an opportunity. The denial
+    followed the quoted sentence in the filing; only the sentence was passed."""
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    report = "Media reports claimed Synthco plans to build a plant in Ohio."
+    denial = " Synthco has neither pursued nor decided on any such plant."
+    item = SimpleNamespace(
+        id=uuid4(),
+        item_type="fact",
+        text=report,
+        subject_name="Synthco",
+        source_name="sec.gov",
+        display_time=datetime(2026, 12, 1, tzinfo=UTC),
+        display_time_label="published",
+        claim_kind=None,
+        tier="hard_fact",
+        directness="primary",
+        sources=[
+            SimpleNamespace(
+                raw_evidence_id=uuid4(),
+                title="Synthco report",
+                source_name="sec.gov",
+                url="https://example.test/filing",
+                model_dump=lambda: {},
+            )
+        ],
+    )
+
+    async def timeline(**kwargs):
+        return [item]
+
+    async def attach(self, nodes):
+        for node in nodes:
+            node["source_passage"] = {
+                "status": "bound",
+                "quote_selector": {"exact": report, "prefix": "", "suffix": denial},
+            }
+
+    monkeypatch.setattr("investos.api.routes.timeline.get_timeline", timeline)
+    monkeypatch.setattr(briefing.SourcePassageService, "attach", attach)
+    [story] = await briefing.candidate_stories(None)
+    context = story.statement_context[0]
+    assert context.source_passage == report
+    assert context.source_context == f"{report}{denial}"
+    assert "source_context" in briefing.SYSTEM_PROMPT
+    assert "source_context" in briefing.REVIEW_PROMPT
