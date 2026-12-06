@@ -499,6 +499,15 @@ class ResearchService:
         if str(metadata.get("subject_type") or "") == "portfolio":
             return None
         name = " ".join(str(metadata.get("subject_name") or "").split())
+        if not name:
+            # Callers that know only the ticker (market-setup follow-ups,
+            # autonomous discovery) still name the subject (2026-12-06: 739 of
+            # 1,608 queries in three days went out with no subject at all).
+            name = " ".join(
+                str(
+                    metadata.get("ticker") or metadata.get("target_ticker") or ""
+                ).split()
+            )
         if not name or name.casefold() == "portfolio":
             return None
         name = name.split(" · ")[-1]

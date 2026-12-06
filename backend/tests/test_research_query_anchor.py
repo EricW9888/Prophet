@@ -53,3 +53,13 @@ def test_the_portfolio_is_not_a_search_subject():
         )
         is None
     )
+
+
+def test_a_ticker_names_the_subject_when_no_name_is_given():
+    """Market-setup follow-ups and autonomous discovery pass only a ticker."""
+    assert ResearchService._search_subject({"ticker": "SYNQ"}) == "SYNQ"
+    variants = ResearchService._search_query_variants(
+        "What consideration will shareholders receive",
+        ResearchService._search_subject({"ticker": "SYNQ"}),
+    )
+    assert variants[0].startswith("SYNQ ")

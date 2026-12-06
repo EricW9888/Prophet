@@ -3006,6 +3006,11 @@ class AgentService:
                         "review_reason": rationale,
                         "goal_name": goal_name,
                         "portfolio_connection": goal["portfolio_connection"],
+                        **(
+                            {"ticker": goal["target_ticker"]}
+                            if goal.get("target_ticker")
+                            else {}
+                        ),
                         **({"lead_evidence_id": lead_id} if lead_id else {}),
                         **({} if verification_only else {"why_now": goal["why_now"]}),
                     },
