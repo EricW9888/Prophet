@@ -77,6 +77,8 @@ async def test_captured_source_does_not_use_the_generated_research_title(
     source = await SourceService(session).get_evidence_detail(record.id)
     assert source["title"] == expected
     assert source["metadata"]["search_title"] == record.title
+    hits = await GraphService(session).search_nodes(query=record.title, limit=10)
+    assert any(hit.node_id == record.id and hit.label == expected for hit in hits)
 
 
 async def test_wrong_subject_receipt_is_searchable_by_page_title(workflow_session):
