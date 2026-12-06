@@ -1371,6 +1371,32 @@ export type ActiveWatcher = {
   evaluation_error?: string | null;
 };
 
+export type FinishedWatches = {
+  watches: Array<Pick<ActiveWatcher, "id" | "ticker" | "objective" | "status" | "triggered_at">>;
+  next_offset: number | null;
+};
+
+export type WatchDetail = ActiveWatcher & {
+  origin_session_id?: string | null;
+  origin_kind?: string | null;
+  origin_question?: string | null;
+  origin_model?: string | null;
+  latest_evidence_id?: string | null;
+  evidence_checks?: Array<{
+    evidence_id: string;
+    title?: string | null;
+    source_name: string;
+    status: string;
+    detail?: string | null;
+    error?: string | null;
+    evaluated_at?: string | null;
+    updated_at: string;
+  }>;
+  evidence_check_count?: number;
+  evidence_check_offset?: number;
+  evidence_check_has_more?: boolean;
+};
+
 export type IntegrationSettings = {
   presentation_language: import("./language-resources").PresentationLanguage;
   gmail: {

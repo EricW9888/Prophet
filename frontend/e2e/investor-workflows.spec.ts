@@ -121,8 +121,66 @@ test("an opened watch explains its recorded reason, follow-up and source", async
   await page.goto(`/watch/${id}`);
   await expect(page.getByRole("heading", { name: "SYNTH watch" })).toBeVisible();
   await expect(page.getByText("The regulator issued the decision.")).toBeVisible();
+  await page.getByText("Saved response plan", { exact: true }).click();
   await expect(page.getByText("Read the decision before revising the thesis.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open supporting evidence" })).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
+});
+
+test("an expired watch on a phone shows its origin, actual checks and follow-up", async ({ page }) => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const sessionId = "22222222-2222-4222-8222-222222222222";
+  const evidenceId = "33333333-3333-4333-8333-333333333333";
+  const olderId = "44444444-4444-4444-8444-444444444444";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await useFixtureApi(page, (url) => {
+    if (url.pathname === "/api_proxy/watcher/active") return [{
+      id: olderId, ticker: "ACTIVE", status: "pending", condition_type: "reminder", objective: "Check the upcoming report.",
+    }];
+    if (url.pathname === "/api_proxy/watcher/finished") return {
+      watches: [{ id, ticker: "SYNTH", status: "expired", objective: "Watch for an audited margin disclosure.", triggered_at: end }],
+      next_offset: null,
+    };
+    if (url.pathname !== `/api_proxy/watcher/${id}`) return;
+    const offset = Number(url.searchParams.get("offset") ?? "0");
+    return {
+      id, ticker: "SYNTH", status: "expired", condition_type: "earnings_release", source: "chat",
+      objective: "Watch for an audited margin disclosure.",
+      origin_session_id: sessionId, origin_question: "What establishes the company's baseline?",
+      created_at: start, deadline: end, triggered_at: "2026-10-21T16:05:00Z",
+      trigger_detail: `Deadline reached: ${end}`,
+      latest_evidence_id: evidenceId, evidence_check_count: 2, evidence_check_offset: offset,
+      evidence_check_has_more: offset === 0,
+      evidence_checks: [{
+        evidence_id: offset === 0 ? evidenceId : olderId,
+        title: offset === 0 ? "Preliminary release" : "Issuer presentation",
+        source_name: "Synthetic issuer", status: "no_match", evaluated_at: start,
+        detail: "The document contains no audited margin figures.",
+      }],
+    };
+  });
+  await page.goto("/chat");
+  await page.getByRole("button", { name: "Browse research" }).click();
+  await page.getByRole("button", { name: "Watches", exact: true }).click();
+  await expect(page.getByRole("link", { name: "ACTIVE watch" })).toHaveAttribute("href", `/watch/${olderId}`);
+  await page.getByText("Finished watches", { exact: true }).click();
+  await page.getByRole("link", { name: "SYNTH watch", exact: true }).click();
+  await expect(page).toHaveURL(`/watch/${id}`);
+  await expect(page.getByText("This watch stopped at its deadline.")).toBeVisible();
+  await expect(page.getByText("Expiry recorded", { exact: true })).toBeVisible();
+  await expect(page.getByText("Deadline reached:", { exact: false })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open originating Chat" })).toHaveAttribute("href", `/chat?session_id=${sessionId}`);
+  await page.getByText("Originating analysis", { exact: true }).click();
+  await expect(page.getByText("What establishes the company's baseline?")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Preliminary release" })).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
+  await expect(page.getByText("Condition unconfirmed · Synthetic issuer", { exact: false })).toBeVisible();
+  await expect(page.getByText("The document contains no audited margin figures.")).toBeVisible();
+  await page.getByRole("button", { name: "Earlier checks" }).click();
+  await expect(page.getByRole("link", { name: "Issuer presentation" })).toHaveAttribute("href", `/sources/evidence/${olderId}`);
+  const chatHref = await page.getByRole("link", { name: "Investigate in Chat" }).getAttribute("href");
+  const chat = new URL(chatHref!, "http://localhost");
+  expect(chat.searchParams.get("evidence_id")).toBe(evidenceId);
+  expect(chat.searchParams.get("q")).toContain("Watch for an audited margin disclosure.");
+  expect(await page.locator("main").evaluate((main) => main.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test("Ideas separates current buying power from the model's saved input", async ({ page }) => {

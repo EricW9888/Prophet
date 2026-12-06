@@ -36,6 +36,7 @@ import {
   AgentTurn,
   ChatAttachment,
   ActiveWatcher,
+  FinishedWatches,
   apiFetch,
   ReasoningTrace,
   ReviewQueueItem,
@@ -443,7 +444,7 @@ function LiveWatchers() {
         {visibleWatchers.map((w) => (
           <div key={w.id} className="rounded-lg border border-line bg-panel-muted p-3 text-xs">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-action">{w.ticker}</span>
+              <Link href={`/watch/${w.id}`} className="font-semibold text-action underline">{w.ticker ? `${w.ticker} watch` : "Open watch"}</Link>
               <div className="flex items-center gap-1.5">
                 <span className="text-xs text-slate-400 font-bold">
                   {labelText(w.condition_type.replaceAll("_", " "))}
@@ -472,7 +473,7 @@ function LiveWatchers() {
             ) : null}
             {w.evaluation_status === "no_match" && w.last_checked_at ? (
               <p className="mt-1 text-xs text-slate-400" title={w.evaluation_detail ?? undefined}>
-                Last evidence check {formatTimestamp(w.last_checked_at)} · condition not met
+                Last evidence check {formatTimestamp(w.last_checked_at)} · condition unconfirmed
               </p>
             ) : null}
             {w.evaluation_status === "deferred" ? (
@@ -500,6 +501,50 @@ function LiveWatchers() {
         ) : null}
       </div>
     </section>
+  );
+}
+
+function FinishedWatchers() {
+  const [open, setOpen] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [finished, setFinished] = useState<FinishedWatches | null>(null);
+  const { read, status } = useWorkspaceReads<"finishedWatches">();
+  const load = useCallback(() => read<FinishedWatches>("finishedWatches", `/watcher/finished?offset=${offset}`, (page) => {
+    setFinished((current) => {
+      if (!offset || !current) return page;
+      const previous = new Set(current.watches.map((watch) => watch.id));
+      return {
+        ...page,
+        watches: [...current.watches, ...page.watches.filter((watch) => !previous.has(watch.id))],
+      };
+    });
+  }), [offset, read]);
+  useEffect(() => { if (open) void load(); }, [load, open]);
+  const nextOffset = finished?.next_offset;
+
+  return (
+    <details className="px-4 py-3 text-sm" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer font-medium">Finished watches</summary>
+      {open ? (
+        <WorkspaceRead name="finished watches" state={status.finishedWatches} retry={() => void load()}>
+          {finished?.watches.length === 0 ? <p className="py-2 text-muted">No finished watches.</p> : null}
+          {finished?.watches.length ? (
+            <ol className="divide-y divide-line">
+              {finished.watches.map((watch) => (
+                <li key={watch.id} className="space-y-1 py-2">
+                  <Link href={`/watch/${watch.id}`} className="font-semibold text-action underline">{watch.ticker ? `${watch.ticker} watch` : "Open watch"}</Link>
+                  <p className="text-xs text-muted">{formatUserLabel(watch.status === "pending" ? "inactive" : watch.status)}{watch.triggered_at ? ` · ${formatTimestamp(watch.triggered_at)}` : ""}</p>
+                  <p className="break-words">{watch.objective}</p>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+          {nextOffset != null ? (
+            <button type="button" className="workspace-control" disabled={status.finishedWatches?.pending || nextOffset === offset} onClick={() => setOffset(nextOffset)}>Load earlier watches</button>
+          ) : null}
+        </WorkspaceRead>
+      ) : null}
+    </details>
   );
 }
 
@@ -1422,7 +1467,7 @@ function ChatWorkspace() {
                 }}>{view}</button>
             ))}
           </div>
-          {researchView === "Watches" ? <div className="min-h-0 flex-1 overflow-y-auto"><LiveWatchers /></div> : null}
+          {researchView === "Watches" ? <div className="min-h-0 flex-1 overflow-y-auto"><LiveWatchers /><FinishedWatchers /></div> : null}
           {researchView === "Autonomous" ? <div className="min-h-0 flex-1 overflow-y-auto">
             <WorkspaceRead name="autonomous reviews" state={conversationReads.list} retry={() => void loadConversations()} placeholder={<div className="p-3"><WorkspaceSkeleton label="Loading autonomous reviews" /></div>}>
               <AutonomousReviewList reviews={autonomousReviews} onOpen={(report) => { setOpenReport(report); setMobileWorkspaceOpen(false); }} />
