@@ -949,6 +949,12 @@ class NewsIntakeService:
                     RawEvidence.ingest_time,
                     EvidenceProcessingState.extraction_status,
                     EvidenceProcessingState.extraction_completed_at,
+                    EvidenceProcessingState.source_text_state_json[
+                        "next_offset"
+                    ].as_integer(),
+                    EvidenceProcessingState.source_text_state_json[
+                        "document_chars"
+                    ].as_integer(),
                 )
                 .outerjoin(RawEvidence, RawEvidence.id == observation.evidence_id)
                 .outerjoin(
@@ -1018,7 +1024,9 @@ class NewsIntakeService:
                     "evidence_saved_at": evidence_saved_at,
                     "extraction_status": extraction_status,
                     "extracted_at": extracted_at,
+                    "text_submitted_chars": submitted_chars,
+                    "text_total_chars": document_chars,
                 }
-                for r, evidence_saved_at, extraction_status, extracted_at in rows
+                for r, evidence_saved_at, extraction_status, extracted_at, submitted_chars, document_chars in rows
             ],
         }

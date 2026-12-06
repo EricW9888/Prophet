@@ -9,7 +9,25 @@ import { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
 import HintMarker from "@/components/HintMarker";
 
 type Feed = { id: string; name: string; url: string; enabled: boolean; status: string; error: string | null; last_checked_at: string | null; last_success_at: string | null; entry_count: number; new_count: number };
-type Arrival = { id: string; title: string; url: string; feed_url: string; published_date: string | null; updated_date: string | null; observed_at: string; outcome: string; error: string | null; evidence_id: string | null; fetched_at: string | null; linked_at: string | null; evidence_saved_at: string | null; extraction_status: string | null; extracted_at: string | null };
+type Arrival = {
+  id: string;
+  title: string;
+  url: string;
+  feed_url: string;
+  published_date: string | null;
+  updated_date: string | null;
+  observed_at: string;
+  outcome: string;
+  error: string | null;
+  evidence_id: string | null;
+  fetched_at: string | null;
+  linked_at: string | null;
+  evidence_saved_at: string | null;
+  extraction_status: string | null;
+  extracted_at: string | null;
+  text_submitted_chars?: number | null;
+  text_total_chars?: number | null;
+};
 type Intake = { enabled: boolean; pending_count: number; oldest_pending_at: string | null; poll_seconds: number; capture_seconds?: number; fetch_batch_size: number; lookback_hours: number; feeds: Feed[]; total: number; match_count: number | null; query: string; current_only: boolean; offset: number; items: Arrival[] };
 
 function displayTime(value: string | null, missing = "Not checked") {
@@ -34,6 +52,16 @@ const extractionLabels: Record<string, string> = {
   retry_scheduled: "Extraction retry pending", retry_exhausted: "Extraction needs review",
   blocked_missing_content: "Extraction needs source text", not_applicable: "Extraction not applicable",
 };
+
+function extractionDetails(item: Arrival) {
+  if (!item.extraction_status) return null;
+  const status = extractionLabels[item.extraction_status] || item.extraction_status.replaceAll("_", " ");
+  const submitted = item.text_submitted_chars ?? 0;
+  const total = item.text_total_chars ?? 0;
+  if (submitted <= 0 || submitted >= total) return status;
+  const stage = item.extraction_status === "pending" ? "More source text queued" : status;
+  return `${stage} · ${submitted.toLocaleString()} of ${total.toLocaleString()} characters submitted for extraction`;
+}
 
 export default function NewsIntakePanel() {
   const [data, setData] = useState<Intake | null>(null);
@@ -134,7 +162,7 @@ export default function NewsIntakePanel() {
               item.fetched_at && `Fetched ${displayTime(item.fetched_at)}`,
               item.linked_at && `Linked to saved evidence ${displayTime(item.linked_at)}`,
               item.evidence_saved_at && `Evidence saved ${displayTime(item.evidence_saved_at)}`,
-              item.extraction_status && (extractionLabels[item.extraction_status] || item.extraction_status.replaceAll("_", " ")),
+              extractionDetails(item),
               item.extracted_at && displayTime(item.extracted_at),
             ].filter(Boolean).join(" · ")}
           </p>

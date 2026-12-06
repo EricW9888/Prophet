@@ -44,7 +44,8 @@ test("publisher search finds earlier observations and opens the saved evidence i
       id: "retained", title: "Earlier jobs release", url: "https://example.test/jobs",
       feed_url: feed.url, published_date: start, observed_at: end, fetched_at: end,
       evidence_id: evidenceId, outcome: "ingested_evidence",
-      extraction_status: "completed", extracted_at: end,
+      extraction_status: "pending", extracted_at: null,
+      text_submitted_chars: 600, text_total_chars: 2400,
     }] : [];
     return {
       enabled: true, feeds: [feed], total: 25, pending_count: 0, oldest_pending_at: null,
@@ -60,7 +61,8 @@ test("publisher search finds earlier observations and opens the saved evidence i
   await expect(page.getByText("1 match for “jobs”")).toBeVisible();
   const observation = page.getByRole("article").filter({ hasText: "Earlier jobs release" });
   await expect(observation.getByText(/Discovered.*Feed date/)).toBeVisible();
-  await expect(observation.getByText(/Synthetic publisher.*Evidence extracted/)).toBeVisible();
+  await expect(observation.getByText(/Synthetic publisher.*More source text queued/)).toBeVisible();
+  await expect(observation.getByText(/600 of 2,400 characters submitted/)).toBeVisible();
   await expect(observation.getByRole("link", { name: "Evidence receipt" })).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
   await search.fill("unrelated");
   await search.press("Enter");

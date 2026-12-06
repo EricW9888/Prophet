@@ -11,7 +11,7 @@ from investos.core.prompting import compact_packet_context
 from investos.core.provider_health import ProviderHealthStore
 from investos.core.providers import StructuredGenerationError
 from investos.models.entity import Entity, Security
-from investos.models.evidence import EvidenceProcessingState, SourceItem
+from investos.models.evidence import EvidenceProcessingState, RawEvidence, SourceItem
 from investos.models.fundamental import FundamentalMetric
 from investos.models.knowledge import Fact
 from investos.models.market_setup import MarketSetupSignal
@@ -121,6 +121,8 @@ async def test_normal_extraction_continues_into_missing_middle_and_tail(
 ):
     session = workflow_session
     evidence, item, subject = await setup_source(session)
+    now = datetime.now(UTC)
+    evidence.created_at = now - timedelta(days=2)
     entity = Entity(name=subject, entity_type="company")
     session.add(entity)
     await session.flush()
@@ -133,7 +135,8 @@ async def test_normal_extraction_continues_into_missing_middle_and_tail(
         adjustment_plan="Read the decision",
         status="pending",
     )
-    watch = ActiveWatcher(**base_watch)
+    deadline = now + timedelta(days=1)
+    watch = ActiveWatcher(**base_watch, deadline=deadline)
     overdue = ActiveWatcher(
         **base_watch, deadline=datetime.now(UTC) - timedelta(days=1)
     )
@@ -179,6 +182,23 @@ async def test_normal_extraction_continues_into_missing_middle_and_tail(
     assert pending.evaluated_at is None
     assert "Extraction was incomplete" in pending.detail
     assert watch.last_checked_at is None
+    backlog = RawEvidence(
+        source_id=evidence.source_id,
+        source_item_type="news",
+        title="An unrelated item waiting for its first read",
+        raw_content_ref="synthetic/backlog.txt",
+        created_at=now - timedelta(days=1),
+    )
+    session.add(backlog)
+    await session.flush()
+    queue = EvidenceProcessingService(session)
+    assert (await queue.next_due_evidence()).id == evidence.id
+    for closed_deadline in (None, now - timedelta(seconds=1)):
+        watch.deadline = closed_deadline
+        await session.flush()
+        assert (await queue.next_due_evidence()).id == backlog.id
+    watch.deadline = deadline
+    await session.flush()
     outcomes = []
     for _ in range(10):
         if evidence.is_processed:

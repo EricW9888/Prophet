@@ -40,6 +40,11 @@ from investos.services.research import (
     ResearchService,
 )
 from investos.services.source import SourceService
+from investos.services.source_text import (
+    complete_source_window,
+    next_source_window,
+    prepare_source_text,
+)
 from investos.services.youtube import YouTubeService
 from investos.workers.extraction import ExtractionWorker
 from tests.test_extraction_retention import extraction_payload
@@ -273,6 +278,26 @@ async def test_overlapping_feed_views_share_one_network_fetch(
     assert lead["fetched_at"] is None
     assert lead["evidence_saved_at"] is not None
     assert lead["extraction_status"] == "pending"
+    assert lead["text_submitted_chars"] is None
+    assert lead["extracted_at"] is None
+
+    state = await workflow_session.scalar(
+        select(EvidenceProcessingState).where(
+            EvidenceProcessingState.raw_evidence_id == reused.evidence_id
+        )
+    )
+    text = "A longer publisher report. " * 120
+    progress = prepare_source_text(text, None)
+    window = next_source_window(text, progress, size=600, overlap=40)
+    complete_source_window(progress, window, {"summary": "First source window"})
+    evidence = await workflow_session.get(RawEvidence, reused.evidence_id)
+    queue = EvidenceProcessingService(workflow_session)
+    queue.record_source_progress(state, evidence, progress, persisted_object_count=1)
+    await workflow_session.flush()
+    [lead] = (await service.status(query=reused.query))["items"]
+    assert lead["extraction_status"] == "pending"
+    assert lead["text_submitted_chars"] == window["end"]
+    assert lead["text_total_chars"] == len(text)
     assert lead["extracted_at"] is None
 
     await service._record(
@@ -1192,6 +1217,34 @@ async def test_issuer_current_report_keeps_priority_during_a_filing_backlog(
         "intake_time_basis": None,
     }
     await session.flush()
+    assert (
+        await queue.next_due_evidence(prefer_recent_publisher=True)
+    ).id == followed.id
+
+    # A deferral before the first read keeps the first-pass turn. A successful
+    # partial read resets the same retry counter but has consumed that turn.
+    new_story.public_time = now - timedelta(minutes=25)
+    claim = await queue.claim_extraction(new_story)
+    assert claim.claimed
+    queue.record_provider_deferral(claim.state, reason="Synthetic provider delay")
+    await session.flush()
+    assert claim.state.extraction_attempt_count == 0
+    assert (
+        await queue.next_due_evidence(prefer_recent_publisher=True)
+    ).id == new_story.id
+
+    text = "A material development. " * 120
+    progress = prepare_source_text(text, None)
+    window = next_source_window(text, progress, size=600, overlap=40)
+    complete_source_window(progress, window, {"summary": "First source window"})
+    assert (
+        queue.record_source_progress(
+            claim.state, new_story, progress, persisted_object_count=1
+        )
+        is False
+    )
+    await session.flush()
+    assert claim.state.extraction_attempt_count == 0
     assert (
         await queue.next_due_evidence(prefer_recent_publisher=True)
     ).id == followed.id
