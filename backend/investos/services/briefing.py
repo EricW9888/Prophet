@@ -19,7 +19,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select, tuple_
+from sqlalchemy import and_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
@@ -28,7 +28,9 @@ from investos.core.llm import answered_by, call_llm_json
 from investos.core.prompting import hash_llm_request
 from investos.core.providers import StructuredGenerationError
 from investos.models.evidence import SourceItem
+from investos.models.graph import Edge
 from investos.models.knowledge import Fact
+from investos.services.portfolio_lookahead import PortfolioLookaheadService
 from investos.services.source_passages import SourcePassageService
 
 # Stories offered to the model, and the most it may keep.
@@ -200,6 +202,12 @@ class BriefingReference(BaseModel):
     source_passage: str | None = None
 
 
+class BriefingReportedDate(BaseModel):
+    statement: str
+    source_name: str
+    evidence_id: str
+
+
 class BriefingStory(BaseModel):
     key: str
     title: str | None = None
@@ -220,6 +228,7 @@ class BriefingStory(BaseModel):
     impact_basis: BriefingReference | None = None
     related_reporting: list[BriefingReference] = Field(default_factory=list)
     next_check: str | None = None
+    upcoming: BriefingReportedDate | None = None
 
 
 class Briefing(BaseModel):
@@ -612,48 +621,78 @@ async def refresh_briefing(session: AsyncSession) -> dict:
     return {"status": "ranked", "stories": len(ranked), "candidates": len(stories)}
 
 
-async def _restore_fact_dates(session: AsyncSession, briefing: Briefing) -> Briefing:
-    """Recheck dates on retained cards even while a new model ranking is unavailable."""
+async def _add_stored_dates(session: AsyncSession, briefing: Briefing) -> Briefing:
+    """Join the exact saved statement to its issuer and retained calendar evidence."""
     from investos.api.routes.timeline import _display_time, _effective_event_time
 
     stories = {}
     for index, story in enumerate(briefing.stories):
-        if (
-            story.when_label != "expected"
-            or not story.evidence_id
-            or not story.lead_statement
-        ):
-            continue
-        when = parse_iso_datetime(story.when)
-        if when is None:
+        statement = story.lead_statement or next(iter(story.statements), None)
+        if not story.evidence_id or not statement:
             continue
         try:
             evidence_id = UUID(story.evidence_id)
         except ValueError:
             continue
-        stories[(evidence_id, story.lead_statement, when)] = index
+        stories[(evidence_id, statement)] = index
     if not stories:
         return briefing
 
     saved = list(briefing.stories)
     rows = await session.execute(
-        select(Fact, SourceItem.raw_evidence_id)
+        select(Fact, SourceItem.raw_evidence_id, Edge.target_id)
         .join(SourceItem, SourceItem.id == Fact.source_item_id)
-        .where(
-            tuple_(SourceItem.raw_evidence_id, Fact.statement, Fact.event_time).in_(
-                list(stories)
+        .outerjoin(
+            Edge,
+            and_(
+                Edge.source_type == "fact",
+                Edge.source_id == Fact.id,
+                Edge.target_type == "entity",
+                Edge.relationship_type.in_(("supports", "mentions")),
             ),
+        )
+        .where(
+            tuple_(SourceItem.raw_evidence_id, Fact.statement).in_(list(stories)),
             Fact.is_deprecated.is_(False),
         )
     )
-    for fact, evidence_id in rows:
-        if _effective_event_time(fact) is not None:
-            continue
-        index = stories[(evidence_id, fact.statement, fact.event_time)]
-        when, label = _display_time(fact)
-        saved[index] = saved[index].model_copy(
-            update={"when": when.isoformat(), "when_label": label}
-        )
+    card_issuers: dict[int, set[UUID]] = {}
+    card_facts: dict[int, set[UUID]] = {}
+    for fact, evidence_id, issuer_id in rows:
+        index = stories[(evidence_id, fact.statement)]
+        if issuer_id is not None:
+            card_issuers.setdefault(index, set()).add(issuer_id)
+        card_facts.setdefault(index, set()).add(fact.id)
+        card = saved[index]
+        if (
+            card.when_label == "expected"
+            and fact.event_time == parse_iso_datetime(card.when)
+            and _effective_event_time(fact) is None
+        ):
+            when, label = _display_time(fact)
+            saved[index] = card.model_copy(
+                update={"when": when.isoformat(), "when_label": label}
+            )
+    single_issuer = {
+        index: next(iter(ids)) for index, ids in card_issuers.items() if len(ids) == 1
+    }
+    next_by_issuer = {}
+    for date in await PortfolioLookaheadService(session).reported_dates(
+        set(single_issuer.values()), now=datetime.now(UTC)
+    ):
+        next_by_issuer.setdefault(date.issuer_id, date)
+    for index, issuer_id in single_issuer.items():
+        date = next_by_issuer.get(issuer_id)
+        if date is not None and date.fact_id not in card_facts[index]:
+            saved[index] = saved[index].model_copy(
+                update={
+                    "upcoming": BriefingReportedDate(
+                        statement=date.statement,
+                        source_name=date.source_name,
+                        evidence_id=str(date.evidence_id),
+                    )
+                }
+            )
     return briefing.model_copy(update={"stories": saved})
 
 
@@ -667,6 +706,8 @@ async def current_briefing(session: AsyncSession) -> Briefing:
         and stored.generated_at
         and all(story.lead_statement in story.statements for story in stored.stories)
     ):
-        return await _restore_fact_dates(session, stored)
+        return await _add_stored_dates(session, stored)
     stories = await candidate_stories(session)
-    return Briefing(basis="recall", stories=stories[:RANKED_STORIES])
+    return await _add_stored_dates(
+        session, Briefing(basis="recall", stories=stories[:RANKED_STORIES])
+    )

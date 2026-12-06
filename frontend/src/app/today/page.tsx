@@ -129,6 +129,7 @@ export default function TodayPage() {
                     ? CLAIM_LABEL[story.lead_claim_kind]
                     : story.evidence_id ? "Reported" : undefined;
                   const when = story.when ? new Date(story.when).toLocaleDateString([], { month: "short", day: "numeric" }) : null;
+                  const upcoming = story.upcoming;
                   const context = [story.subjects.slice(0, 3).join(", "), story.source_name].filter(Boolean).join(" · ");
                   const related = story.related_reporting?.filter((report) => report.evidence_id) ?? [];
                   return (
@@ -147,6 +148,15 @@ export default function TodayPage() {
                       {story.next_check ? (
                         <p className="mt-1 text-sm leading-relaxed text-muted">
                           <span className="font-medium text-foreground">Check next</span>{" "}{story.next_check}
+                        </p>
+                      ) : null}
+                      {upcoming ? (
+                        <p className="mt-1 text-sm leading-relaxed text-muted">
+                          <span className="font-medium text-foreground">Upcoming for this issuer</span>{" "}
+                          {upcoming.statement}{" "}
+                          <Link href={`/sources/evidence/${upcoming.evidence_id}`} prefetch={false} className="font-medium text-action hover:underline">
+                            Schedule source · {upcoming.source_name}
+                          </Link>
                         </p>
                       ) : null}
                       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">

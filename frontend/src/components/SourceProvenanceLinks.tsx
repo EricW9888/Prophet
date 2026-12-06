@@ -11,7 +11,7 @@ type SourceProvenanceLinksProps = {
   showUnavailable?: boolean;
 };
 
-function safeExternalUrl(value?: string | null) {
+export function safeExternalUrl(value?: string | null) {
   if (!value) return null;
   try {
     const url = new URL(value);

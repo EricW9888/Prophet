@@ -451,6 +451,12 @@ class SourceService:
         metadata = (
             evidence.metadata_json if isinstance(evidence.metadata_json, dict) else {}
         )
+        if evidence.source_item_type == "filing":
+            from investos.services.ingestion import retained_edgar_document_url
+
+            detail["primary_filing_url"] = retained_edgar_document_url(
+                evidence.url, metadata.get("canonical_source_url")
+            )
         detail.update(
             {
                 "author": evidence.author,
