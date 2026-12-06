@@ -880,6 +880,10 @@ class ShadowService:
                 )
                 if existing_active is not None:
                     return 0
+                if await self._active_discovery_on_subjects(
+                    family_kwargs["subject_refs"]
+                ):
+                    return 0
                 experiment = await self.create_experiment(
                     ShadowExperimentCreate(
                         name=discovery_profile["name"],
@@ -4891,6 +4895,30 @@ class ShadowService:
             "key_lesson": key_lesson,
             "open_questions": open_questions,
         }
+
+    async def _active_discovery_on_subjects(self, subject_refs) -> bool:
+        """Whether a discovery experiment on the same subjects is still running.
+
+        Family identity compares the model's mechanism and counterfactual as
+        written, so a reworded proposal counts as a new family. On 2026-12-06
+        one thesis on one holding was running five times, a new family each
+        day. Discovery starts one experiment per subject set at a time.
+        """
+        subjects = await self._canonical_family_subjects(subject_refs)
+        rows = await self.session.execute(
+            select(ExperimentFamilyState.identity_json)
+            .join(
+                ShadowExperiment, ShadowExperiment.family_id == ExperimentFamilyState.id
+            )
+            .where(
+                ShadowExperiment.initial_portfolio_state_json["experiment_context"][
+                    "trigger_type"
+                ].astext
+                == "autonomous_discovery",
+                ShadowExperiment.run_status.in_(ACTIVE_SHADOW_STATUSES),
+            )
+        )
+        return any((identity or {}).get("subjects") == subjects for (identity,) in rows)
 
     async def _canonical_family_subjects(self, refs):
         subjects = set()
