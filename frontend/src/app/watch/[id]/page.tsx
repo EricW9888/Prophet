@@ -20,8 +20,8 @@ function formatTime(value?: string | null) {
 
 const CHECK_LABELS: Record<string, string> = {
   no_match: "Condition unconfirmed",
-  deferred: "Waiting to retry",
-  pending: "Awaiting evaluation",
+  deferred: "Check deferred",
+  pending: "Check unfinished",
   triggered: "Condition met",
 };
 
