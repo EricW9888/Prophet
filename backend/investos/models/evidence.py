@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import datetime
 from typing import Optional
@@ -10,6 +11,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    case,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -17,6 +19,9 @@ from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, TimestampMixin, utcnow
+
+RESEARCH_CAPTURE_ORIGINS = ("direct_page", "provider_raw_content")
+SOURCE_AUTHORITY = r"(?i)^https?://([^/?#@]+)(?:[/?#]|$)"
 
 
 class RawEvidence(TimestampMixin, Base):
@@ -44,15 +49,35 @@ class RawEvidence(TimestampMixin, Base):
 
     @hybrid_property
     def display_title(self) -> str | None:
-        return (
-            str((self.metadata_json or {}).get("page_title") or "").strip()
-            or self.title
-        )
+        metadata = self.metadata_json or {}
+        page_title = str(metadata.get("page_title") or "").strip()
+        if page_title:
+            return page_title
+        if (
+            self.title
+            and self.title == metadata.get("search_title")
+            and metadata.get("content_origin") in RESEARCH_CAPTURE_ORIGINS
+        ):
+            host = re.match(SOURCE_AUTHORITY, self.url or "")
+            if host is not None:
+                return f"Captured source from {host[1]}"
+        return self.title
 
     @display_title.expression
     def display_title(cls):
+        authority = func.substring(cls.url, SOURCE_AUTHORITY)
         return func.coalesce(
             func.nullif(func.btrim(cls.metadata_json["page_title"].astext), ""),
+            case(
+                (
+                    (cls.title == cls.metadata_json["search_title"].astext)
+                    & cls.metadata_json["content_origin"].astext.in_(
+                        RESEARCH_CAPTURE_ORIGINS
+                    )
+                    & authority.is_not(None),
+                    func.concat("Captured source from ", authority),
+                ),
+            ),
             cls.title,
         )
 

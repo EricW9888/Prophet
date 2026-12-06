@@ -22,7 +22,7 @@ import { dayChangeTotal } from "@/lib/positions-table";
 import { isFinishedPaperRun, shadowCheckpointActivity, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { rankedBy } from "@/lib/briefing-label";
-import { briefingResearchHref, reviewChallengeHref, reviewRecordLink, reviewSubject } from "@/lib/workflows";
+import { briefingResearchHref, reviewChallengeHref, reviewConcernHref, reviewRecordLink, reviewSubject } from "@/lib/workflows";
 
 const KIND_LABEL = { danger: "Potential risk", opportunity: "Potential opportunity", context: "Context" } as const;
 const KIND_TONE = { danger: "text-negative", opportunity: "text-positive", context: "text-muted" } as const;
@@ -204,7 +204,8 @@ export default function TodayPage() {
                             <p className="text-sm font-medium text-foreground">{item.item_label}</p>
                             {run && <p className="mt-0.5 text-xs text-muted">{shadowCheckpointStatus(run)} · Run created {new Date(run.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>}
                             {item.next_action ? <p className="mt-0.5 text-xs text-muted">{item.next_action}</p> : null}
-                            {record || reviewSubject(item) ? <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                            {record || reviewSubject(item) || item.source_claim ? <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                              {item.source_claim ? <Link href={reviewConcernHref(item.id)} className="font-medium text-action hover:underline">Review claim</Link> : null}
                               {record ? <Link href={record.href} className="text-action hover:underline">{record.label}</Link> : null}
                               {reviewSubject(item) ? <Link href={reviewChallengeHref(item)} prefetch={false} className="font-medium text-action hover:underline">Challenge with evidence</Link> : null}
                             </div> : null}

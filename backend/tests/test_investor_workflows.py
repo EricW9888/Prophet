@@ -1551,6 +1551,19 @@ async def test_subject_evidence_and_claim_review_retain_the_original_receipt(
             ReviewQueueItem(item_type="source_claim_record", item_id=record.id)
         )
         assert navigation == {"evidence_id": raw.id}
+        review = ReviewQueueItem(
+            item_type="source_claim_record",
+            item_id=record.id,
+            priority_score=80,
+            trigger_reason="The source outcome is ready for review.",
+        )
+        session.add(review)
+        await session.flush()
+        response = await ReviewService(session).queued_item(review.id)
+        assert response is not None and response.source_claim is not None
+        assert response.source_claim.statement == node.statement
+        assert response.source_claim.claim_time == record.claim_time
+        assert response.evidence_id == raw.id
 
 
 async def test_backfilled_forecast_can_use_dated_outcomes_from_before_discovery(

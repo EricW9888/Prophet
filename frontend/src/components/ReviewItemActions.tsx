@@ -55,7 +55,30 @@ export default function ReviewItemActions({ item, onChallenge, onResolved, disab
 
   return (
     <div className="mt-3 space-y-3">
-      {item.item_type === "source_claim_record" ? (
+      {item.item_type === "source_claim_record" && (
+        <section aria-label="Claim to assess" className="border-l-2 border-line pl-3">
+          {item.source_claim ? (
+            <>
+              <p className="text-xs font-medium text-muted">Recorded claim</p>
+              <p className="mt-1 break-words text-sm">{item.source_claim.statement}</p>
+              <p className="mt-1 text-xs text-muted">{[
+                item.source_claim.source_name,
+                item.source_claim.claim_time && new Date(item.source_claim.claim_time).toLocaleDateString(undefined, { dateStyle: "medium" }),
+              ].filter(Boolean).join(" · ")}</p>
+            </>
+          ) : <p className="text-xs text-muted">The saved claim text is unavailable.</p>}
+        </section>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {fix && <Link href={fix.href} className={style}>{fix.label}</Link>}
+        {record && <Link href={record.href} className={style}>{record.label}</Link>}
+        {(subject || researchEvidenceId) && <Link href={reviewResearchHref(item)} className={style}>Investigate this concern</Link>}
+        {subject && (onChallenge
+          ? <button type="button" disabled={disabled} onClick={onChallenge} className={`${style} disabled:opacity-50`}>Prepare a challenge</button>
+          : <Link href={reviewChallengeHref(item)} className={style}>Prepare a challenge</Link>)}
+        {!record && !subject && !fix && <p className="text-xs text-muted">The related record is unavailable. The retained concern remains visible.</p>}
+      </div>
+      {item.source_claim ? (
         <div role="group" aria-label="Record how this claim turned out" className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted">How did it turn out?</span>
           {CLAIM_VERDICTS.map((verdict) => (
@@ -68,15 +91,6 @@ export default function ReviewItemActions({ item, onChallenge, onResolved, disab
           {error ? <p role="alert" className="w-full text-xs text-negative">{error}</p> : null}
         </div>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        {fix && <Link href={fix.href} className={style}>{fix.label}</Link>}
-        {record && <Link href={record.href} className={style}>{record.label}</Link>}
-        {(subject || researchEvidenceId) && <Link href={reviewResearchHref(item)} className={style}>Investigate this concern</Link>}
-        {subject && (onChallenge
-          ? <button type="button" disabled={disabled} onClick={onChallenge} className={`${style} disabled:opacity-50`}>Prepare a challenge</button>
-          : <Link href={reviewChallengeHref(item)} className={style}>Prepare a challenge</Link>)}
-        {!record && !subject && !fix && <p className="text-xs text-muted">The related record is unavailable. The retained concern remains visible.</p>}
-      </div>
     </div>
   );
 }

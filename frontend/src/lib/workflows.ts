@@ -22,15 +22,15 @@ export function researchHref(subject: ResearchSubject | null, question = "", evi
 }
 
 export function briefingResearchHref(story: Pick<BriefingStory, "title" | "evidence_id" | "lead_statement" | "next_check">) {
-  const focus = story.lead_statement?.trim();
-  const question = story.next_check?.trim() || (focus
-    ? `What does this specific development imply, and what would change the assessment?\n\nReported statement: ${focus}`
-    : "What changed, why does it matter, and what should I check next?");
-  if (isRecordId(story.evidence_id)) {
-    return researchHref(null, question, story.evidence_id);
-  }
-  if (focus || story.next_check) return researchHref(null, question);
-  return researchHref(null, story.title ? `What changed and why does it matter?\n\n${story.title}` : "");
+  const evidenceId = isRecordId(story.evidence_id) ? story.evidence_id : null;
+  const focus = story.lead_statement?.trim() || (!evidenceId && story.title?.trim());
+  const nextCheck = story.next_check?.trim();
+  const question = [
+    "What changed, why does it matter, and what should I check next?",
+    focus && `Development: ${focus}`,
+    nextCheck && `Check this lead and explain what it can establish: ${nextCheck}`,
+  ].filter(Boolean).join("\n\n");
+  return researchHref(null, question, evidenceId);
 }
 
 export function readResearchEntry(params: URLSearchParams) {
@@ -65,6 +65,7 @@ export function reviewSubject(item: ReviewQueueItem): ResearchSubject | null {
 }
 
 export function reviewRecordLink(item: ReviewQueueItem): { href: string; label: string } | null {
+  if (item.item_type === "source_claim_record" && isRecordId(item.evidence_id)) return { href: `/sources/evidence/${item.evidence_id}`, label: "Open source receipt" };
   if (isRecordId(item.evidence_id)) return { href: `/sources/evidence/${item.evidence_id}`, label: "Inspect original receipt" };
   if (item.review_domain === "portfolio_data" && ["position", "reconciliation"].includes(item.item_type)) return { href: "/positions?compare=statement#statement-reconcile", label: "Compare a broker statement" };
   if (isRecordId(item.profile_id)) return { href: `/profile/${item.profile_id}`, label: "Open linked research profile" };

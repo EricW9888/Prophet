@@ -1677,6 +1677,7 @@ class ResearchService:
                     document_public_time = None
                     capture_metadata = {}
                     document_item_type = None
+                    document_title = None
                     try:
                         document = await self.ingestion.fetch_url_document(source_url)
                         content = document.content
@@ -1684,6 +1685,7 @@ class ResearchService:
                         document_public_time = document.public_time
                         capture_metadata = document.capture_metadata
                         document_item_type = document.source_item_type
+                        document_title = document.title
                     except SourceContentUnavailable as exc:
                         await self._update_discovery_outcome(
                             observation_id,
@@ -1724,7 +1726,10 @@ class ResearchService:
                         "search_title": title,
                         # The page's own title, as the search result gave it;
                         # the evidence title is the research run's name.
-                        "page_title": str(candidate.get("title") or "").strip() or None,
+                        "page_title": str(
+                            document_title or candidate.get("title") or ""
+                        ).strip()
+                        or None,
                         "discovery_provider": provider,
                         "discovery_request_id": discovery.request_id,
                         "discovery_result_rank": rank,
