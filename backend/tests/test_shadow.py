@@ -11,6 +11,7 @@ from investos.schemas.lesson import LessonResponse
 from investos.schemas.shadow import ShadowExperimentCreate
 from investos.services.operating_loop import OperatingLoopService
 from investos.services.shadow import SHADOW_DISCOVERY_SCHEMA, ShadowService
+from tests.test_investor_workflows import workflow_session  # noqa: F401
 
 
 def test_shadow_default_window_is_time_evolving():
@@ -1130,3 +1131,54 @@ async def test_discovery_starts_a_new_family_when_a_proposed_reuse_changes_the_t
     assert len(calls) == 2
     assert "existing_family_id" not in calls[1]
     assert "Reuse requires" in calls[1]["family_reuse_rejected"]
+
+
+async def test_discovery_starts_one_run_per_subject_set(workflow_session):  # noqa: F811
+    """2026-12-06: one thesis on one holding was running five times, each a new
+    family because the model reworded its mechanism."""
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from investos.models.shadow import ExperimentFamilyState, ShadowExperiment
+    from investos.services.shadow import ShadowService
+
+    subject = str(uuid4())
+    refs = [{"subject_type": "entity", "subject_id": subject}]
+    service = ShadowService(workflow_session)
+    subjects = await service._canonical_family_subjects(refs)
+
+    async def run(status, trigger, *, same_subjects=True):
+        family = ExperimentFamilyState(
+            family_name=f"Synthetic family {uuid4().hex}",
+            identity_json={
+                "subjects": subjects if same_subjects else ["entity:other"],
+                "identity_status": "structured",
+            },
+            description="Synthetic",
+            trigger_conditions_json={},
+        )
+        workflow_session.add(family)
+        await workflow_session.flush()
+        now = datetime.now(UTC)
+        workflow_session.add(
+            ShadowExperiment(
+                id=uuid4(),
+                name="Synthetic thesis",
+                policy_description="Synthetic",
+                start_point=now,
+                end_point=now + timedelta(days=30),
+                initial_portfolio_state_json={
+                    "experiment_context": {"trigger_type": trigger}
+                },
+                run_status=status,
+                family_id=family.id,
+            )
+        )
+        await workflow_session.flush()
+
+    await run("completed", "autonomous_discovery")
+    await run("running", "manual_review")
+    await run("running", "autonomous_discovery", same_subjects=False)
+    assert await service._active_discovery_on_subjects(refs) is False
+    await run("running", "autonomous_discovery")
+    assert await service._active_discovery_on_subjects(refs) is True
