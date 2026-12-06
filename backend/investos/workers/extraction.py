@@ -65,6 +65,7 @@ from investos.services.source_text import (
     source_text_coverage,
 )
 from investos.services.watcher import WatcherService
+from investos.services.watcher_evidence import WatcherEvidenceService
 from investos.workers.coverage import CoverageWorker
 
 FUTURE_SIGNAL_RE = re.compile(
@@ -1267,6 +1268,11 @@ class ExtractionWorker:
         )
         if not all_submitted:
             source_item.processing_status = "extraction_pending"
+            await WatcherEvidenceService(self.session).record_source_pending(
+                subject_id=subject_id,
+                subject_type=subject_type,
+                raw_evidence_id=evidence.id,
+            )
             await self.session.commit()
             return {
                 "subject_id": str(subject_id),
