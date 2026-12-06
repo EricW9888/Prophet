@@ -154,7 +154,7 @@ class WatcherService:
             return {}
         run = (
             await self.session.execute(
-                select(ReasoningRun.model_used, EvidencePacket.query_text)
+                select(ReasoningRun.model_used, EvidencePacket)
                 .outerjoin(
                     EvidencePacket, EvidencePacket.id == ReasoningRun.evidence_packet_id
                 )
@@ -180,11 +180,25 @@ class WatcherService:
             session_id = UUID(str(session_id)) if session_id else None
         except ValueError:
             session_id = None
+        model, packet = run if run else (None, None)
+        evidence_ids = (
+            set().union(
+                packet.direct_evidence_ids or (),
+                packet.connected_evidence_ids or (),
+                packet.historical_evidence_ids or (),
+                packet.contradiction_evidence_ids or (),
+            )
+            if packet is not None
+            else None
+        )
         return {
             "origin_session_id": session_id,
             "origin_kind": turn.get("origin"),
-            "origin_question": run.query_text if run else None,
-            "origin_model": run.model_used if run else None,
+            "origin_question": packet.query_text if packet else None,
+            "origin_model": model,
+            "origin_evidence_count": (
+                len(evidence_ids) if evidence_ids is not None else None
+            ),
         }
 
     @classmethod

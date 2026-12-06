@@ -146,6 +146,7 @@ test("an expired watch on a phone shows its origin, actual checks and follow-up"
       id, ticker: "SYNTH", status: "expired", condition_type: "earnings_release", source: "chat",
       objective: "Watch for an audited margin disclosure.",
       origin_session_id: sessionId, origin_question: "What establishes the company's baseline?",
+      origin_evidence_count: 0,
       created_at: start, deadline: end, triggered_at: "2026-10-21T16:05:00Z",
       trigger_detail: `Deadline reached: ${end}`,
       latest_evidence_id: evidenceId, evidence_check_count: 2, evidence_check_offset: offset,
@@ -167,6 +168,7 @@ test("an expired watch on a phone shows its origin, actual checks and follow-up"
   await expect(page).toHaveURL(`/watch/${id}`);
   await expect(page.getByText("This watch stopped at its deadline.")).toBeVisible();
   await expect(page.getByText("Expiry recorded", { exact: true })).toBeVisible();
+  await expect(page.getByText("The original analysis has no linked records in its saved evidence packet.")).toBeVisible();
   await expect(page.getByText("Deadline reached:", { exact: false })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Open originating Chat" })).toHaveAttribute("href", `/chat?session_id=${sessionId}`);
   await page.getByText("Originating analysis", { exact: true }).click();

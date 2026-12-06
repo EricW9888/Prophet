@@ -48,6 +48,7 @@ class WatcherDetailResponse(ActiveWatcherResponse):
     origin_kind: str | None = None
     origin_question: str | None = None
     origin_model: str | None = None
+    origin_evidence_count: int | None = None
     latest_evidence_id: UUID | None = None
     evidence_checks: list[WatchEvidenceCheckResponse] = Field(default_factory=list)
     evidence_check_count: int = 0

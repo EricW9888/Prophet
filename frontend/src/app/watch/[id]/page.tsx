@@ -107,6 +107,13 @@ export default function WatchPage() {
                     : formatUserLabel(watch.condition_type)}
                   {watch.source ? ` · ${watch.source === "chat" ? (watch.origin_kind === "autonomous_review" ? "Background review" : "Saved analysis") : formatUserLabel(watch.source)}` : ""}
                 </p>
+                {watch.origin_evidence_count != null ? (
+                  <p className="text-muted">
+                    {watch.origin_evidence_count === 0
+                      ? "The original analysis has no linked records in its saved evidence packet."
+                      : `The original analysis linked ${watch.origin_evidence_count} saved knowledge ${watch.origin_evidence_count === 1 ? "record" : "records"}.`}
+                  </p>
+                ) : null}
                 {origin ? <Link className="text-action underline" href={origin.href}>{origin.label}</Link> : null}
                 {watch.origin_question || watch.origin_model ? (
                   <details>

@@ -1381,6 +1381,7 @@ export type WatchDetail = ActiveWatcher & {
   origin_kind?: string | null;
   origin_question?: string | null;
   origin_model?: string | null;
+  origin_evidence_count?: number | null;
   latest_evidence_id?: string | null;
   evidence_checks?: Array<{
     evidence_id: string;

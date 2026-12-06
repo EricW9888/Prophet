@@ -794,6 +794,7 @@ async def test_watch_detail_returns_the_saved_origin_and_paginated_checks(monkey
         assert payload["origin_session_id"] == str(session_id)
         assert payload["origin_question"] == packet.query_text
         assert payload["origin_model"] == run.model_used
+        assert payload["origin_evidence_count"] == 0
         assert payload["deadline"] != payload["triggered_at"]
         assert payload["evaluation_status"] == "deferred"
         assert payload["evidence_check_count"] == 2
@@ -808,6 +809,7 @@ async def test_watch_detail_returns_the_saved_origin_and_paginated_checks(monkey
         assert older.json()["evidence_checks"][0]["evidence_id"] == str(earlier.id)
         assert older.json()["evidence_check_has_more"] is False
         assert empty.json()["origin_session_id"] is None
+        assert empty.json()["origin_evidence_count"] is None
         assert empty.json()["evidence_check_count"] == 0
         assert empty.json()["evidence_checks"] == []
         assert finished.status_code == prior_finished.status_code == 200
