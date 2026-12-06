@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -75,7 +76,7 @@ class ReviewService:
                 .offset(offset)
             )
         ).all()
-        return [await self._serialize(item) for item in items]
+        return await self._serialize_items(items)
 
     async def portfolio_monitor_queue(
         self, *, position_ids: set[UUID], entity_ids: set[UUID]
@@ -96,9 +97,9 @@ class ReviewService:
                 .limit(PORTFOLIO_MONITOR_REVIEW_LIMIT)
             )
         ).all()
-        return (rows[0][1] if rows else 0), [
-            await self._serialize(item) for item, _ in rows
-        ]
+        return (rows[0][1] if rows else 0), await self._serialize_items(
+            [item for item, _ in rows]
+        )
 
     async def queue_page(
         self,
@@ -178,11 +179,9 @@ class ReviewService:
 
     async def queued_item(self, item_id: UUID) -> ReviewQueueItemResponse | None:
         item = await self.session.get(ReviewQueueItem, item_id)
-        return (
-            await self._serialize(item)
-            if item and item.status in {"pending", "in_review"}
-            else None
-        )
+        if not item or item.status not in {"pending", "in_review"}:
+            return None
+        return (await self._serialize_items([item]))[0]
 
     async def refresh_queue(self) -> list[ReviewQueueItemResponse]:
         await self.session.execute(
@@ -589,21 +588,48 @@ class ReviewService:
                 )
             )
 
-    async def _serialize(self, item: ReviewQueueItem) -> ReviewQueueItemResponse:
-        label_id = (
-            (item.evidence_id or item.item_id)
-            if item.item_type in RECEIPT_REVIEW_TYPES
-            else item.item_id
+    async def _serialize_items(
+        self, items: Sequence[ReviewQueueItem]
+    ) -> list[ReviewQueueItemResponse]:
+        claim_context = await self._source_claim_review_contexts(
+            {item.item_id for item in items if item.item_type == "source_claim_record"}
         )
-        label = await self._label(item.item_type, label_id)
-        ctx = await self._review_context(item, label)
+        return [
+            await self._serialize(item, claim_context.get(item.item_id, {}))
+            for item in items
+        ]
+
+    async def _serialize(
+        self, item: ReviewQueueItem, claim_context: dict | None = None
+    ) -> ReviewQueueItemResponse:
         source_claim = None
-        if item.item_type == "source_claim_record" and ctx.get("claim_statement"):
-            source_claim = {
-                "statement": ctx["claim_statement"],
-                "source_name": ctx.get("source_name"),
-                "claim_time": ctx.get("claim_time"),
-            }
+        if item.item_type == "source_claim_record":
+            if claim_context is None:
+                claim_context = (
+                    await self._source_claim_review_contexts({item.item_id})
+                ).get(item.item_id, {})
+            label = str(item.item_id)
+            if claim_context:
+                label = claim_context["source_name"] or "Source claim"
+                statement = self._shorten(claim_context["claim_statement"], 90)
+                if statement:
+                    label = f"{label}: {statement}"
+                    source_claim = {
+                        "statement": claim_context["claim_statement"],
+                        "source_name": claim_context["source_name"],
+                        "claim_time": claim_context["claim_time"],
+                    }
+            ctx = {"label": label, **claim_context}
+            navigation = {"evidence_id": claim_context.get("evidence_id")}
+        else:
+            label_id = (
+                (item.evidence_id or item.item_id)
+                if item.item_type in RECEIPT_REVIEW_TYPES
+                else item.item_id
+            )
+            label = await self._label(item.item_type, label_id)
+            ctx = await self._review_context(item, label)
+            navigation = await self._navigation_context(item)
         return ReviewQueueItemResponse(
             id=item.id,
             item_type=item.item_type,
@@ -611,7 +637,7 @@ class ReviewService:
             item_label=label,
             source_claim=source_claim,
             review_domain=item.review_domain,
-            **await self._navigation_context(item),
+            **navigation,
             priority_score=float(item.priority_score),
             status=item.status,
             trigger_reason=item.trigger_reason,
@@ -633,15 +659,6 @@ class ReviewService:
         if item.item_type == "shadow_experiment":
             experiment = await self.session.get(ShadowExperiment, item.item_id)
             return {"experiment_id": experiment.id} if experiment else {}
-        if item.item_type == "source_claim_record":
-            record = await self.session.get(SourceClaimRecord, item.item_id)
-            claim = await self.session.get(Claim, record.claim_id) if record else None
-            source_item = (
-                await self.session.get(SourceItem, claim.source_item_id)
-                if claim
-                else None
-            )
-            return {"evidence_id": source_item.raw_evidence_id} if source_item else {}
         if item.item_type in RECEIPT_REVIEW_TYPES:
             raw = await self.session.get(RawEvidence, item.evidence_id or item.item_id)
             return {"evidence_id": raw.id} if raw else {}
@@ -718,8 +735,6 @@ class ReviewService:
     async def _review_context(self, item: ReviewQueueItem, label: str) -> dict:
         """Gather the concrete facts an explanation should cite for this item."""
         ctx: dict = {"label": label}
-        if item.item_type == "source_claim_record":
-            return await self._source_claim_review_context(item.item_id, ctx)
         if item.item_type == "raw_evidence":
             return await self._raw_evidence_review_context(item.item_id, ctx)
         if item.item_type == "shadow_experiment":
@@ -845,28 +860,41 @@ class ReviewService:
             ctx["ownership_signal"] = signal.to_context()
         return ctx
 
-    async def _source_claim_review_context(self, item_id: UUID, ctx: dict) -> dict:
-        record = await self.session.get(SourceClaimRecord, item_id)
-        if record is None:
-            return ctx
-        claim = await self.session.get(Claim, record.claim_id)
-        source = await self.session.get(Source, record.source_id)
-        due_at = self._source_claim_due_at(record, claim)
-        ctx.update(
-            {
-                "source_name": getattr(source, "name", None),
-                "source_type": getattr(source, "source_type", None),
+    async def _source_claim_review_contexts(
+        self, item_ids: set[UUID]
+    ) -> dict[UUID, dict]:
+        if not item_ids:
+            return {}
+        rows = await self.session.execute(
+            select(
+                SourceClaimRecord,
+                Claim,
+                Source.name,
+                Source.source_type,
+                SourceItem.raw_evidence_id,
+            )
+            .select_from(SourceClaimRecord)
+            .outerjoin(Claim, Claim.id == SourceClaimRecord.claim_id)
+            .outerjoin(Source, Source.id == SourceClaimRecord.source_id)
+            .outerjoin(SourceItem, SourceItem.id == Claim.source_item_id)
+            .where(SourceClaimRecord.id.in_(item_ids))
+        )
+        return {
+            record.id: {
+                "evidence_id": evidence_id,
+                "source_name": source_name,
+                "source_type": source_type,
                 "claim_statement": getattr(claim, "statement", None),
                 "claim_time": record.claim_time,
-                "claim_due_at": due_at,
+                "claim_due_at": self._source_claim_due_at(record, claim),
                 "claim_assessment": record.assessment,
                 "claim_horizon": getattr(claim, "target_horizon", None),
                 "claim_importance": getattr(claim, "importance", None),
                 "claim_ticker": record.ticker,
                 "is_original_claim": bool(getattr(claim, "is_original", False)),
             }
-        )
-        return ctx
+            for record, claim, source_name, source_type, evidence_id in rows
+        }
 
     @staticmethod
     def _best_date(obj) -> datetime | None:
@@ -1243,14 +1271,6 @@ class ReviewService:
         return tags[:4]
 
     async def _label(self, item_type: str, item_id: UUID) -> str:
-        if item_type == "source_claim_record":
-            record = await self.session.get(SourceClaimRecord, item_id)
-            if record is not None:
-                claim = await self.session.get(Claim, record.claim_id)
-                source = await self.session.get(Source, record.source_id)
-                statement = self._shorten(getattr(claim, "statement", None), 90)
-                source_name = getattr(source, "name", None) or "Source claim"
-                return source_name if not statement else f"{source_name}: {statement}"
         if item_type in RECEIPT_REVIEW_TYPES:
             raw = await self.session.get(RawEvidence, item_id)
             if raw is not None:

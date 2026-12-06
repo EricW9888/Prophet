@@ -49,6 +49,7 @@ from investos.schemas.graph import (
 from investos.services.canonical_state import CanonicalStateService
 from investos.services.evidence_provenance import build_evidence_source_reference
 from investos.services.graph_registry import durable_graph_model_map
+from investos.services.knowledge_time import supported_fact_event_time
 from investos.services.sec_industry import company_name_key
 from investos.services.shadow_metrics import result_metrics
 from investos.services.source import SourceService
@@ -2010,6 +2011,14 @@ class GraphService:
     ) -> dict[str, object]:
         properties: dict[str, object] = {}
         if node_type in {"fact", "claim"}:
+            event_time = node.event_time
+            if node_type == "fact":
+                event_time = supported_fact_event_time(
+                    event_time,
+                    public_time=node.public_time,
+                    ingest_time=node.ingest_time,
+                    date_evidence=node.statement,
+                )
             properties = {
                 "importance": getattr(node, "importance", None),
                 "confidence": float(getattr(node, "confidence", 0.0) or 0.0),
@@ -2019,11 +2028,7 @@ class GraphService:
                 "promotion_eligible": bool(node.promotion_eligible),
                 "source_tier": node.tier,
                 "novelty": getattr(node, "novelty", None),
-                "event_time": (
-                    node.event_time.isoformat()
-                    if getattr(node, "event_time", None)
-                    else None
-                ),
+                "event_time": event_time.isoformat() if event_time else None,
                 "public_time": (
                     node.public_time.isoformat()
                     if getattr(node, "public_time", None)

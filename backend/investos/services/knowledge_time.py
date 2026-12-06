@@ -4,6 +4,8 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from investos.core.dates import parse_explicit_calendar_datetime
+
 YEAR_RE = re.compile(r"\b(20\d{2})\b")
 FORECAST_RE = re.compile(
     r"\b(will|would|could|expect(?:s|ed)?|forecast(?:s|ed)?|project(?:s|ed)?|target(?:s|ed)?|guidance)\b",
@@ -62,6 +64,30 @@ def is_legacy_synthetic_event_time(
         ):
             return True
     return False
+
+
+def supported_fact_event_time(
+    event_time: datetime | None,
+    *,
+    public_time: datetime | None,
+    ingest_time: datetime | None,
+    date_evidence: str | None,
+) -> datetime | None:
+    """Require an explicit calendar day before treating a reported fact as scheduled."""
+    event_time = as_utc(event_time)
+    if event_time is None:
+        return None
+    source_times = [as_utc(value) for value in (public_time, ingest_time) if value]
+    if not source_times or event_time <= max(source_times):
+        return event_time
+    day = event_time.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    dated = parse_explicit_calendar_datetime(
+        date_evidence,
+        reference_time=day,
+        earliest=day,
+        latest=day + timedelta(days=1) - timedelta(microseconds=1),
+    )
+    return event_time if dated is not None else None
 
 
 def infer_expired_forecast_time(

@@ -16,14 +16,19 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
+from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
+from investos.core.dates import parse_iso_datetime
 from investos.core.llm import answered_by, call_llm_json
 from investos.core.prompting import hash_llm_request
 from investos.core.providers import StructuredGenerationError
+from investos.models.evidence import SourceItem
+from investos.models.knowledge import Fact
 from investos.services.source_passages import SourcePassageService
 
 # Stories offered to the model, and the most it may keep.
@@ -607,6 +612,51 @@ async def refresh_briefing(session: AsyncSession) -> dict:
     return {"status": "ranked", "stories": len(ranked), "candidates": len(stories)}
 
 
+async def _restore_fact_dates(session: AsyncSession, briefing: Briefing) -> Briefing:
+    """Recheck dates on retained cards even while a new model ranking is unavailable."""
+    from investos.api.routes.timeline import _display_time, _effective_event_time
+
+    stories = {}
+    for index, story in enumerate(briefing.stories):
+        if (
+            story.when_label != "expected"
+            or not story.evidence_id
+            or not story.lead_statement
+        ):
+            continue
+        when = parse_iso_datetime(story.when)
+        if when is None:
+            continue
+        try:
+            evidence_id = UUID(story.evidence_id)
+        except ValueError:
+            continue
+        stories[(evidence_id, story.lead_statement, when)] = index
+    if not stories:
+        return briefing
+
+    saved = list(briefing.stories)
+    rows = await session.execute(
+        select(Fact, SourceItem.raw_evidence_id)
+        .join(SourceItem, SourceItem.id == Fact.source_item_id)
+        .where(
+            tuple_(SourceItem.raw_evidence_id, Fact.statement, Fact.event_time).in_(
+                list(stories)
+            ),
+            Fact.is_deprecated.is_(False),
+        )
+    )
+    for fact, evidence_id in rows:
+        if _effective_event_time(fact) is not None:
+            continue
+        index = stories[(evidence_id, fact.statement, fact.event_time)]
+        when, label = _display_time(fact)
+        saved[index] = saved[index].model_copy(
+            update={"when": when.isoformat(), "when_label": label}
+        )
+    return briefing.model_copy(update={"stories": saved})
+
+
 async def current_briefing(session: AsyncSession) -> Briefing:
     """The latest model ranking, or the recall order when none exists yet."""
     stored = read_briefing()
@@ -617,6 +667,6 @@ async def current_briefing(session: AsyncSession) -> Briefing:
         and stored.generated_at
         and all(story.lead_statement in story.statements for story in stored.stories)
     ):
-        return stored
+        return await _restore_fact_dates(session, stored)
     stories = await candidate_stories(session)
     return Briefing(basis="recall", stories=stories[:RANKED_STORIES])

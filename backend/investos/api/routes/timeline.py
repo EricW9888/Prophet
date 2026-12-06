@@ -26,6 +26,7 @@ from investos.services.knowledge_time import (
     KnowledgeTemporalContext,
     assess_knowledge_time,
     is_legacy_synthetic_event_time,
+    supported_fact_event_time,
 )
 from investos.services.operating_state import OperatingStateService
 from investos.services.source_claim_policy import (
@@ -87,6 +88,15 @@ def _effective_event_time(item) -> datetime | None:
         ingest_time=getattr(item, "ingest_time", None),
     ):
         return None
+    if isinstance(item, Fact):
+        # Earlier captures can contain a generated calendar day for a period
+        # named only by month, quarter, or year in the retained statement.
+        return supported_fact_event_time(
+            event_time,
+            public_time=item.public_time,
+            ingest_time=item.ingest_time,
+            date_evidence=item.statement,
+        )
     return event_time
 
 
