@@ -278,6 +278,26 @@ async def test_overlapping_feed_views_share_one_network_fetch(
     assert lead["fetched_at"] is None
     assert lead["evidence_saved_at"] is not None
     assert lead["extraction_status"] == "pending"
+    assert lead["text_submitted_chars"] is None
+    assert lead["extracted_at"] is None
+
+    state = await workflow_session.scalar(
+        select(EvidenceProcessingState).where(
+            EvidenceProcessingState.raw_evidence_id == reused.evidence_id
+        )
+    )
+    text = "A longer publisher report. " * 120
+    progress = prepare_source_text(text, None)
+    window = next_source_window(text, progress, size=600, overlap=40)
+    complete_source_window(progress, window, {"summary": "First source window"})
+    evidence = await workflow_session.get(RawEvidence, reused.evidence_id)
+    queue = EvidenceProcessingService(workflow_session)
+    queue.record_source_progress(state, evidence, progress, persisted_object_count=1)
+    await workflow_session.flush()
+    [lead] = (await service.status(query=reused.query))["items"]
+    assert lead["extraction_status"] == "pending"
+    assert lead["text_submitted_chars"] == window["end"]
+    assert lead["text_total_chars"] == len(text)
     assert lead["extracted_at"] is None
 
     await service._record(
