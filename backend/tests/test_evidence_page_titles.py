@@ -4,6 +4,8 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
+from sqlalchemy import select
+
 from investos.models.evidence import RawEvidence
 from investos.services.evidence_provenance import build_evidence_source_reference
 from investos.services.graph import GraphService
@@ -49,6 +51,32 @@ def test_a_research_capture_is_named_by_its_page(monkeypatch):
         source_item_id=None, raw_evidence=_evidence({}), source=_source()
     )
     assert legacy.title.startswith("Research on Synthetic Co")
+
+
+async def test_captured_source_does_not_use_the_generated_research_title(
+    workflow_session,
+):
+    session = workflow_session
+    record, _ = await source_records(session)
+    record.url = "https://synthetic.test/source?edition=international"
+    record.title = "Source outcome follow-up for Synthetic Co"
+    record.metadata_json = {
+        "content_origin": "direct_page",
+        "search_title": record.title,
+    }
+    await session.flush()
+
+    expected = "Captured source from synthetic.test"
+    assert record.display_title == expected
+    assert (
+        await session.scalar(
+            select(RawEvidence.display_title).where(RawEvidence.id == record.id)
+        )
+        == expected
+    )
+    source = await SourceService(session).get_evidence_detail(record.id)
+    assert source["title"] == expected
+    assert source["metadata"]["search_title"] == record.title
 
 
 async def test_wrong_subject_receipt_is_searchable_by_page_title(workflow_session):

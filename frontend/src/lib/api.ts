@@ -2366,6 +2366,7 @@ export type ReviewQueueItem = {
   subject_type?: string | null;
   profile_id?: string | null;
   evidence_id?: string | null;
+  source_claim?: { statement: string; source_name?: string | null; claim_time?: string | null } | null;
   experiment_id?: string | null;
   priority_score: number;
   status: string;

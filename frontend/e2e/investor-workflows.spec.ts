@@ -385,7 +385,8 @@ test("Today hands off a saved source through the first question and follow-up", 
   await expect(briefing.getByText("Shipments under the revised license may begin once the license takes effect.")).toBeVisible();
   await briefing.getByRole("link", { name: "Investigate in Chat" }).click();
   const composer = page.getByPlaceholder("Tell Prophet what you think, what changed, or what to analyze next...");
-  await expect(composer).toHaveValue(nextCheck);
+  const draftPrompt = `What changed, why does it matter, and what should I check next?\n\nDevelopment: ${selectedStatement}\n\nCheck this lead and explain what it can establish: ${nextCheck}`;
+  await expect(composer).toHaveValue(draftPrompt);
   const pinned = page.getByLabel("Referenced evidence", { exact: true });
   await expect(pinned.getByRole("link")).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
   expect(mutations).toEqual([]);
@@ -401,7 +402,7 @@ test("Today hands off a saved source through the first question and follow-up", 
   await expect(page.getByText("Answer improved", { exact: false })).toBeVisible();
   await expect(page.getByRole("link", { name: "Capture receipt" })).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
   expect(posts.map(post => [post.message, post.evidence_id])).toEqual([
-    [nextCheck, evidenceId],
+    [draftPrompt, evidenceId],
     ["Who is affected?", evidenceId],
   ]);
   expect(posts[1].session_id).toBe(sessionId);
@@ -410,6 +411,30 @@ test("Today hands off a saved source through the first question and follow-up", 
   await expect(send).toBeDisabled();
   await pinned.getByRole("button", { name: "Remove evidence" }).click();
   await expect(send).toBeEnabled();
+});
+
+test("a claim from Today opens its full text and the exact source receipt in Review", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const itemId = "33333333-3333-4333-8333-333333333333";
+  const evidenceId = "44444444-4444-4444-8444-444444444444";
+  const statement = "The supplier expects shipments to resume in April if the licensing authority approves its application.";
+  const item = {
+    id: itemId, item_id: itemId, item_type: "source_claim_record", review_domain: "investment",
+    item_label: "Synthetic publisher: The supplier expects shipments…",
+    evidence_id: evidenceId, source_claim: { statement, source_name: "Synthetic publisher", claim_time: start },
+    why_now_summary: "The deadline has passed.", next_action: "Check what happened.", signal_tags: [], priority_score: 89,
+  };
+  const mutations = await useFixtureApi(page, url => {
+    if (url.pathname === "/api_proxy/review/queue/page") return { items: [item], total: 1, counts: { investment: 1, portfolio_data: 0 } };
+    if (url.pathname === `/api_proxy/review/queue/${itemId}`) return item;
+  });
+  await page.goto("/today");
+  await page.getByRole("link", { name: "Review claim" }).click();
+  const concern = page.getByRole("region", { name: "Linked concern" });
+  await expect(concern.getByRole("region", { name: "Claim to assess" })).toContainText(statement);
+  await expect(concern.getByRole("link", { name: "Open source receipt" })).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
+  await expect(concern.getByRole("group", { name: "Record how this claim turned out" })).toBeVisible();
+  expect(mutations).toEqual([]);
 });
 
 for (const width of [390, 1280]) test(`a Review concern stays attached when Chat opens, sends, and reopens at ${width}px`, async ({ page }) => {

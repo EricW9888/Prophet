@@ -255,6 +255,10 @@ SHADOW_DISCOVERY_SCHEMA = {
 class FamilyReuseMismatch(ValueError):
     """An experiment asked to join a family whose test it changes."""
 
+    def __init__(self, message: str, *, changed_dimensions: tuple[str, ...] = ()):
+        super().__init__(message)
+        self.changed_dimensions = changed_dimensions
+
 
 class ShadowService:
     def __init__(self, session: AsyncSession):
@@ -839,6 +843,13 @@ class ShadowService:
                         discovery_profile=discovery_profile, **family_kwargs
                     )
                 except FamilyReuseMismatch as mismatch:
+                    if mismatch.changed_dimensions == ("horizon_seconds",):
+                        import logging
+
+                        logging.getLogger(__name__).info(
+                            "Shadow discovery skipped: a proposed reuse changed only the horizon."
+                        )
+                        return 0
                     # The model proposed reusing a family but changed what it
                     # tests. A changed test is a new family, as the check says;
                     # the proposal is kept, and the rejected reuse is recorded.
@@ -4955,9 +4966,13 @@ class ShadowService:
             existing = await self._family_root(existing)
             prior = existing.identity_json or {}
             if prior.get("identity_status") == "structured":
-                if any(prior.get(key) != identity[key] for key in identity):
+                changed = tuple(
+                    key for key in identity if prior.get(key) != identity[key]
+                )
+                if changed:
                     raise FamilyReuseMismatch(
-                        "Reuse requires the same subject, mechanism, counterfactual and horizon. Create a distinct family for changed dimensions."
+                        "Reuse requires the same subject, mechanism, counterfactual and horizon. Create a distinct family for changed dimensions.",
+                        changed_dimensions=changed,
                     )
             else:
                 # Explicit retries may reuse a legacy family without guessing its
