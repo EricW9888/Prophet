@@ -145,11 +145,17 @@ function Receipt({ evidenceId }: { evidenceId: string }) {
           <section className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
             <div className="rounded-lg border border-line bg-panel p-6">
               <h2 className="text-sm font-bold text-muted">
-                Extracted receipt text
+                Source excerpt
               </h2>
-              <div className="mt-4 rounded-lg border border-slate-100 bg-slate-50 p-4 text-sm leading-relaxed text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
-                {receipt.source_item_summary || receipt.source_item_excerpt || "No extracted text is attached to this receipt yet."}
+              <div className="mt-4 whitespace-pre-wrap break-words rounded-lg border border-slate-100 bg-slate-50 p-4 text-sm leading-relaxed text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
+                {receipt.source_item_excerpt || "No source excerpt is attached to this receipt yet."}
               </div>
+              {receipt.source_item_summary && receipt.source_item_summary !== receipt.source_item_excerpt ? (
+                <details className="mt-4 border-t border-line pt-3 text-sm">
+                  <summary className="cursor-pointer font-semibold">Prophet’s stored summary</summary>
+                  <p className="mt-3 whitespace-pre-wrap break-words text-muted">{receipt.source_item_summary}</p>
+                </details>
+              ) : null}
             </div>
 
             <div className="rounded-lg border border-line bg-panel p-6">

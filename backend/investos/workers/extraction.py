@@ -49,6 +49,7 @@ from investos.services.knowledge_time import (
     infer_expired_forecast_time,
     infer_forecast_period_end,
     knowledge_available_at,
+    supported_fact_event_time,
 )
 from investos.services.market_setup import MarketSetupSignalService
 from investos.services.operating_loop import OperatingLoopService
@@ -909,7 +910,20 @@ class ExtractionWorker:
                     default_subject_name=subject_name,
                 )
             )
-            event_time = self._event_time_from_payload(payload, evidence)
+            source_passage = bind_source_passage(
+                payload,
+                payload["statement"],
+                text_content,
+                source_item=source_item,
+                window=window,
+                document_hash=progress["document_hash"],
+            )
+            event_time = supported_fact_event_time(
+                self._event_time_from_payload(payload, evidence),
+                public_time=evidence.public_time,
+                ingest_time=evidence.ingest_time,
+                date_evidence=source_passage.get("exact"),
+            )
             valid_until = self._valid_until_from_payload(payload, evidence)
             temporal = assess_knowledge_time(
                 payload["statement"],
@@ -954,14 +968,7 @@ class ExtractionWorker:
                 subject_id=object_subject_id,
                 metadata={
                     **audit_metadata,
-                    "source_passage": bind_source_passage(
-                        payload,
-                        fact.statement,
-                        text_content,
-                        source_item=source_item,
-                        window=window,
-                        document_hash=progress["document_hash"],
-                    ),
+                    "source_passage": source_passage,
                 },
             )
             await self.edge_state.ensure_edge(
@@ -2316,6 +2323,7 @@ class ExtractionWorker:
             "If an object has a specific target date (e.g. 'Revenue doubling by 2028'), provide it in valid_until_raw. "
             "For every event, fact, and claim, set event_time_raw to the actual underlying event or assertion date only when "
             "the evidence states or directly implies it (e.g. an earnings report on June 24, 2026); otherwise use null. "
+            "A year, fiscal quarter, or other reporting period is not an event date. Keep the period in the statement and do not invent a day for it. "
             "Do not use the article publication date or ingestion time as event_time_raw. For facts and claims, set "
             "valid_until_raw only when the evidence states a deadline, forecast target, or period after which the assertion "
             "can be outcome-tested; otherwise use null. Historical quotations and old metrics must retain their original "

@@ -418,6 +418,8 @@ test("a claim from Today opens its full text and the exact source receipt in Rev
   const itemId = "33333333-3333-4333-8333-333333333333";
   const evidenceId = "44444444-4444-4444-8444-444444444444";
   const statement = "The supplier expects shipments to resume in April if the licensing authority approves its application.";
+  const sourceText = "Shipments could resume in April, contingent on approval.";
+  const summary = "The supplier will resume shipments in April.";
   const item = {
     id: itemId, item_id: itemId, item_type: "source_claim_record", review_domain: "investment",
     item_label: "Synthetic publisher: The supplier expects shipments…",
@@ -427,6 +429,10 @@ test("a claim from Today opens its full text and the exact source receipt in Rev
   const mutations = await useFixtureApi(page, url => {
     if (url.pathname === "/api_proxy/review/queue/page") return { items: [item], total: 1, counts: { investment: 1, portfolio_data: 0 } };
     if (url.pathname === `/api_proxy/review/queue/${itemId}`) return item;
+    if (url.pathname === `/api_proxy/sources/evidence/${evidenceId}`) return {
+      id: evidenceId, title: "Synthetic source", source_name: "Synthetic publisher",
+      metadata: {}, source_item_excerpt: sourceText, source_item_summary: summary,
+    };
   });
   await page.goto("/today");
   await page.getByRole("link", { name: "Review claim" }).click();
@@ -434,6 +440,12 @@ test("a claim from Today opens its full text and the exact source receipt in Rev
   await expect(concern.getByRole("region", { name: "Claim to assess" })).toContainText(statement);
   await expect(concern.getByRole("link", { name: "Open source receipt" })).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
   await expect(concern.getByRole("group", { name: "Record how this claim turned out" })).toBeVisible();
+  await concern.getByRole("link", { name: "Open source receipt" }).click();
+  await expect(page.getByRole("heading", { name: "Source excerpt" })).toBeVisible();
+  await expect(page.getByText(sourceText, { exact: true })).toBeVisible();
+  await expect(page.getByText(summary, { exact: true })).not.toBeVisible();
+  await page.getByText("Prophet’s stored summary", { exact: true }).click();
+  await expect(page.getByText(summary, { exact: true })).toBeVisible();
   expect(mutations).toEqual([]);
 });
 

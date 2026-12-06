@@ -1501,7 +1501,7 @@ async def test_review_domain_migration_preserves_concerns_and_only_backfills_kno
 
 @pytest.mark.parametrize("node_type", ["fact", "claim"])
 async def test_subject_evidence_and_claim_review_retain_the_original_receipt(
-    workflow_session, node_type
+    workflow_session, node_type, monkeypatch
 ):
     session = workflow_session
     raw, source_item = await source_records(session)
@@ -1547,10 +1547,6 @@ async def test_subject_evidence_and_claim_review_retain_the_original_receipt(
         )
         session.add(record)
         await session.flush()
-        navigation = await ReviewService(session)._navigation_context(
-            ReviewQueueItem(item_type="source_claim_record", item_id=record.id)
-        )
-        assert navigation == {"evidence_id": raw.id}
         review = ReviewQueueItem(
             item_type="source_claim_record",
             item_id=record.id,
@@ -1564,6 +1560,11 @@ async def test_subject_evidence_and_claim_review_retain_the_original_receipt(
         assert response.source_claim.statement == node.statement
         assert response.source_claim.claim_time == record.claim_time
         assert response.evidence_id == raw.id
+        get_row = AsyncMock(wraps=session.get)
+        monkeypatch.setattr(session, "get", get_row)
+        items = await ReviewService(session).list_queue(domain="investment")
+        assert next(item for item in items if item.id == review.id) == response
+        get_row.assert_not_awaited()
 
 
 async def test_backfilled_forecast_can_use_dated_outcomes_from_before_discovery(

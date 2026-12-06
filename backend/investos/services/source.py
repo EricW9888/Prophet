@@ -34,7 +34,10 @@ from investos.schemas.source import SourceCreate, SourceUpdate
 from investos.services.claim_record_identity import representative_claim_record
 from investos.services.evidence_processing import EvidenceProcessingService
 from investos.services.knowledge_audit import KnowledgeAuditService
-from investos.services.knowledge_time import is_legacy_synthetic_event_time
+from investos.services.knowledge_time import (
+    is_legacy_synthetic_event_time,
+    supported_fact_event_time,
+)
 from investos.services.source_assessment_state import (
     assessment_note_available,
     documented_unavailable_assessment,
@@ -1795,17 +1798,25 @@ class SourceService:
     def _source_claim_node_payload(node_type: str, node) -> dict:
         event_time = getattr(node, "event_time", None)
         public_time = getattr(node, "public_time", None)
+        ingest_time = getattr(node, "ingest_time", None)
+        text = getattr(node, "statement", None) or getattr(node, "title", None) or ""
         if node_type != "event" and is_legacy_synthetic_event_time(
             event_time,
             public_time=public_time,
-            ingest_time=getattr(node, "ingest_time", None),
+            ingest_time=ingest_time,
         ):
             event_time = None
+        if node_type == "fact":
+            event_time = supported_fact_event_time(
+                event_time,
+                public_time=public_time,
+                ingest_time=ingest_time,
+                date_evidence=text,
+            )
         source_date = SourceService._as_utc(event_time or public_time)
         date_obj = source_date or SourceService._as_utc(
-            getattr(node, "ingest_time", None) or getattr(node, "created_at", None)
+            ingest_time or getattr(node, "created_at", None)
         )
-        text = getattr(node, "statement", None) or getattr(node, "title", None) or ""
         return {
             "id": str(node.id),
             "node_type": node_type,

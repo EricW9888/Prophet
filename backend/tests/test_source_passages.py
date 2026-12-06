@@ -1,4 +1,5 @@
 from copy import deepcopy
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -141,6 +142,9 @@ async def test_real_extraction_graph_and_retrieval_retain_source_qualification(
     subject = f"Helix Delivery {uuid4().hex}"
     text = f"{subject} reported that its license was granted.\n\nCorrection: {subject}'s license has not been granted. Operations cannot start without approval."
     evidence, item = await source_fixture(session, text)
+    published = datetime.now(UTC) - timedelta(days=1)
+    evidence.public_time = published
+    evidence.ingest_time = published
     evidence.is_processed = False
     evidence.raw_content_ref = "synthetic/qualified-source.txt"
     item.processing_status = "extraction_pending"
@@ -157,6 +161,7 @@ async def test_real_extraction_graph_and_retrieval_retain_source_qualification(
             **payload["facts"][0],
             "statement": "License pending",
             "supporting_quote": f"{subject}'s license has not been granted.",
+            "event_time_raw": (published + timedelta(days=30)).date().isoformat(),
         }
     ]
     payload["claims"] = [
@@ -187,6 +192,7 @@ async def test_real_extraction_graph_and_retrieval_retain_source_qualification(
     fact = (
         await session.scalars(select(Fact).where(Fact.source_item_id == item.id))
     ).one()
+    assert fact.event_time is None
     claim = (
         await session.scalars(select(Claim).where(Claim.source_item_id == item.id))
     ).one()

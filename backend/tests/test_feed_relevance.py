@@ -1,5 +1,6 @@
 """The Feed puts the owner's companies first without hiding critical news elsewhere."""
 
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from investos.api.routes.timeline import (
@@ -14,6 +15,8 @@ from investos.models.graph import Edge
 from investos.models.knowledge import Fact
 from investos.models.portfolio import Position
 from investos.models.source import Source
+from investos.services import briefing
+from investos.services.graph import GraphService
 from tests.test_investor_workflows import workflow_session  # noqa: F401
 
 
@@ -194,8 +197,10 @@ async def test_needs_attention_is_filtered_before_the_limit(workflow_session):
     news.event_time = datetime.now(UTC) - timedelta(hours=2)
     undated = await _fact(session, "Synthetic undated risk wording", entity, "high")
     undated.novelty = "confirming"
-    ahead = await _fact(session, "Synthetic projection for next year", entity, "high")
-    ahead.event_time = datetime.now(UTC) + timedelta(days=200)
+    future = datetime.now(UTC) + timedelta(days=200)
+    announcement = f"Synthetic event is scheduled for {future.date()}."
+    ahead = await _fact(session, announcement, entity, "high")
+    ahead.event_time = future
     await session.flush()
 
     everything = await get_timeline(limit=50, view="all", session=session)
@@ -206,11 +211,70 @@ async def test_needs_attention_is_filtered_before_the_limit(workflow_session):
     assert "Synthetic breaking development" in shown
     assert "Synthetic old critical result" not in shown
     assert "Synthetic undated risk wording" not in shown
-    assert shown["Synthetic projection for next year"].display_time_label == "expected"
+    assert shown[announcement].display_time_label == "expected"
     first = await get_timeline(limit=1, view="attention", session=session)
     assert first and first[0].text != "Synthetic old critical result"
     history = await get_timeline(limit=50, view="history", session=session)
     assert "Synthetic old critical result" in {item.text for item in history}
+
+
+async def test_reported_period_cannot_resurface_as_a_future_development(
+    workflow_session, monkeypatch
+):
+    session = workflow_session
+    issuer = Entity(name="Synthetic Reporting Period Inc", entity_type="company")
+    session.add(issuer)
+    await session.flush()
+    now = datetime.now(UTC)
+    day = datetime(now.year + 1, 12, 31, tzinfo=UTC)
+    published = now - timedelta(days=42)
+    actual = await _fact(
+        session, "Most output in fiscal 2026 used the new node.", issuer
+    )
+    schedule = await _fact(
+        session, f"The next earnings call is on December 31, {day.year}.", issuer
+    )
+    cards = []
+    for fact in (actual, schedule):
+        fact.event_time = day
+        fact.public_time = published
+        fact.ingest_time = published + timedelta(days=1)
+        source_item = await session.get(SourceItem, fact.source_item_id)
+        cards.append(
+            briefing.BriefingStory(
+                key=f"evidence:{source_item.raw_evidence_id}",
+                evidence_id=str(source_item.raw_evidence_id),
+                statements=[fact.statement],
+                lead_statement=fact.statement,
+                when=day.isoformat(),
+                when_label="expected",
+            )
+        )
+    await session.flush()
+
+    feed = {item.id: item for item in await get_timeline(limit=50, session=session)}
+    assert feed[actual.id].event_time is None
+    assert feed[actual.id].display_time == published
+    assert feed[actual.id].display_time_label == "published"
+    assert feed[schedule.id].display_time_label == "expected"
+    current = await get_timeline(limit=50, view="briefing", session=session)
+    assert {item.id for item in current}.isdisjoint({actual.id})
+    assert schedule.id in {item.id for item in current}
+
+    stored = briefing.Briefing(
+        basis="model", generated_at=now, reviewed_at=now, stories=cards
+    )
+    monkeypatch.setattr(briefing, "read_briefing", lambda: stored)
+    restored = await briefing.current_briefing(session)
+    assert restored.stories[0].when_label == "published"
+    assert restored.stories[0].when == published.isoformat()
+    assert restored.stories[1] == cards[1]
+    assert stored.stories[0].when_label == "expected"
+    detail = await GraphService(session).get_node_detail(
+        node_type="fact", node_id=actual.id
+    )
+    assert detail.properties.get("event_time") is None
+    assert actual.event_time == day
 
 
 async def test_views_can_find_eligible_items_beyond_newest_rows(workflow_session):
@@ -416,11 +480,16 @@ async def test_needs_attention_is_your_world_and_newest_is_everything(
             )
         )
     soon = datetime.now(UTC) + timedelta(days=200)
+    date = soon.date()
+    held_text = f"Held{tag} expects a plant to open on {date}."
+    supplier_text = f"Supplier{tag} expects a price increase on {date}."
+    shell_text = f"Shell{tag} must complete a business combination by {date}."
+    rates_text = f"Central bank {tag} will decide on rates on {date}."
     for entity, text in (
-        (held, f"Held{tag} expects a plant to open."),
-        (supplier, f"Supplier{tag} expects a price increase."),
-        (stranger, f"Shell{tag} must complete a business combination."),
-        (regulator, f"Central bank {tag} will decide on rates."),
+        (held, held_text),
+        (supplier, supplier_text),
+        (stranger, shell_text),
+        (regulator, rates_text),
     ):
         fact = await _fact(session, text, entity, "critical")
         fact.event_time = soon
@@ -430,24 +499,21 @@ async def test_needs_attention_is_your_world_and_newest_is_everything(
         item.text
         for item in await get_timeline(limit=50, view="attention", session=session)
     }
-    assert f"Held{tag} expects a plant to open." in attention
-    assert f"Supplier{tag} expects a price increase." in attention
+    assert held_text in attention
+    assert supplier_text in attention
     assert await _exposure_by_entity(session) == {held.id: 1.0}
-    assert f"Shell{tag} must complete a business combination." not in attention
+    assert shell_text not in attention
     # Market-wide news stays, with or without a link to a holding.
-    assert f"Central bank {tag} will decide on rates." in attention
+    assert rates_text in attention
     newest = {
         item.text for item in await get_timeline(limit=50, view="all", session=session)
     }
-    assert f"Shell{tag} must complete a business combination." in newest
+    assert shell_text in newest
     briefing = {
         item.text: item.signal_score
         for item in await get_timeline(limit=50, view="briefing", session=session)
     }
-    assert (
-        briefing[f"Shell{tag} must complete a business combination."]
-        == briefing[f"Held{tag} expects a plant to open."]
-    )
+    assert briefing[shell_text] == briefing[held_text]
 
 
 async def test_briefing_supplies_the_bound_original_passage_for_an_unheld_issuer(
