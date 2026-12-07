@@ -95,11 +95,11 @@ For a YouTube video, Prophet reads its existing captions first. It then checks
 whether important questions remain, and can verify a specific claim through
 normal research.
 
-Three optional tools add more. Each one is enabled separately:
-- **yt-dlp** lets Prophet check followed channels for new uploads.
-- **yt-dlp, ffmpeg and the OpenAI Whisper command line** transcribe speech
-  when captions are missing.
-- **Tesseract** reads on-screen text from sampled frames.
+**yt-dlp** comes with Prophet, so followed channels are checked for new
+uploads with no setup. Two optional tools add more, each enabled separately:
+- **ffmpeg and the OpenAI Whisper command line** transcribe speech when
+  captions are missing.
+- **ffmpeg and Tesseract** read on-screen text from sampled frames.
 
 Downloaded media stays in temporary folders and is deleted after reading.
 

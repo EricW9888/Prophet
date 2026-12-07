@@ -65,7 +65,7 @@ async def test_transcription_rejects_oversized_duration_before_download(
         lambda: {
             "enabled": True,
             "available": True,
-            "downloader_path": "/tools/yt-dlp",
+            "downloader_command": ["/tools/yt-dlp"],
             "transcriber_path": "/tools/whisper",
             "ffmpeg_path": "/tools/ffmpeg",
             "missing": [],
@@ -107,7 +107,7 @@ async def test_download_command_is_bounded_and_output_stays_in_workspace(
     monkeypatch.setattr(adapter, "_run_process", run_process)
 
     result = await adapter._download_audio(
-        downloader="/tools/yt-dlp",
+        downloader=["/tools/yt-dlp"],
         url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
         workspace=tmp_path,
         max_download_mb=64,
@@ -134,7 +134,7 @@ async def test_download_rejects_output_outside_workspace(tmp_path, monkeypatch):
 
     with pytest.raises(LocalTranscriptionError, match="bounded media file"):
         await adapter._download_audio(
-            downloader="/tools/yt-dlp",
+            downloader=["/tools/yt-dlp"],
             url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             workspace=tmp_path,
             max_download_mb=64,
