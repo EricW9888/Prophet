@@ -1829,7 +1829,7 @@ function GraphWorkspace() {
               <h2 className="text-sm font-bold text-muted">
                 {labelText(knowledgeQuery.trim().length >= 2 ? "Knowledge search" : `Portfolio holdings${holdingSubjects ? ` (${holdingSubjects.length})` : ""}`)}
               </h2>
-              <label className="flex w-full items-center gap-2 border-b border-slate-300 px-1 py-1.5 text-sm dark:border-slate-700">
+              <label className="flex w-full items-center gap-2 border-b border-slate-300 px-1 py-1.5 text-sm focus-within:border-action dark:border-slate-700">
                 <Search size={15} className="shrink-0 text-slate-400" aria-hidden="true" />
                 <input
                   value={knowledgeQuery}

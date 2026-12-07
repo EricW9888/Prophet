@@ -2467,7 +2467,8 @@ function ActualProcessSummary({
   message: Message;
   trace?: ReasoningTrace;
 }) {
-  if (!message.meta) return null;
+  // A conversational reply used no evidence; there is nothing to audit.
+  if (!message.meta || message.meta.process_mode === "conversation") return null;
   const summary = summarizeReasoningTrace(trace);
   const displayedThesis = summary.thesisSummary ?? message.meta.thesis_summary ?? null;
   const displayedStance = summary.stance ?? message.meta.stance ?? null;

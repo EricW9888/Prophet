@@ -185,7 +185,12 @@ body {
   background: color-mix(in srgb, var(--action) 28%, transparent);
 }
 
-:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+/* In the base layer, so a control that draws its own focus (outline-none plus
+   a ring or a focus-within border) is not outlined twice (2026-12-07: the Chat
+   composer showed a box inside a box). */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
 }

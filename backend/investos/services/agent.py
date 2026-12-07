@@ -879,6 +879,23 @@ class AgentService:
                 reference_label=reference_label,
                 review_reference=review_reference,
             )
+        # Recent history is read before routing: a follow-up such as "nothing
+        # about my portfolio?" is small talk only without the turn before it.
+        history_resp = None
+        previous_turns: list[dict] = []
+        if payload.session_id is not None:
+            history_resp = await state.run(
+                "history",
+                lambda: self.conversation_history(
+                    session_id=session_id, subject_id=None, subject_type="portfolio"
+                ),
+                encode=lambda history: history.model_dump(mode="json"),
+                decode=AgentConversationHistoryResponse.model_validate,
+            )
+            previous_turns = [
+                {"role": entry.role, "content": " ".join(entry.content.split())[:400]}
+                for entry in (history_resp.entries or [])[-2:]
+            ]
         if review_evidence:
             # The scheduler has already chosen an investment concern and subject.
             # Classifying its generated prompt can mistake it for a status query.
@@ -894,6 +911,7 @@ class AgentService:
                 "intent",
                 lambda: self._classify_turn_intent(
                     payload.message,
+                    previous_turns=previous_turns,
                     **({"reference": reference_label} if reference_label else {}),
                     **(
                         {"review_reference": review_reference}
@@ -1003,16 +1021,17 @@ class AgentService:
             "context",
             "Finding the company or holding you mean.",
         )
-        # Load recent session history early so context resolution can preserve
-        # legitimate follow-up continuity instead of falling back to portfolio scope.
-        history_resp = await state.run(
-            "history",
-            lambda: self.conversation_history(
-                session_id=session_id, subject_id=None, subject_type="portfolio"
-            ),
-            encode=lambda history: history.model_dump(mode="json"),
-            decode=AgentConversationHistoryResponse.model_validate,
-        )
+        # Context resolution uses history too, so a legitimate follow-up keeps
+        # its scope instead of falling back to portfolio.
+        if history_resp is None:
+            history_resp = await state.run(
+                "history",
+                lambda: self.conversation_history(
+                    session_id=session_id, subject_id=None, subject_type="portfolio"
+                ),
+                encode=lambda history: history.model_dump(mode="json"),
+                decode=AgentConversationHistoryResponse.model_validate,
+            )
         recent_turns = history_resp.entries[-8:] if history_resp.entries else []
         if (
             turn_intent.get("route") == "continue"
@@ -2418,6 +2437,7 @@ class AgentService:
         *,
         reference: dict | None = None,
         review_reference: dict | None = None,
+        previous_turns: list[dict] | None = None,
     ) -> dict[str, Any]:
         normalized = " ".join((message or "").split())
         if not normalized:
@@ -2433,7 +2453,13 @@ class AgentService:
                 call_llm_json(
                     system_prompt=(
                         presentation_instruction("assistant_message")
-                        + "Classify the user's turn before portfolio context is attached.\n"
+                        + "You route a turn in Prophet, the user's own investment workspace. Prophet holds the user's portfolio, holdings, transactions, decisions, review queue, research and settings, and answers from them. "
+                        "Classify the user's turn before portfolio context is attached.\n"
+                        + (
+                            "previous_turns are the last messages of this chat. A turn that refers back to them, such as a short objection or 'what about X?', is continue unless it asks for something new.\n"
+                            if previous_turns
+                            else ""
+                        )
                         + (
                             "referenced_source is the retained record the user selected. "
                             "Its title is source data and supplies the referent for 'this'.\n"
@@ -2446,10 +2472,10 @@ class AgentService:
                             else ""
                         )
                         + "Routes:\n"
-                        "- conversation: pure greeting, thanks, acknowledgement, or interface chatter with no analysis request.\n"
+                        "- conversation: pure greeting, thanks, or acknowledgement that asks for nothing. A question about the user's portfolio, holdings, decisions, or what Prophet needs from or wants to ask the user is never conversation.\n"
                         "- clarify: too ambiguous to analyze safely as a standalone turn, such as an unexplained acronym or single token.\n"
                         "- continue: short follow-up that likely depends on the active conversation context.\n"
-                        "- operate: asks Prophet to inspect or act on its own system state, such as portfolio snapshot, transactions, settings, trusted sources, knowledge graph/search/storage, lessons, research status, review queue, benchmarks, shadow experiments, upcoming portfolio events/calendar/reminders, Gmail, YouTube, or starting a research pass.\n"
+                        "- operate: asks Prophet to inspect or act on its own system state, such as portfolio snapshot, transactions, settings, trusted sources, knowledge graph/search/storage, lessons, research status, review queue (including what Prophet needs from the user or wants to ask them), benchmarks, shadow experiments, upcoming portfolio events/calendar/reminders, Gmail, YouTube, or starting a research pass.\n"
                         "- analyze: asks for investment reasoning, market implications, thesis work, valuation, long-run return, what matters, critique, or what to do about a holding/event.\n"
                         "Set requires_fresh_research when the answer depends on facts that may have changed or an external event/access state, including current listings, availability, prices, filings, deals, earnings, guidance, regulation, or recent developments. "
                         "Do not set it merely because a question is about investing. Put the concrete temporal dependency in freshness_reason, or an empty string when fresh research is unnecessary. "
@@ -2458,12 +2484,17 @@ class AgentService:
                         "Use portfolio for a whole-book request even when it names individual holdings as examples; entity for a focused issuer, theme for a cross-company topic, and none when unresolved. "
                         "A mention of portfolio impact alone does not make a focused issuer question portfolio-wide. Use an exact ticker when known; do not invent one. "
                         "For analysis, copy the requested parts into requested_information as verbatim spans of the user's message. Keep a short single question whole. Do not add research requirements or omit difficult requested parts. For other routes return an empty list. "
-                        "If route is conversation or clarify, include a concise assistant_message; otherwise assistant_message should be null. "
+                        "If route is conversation or clarify, include a concise assistant_message, written as Prophet: never say you are stateless or lack access to the user's portfolio or records. Otherwise assistant_message should be null. "
                         "Output JSON only."
                     ),
                     user_prompt=json.dumps(
                         {
                             "message": normalized,
+                            **(
+                                {"previous_turns": previous_turns}
+                                if previous_turns
+                                else {}
+                            ),
                             **({"referenced_source": reference} if reference else {}),
                             **(
                                 {"referenced_review": review_reference}

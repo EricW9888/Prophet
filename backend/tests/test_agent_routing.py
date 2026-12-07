@@ -837,3 +837,39 @@ def test_deterministic_attribution_answer_reports_measured_drags_and_boundary():
     assert "MEMX" in message
     assert "AUTO" in message
     assert "not a claim about why" in message
+
+
+async def test_router_knows_prophet_and_sees_the_turn_before(monkeypatch):
+    """2026-12-07: "any questions for me?" and the follow-up "nothing about my
+    portfolio, decisions?" were routed as small talk, and the router's reply
+    said it was a stateless assistant without access to the portfolio."""
+    service = AgentService(None)
+    classify = AsyncMock(return_value={"route": "operate"})
+    monkeypatch.setattr("investos.services.agent.call_llm_json", classify)
+    previous = [
+        {"role": "user", "content": "any questions for me?"},
+        {"role": "assistant", "content": "No questions right now."},
+    ]
+    await service._classify_turn_intent(
+        "nothing about my portfolio, decisions etc.?", previous_turns=previous
+    )
+    kwargs = classify.await_args.kwargs
+    prompt = kwargs["system_prompt"]
+    assert "Prophet holds the user's portfolio" in prompt
+    assert (
+        "what Prophet needs from or wants to ask the user is never conversation"
+        in prompt
+    )
+    assert "never say you are stateless" in prompt
+    assert "previous_turns are the last messages of this chat" in prompt
+    assert '"previous_turns"' in kwargs["user_prompt"]
+
+
+async def test_router_without_history_sends_none(monkeypatch):
+    service = AgentService(None)
+    classify = AsyncMock(return_value={"route": "conversation"})
+    monkeypatch.setattr("investos.services.agent.call_llm_json", classify)
+    await service._classify_turn_intent("hi")
+    kwargs = classify.await_args.kwargs
+    assert "previous_turns" not in kwargs["user_prompt"]
+    assert "previous_turns are" not in kwargs["system_prompt"]
