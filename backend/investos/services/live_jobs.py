@@ -24,6 +24,40 @@ class LiveJobEvent:
     detail: dict[str, Any] | None = None
 
 
+# A job keeps its first steps and its most recent ones. A question that
+# waits and resumes many times would otherwise grow its history without
+# limit, and the whole history is saved on every change.
+EVENT_HEAD = 40
+EVENT_LIMIT = 400
+
+
+def append_event(record: "LiveJobRecord", event: LiveJobEvent) -> None:
+    record.events.append(event)
+    if len(record.events) > EVENT_LIMIT:
+        record.events = bounded_events(record.events)
+
+
+def bounded_events(events: list[LiveJobEvent]) -> list[LiveJobEvent]:
+    """The first EVENT_HEAD events, one marker counting what was left out,
+    and the most recent events, EVENT_LIMIT in all."""
+    if len(events) <= EVENT_LIMIT:
+        return events
+    head, rest = events[:EVENT_HEAD], events[EVENT_HEAD:]
+    left_out = 0
+    if rest and rest[0].phase == "omitted":
+        left_out = int((rest[0].detail or {}).get("count") or 0)
+        rest = rest[1:]
+    keep = EVENT_LIMIT - EVENT_HEAD - 1
+    left_out += len(rest) - keep
+    marker = LiveJobEvent(
+        phase="omitted",
+        message=f"{left_out:,} earlier steps are not shown.",
+        created_at=rest[-keep].created_at,
+        detail={"count": left_out},
+    )
+    return [*head, marker, *rest[-keep:]]
+
+
 @dataclass
 class LiveJobRecord:
     id: UUID
@@ -122,15 +156,17 @@ class LiveJobTracker:
                         session_id=(
                             UUID(raw["session_id"]) if raw.get("session_id") else None
                         ),
-                        events=[
-                            LiveJobEvent(
-                                phase=e["phase"],
-                                message=e["message"],
-                                created_at=datetime.fromisoformat(e["created_at"]),
-                                detail=e.get("detail"),
-                            )
-                            for e in raw.get("events", [])
-                        ],
+                        events=bounded_events(
+                            [
+                                LiveJobEvent(
+                                    phase=e["phase"],
+                                    message=e["message"],
+                                    created_at=datetime.fromisoformat(e["created_at"]),
+                                    detail=e.get("detail"),
+                                )
+                                for e in raw.get("events", [])
+                            ]
+                        ),
                         result=raw.get("result"),
                         error=raw.get("error"),
                     )
@@ -161,7 +197,7 @@ class LiveJobTracker:
             request_context=request_context or {},
             session_id=session_id,
         )
-        record.events.append(LiveJobEvent(phase="queued", message=queued_message))
+        append_event(record, LiveJobEvent(phase="queued", message=queued_message))
         self._jobs[record.id] = record
         self._prune()
         try:
@@ -180,7 +216,7 @@ class LiveJobTracker:
         record.status = "running"
         record.updated_at = datetime.now(UTC)
         record._task = task
-        record.events.append(LiveJobEvent(phase="running", message=message))
+        append_event(record, LiveJobEvent(phase="running", message=message))
         record.retry_at = None
         self._save_to_disk()
 
@@ -192,12 +228,13 @@ class LiveJobTracker:
         record.retry_at = retry_at
         record.error = None
         record.updated_at = datetime.now(UTC)
-        record.events.append(
+        append_event(
+            record,
             LiveJobEvent(
                 phase="deferred",
                 message=message,
                 detail={"retry_at": retry_at.isoformat()},
-            )
+            ),
         )
         self._save_to_disk()
 
@@ -211,8 +248,9 @@ class LiveJobTracker:
             record.status = "cancelled"
             record.retry_at = None
             record.updated_at = datetime.now(UTC)
-            record.events.append(
-                LiveJobEvent(phase="cancelled", message="Job cancelled by user.")
+            append_event(
+                record,
+                LiveJobEvent(phase="cancelled", message="Job cancelled by user."),
             )
             self._save_to_disk()
             return True
@@ -230,7 +268,7 @@ class LiveJobTracker:
         if record is None:
             return
         record.updated_at = datetime.now(UTC)
-        record.events.append(LiveJobEvent(phase=phase, message=message, detail=detail))
+        append_event(record, LiveJobEvent(phase=phase, message=message, detail=detail))
 
     def complete(
         self,
@@ -246,7 +284,7 @@ class LiveJobTracker:
         record.retry_at = None
         record.updated_at = datetime.now(UTC)
         record.result = result
-        record.events.append(LiveJobEvent(phase="completed", message=message))
+        append_event(record, LiveJobEvent(phase="completed", message=message))
         self._save_to_disk()
 
     def fail(self, job_id: UUID, *, error: str) -> None:
@@ -257,7 +295,7 @@ class LiveJobTracker:
         record.retry_at = None
         record.updated_at = datetime.now(UTC)
         record.error = error
-        record.events.append(LiveJobEvent(phase="error", message=error))
+        append_event(record, LiveJobEvent(phase="error", message=error))
         self._save_to_disk()
 
     def get(self, job_id: UUID) -> LiveJobRecord | None:
@@ -311,12 +349,13 @@ class LiveJobTracker:
             ):
                 record.status = "deferred"
                 record.retry_at = record.retry_at or now
-                record.events.append(
+                append_event(
+                    record,
                     LiveJobEvent(
                         phase="deferred",
                         message="Resuming the saved question from completed stages after restart.",
                         created_at=now,
-                    )
+                    ),
                 )
                 continue
             record.status = "error"
@@ -326,12 +365,13 @@ class LiveJobTracker:
                 if record.request_context.get("resume_payload")
                 else "Job interrupted by backend restart."
             )
-            record.events.append(
+            append_event(
+                record,
                 LiveJobEvent(
                     phase="error",
                     message=record.error,
                     created_at=now,
-                )
+                ),
             )
         return recovered
 
