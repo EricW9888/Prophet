@@ -7,6 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 from investos.config import settings
+from investos.core.jsonl_log import newest_first
 
 
 class AgentActionLogService:
@@ -27,46 +28,9 @@ class AgentActionLogService:
 
     @classmethod
     def _newest_first(cls, block_size: int = 1 << 20):
-        """Entries from the end of the log backwards, reading only as far as
-        the caller iterates (the log is append-only and was 85 MB on
-        2026-12-03; every check read all of it)."""
-        path = cls._log_path()
-        if not path.exists():
-            return
-        try:
-            with path.open("rb") as handle:
-                handle.seek(0, 2)
-                position = handle.tell()
-                carry = b""
-                while position > 0:
-                    step = min(block_size, position)
-                    position -= step
-                    handle.seek(position)
-                    lines = (handle.read(step) + carry).split(b"\n")
-                    # The first piece may be a partial line; keep it for the next block.
-                    carry = lines.pop(0) if position > 0 else b""
-                    for raw in reversed(lines):
-                        entry = cls._parse(raw)
-                        if entry is not None:
-                            yield entry
-                entry = cls._parse(carry)
-                if entry is not None:
-                    yield entry
-        except OSError:
-            import logging
-
-            logging.getLogger(__name__).exception("Masked failure caught")
-
-    @staticmethod
-    def _parse(raw: bytes) -> dict[str, Any] | None:
-        raw = raw.strip()
-        if not raw:
-            return None
-        try:
-            entry = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            return None
-        return entry if isinstance(entry, dict) else None
+        """Entries from the end of the log backwards (the log is append-only
+        and was 85 MB on 2026-12-03; every check read all of it)."""
+        yield from newest_first(cls._log_path(), block_size)
 
     @staticmethod
     def _timestamp(entry: dict) -> datetime | None:

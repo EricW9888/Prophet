@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
 from investos.core.dates import parse_publication_datetime
+from investos.core.jsonl_log import newest_first
 from investos.core.llm import call_llm_json, compact_exception_message
 from investos.core.research_providers import (
     RESEARCH_PROVIDER_CAPABILITIES,
@@ -304,44 +305,37 @@ class ResearchService:
             return
 
     @classmethod
-    def recent_request_log(cls, limit: int = 40) -> list[dict[str, Any]]:
-        lines: list[str] = []
-        for path in (cls._legacy_usage_log_path(), cls._usage_log_path()):
-            if not path.exists():
-                continue
-            try:
-                lines.extend(path.read_text(encoding="utf-8").splitlines())
-            except Exception as exc:
-                import logging
+    def _requests_newest_first(cls):
+        """Every request, newest first: the current log, then the older Tavily
+        log it replaced. Both are append-only, so file order is time order."""
+        for path in (cls._usage_log_path(), cls._legacy_usage_log_path()):
+            yield from newest_first(path)
 
-                logging.getLogger(__name__).warning(
-                    "Research usage log read failed: %s%s",
-                    type(exc).__name__,
-                    f": {str(exc)}" if str(exc).strip() else "",
-                )
+    @classmethod
+    def recent_request_log(cls, limit: int = 40) -> list[dict[str, Any]]:
         entries: list[dict[str, Any]] = []
-        for line in lines:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                entries.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-        entries.sort(key=lambda item: str(item.get("timestamp") or ""))
-        return list(reversed(entries[-limit:]))
+        for entry in cls._requests_newest_first():
+            if len(entries) >= limit:
+                break
+            entries.append(entry)
+        return entries
 
     @classmethod
     def _tavily_credits_used_this_month(cls, connection: str = "tavily") -> int:
         """Credits one Tavily connection used this month; each key has its own."""
         month_prefix = datetime.now(timezone.utc).strftime("%Y-%m")
-        return sum(
-            int(entry.get("estimated_credits") or 0)
-            for entry in cls.recent_request_log(limit=100_000)
-            if entry.get("provider") == "tavily"
-            and (entry.get("connection") or "tavily") == connection
-            and str(entry.get("timestamp") or "").startswith(month_prefix)
-        )
+        used = 0
+        for entry in cls._requests_newest_first():
+            timestamp = str(entry.get("timestamp") or "")
+            if timestamp and timestamp[:7] < month_prefix:
+                break
+            if (
+                entry.get("provider") == "tavily"
+                and (entry.get("connection") or "tavily") == connection
+                and timestamp.startswith(month_prefix)
+            ):
+                used += int(entry.get("estimated_credits") or 0)
+        return used
 
     @classmethod
     async def current_usage_snapshot(cls) -> dict[str, Any]:
