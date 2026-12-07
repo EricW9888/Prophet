@@ -191,6 +191,8 @@ REVIEW_PROMPT = (
 
 class BriefingStatementContext(BaseModel):
     subject: str | None = None
+    subject_id: str | None = None
+    subject_type: str | None = None
     when: str | None = None
     when_label: str | None = None
     claim_kind: str | None = None
@@ -225,6 +227,10 @@ class BriefingStory(BaseModel):
     url: str | None = None
     evidence_id: str | None = None
     subjects: list[str] = Field(default_factory=list)
+    # The lead statement's subject, so a story can be tracked as a watch.
+    subject_id: str | None = None
+    subject_type: str | None = None
+    tracked: bool = False
     statements: list[str] = Field(default_factory=list)
     statement_context: list[BriefingStatementContext] = Field(
         default_factory=list, exclude=True
@@ -280,17 +286,17 @@ def _write(briefing: Briefing) -> None:
 
 class BriefingFeedback(BaseModel):
     """What the owner did with each story, by story key: when it was first
-    shown, investigated, or dismissed as not relevant. Dismissed stories are
-    not offered again; the counts measure whether Today is useful (2026-12-06:
-    "more utility than dashboard"; ScreenGuardian's measure is corrections per
-    interruption)."""
+    shown, investigated, tracked as a watch, or dismissed as not relevant.
+    Dismissed stories are not offered again. The counts measure how many shown
+    stories led to an action."""
 
     shown: dict[str, str] = Field(default_factory=dict)
     investigated: dict[str, str] = Field(default_factory=dict)
+    tracked: dict[str, str] = Field(default_factory=dict)
     dismissed: dict[str, str] = Field(default_factory=dict)
 
 
-FEEDBACK_ACTIONS = ("investigated", "dismissed")
+FEEDBACK_ACTIONS = ("investigated", "tracked", "dismissed")
 
 
 def _feedback_path() -> Path:
@@ -334,20 +340,65 @@ def usefulness(feedback: BriefingFeedback | None = None) -> dict:
     """How many shown stories the owner acted on or dismissed."""
     feedback = feedback or read_feedback()
     shown = len(feedback.shown)
+    acted = len(set(feedback.investigated) | set(feedback.tracked))
     return {
         "shown": shown,
         "investigated": len(feedback.investigated),
+        "tracked": len(feedback.tracked),
         "dismissed": len(feedback.dismissed),
-        "acted_share": (
-            round(len(feedback.investigated) / shown, 3) if shown else None
-        ),
+        "acted_share": round(acted / shown, 3) if shown else None,
     }
+
+
+async def track_story(session: AsyncSession, key: str):
+    """Watch for the answer to a story's follow-up question. The watch is
+    checked against each new source about the story's company, like any other
+    watch, and its result reaches the owner the same way."""
+    from investos.models.entity import Security
+    from investos.services.watcher import WatcherService
+
+    briefing = await current_briefing(session)
+    story = next((item for item in briefing.stories if item.key == key), None)
+    if story is None:
+        raise LookupError("This story is no longer on Today.")
+    if not story.next_check or story.subject_type != "entity" or not story.subject_id:
+        raise ValueError("This story has no company and follow-up question to track.")
+    entity_id = UUID(story.subject_id)
+    tickers = {
+        ticker
+        for ticker in (
+            await session.scalars(
+                select(Security.ticker).where(Security.entity_id == entity_id)
+            )
+        )
+        if ticker
+    }
+    subject = story.subjects[0] if story.subjects else "the company"
+    watcher = await WatcherService(session).register_watcher(
+        source="briefing",
+        ticker=next(iter(tickers)) if len(tickers) == 1 else None,
+        entity_id=entity_id,
+        condition_type="question_answered",
+        condition_params={
+            "question": story.next_check,
+            "story_evidence_id": story.evidence_id,
+        },
+        objective=f"A new source answers: {story.next_check}",
+        adjustment_plan=(
+            f"Read the answering source and decide whether the view on {subject} "
+            "changes."
+        ),
+    )
+    record_feedback(key, "tracked")
+    return watcher
 
 
 def _without_dismissed(briefing: Briefing) -> Briefing:
     feedback = read_feedback()
     stories = [
-        story for story in briefing.stories if story.key not in feedback.dismissed
+        story.model_copy(update={"tracked": story.key in feedback.tracked})
+        for story in briefing.stories
+        if story.key not in feedback.dismissed
     ]
     new_keys = [story.key for story in stories if story.key not in feedback.shown]
     if new_keys:
@@ -391,10 +442,15 @@ async def candidate_stories(session: AsyncSession) -> list[BriefingStory]:
             )
         if item.subject_name and item.subject_name not in story.subjects:
             story.subjects.append(item.subject_name)
+        if story.subject_id is None and item.subject_id is not None:
+            story.subject_id = str(item.subject_id)
+            story.subject_type = item.subject_type
         if len(story.statements) < STATEMENTS_PER_STORY:
             story.statements.append(item.text)
             context = BriefingStatementContext(
                 subject=item.subject_name,
+                subject_id=str(item.subject_id) if item.subject_id else None,
+                subject_type=item.subject_type,
                 when=item.display_time.isoformat() if item.display_time else None,
                 when_label=item.display_time_label,
                 claim_kind=item.claim_kind,
@@ -562,6 +618,8 @@ def apply_ranking(
         if statement < len(candidate.statement_context):
             context = candidate.statement_context[statement]
             story.subjects = [context.subject] if context.subject else []
+            story.subject_id = context.subject_id
+            story.subject_type = context.subject_type
             story.when = context.when
             story.when_label = context.when_label
             story.lead_claim_kind = context.claim_kind
