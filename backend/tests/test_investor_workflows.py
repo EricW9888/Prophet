@@ -2356,6 +2356,58 @@ async def test_chat_is_told_a_manual_account_waits_for_the_users_orders(
     assert row["window_start"] < row["window_end"]
 
 
+async def test_a_watch_on_a_researched_company_reaches_its_next_analysis(
+    workflow_session,
+):
+    """A watch Chat created on a company that is not held, by ticker only,
+    must be visible to the next analysis of that company, or it is proposed
+    again."""
+    from investos.models.watcher import ActiveWatcher
+    from investos.services.retrieval import RetrievalService
+    from investos.services.watcher import WatcherService
+
+    session = workflow_session
+    entity = Entity(name="Synthetic researched subject", entity_type="company")
+    session.add(entity)
+    await session.flush()
+    session.add(
+        Security(
+            entity_id=entity.id,
+            ticker="SYNRSC",
+            asset_class="equity",
+            instrument_type="common_stock",
+        )
+    )
+    session.add(
+        ActiveWatcher(
+            source="chat",
+            ticker="SYNRSC",
+            condition_type="filing_8k",
+            condition_params_json={"threshold": None},
+            objective="Detect the definitive agreement",
+            adjustment_plan="Review the terms",
+            status="pending",
+            is_active=True,
+        )
+    )
+    await session.flush()
+
+    rows = await RetrievalService(session)._active_watchers_for_positions(
+        position_details={}, subject_id=entity.id
+    )
+    assert [row["ticker"] for row in rows] == ["SYNRSC"]
+
+    created = await WatcherService(session).register_watcher(
+        source="chat",
+        ticker="synrsc",
+        condition_type="filing_10q",
+        condition_params={"threshold": None},
+        objective="Detect the quarter's guidance",
+        adjustment_plan="Compare with the thesis",
+    )
+    assert created.entity_id == entity.id
+
+
 async def test_holdings_list_starts_with_the_largest_position(workflow_session):
     session = workflow_session
     positions = []
