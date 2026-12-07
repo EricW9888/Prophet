@@ -278,6 +278,78 @@ def _write(briefing: Briefing) -> None:
     RuntimeSettingsStore._write_private_json(_path(), briefing)
 
 
+class BriefingFeedback(BaseModel):
+    """What the owner did with each story, by story key: when it was first
+    shown, investigated, or dismissed as not relevant. Dismissed stories are
+    not offered again; the counts measure whether Today is useful (2026-12-06:
+    "more utility than dashboard"; ScreenGuardian's measure is corrections per
+    interruption)."""
+
+    shown: dict[str, str] = Field(default_factory=dict)
+    investigated: dict[str, str] = Field(default_factory=dict)
+    dismissed: dict[str, str] = Field(default_factory=dict)
+
+
+FEEDBACK_ACTIONS = ("investigated", "dismissed")
+
+
+def _feedback_path() -> Path:
+    return Path(settings.RUNTIME_SETTINGS_PATH).with_suffix(".briefing-feedback.json")
+
+
+def read_feedback() -> BriefingFeedback:
+    path = _feedback_path()
+    if not path.exists():
+        return BriefingFeedback()
+    try:
+        return BriefingFeedback.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return BriefingFeedback()
+
+
+def _write_feedback(feedback: BriefingFeedback) -> None:
+    from investos.services.runtime_settings import RuntimeSettingsStore
+
+    RuntimeSettingsStore._write_private_json(_feedback_path(), feedback)
+
+
+def record_feedback(key: str, action: str) -> BriefingFeedback:
+    if action not in FEEDBACK_ACTIONS:
+        raise ValueError(f"Unknown briefing feedback: {action}")
+    feedback = read_feedback()
+    getattr(feedback, action).setdefault(key, datetime.now(UTC).isoformat())
+    _write_feedback(feedback)
+    return feedback
+
+
+def usefulness(feedback: BriefingFeedback | None = None) -> dict:
+    """How many shown stories the owner acted on or dismissed."""
+    feedback = feedback or read_feedback()
+    shown = len(feedback.shown)
+    return {
+        "shown": shown,
+        "investigated": len(feedback.investigated),
+        "dismissed": len(feedback.dismissed),
+        "acted_share": (
+            round(len(feedback.investigated) / shown, 3) if shown else None
+        ),
+    }
+
+
+def _without_dismissed(briefing: Briefing) -> Briefing:
+    feedback = read_feedback()
+    stories = [
+        story for story in briefing.stories if story.key not in feedback.dismissed
+    ]
+    new_keys = [story.key for story in stories if story.key not in feedback.shown]
+    if new_keys:
+        now = datetime.now(UTC).isoformat()
+        for key in new_keys:
+            feedback.shown[key] = now
+        _write_feedback(feedback)
+    return briefing.model_copy(update={"stories": stories})
+
+
 async def candidate_stories(session: AsyncSession) -> list[BriefingStory]:
     """Current market evidence grouped by document, with its retained passages."""
     from investos.api.routes.timeline import get_timeline
@@ -285,6 +357,7 @@ async def candidate_stories(session: AsyncSession) -> list[BriefingStory]:
     items = await get_timeline(
         limit=CANDIDATE_STORIES * STATEMENTS_PER_STORY, view="briefing", session=session
     )
+    dismissed = read_feedback().dismissed
     stories: dict[str, BriefingStory] = {}
     passages = []
     contexts = []
@@ -293,6 +366,8 @@ async def candidate_stories(session: AsyncSession) -> list[BriefingStory]:
             continue
         source = item.sources[0] if item.sources else None
         key = f"evidence:{source.raw_evidence_id}" if source else f"item:{item.id}"
+        if key in dismissed:
+            continue
         story = stories.get(key)
         if story is None:
             if len(stories) >= CANDIDATE_STORIES:
@@ -721,8 +796,10 @@ async def current_briefing(session: AsyncSession) -> Briefing:
         and stored.generated_at
         and all(story.lead_statement in story.statements for story in stored.stories)
     ):
-        return await _add_stored_dates(session, stored)
+        return _without_dismissed(await _add_stored_dates(session, stored))
     stories = await candidate_stories(session)
-    return await _add_stored_dates(
-        session, Briefing(basis="recall", stories=stories[:RANKED_STORIES])
+    return _without_dismissed(
+        await _add_stored_dates(
+            session, Briefing(basis="recall", stories=stories[:RANKED_STORIES])
+        )
     )

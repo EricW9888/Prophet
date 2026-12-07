@@ -179,6 +179,9 @@ def test_receipt_without_a_bound_passage_keeps_the_next_check_without_an_impact(
 def isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(briefing, "_path", lambda: tmp_path / "briefing.json")
     monkeypatch.setattr(
+        briefing, "_feedback_path", lambda: tmp_path / "briefing-feedback.json"
+    )
+    monkeypatch.setattr(
         briefing, "candidate_stories", AsyncMock(return_value=_stories(2))
     )
     monkeypatch.setattr(
@@ -474,3 +477,29 @@ async def test_the_issuers_denial_beside_a_quoted_report_reaches_the_ranker(
     assert context.source_context == f"{report}{denial}"
     assert "source_context" in briefing.SYSTEM_PROMPT
     assert "source_context" in briefing.REVIEW_PROMPT
+
+
+async def test_a_dismissed_story_is_not_served_or_offered_again(isolated):
+    """2026-12-06: Today's stories had no way to say "not relevant", so Prophet
+    could not learn or measure whether it was useful."""
+    current = await briefing.current_briefing(None)
+    assert [story.key for story in current.stories] == ["evidence:1", "evidence:2"]
+    assert briefing.usefulness()["shown"] == 2
+
+    briefing.record_feedback("evidence:1", "dismissed")
+    briefing.record_feedback("evidence:2", "investigated")
+    current = await briefing.current_briefing(None)
+    assert [story.key for story in current.stories] == ["evidence:2"]
+    assert briefing.usefulness() == {
+        "shown": 2,
+        "investigated": 1,
+        "dismissed": 1,
+        "acted_share": 0.5,
+    }
+
+
+def test_unknown_feedback_is_refused(isolated):
+    import pytest
+
+    with pytest.raises(ValueError):
+        briefing.record_feedback("evidence:1", "liked")

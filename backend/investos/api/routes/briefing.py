@@ -1,8 +1,14 @@
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.db import get_session
-from investos.services.briefing import Briefing, current_briefing
+from investos.services.briefing import (
+    Briefing,
+    current_briefing,
+    record_feedback,
+    usefulness,
+)
 
 router = APIRouter(prefix="/briefing", tags=["briefing"])
 
@@ -28,3 +34,24 @@ async def get_briefing(
                 )
             )
     return briefing
+
+
+class BriefingFeedbackRequest(BaseModel):
+    key: str
+    action: str
+
+
+@router.post("/feedback")
+async def post_feedback(payload: BriefingFeedbackRequest) -> dict:
+    """Record that the owner investigated a story or dismissed it as not
+    relevant; a dismissed story is not offered again."""
+    try:
+        return usefulness(record_feedback(payload.key, payload.action))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.get("/usefulness")
+async def get_usefulness() -> dict:
+    """Stories shown, investigated and dismissed so far."""
+    return usefulness()
