@@ -54,7 +54,7 @@ async def test_a_call_is_recorded_with_its_caller_model_and_outcome(
     monkeypatch, isolated_health, workflow_session  # noqa: F811
 ):
     tag = uuid4().hex[:8]
-    isolated_health.llm.hosted_model = f"synthetic/main-{tag}"
+    isolated_health.llm.connections[0].model = f"synthetic/main-{tag}"
 
     async def answer(**kwargs):
         return {"ok": True}
@@ -70,7 +70,7 @@ async def test_a_call_is_recorded_with_its_caller_model_and_outcome(
         row.caller == "tests.test_model_calls.synthetic_caller_ok"
         or row.caller.endswith("synthetic_caller_ok")
     )
-    assert row.connection is None
+    assert row.connection == "connection-0"
     assert row.provider == "nvidia_nim"
     assert row.outcome == "ok"
     assert row.input_chars == len("system") + len("user")
@@ -82,9 +82,9 @@ async def test_unavailable_provider_and_the_connection_that_answered_both_appear
     monkeypatch, isolated_health, workflow_session, status  # noqa: F811
 ):
     tag = uuid4().hex[:8]
-    isolated_health.llm.hosted_model = f"synthetic/main-{tag}"
+    isolated_health.llm.connections[0].model = f"synthetic/main-{tag}"
     backup = synthetic_connection(name=f"backup-{tag}")
-    isolated_health.llm.connections = [backup]
+    isolated_health.llm.connections.append(backup)
 
     async def first_limited(**kwargs):
         if (
@@ -107,7 +107,7 @@ async def test_unavailable_provider_and_the_connection_that_answered_both_appear
         if row.model in (f"synthetic/main-{tag}", backup.model)
     ]
     assert [(row.connection, row.outcome) for row in rows] == [
-        (None, f"http_{status}"),
+        ("connection-0", f"http_{status}"),
         (f"backup-{tag}", "ok"),
     ]
 
@@ -187,7 +187,7 @@ async def test_a_result_names_the_connection_and_model_that_answered(
 
     backup = synthetic_connection(name="backup")
     backup.provider = "gemini"
-    isolated_health.llm.connections = [backup]
+    isolated_health.llm.connections.append(backup)
 
     async def main_limited(**kwargs):
         if kwargs.get("model") != backup.model:
@@ -217,7 +217,7 @@ async def test_an_image_call_names_the_image_model_that_answered(
     backup = synthetic_connection(name=f"vision-{tag}")
     backup.provider = "gemini"
     backup.vision_model = f"synthetic/image-{tag}"
-    isolated_health.llm.connections = [backup]
+    isolated_health.llm.connections.append(backup)
 
     async def only_vision(**kwargs):
         if kwargs.get("model") == backup.vision_model:

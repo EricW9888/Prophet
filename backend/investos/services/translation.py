@@ -9,13 +9,12 @@ from uuid import UUID
 from sqlalchemy import select, text
 
 from investos.config import settings
-from investos.core.llm import call_llm_json
+from investos.core.llm import answered_by, call_llm_json, model_route_available
 from investos.core.presentation_language import LANGUAGES
-from investos.core.provider_health import ProviderHealthStore
+from investos.core.provider_health import overall_status
 from investos.core.storage import LocalStorage
 from investos.models.evidence import RawEvidence
 from investos.models.translation import EvidenceTranslation
-from investos.services.runtime_settings import RuntimeSettingsStore
 
 RECIPE_VERSION = "protected-spans-v2"
 MAX_TRANSLATION_CHARS = 24000
@@ -138,14 +137,12 @@ class TranslationService:
                 **result,
                 "status": "source_too_large" if original.strip() else "empty_source",
             }
-        health = ProviderHealthStore.public_status()
-        if not ProviderHealthStore.can_admit_work(health):
+        if not model_route_available(public=True):
             return {
                 **result,
                 "status": "provider_deferred",
-                "provider_state": health["state"],
+                "provider_state": overall_status()["state"],
             }
-        provider = RuntimeSettingsStore.load().llm.provider
         try:
             masked, spans = protect_text(original)
             async with asyncio.timeout(45):
@@ -165,9 +162,11 @@ class TranslationService:
                         "required": ["translated_text"],
                     },
                     timeout_seconds=40,
-                    provider_override=provider,
+                    public=True,
                 )
             translated = restore_text(response["translated_text"], spans, original)
+            # The kind of model that answered, after any move down the list.
+            provider = (answered_by.get() or (None, "unknown", None))[1]
         except ValueError:
             return {**result, "status": "fidelity_failed"}
         except Exception:

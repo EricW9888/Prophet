@@ -345,7 +345,7 @@ async def test_scope_change_uses_existing_settings_and_wakes_acquisition(
 ):
     runtime = approved_scope
     runtime.opportunity_discovery.universe_scope = "manual"
-    prior_provider = runtime.llm.provider
+    prior_models = runtime.llm.model_copy(deep=True)
     coordinator = MagicMock()
     monkeypatch.setattr(app.state, "automation", coordinator, raising=False)
     async with AsyncClient(
@@ -357,5 +357,5 @@ async def test_scope_change_uses_existing_settings_and_wakes_acquisition(
         )
     assert response.status_code == 200
     assert response.json()["opportunity_discovery"]["universe_scope"] == "us_listed"
-    assert runtime.llm.provider == prior_provider and runtime.plaid.enabled is False
+    assert runtime.llm == prior_models and runtime.plaid.enabled is False
     coordinator.signal_ready_work.assert_called_once_with("universe_scope_changed")

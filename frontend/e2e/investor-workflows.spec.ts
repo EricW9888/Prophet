@@ -763,7 +763,7 @@ test("Today opens model work with answers, deferrals, failures and tests counted
     if (url.pathname === "/api_proxy/activity/agent") return [];
   });
   await page.goto("/today");
-  await expect(page.getByRole("region", { name: "Model provider", exact: true })).toContainText("Main connection · NVIDIA NIM · Available");
+  await expect(page.getByRole("region", { name: "Model provider", exact: true })).toContainText("Model · NVIDIA NIM · Available");
   await page.getByRole("link", { name: "Model work" }).click();
   await expect(page).toHaveURL(/\/activity#model-work$/);
   const work = page.getByRole("region", { name: "Model work" });
@@ -779,7 +779,7 @@ test("Models and Web search have direct settings pages and keep an unsaved edit"
     if (url.pathname === "/api_proxy/integrations/settings") return {
       presentation_language: "en",
       research: { connections: [{ name: "search", type: "searxng", base_url: "http://127.0.0.1:9", enabled: true }], status_message: "Search connection configured" },
-      llm: { provider: "nvidia_nim", hosted_model: "fixture/primary", ready: true,
+      llm: { ready: true,
         connections: [{ name: "backup", provider: "openai_compatible", base_url: "https://api.groq.com/openai/v1", model: "fixture/backup", roles: ["chat"], enabled: true, api_key_set: true, model_catalog_available: true }],
       },
     };

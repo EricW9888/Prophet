@@ -8,7 +8,6 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
-from investos.core.providers import llm_provider_capability
 from investos.models import Base
 from investos.models.coverage import CoverageMap, UnresolvedQuestion
 from investos.models.evidence import RawEvidence
@@ -357,59 +356,28 @@ class SetupService:
         cls, runtime: IntegrationSettingsResponse
     ) -> SetupStepResponse:
         llm = runtime.llm
-        capability = next(
-            (
-                item
-                for item in getattr(llm, "available_providers", [])
-                if item.provider == llm.provider
-            ),
-            llm_provider_capability(llm.provider),
-        )
-        provider_label = (
-            capability.label if capability else cls._provider_label(llm.provider)
-        )
         if llm.ready:
             status = "complete"
-            detail = llm.status_message or f"{provider_label} is ready."
-            hint = "This provider powers structured extraction, analysis passes, and agent routing."
-        elif capability and capability.requires_api_key and not llm.api_key_set:
-            status = "pending"
-            detail = f"{provider_label} API key is missing."
-            hint = "Paste a hosted LLM API key in Research settings so analyst and extraction passes can run."
-        elif "cooling down" in (llm.status_message or "").casefold():
-            status = "complete"
-            detail = (
-                llm.status_message
-                or f"{provider_label} is configured and temporarily cooling down."
-            )
-            hint = "Configuration is complete. Prophet will resume hosted calls automatically after the provider cooldown."
-        elif capability and capability.is_local:
+            detail = llm.status_message or "A model is set up."
+            hint = "Models read sources, answer Chat and run the background research."
+        elif llm.connections:
             status = "in_progress"
-            detail = (
-                llm.status_message or f"Local provider {provider_label} is selected."
-            )
-            hint = "Prophet will not start local providers automatically; switch to a hosted provider or run the selected local service yourself."
+            detail = llm.status_message or "No model is set up yet."
+            hint = "Open Settings → Models; each model's card says what it still needs."
         else:
-            status = (
-                "in_progress"
-                if llm.api_key_set or not (capability and capability.requires_api_key)
-                else "pending"
-            )
-            detail = (
-                llm.status_message
-                or f"{provider_label} readiness has not been confirmed."
-            )
-            hint = "Fix the provider configuration until the readiness check succeeds."
+            status = "pending"
+            detail = llm.status_message or "No model has been added."
+            hint = "Add a model in Settings → Models: a hosted service with a key, or a command line signed in on this computer."
         return SetupStepResponse(
             id="llm_provider",
-            label="Configure intelligence provider",
-            description="Connect the LLM provider used for extraction, reasoning, and agent tools.",
+            label="Add a model",
+            description="Prophet needs at least one AI model to read sources and answer questions.",
             status=status,
             status_label=cls._status_label(status),
             detail=detail,
             hint=hint,
-            action_label="Open research settings",
-            href="/settings",
+            action_label="Open model settings",
+            href="/settings?tab=models",
         )
 
     @classmethod

@@ -20,7 +20,7 @@ from investos.core.provider_health import (
     LLMProviderCooldownError,
     ProviderHealthStore,
     describe_failure,
-    probe_llm_provider,
+    overall_status,
     retryable_provider_failure,
     waiting_for_provider,
 )
@@ -281,10 +281,10 @@ class AutomationCoordinator:
             return False
         if model_route_available(observed=True):
             return False
-        health = ProviderHealthStore.public_status()
+        health = overall_status()
         telemetry = self.telemetry.get(name)
         if telemetry:
-            detail = f"provider={health.get('provider', 'unknown')} state={health['state']} next_probe={health.get('next_probe_at')}"
+            detail = f"connection={health.get('connection', 'none')} state={health['state']} next_probe={health.get('next_probe_at')}"
             changed = telemetry.last_status != "deferred" or telemetry.detail != detail
             telemetry.last_status = "deferred"
             telemetry.provider_deferred = True
@@ -328,14 +328,14 @@ class AutomationCoordinator:
 
     async def _run_provider_health_probe(self):
         telemetry = self.telemetry["provider_health_probe"]
-        previous_state = ProviderHealthStore.public_status()["state"]
-        health = await probe_llm_provider()
-        # Extra connections reopen through their own probes (#299).
+        previous_state = overall_status()["state"]
+        # Each connection reopens through its own check (#299).
         from investos.core.provider_health import connection_statuses, probe_connection
 
         for connection in connection_statuses():
             if connection["state"] in {"open", "unobserved"}:
                 await probe_connection(connection["name"])
+        health = overall_status()
         recovered = health["state"] in {"healthy", "recovering"} and (
             previous_state in {"open", "probing", "unobserved"}
             or telemetry.last_status == "deferred"
@@ -2263,7 +2263,7 @@ class AutomationCoordinator:
         telemetry.last_run_at = datetime.now(UTC)
         async with async_session_maker() as session:
             try:
-                health = ProviderHealthStore.public_status()
+                health = overall_status()
                 private_available = model_route_available(role="bulk")
                 public_only = not private_available and model_route_available(
                     role="bulk", public=True

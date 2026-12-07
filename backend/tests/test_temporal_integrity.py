@@ -17,6 +17,7 @@ from investos.services.knowledge_time import (
     is_legacy_synthetic_event_time,
 )
 from investos.workers.extraction import EXTRACTION_SCHEMA, ExtractionWorker
+from tests.model_settings import fake_model_health
 
 
 def test_shared_calendar_parser_requires_explicit_year():
@@ -187,10 +188,7 @@ def test_scheduler_defaults_coalesce_stale_interval_runs():
 async def test_scheduled_job_marks_shutdown_cancellation_as_lifecycle_state(
     monkeypatch,
 ):
-    monkeypatch.setattr(
-        "investos.services.automation.ProviderHealthStore.public_status",
-        lambda: {"state": "healthy"},
-    )
+    fake_model_health(monkeypatch, {"state": "healthy"})
     coordinator = AutomationCoordinator()
     coordinator.telemetry["research_loop"] = JobTelemetry(
         "research_loop", interval_seconds=60
@@ -208,10 +206,7 @@ async def test_scheduled_job_marks_shutdown_cancellation_as_lifecycle_state(
 
 @pytest.mark.asyncio
 async def test_scheduled_job_reraises_non_shutdown_cancellation(monkeypatch):
-    monkeypatch.setattr(
-        "investos.services.automation.ProviderHealthStore.public_status",
-        lambda: {"state": "healthy"},
-    )
+    fake_model_health(monkeypatch, {"state": "healthy"})
     coordinator = AutomationCoordinator()
     coordinator.telemetry["research_loop"] = JobTelemetry(
         "research_loop", interval_seconds=60

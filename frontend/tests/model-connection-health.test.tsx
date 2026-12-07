@@ -21,7 +21,7 @@ test("a Settings card shows a pending test and the returned result", async () =>
 
   try {
     await act(async () => root.render(<ModelConnections value={[connection]} onChange={() => {}}
-      settingsSaved localAllowed={false} mainTitle="Main" mainStatus={{ ready: true, label: "Ready" }} mainFields={null} />));
+      settingsSaved localAllowed={false} />));
     await finish(0, status("unobserved"));
     assert.match(container.textContent ?? "", /Not checked yet/);
     const button = container.querySelector<HTMLButtonElement>('[aria-label="Test Test provider"]');

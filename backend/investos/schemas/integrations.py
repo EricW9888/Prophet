@@ -199,35 +199,18 @@ class LLMConnectionUpdate(BaseModel):
 
 class LLMIntegrationSettings(BaseModel):
     allow_local_models: bool = False
-    provider: str = "nvidia_nim"
-    hosted_base_url: str = "https://integrate.api.nvidia.com/v1"
-    hosted_model: str = "nvidia/nemotron-3-ultra-550b-a55b"
-    vision_model: str = ""
-    chat_model: str = ""
-    bulk_model: str = ""
+    # Every model, in the order Prophet tries them.
     connections: list[LLMConnectionView] = Field(default_factory=list)
-    # The main provider's place in the list: before the connection at this index.
-    main_position: int = 0
     available_providers: list[LLMProviderCapabilityResponse] = Field(
         default_factory=list
     )
-    api_key_set: bool = False
-    model_catalog_available: bool = False
     ready: bool = False
     status_message: str | None = None
 
 
 class LLMIntegrationSettingsUpdate(BaseModel):
     allow_local_models: bool | None = None
-    provider: str | None = None
-    hosted_base_url: str | None = None
-    hosted_model: str | None = None
-    vision_model: str | None = None
-    chat_model: str | None = None
-    bulk_model: str | None = None
     connections: list[LLMConnectionUpdate] | None = None
-    main_position: int | None = Field(default=None, ge=0)
-    api_key: str | None = None
 
 
 class ResearchProviderCapabilityResponse(BaseModel):

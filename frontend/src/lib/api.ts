@@ -1311,6 +1311,8 @@ export type ModelAttemptSummary = {
 
 export type ProviderHealth = {
   connections?: ConnectionHealth[];
+  /** The connection work goes to now, or waits for. */
+  connection?: string | null;
   admission_timeout_count?: number;
   last_admission_timeout_at?: string | null;
   caller_timeout_count?: number;
@@ -1447,15 +1449,8 @@ export type IntegrationSettings = {
     status_message?: string | null;
   };
   llm: {
-    provider: "ollama" | "codex_cli" | "nvidia_nim" | string;
-    hosted_base_url: string;
-    hosted_model: string;
-    vision_model?: string;
-    chat_model?: string;
-    bulk_model?: string;
+    /** The models Prophet uses, tried in this order. */
     connections?: import("@/components/ModelConnections").ModelConnection[];
-    /** The main provider's place in the list: before the connection at this index. */
-    main_position?: number;
     /** The owner's Allow local models switch; off by default. */
     allow_local_models?: boolean;
     available_providers: Array<{
@@ -1471,9 +1466,7 @@ export type IntegrationSettings = {
       default_model: string;
       default_base_url: string;
     }>;
-    api_key_set: boolean;
     ready: boolean;
-    model_catalog_available?: boolean;
     status_message?: string | null;
   };
   research: {

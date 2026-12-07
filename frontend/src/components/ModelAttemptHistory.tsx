@@ -24,7 +24,7 @@ function outcomeLabel(outcome: string, check: boolean) {
 }
 
 function modelLabel(record: { connection: string | null; provider: string; model: string | null }) {
-  return [record.connection || "Main connection", formatModelUsedLabel(record.provider), record.model || "Model not reported"].join(" · ");
+  return [record.connection || "Earlier main model", formatModelUsedLabel(record.provider), record.model || "Model not reported"].join(" · ");
 }
 
 function timestamp(value: string) {

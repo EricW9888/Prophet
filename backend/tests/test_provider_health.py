@@ -39,12 +39,20 @@ from investos.services.work_outcomes import (
     model_run_outcome,
 )
 from investos.workers.extraction import ExtractionWorker
+from tests.model_settings import nim_connection
+
+
+def with_main(connections, at=0):
+    """The fixture's NVIDIA connection placed among other connections."""
+    runtime = RuntimeSettingsStore.load()
+    main = next(c for c in runtime.llm.connections if c.name == "connection-0")
+    return [*connections[:at], main, *connections[at:]]
 
 
 @pytest.fixture(autouse=True)
 def isolated_health(monkeypatch, tmp_path):
     runtime = RuntimeSettings()
-    runtime.llm.api_key = "synthetic-secret-never-persisted"
+    runtime.llm.connections = [nim_connection("synthetic-secret-never-persisted")]
     monkeypatch.setattr(RuntimeSettingsStore, "load", lambda: runtime)
     monkeypatch.setattr(
         ProviderHealthStore, "_path", staticmethod(lambda: tmp_path / "health.json")
@@ -163,7 +171,7 @@ def test_restart_retains_failure_and_configuration_change_does_not_erase_it(
         "synthetic-secret" not in contents
         and "private provider diagnostic" not in contents
     )
-    isolated_health.llm.hosted_model = "synthetic-different-model"
+    isolated_health.llm.connections[0].model = "synthetic-different-model"
     assert ProviderHealthStore.read().state == "unobserved"
     assert ProviderHealthStore._read().records[key].state == "open"
 
@@ -234,7 +242,7 @@ async def test_waiting_request_rechecks_circuit_at_admission_without_inflating_b
 
     limiter = llm.AsyncRateLimiter(0, 1)
     await limiter.acquire()
-    monkeypatch.setattr(llm, "_get_rate_limiter", lambda: limiter)
+    monkeypatch.setattr(llm, "_limiter_for_call", lambda: limiter)
     calls = []
     original_client = httpx.AsyncClient
 
@@ -271,7 +279,7 @@ async def test_probe_uses_one_transport_attempt_and_lease_covers_its_budget(
     from investos.core import llm
     from investos.core.provider_health import _probe_call
 
-    monkeypatch.setattr(llm, "_get_rate_limiter", lambda: llm.AsyncRateLimiter(0, 1))
+    monkeypatch.setattr(llm, "_limiter_for_call", lambda: llm.AsyncRateLimiter(0, 1))
     attempts = []
 
     def transport(request):
@@ -837,7 +845,7 @@ async def test_logical_deadline_cancels_json_repair_and_releases_admission(monke
             repair_cancelled.set()
             raise
 
-    monkeypatch.setattr(llm, "_get_rate_limiter", lambda: limiter)
+    monkeypatch.setattr(llm, "_limiter_for_call", lambda: limiter)
     monkeypatch.setattr(
         llm.httpx,
         "AsyncClient",
@@ -878,7 +886,7 @@ async def test_logical_deadline_bounds_an_active_stream_and_closes_it(monkeypatc
     async def respond(request):
         return httpx.Response(200, stream=ContinuousStream())
 
-    monkeypatch.setattr(llm, "_get_rate_limiter", lambda: limiter)
+    monkeypatch.setattr(llm, "_limiter_for_call", lambda: limiter)
     monkeypatch.setattr(
         llm.httpx,
         "AsyncClient",
@@ -918,7 +926,7 @@ async def test_queued_deadline_does_not_open_provider_health(
             200, json={"choices": [{"message": {"content": '{"ok":true}'}}]}
         )
     )
-    monkeypatch.setattr(llm, "_get_rate_limiter", lambda: limiter)
+    monkeypatch.setattr(llm, "_limiter_for_call", lambda: limiter)
     monkeypatch.setattr(
         llm.httpx,
         "AsyncClient",
@@ -958,7 +966,7 @@ async def test_probe_waiting_for_local_capacity_does_not_increase_provider_backo
     open_health()
     make_probe_due()
     limiter = llm.AsyncRateLimiter(0, 1)
-    monkeypatch.setattr(llm, "_get_rate_limiter", lambda: limiter)
+    monkeypatch.setattr(llm, "_limiter_for_call", lambda: limiter)
     await limiter.acquire()
     try:
         probe = await probe_llm_provider()
@@ -1120,11 +1128,11 @@ async def test_mixed_foreground_and_unattended_work_survives_a_short_http_read_d
             handlers.discard(task)
 
     server = await asyncio.start_server(serve, "127.0.0.1", 0)
-    isolated_health.llm.hosted_base_url = (
+    isolated_health.llm.connections[0].base_url = (
         f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
     )
     limiter = llm.AsyncRateLimiter(0, 2)
-    monkeypatch.setattr(llm, "_get_rate_limiter", lambda: limiter)
+    monkeypatch.setattr(llm, "_limiter_for_call", lambda: limiter)
     schema = {
         "type": "object",
         "properties": {"ok": {"type": "boolean"}},
@@ -1173,8 +1181,6 @@ async def test_mixed_foreground_and_unattended_work_survives_a_short_http_read_d
 async def test_a_kind_of_work_uses_its_own_model_with_its_own_health(
     monkeypatch, isolated_health
 ):
-    from investos.core.provider_health import model_for_role
-
     calls = []
 
     async def request(**kwargs):
@@ -1182,26 +1188,36 @@ async def test_a_kind_of_work_uses_its_own_model_with_its_own_health(
         return {"ok": True}
 
     monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
-    # Blank settings: every kind of work uses the main model, as before.
+    main = isolated_health.llm.connections[0]
     await call_llm_json("system", "user", {"type": "object"}, role="chat")
-    assert calls == [None]
+    assert calls == [main.model]
 
-    isolated_health.llm.chat_model = "synthetic/fast-model"
+    # A model for quick replies is a connection that takes only that work.
+    fast = nim_connection(
+        "synthetic-fast-key", name="fast", model="synthetic/fast-model", roles=["chat"]
+    )
+    isolated_health.llm.connections = [fast, main]
     await call_llm_json("system", "user", {"type": "object"}, role="chat")
     await call_llm_json("system", "user", {"type": "object"}, role="bulk")
-    await call_llm_json(
-        "system", "user", {"type": "object"}, role="chat", model="explicit/model"
-    )
-    assert calls[1:] == ["synthetic/fast-model", None, "explicit/model"]
-    assert model_for_role("planning") is None
+    assert calls[1:] == ["synthetic/fast-model", main.model]
 
-    # The fast model's circuit is separate: its failure leaves the main model open.
-    fast_key, provider = ProviderHealthStore.configuration(None, "synthetic/fast-model")
-    main_key, _ = ProviderHealthStore.configuration()
+    # Its circuit is separate: its failure leaves the other model open.
+    fast_key, provider = route_status_key(fast)
+    main_key, _ = route_status_key(main)
     assert fast_key != main_key
     ProviderHealthStore.failed(fast_key, provider, httpx.ReadTimeout("synthetic"))
-    await call_llm_json("system", "user", {"type": "object"}, role="bulk")
-    assert calls[-1] is None
+    await call_llm_json("system", "user", {"type": "object"}, role="chat")
+    assert calls[-1] == main.model
+
+
+def route_status_key(connection):
+    from investos.core.provider_health import active_connection
+
+    token = active_connection.set(connection)
+    try:
+        return ProviderHealthStore.configuration("nvidia_nim", connection.model)
+    finally:
+        active_connection.reset(token)
 
 
 def seed_latencies(seconds):
@@ -1268,7 +1284,7 @@ async def test_work_fails_over_to_a_connection_when_the_main_provider_cools_down
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     open_health()
-    isolated_health.llm.connections = [synthetic_connection()]
+    isolated_health.llm.connections = with_main([synthetic_connection()])
     seen = []
 
     async def request(**kwargs):
@@ -1303,7 +1319,7 @@ async def test_a_connection_only_takes_the_kinds_of_work_it_lists(
     monkeypatch, isolated_health
 ):
     open_health()
-    isolated_health.llm.connections = [synthetic_connection(roles=("bulk",))]
+    isolated_health.llm.connections = with_main([synthetic_connection(roles=("bulk",))])
     request = AsyncMock(return_value={"ok": True})
     monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
 
@@ -1321,11 +1337,13 @@ async def test_a_connection_placed_above_the_main_provider_is_tried_first(
     from investos.core.provider_health import hosted_runtime
     from investos.services.runtime_settings import RuntimeSettingsStore
 
-    isolated_health.llm.connections = [
-        synthetic_connection("first"),
-        synthetic_connection("last"),
-    ]
-    isolated_health.llm.main_position = 1  # first, then the main provider, then last
+    isolated_health.llm.connections = with_main(
+        [
+            synthetic_connection("first"),
+            synthetic_connection("last"),
+        ],
+        at=1,
+    )
     seen = []
 
     async def request(**kwargs):
@@ -1357,10 +1375,9 @@ async def test_private_work_skips_a_connection_above_the_main_provider_that_may_
     from investos.core.provider_health import hosted_runtime
     from investos.services.runtime_settings import RuntimeSettingsStore
 
-    isolated_health.llm.connections = [
-        synthetic_connection("public", private_context=False)
-    ]
-    isolated_health.llm.main_position = 1
+    isolated_health.llm.connections = with_main(
+        [synthetic_connection("public", private_context=False)], at=1
+    )
     seen = []
 
     async def request(**kwargs):
@@ -1386,7 +1403,7 @@ async def test_image_work_fails_over_only_to_a_connection_that_reads_images(
     text_only = synthetic_connection("text")
     reader = synthetic_connection("reader")
     reader.vision_model = "synthetic/reader-vision"
-    isolated_health.llm.connections = [text_only, reader]
+    isolated_health.llm.connections = with_main([text_only, reader])
     seen = []
 
     async def request(**kwargs):
@@ -1463,7 +1480,7 @@ async def test_each_connection_has_its_own_status_and_reopens_through_a_probe(
     )
 
     connection = synthetic_connection()
-    isolated_health.llm.connections = [connection]
+    isolated_health.llm.connections = with_main([connection])
     token = active_connection.set(connection)
     try:
         key, provider = ProviderHealthStore.configuration(None, connection.model)
@@ -1472,8 +1489,8 @@ async def test_each_connection_has_its_own_status_and_reopens_through_a_probe(
         active_connection.reset(token)
     make_probe_due()
 
-    (status,) = connection_statuses()
-    assert status["name"] == "backup" and status["state"] == "open"
+    status = next(s for s in connection_statuses() if s["name"] == "backup")
+    assert status["state"] == "open"
     assert ProviderHealthStore.public_status()["state"] != "open"
 
     models = []
@@ -1495,16 +1512,12 @@ async def test_the_scheduled_probe_also_reopens_open_connections(
     from investos.core import provider_health
     from investos.services import automation as module
 
-    isolated_health.llm.connections = [synthetic_connection()]
+    isolated_health.llm.connections = with_main([synthetic_connection()])
     probed = []
-
-    async def main_probe():
-        return {"state": "healthy"}
 
     async def fake_probe_connection(name):
         probed.append(name)
 
-    monkeypatch.setattr(module, "probe_llm_provider", main_probe)
     monkeypatch.setattr(
         provider_health,
         "connection_statuses",
@@ -1530,7 +1543,7 @@ async def test_a_connection_without_private_context_only_takes_public_work(
         is False
     )
     connection = synthetic_connection(private_context=False)
-    isolated_health.llm.connections = [connection]
+    isolated_health.llm.connections = with_main([connection])
     request = AsyncMock(return_value={"ok": True})
     monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
 
@@ -1578,10 +1591,12 @@ async def test_tool_calls_fail_over_like_structured_calls(monkeypatch, isolated_
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     open_health()
-    isolated_health.llm.connections = [
-        synthetic_connection("public-only", private_context=False),
-        synthetic_connection("private-ok"),
-    ]
+    isolated_health.llm.connections = with_main(
+        [
+            synthetic_connection("public-only", private_context=False),
+            synthetic_connection("private-ok"),
+        ]
+    )
     seen = []
 
     async def request(**kwargs):
@@ -1624,9 +1639,9 @@ async def test_a_codex_connection_takes_work_when_the_main_provider_cools_down(
     from investos.services.runtime_settings import LLMConnection
 
     open_health()
-    isolated_health.llm.connections = [
-        LLMConnection(name="codex", provider="codex_cli", private_context=True)
-    ]
+    isolated_health.llm.connections = with_main(
+        [LLMConnection(name="codex", provider="codex_cli", private_context=True)]
+    )
     seen = []
 
     async def codex(**kwargs):
@@ -1644,14 +1659,6 @@ async def test_a_codex_connection_takes_work_when_the_main_provider_cools_down(
     )
     assert await call_llm_json("system", "user", {"type": "object"}) == {"ok": True}
     assert seen == [None]  # no model named: Codex uses its own default
-
-
-def test_connections_do_not_depend_on_which_provider_is_main(isolated_health):
-    from investos.core.llm import _failover_connections
-
-    isolated_health.llm.provider = "codex_cli"
-    isolated_health.llm.connections = [synthetic_connection()]
-    assert [c.name for c in _failover_connections("chat", public=True)] == ["backup"]
 
 
 def test_an_ollama_connection_is_used_only_when_local_models_are_allowed(monkeypatch):
@@ -1722,9 +1729,9 @@ async def test_a_claude_code_connection_runs_the_cli_without_tools_or_settings(
     from investos.services.runtime_settings import LLMConnection
 
     open_health()
-    isolated_health.llm.connections = [
-        LLMConnection(name="claude", provider="claude_code", private_context=True)
-    ]
+    isolated_health.llm.connections = with_main(
+        [LLMConnection(name="claude", provider="claude_code", private_context=True)]
+    )
     seen = {}
 
     async def fake_run(*cmd, input=None, timeout=None, cwd=None):
@@ -1791,16 +1798,18 @@ async def test_a_gemini_connection_is_asked_for_a_json_schema_not_a_json_object(
     from investos.services.runtime_settings import LLMConnection
 
     open_health()
-    isolated_health.llm.connections = [
-        LLMConnection(
-            name="gemini",
-            provider="gemini",
-            base_url="https://synthetic.test/v1beta/openai",
-            model="synthetic-gemini",
-            api_key="synthetic-key",
-            private_context=True,
-        )
-    ]
+    isolated_health.llm.connections = with_main(
+        [
+            LLMConnection(
+                name="gemini",
+                provider="gemini",
+                base_url="https://synthetic.test/v1beta/openai",
+                model="synthetic-gemini",
+                api_key="synthetic-key",
+                private_context=True,
+            )
+        ]
+    )
     sent = []
 
     async def capture(*, client, base_url, api_key, payload, timeout_seconds=None):
@@ -1861,16 +1870,18 @@ async def test_ollama_cloud_requests_and_validates_prompt_json(
     from investos.services.runtime_settings import LLMConnection
 
     isolated_health.llm.allow_local_models = False
-    isolated_health.llm.connections = [
-        LLMConnection(
-            name="cloud",
-            provider="ollama_cloud",
-            base_url="https://ollama.com/v1",
-            model="synthetic-cloud-model",
-            api_key="synthetic-cloud-key",
-        )
-    ]
-    isolated_health.llm.main_position = 1
+    isolated_health.llm.connections = with_main(
+        [
+            LLMConnection(
+                name="cloud",
+                provider="ollama_cloud",
+                base_url="https://ollama.com/v1",
+                model="synthetic-cloud-model",
+                api_key="synthetic-cloud-key",
+            )
+        ],
+        at=1,
+    )
     sent = []
 
     async def answer(request):
@@ -1922,7 +1933,7 @@ async def test_a_service_error_uses_the_next_connection_with_the_remaining_budge
     monkeypatch, isolated_health
 ):
     backup = synthetic_connection()
-    isolated_health.llm.connections = [backup]
+    isolated_health.llm.connections = with_main([backup])
     attempts = []
 
     async def generate(**kwargs):
@@ -1958,7 +1969,7 @@ async def test_a_slow_model_leaves_time_for_an_observed_fallback_when_both_fit(
     from investos.core.provider_health import active_connection
 
     backup = synthetic_connection()
-    isolated_health.llm.connections = [backup]
+    isolated_health.llm.connections = with_main([backup])
     registry = ProviderHealthStore._read()
     for connection, seconds in ((None, 30), (backup, 10)):
         token = active_connection.set(connection)
@@ -2000,18 +2011,18 @@ async def test_a_slow_model_leaves_time_for_an_observed_fallback_when_both_fit(
             await call_llm_json(
                 "system", "user", {"type": "object"}, timeout_seconds=budget, role=role
             )
-        assert attempts == [(None, budget)]
+        assert attempts == [(settings.NVIDIA_MODEL, budget)]
     else:
         assert await call_llm_json(
             "system", "user", {"type": "object"}, timeout_seconds=budget, role=role
         ) == {"ok": True}
-        assert attempts == [(None, 49), (backup.model, 10)]
+        assert attempts == [(settings.NVIDIA_MODEL, 49), (backup.model, 10)]
 
 
 async def test_a_service_error_does_not_replay_visible_stream_output(
     monkeypatch, isolated_health
 ):
-    isolated_health.llm.connections = [synthetic_connection()]
+    isolated_health.llm.connections = with_main([synthetic_connection()])
     calls = []
     emitted = []
 
@@ -2040,10 +2051,13 @@ async def test_tools_use_a_compatible_fallback_from_a_non_tool_main_connection(
     isolated_health,
 ):
     from investos.core.llm import call_llm_tools
+    from investos.services.runtime_settings import LLMConnection
 
     backup = synthetic_connection()
-    isolated_health.llm.provider = "codex_cli"
-    isolated_health.llm.connections = [backup]
+    isolated_health.llm.connections = [
+        LLMConnection(name="codex", provider="codex_cli", private_context=True),
+        backup,
+    ]
     generate = AsyncMock(return_value={"tool_calls": []})
     monkeypatch.setattr("investos.core.llm._call_nvidia_tools", generate)
     assert await call_llm_tools("system", "user", []) == {"tool_calls": []}
@@ -2060,7 +2074,7 @@ async def test_scheduler_admits_a_ready_backup_only_for_eligible_context(
 
     open_health()
     backup = synthetic_connection(private_context=False)
-    isolated_health.llm.connections = [backup]
+    isolated_health.llm.connections = with_main([backup])
 
     async def generate(**kwargs):
         assert kwargs["model"] == backup.model

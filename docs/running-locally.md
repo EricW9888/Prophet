@@ -106,8 +106,9 @@ Downloaded media stays in temporary folders and is deleted after reading.
 ## Secrets and private data
 
 Keys saved in Settings are kept in an ignored file readable only by your user.
-The settings page shows only whether a key is set. Environment variables such
-as `NVIDIA_API_KEY` and `TAVILY_API_KEY` also work.
+The settings page shows only whether a key is set. Environment variables also
+work: `TAVILY_API_KEY` for web search, and on a first start `NVIDIA_API_KEY`
+adds an NVIDIA model to the model list.
 
 Never commit any of these (the root `.gitignore` excludes them):
 - `.env`, `data/` and backups;

@@ -267,11 +267,14 @@ class GmailMailboxService:
                         local_service = GmailMailboxService(session)
 
                         uid = uid_bytes.decode("utf-8")
+                        from investos.core.provider_health import hosted_runtime
                         from investos.services.runtime_settings import (
                             RuntimeSettingsStore,
                         )
 
-                        llm_provider = RuntimeSettingsStore.load().llm.provider
+                        llm_provider = hosted_runtime(
+                            RuntimeSettingsStore.load().llm
+                        ).provider
 
                         with open(log_path, "a") as f:
                             f.write(

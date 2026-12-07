@@ -3,10 +3,10 @@ import test from "node:test";
 
 import { describeModelHealth, failureWords, providerStatusSentence } from "../src/components/ProviderStatusLine";
 
-test("the main model's error is distinct from eligible fallback work", () => {
+test("the model work waits for names its error", () => {
   const line = providerStatusSentence({ provider: "nvidia_nim", state: "open", failure_code: "http_503", last_success_at: null, next_probe_at: null });
   assert.equal(line.paused, true);
-  assert.match(line.text, /Main connection · NVIDIA NIM · Unavailable \(it returns server errors \(503\)\)/);
+  assert.match(line.text, /Model · NVIDIA NIM · Unavailable \(it returns server errors \(503\)\)/);
   const alternate = providerStatusSentence({
     provider: "nvidia_nim", state: "open", failure_code: "http_503",
     connections: [{ name: "alternate", model: "m", state: "healthy" }],

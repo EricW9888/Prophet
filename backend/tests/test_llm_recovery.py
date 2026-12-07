@@ -21,6 +21,7 @@ from investos.core.providers import (
     llm_structured_request_options,
     selectable_llm_providers,
 )
+from tests.model_settings import llm_settings
 
 
 def test_local_llm_is_not_an_implicit_recovery_provider(monkeypatch):
@@ -170,13 +171,7 @@ async def test_nvidia_structured_call_sends_documented_reasoning_control(
     monkeypatch.setattr("investos.core.llm._nvidia_chat_json_text", request)
     monkeypatch.setattr(
         "investos.services.runtime_settings.RuntimeSettingsStore.load",
-        lambda: SimpleNamespace(
-            llm=SimpleNamespace(
-                api_key="test-key",
-                hosted_model="nvidia/nemotron-3-ultra-550b-a55b",
-                hosted_base_url="https://example.invalid/v1",
-            )
-        ),
+        lambda: SimpleNamespace(llm=llm_settings("nvidia_nim", "test-key")),
     )
     schema = {
         "type": "object",
@@ -237,7 +232,7 @@ async def test_hosted_response_contract_rejects_empty_or_truncated_content_witho
         )
 
     monkeypatch.setattr(
-        "investos.core.llm._get_rate_limiter", lambda: AsyncRateLimiter(0, 1)
+        "investos.core.llm._limiter_for_call", lambda: AsyncRateLimiter(0, 1)
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
         with pytest.raises(StructuredGenerationError) as captured:

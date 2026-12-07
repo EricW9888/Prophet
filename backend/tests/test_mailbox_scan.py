@@ -6,6 +6,7 @@ import pytest
 from investos.services import mailbox as module
 from investos.services.mailbox import GmailMailboxService
 from investos.services.mailbox_identity import MailboxScope
+from tests.model_settings import llm_settings
 
 TEST_SCOPE = MailboxScope.from_runtime(
     SimpleNamespace(
@@ -124,7 +125,7 @@ async def test_scan_counts_only_committed_messages(monkeypatch, tmp_path, failur
     monkeypatch.setattr(
         module.RuntimeSettingsStore,
         "load",
-        lambda: SimpleNamespace(llm=SimpleNamespace(provider="test")),
+        lambda: SimpleNamespace(llm=llm_settings("codex_cli")),
     )
     monkeypatch.setattr(
         GmailMailboxService, "_already_ingested", AsyncMock(return_value=False)

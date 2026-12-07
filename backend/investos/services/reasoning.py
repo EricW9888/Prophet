@@ -24,7 +24,7 @@ from investos.core.prompting import (
     estimate_tokens_from_text,
     hash_llm_request,
 )
-from investos.core.provider_health import provider_failure_cause
+from investos.core.provider_health import hosted_runtime, provider_failure_cause
 from investos.core.providers import llm_provider_capability, normalize_llm_provider
 from investos.models.conclusion import ConclusionRevision, ConclusionState
 from investos.models.profile import Profile
@@ -300,8 +300,7 @@ class ReasoningService:
         try:
             from investos.services.runtime_settings import RuntimeSettingsStore
 
-            runtime = RuntimeSettingsStore.load().llm
-            provider = runtime.provider
+            provider = hosted_runtime(RuntimeSettingsStore.load().llm).provider
         except Exception:
             provider = settings.LLM_PROVIDER or "nvidia_nim"
 
@@ -313,11 +312,12 @@ class ReasoningService:
         except Exception:
             # Best effort: only a label; a settings error surfaces where settings are read for work.
             return None
+        endpoint = hosted_runtime(runtime)
         provider = normalize_llm_provider(
-            runtime.provider or settings.LLM_PROVIDER or "nvidia_nim"
+            endpoint.provider or settings.LLM_PROVIDER or "nvidia_nim"
         )
         capability = llm_provider_capability(provider)
-        if capability and capability.requires_api_key and not runtime.api_key:
+        if capability and capability.requires_api_key and not endpoint.api_key:
             return f"{provider}_unconfigured"
         return None
 

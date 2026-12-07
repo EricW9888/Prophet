@@ -29,11 +29,11 @@ from investos.core.provider_health import (
     current_deadline,
     guarded_provider_call,
     hosted_runtime,
-    model_for_role,
     observe_local_admission,
     provider_failure_cause,
     retry_after_seconds,
     retryable_provider_failure,
+    route_status,
 )
 from investos.core.providers import (
     StructuredGenerationError,
@@ -654,7 +654,6 @@ async def _call_llm_json_once(
     images: list[str] | None = None,
     role: str | None = None,
 ) -> dict[str, Any]:
-    model = model_for_role(role, model)
     provider = normalize_llm_provider(provider_override or _runtime_llm_provider())
     capability = _assert_llm_provider_allowed(provider)
     timeout = (
@@ -832,39 +831,29 @@ _resolved_model: ContextVar[str | None] = ContextVar("llm_resolved_model", defau
 MODEL_HISTORY_WRITE_TIMEOUT_SECONDS = 1.0
 
 
-# The model the owner chose for this conversation in Chat: "main", or a
-# connection's name. None is Automatic, the Settings order (2026-12-03).
+# The model the owner chose for this conversation in Chat: a connection's
+# name. None is Automatic, the Settings order (2026-12-03).
 chosen_route: ContextVar[str | None] = ContextVar("llm_chosen_route", default=None)
 
 
 def _routes(
     role: str | None, public: bool, images: bool = False, *, runtime=None
 ) -> list:
-    """The main provider (None) and the connections for this work, in the owner's order.
+    """The connections for this work, in the owner's order.
 
-    The owner places the main provider anywhere in the list (``main_position``):
-    it is tried before the connection at that index. Connections that do not
-    take this kind of work, or may not receive private context, are skipped.
-    A model chosen in Chat goes first, whatever work it was set to take; the
-    usual order follows it, so an unavailable choice still gets an answer.
+    Connections that do not take this kind of work, or may not receive
+    private context, are skipped. A model chosen in Chat goes first, whatever
+    work it was set to take; the usual order follows it, so an unavailable
+    choice still gets an answer.
     """
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     if runtime is None:
         runtime = RuntimeSettingsStore.load().llm
-    eligible = _failover_connections(role, public, images, runtime=runtime)
-    position = min(runtime.main_position, len(runtime.connections))
-    ahead = {connection.name for connection in runtime.connections[:position]}
-    order = [
-        *(connection for connection in eligible if connection.name in ahead),
-        None,
-        *(connection for connection in eligible if connection.name not in ahead),
-    ]
+    order = _failover_connections(role, public, images, runtime=runtime)
     choice = chosen_route.get()
     if not choice:
         return order
-    if choice == "main":
-        return [None, *[route for route in order if route is not None]]
     chosen = next(
         (
             c
@@ -879,10 +868,16 @@ def _routes(
     )
     if chosen is None:
         return order
-    return [
-        chosen,
-        *(route for route in order if route is None or route.name != chosen.name),
-    ]
+    return [chosen, *(route for route in order if route.name != chosen.name)]
+
+
+def image_reader():
+    """The first connection in the owner's order that reads images, if any."""
+    for connection in _routes(None, False, True):
+        capability = llm_provider_capability(connection_provider(connection))
+        if capability and capability.supports_images:
+            return connection
+    return None
 
 
 def model_route_available(
@@ -890,20 +885,7 @@ def model_route_available(
 ) -> bool:
     """Check the same role and privacy eligibility used for actual requests."""
     for connection in _routes(role, public):
-        token = active_connection.set(connection)
-        try:
-            model = model_for_role(
-                role, connection.model if connection is not None else None
-            )
-            if connection is None and model is None:
-                health = ProviderHealthStore.public_status()
-            else:
-                provider = (
-                    connection_provider(connection) if connection is not None else None
-                )
-                health = ProviderHealthStore.public_status(provider, model)
-        finally:
-            active_connection.reset(token)
+        health = route_status(connection)
         if (
             not observed or health["state"] != "unobserved"
         ) and ProviderHealthStore.can_admit_work(health):
@@ -925,17 +907,7 @@ def _worth_failing_over(exc: Exception) -> bool:
 
 
 def _observed_route_seconds(route, role, model, images) -> int | None:
-    token = active_connection.set(route)
-    try:
-        target_model = (
-            model if route is None else (route.vision_model if images else route.model)
-        )
-        health = ProviderHealthStore.public_status(
-            connection_provider(route) if route is not None else None,
-            model_for_role(role, target_model or None),
-        )
-    finally:
-        active_connection.reset(token)
+    health = route_status(route, (route.vision_model if images else route.model))
     if not ProviderHealthStore.can_admit_work(health):
         return None
     samples = [
@@ -961,9 +933,8 @@ async def _with_failover(
     reserve_for_fallback: bool = True,
     route_eligible: Callable[[Any], bool] | None = None,
 ):
-    """Try the main provider (``call(None)``) and each connection that takes this
-    kind of work (``call(connection)``) in the owner's order, moving on when one
-    is cooling down or rate-limited. Each has its own health circuit and rate
+    """Try each connection that takes this kind of work (``call(connection)``)
+    in the owner's order, moving on when one is cooling down or rate-limited. Each has its own health circuit and rate
     limiter. One record covers each route, including any retries within it.
     An explicit provider bypasses the configured fallback order."""
     last: Exception | None = None
@@ -974,6 +945,10 @@ async def _with_failover(
     )
     deadline = time.monotonic() + budget
     routes = _routes(role, public, images) if allowed else [None]
+    if not routes:
+        raise LLMProviderCooldownError(
+            "No model is set up for this work. Add one in Settings → Models."
+        )
     if route_eligible is not None:
         routes = [route for route in routes if route_eligible(route)]
         if not routes:
@@ -1004,6 +979,8 @@ async def _with_failover(
                 if available >= typical:
                     attempt_timeout = int(available)
                     break
+        # An explicit provider (a health check, or a named recovery provider)
+        # runs as route None under the connection already active, if any.
         token = active_connection.set(route) if route is not None else None
         resolved_token = _resolved_model.set(None)
         started_at = datetime.now(UTC)
@@ -1107,7 +1084,7 @@ def _route_identity(
     configured = (
         (route.vision_model if images else route.model) if route is not None else model
     )
-    requested = model_for_role(role, configured or None)
+    requested = configured or None
     if not requested and adapter == "nvidia_nim":
         runtime = hosted_runtime(RuntimeSettingsStore.load().llm)
         requested = runtime.hosted_model or settings.NVIDIA_MODEL
@@ -1214,7 +1191,7 @@ async def call_llm_json(
     )
 
     async def call(connection, attempt_timeout):
-        if connection is None:
+        if connection is None:  # an explicit provider, outside the order
             return await _call_llm_json_once(
                 **request,
                 model=model,
@@ -1258,7 +1235,6 @@ async def call_llm_json_streaming(
     provider_override: str | None = None,
     role: str | None = None,
 ) -> dict[str, Any]:
-    model = model_for_role(role, model)
     provider = normalize_llm_provider(provider_override or _runtime_llm_provider())
     capability = _assert_llm_provider_allowed(provider)
     timeout = (
@@ -1295,7 +1271,7 @@ def _runtime_llm_provider() -> str:
     try:
         from investos.services.runtime_settings import RuntimeSettingsStore
 
-        provider = RuntimeSettingsStore.load().llm.provider
+        provider = hosted_runtime(RuntimeSettingsStore.load().llm).provider
         if provider:
             return provider.strip().lower()
     except Exception as exc:
@@ -1324,12 +1300,8 @@ def _ollama_base_url() -> str:
     try:
         from investos.services.runtime_settings import RuntimeSettingsStore
 
-        connection = active_connection.get()
-        if connection is not None and connection_provider(connection) == "ollama":
-            base_url = connection.base_url
-        else:
-            runtime = RuntimeSettingsStore.load().llm
-            base_url = runtime.hosted_base_url if runtime.provider == "ollama" else None
+        endpoint = hosted_runtime(RuntimeSettingsStore.load().llm)
+        base_url = endpoint.hosted_base_url if endpoint.provider == "ollama" else None
     except Exception:
         base_url = None
     if not base_url:
@@ -1341,8 +1313,8 @@ def _ollama_requested_model(model: str | None = None) -> str | None:
     try:
         from investos.services.runtime_settings import RuntimeSettingsStore
 
-        runtime = RuntimeSettingsStore.load().llm
-        runtime_model = runtime.hosted_model if runtime.provider == "ollama" else None
+        endpoint = hosted_runtime(RuntimeSettingsStore.load().llm)
+        runtime_model = endpoint.hosted_model if endpoint.provider == "ollama" else None
     except Exception:
         runtime_model = None
     return model or runtime_model or settings.OLLAMA_MODEL
@@ -1818,22 +1790,17 @@ async def call_llm_tools(
     """A tool-choosing model call, failing over like ``call_llm_json``."""
 
     def supports_tools(connection):
-        provider = (
-            _runtime_llm_provider()
-            if connection is None
-            else connection_provider(connection)
-        )
-        return provider == "nvidia_nim"
+        return connection_provider(connection) == "nvidia_nim"
 
     async def call(connection, attempt_timeout):
         return await _call_llm_tools_once(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             tools=tools,
-            model=model if connection is None else connection.model,
+            model=connection.model,
             timeout_seconds=attempt_timeout,
             role=role,
-            **({"provider_override": "nvidia_nim"} if connection is not None else {}),
+            provider_override="nvidia_nim",
         )
 
     return await _with_failover(
@@ -1857,7 +1824,6 @@ async def _call_llm_tools_once(
     role: str | None = None,
     provider_override: str | None = None,
 ) -> dict[str, Any]:
-    model = model_for_role(role, model)
     provider = provider_override or _runtime_llm_provider()
     timeout = (
         timeout_seconds

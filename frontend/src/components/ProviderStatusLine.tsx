@@ -86,7 +86,7 @@ export function providerStatusSentence(health: ProviderHealth): { paused: boolea
   return {
     paused: status.tone === "negative" && !alternateWorking,
     text: [
-      `Main connection · ${name} · ${status.label}`,
+      `Model · ${name} · ${status.label}`,
       status.detail,
       status.tone === "negative" && alternateWorking ? "Other connections can serve eligible work." : null,
     ].filter(Boolean).join(" · "),

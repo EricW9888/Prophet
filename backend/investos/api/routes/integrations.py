@@ -29,21 +29,14 @@ async def get_integration_settings(probe: bool = False):
 
 
 @router.get("/settings/model-catalog", response_model=list[str])
-async def list_connection_models(
-    connection: str | None = Query(default=None, max_length=120)
-):
+async def list_connection_models(connection: str = Query(max_length=120)):
     llm = RuntimeSettingsStore.load().llm
-    if connection is None:
-        base_url, key = llm.hosted_base_url, llm.api_key
-    else:
-        saved = next(
-            (item for item in llm.connections if item.name == connection), None
+    saved = next((item for item in llm.connections if item.name == connection), None)
+    if saved is None:
+        raise HTTPException(
+            404, "Save the connection before opening its model catalog."
         )
-        if saved is None:
-            raise HTTPException(
-                404, "Save the connection before opening its model catalog."
-            )
-        base_url, key = saved.base_url, saved.api_key
+    base_url, key = saved.base_url, saved.api_key
     if not key or not catalog_base_url(base_url):
         raise HTTPException(
             400, "A saved credential and supported provider endpoint are required."

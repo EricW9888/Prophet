@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 from investos.core import llm
 from investos.services.runtime_settings import RuntimeSettings, RuntimeSettingsStore
+from tests.model_settings import nim_connection
 
 
 def test_the_date_comes_first_and_keeps_the_instructions():
@@ -15,8 +16,7 @@ def test_the_date_comes_first_and_keeps_the_instructions():
 
 async def test_a_structured_call_sends_the_date_to_the_model(monkeypatch):
     runtime = RuntimeSettings()
-    runtime.llm.provider = "nvidia_nim"
-    runtime.llm.api_key = "test-key"
+    runtime.llm.connections = [nim_connection("test-key")]
     monkeypatch.setattr(RuntimeSettingsStore, "load", classmethod(lambda cls: runtime))
     sent = {}
 

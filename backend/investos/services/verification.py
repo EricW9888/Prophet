@@ -15,6 +15,7 @@ from investos.core.prompting import (
     estimate_tokens_from_text,
     hash_llm_request,
 )
+from investos.core.provider_health import hosted_runtime
 from investos.core.providers import normalize_llm_provider
 from investos.models.conclusion import ConclusionRevision, ConclusionState
 from investos.models.coverage import CoverageMap, MissingEvidenceClass
@@ -84,7 +85,7 @@ class VerificationService:
 
     def _provider_label(self) -> str:
         try:
-            provider = RuntimeSettingsStore.load().llm.provider
+            provider = hosted_runtime(RuntimeSettingsStore.load().llm).provider
         except Exception as exc:
             import logging
 

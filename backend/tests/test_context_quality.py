@@ -27,6 +27,7 @@ from investos.services.retrieval import RetrievalService
 from investos.services.review import ReviewService
 from investos.workers.coverage import CoverageWorker
 from investos.workers.extraction import ExtractionWorker
+from tests.model_settings import llm_settings
 from tests.test_question_lifecycle import question_session, tracked_scope
 
 
@@ -486,7 +487,7 @@ def test_unconfigured_nvidia_fallback_provenance_is_not_a_model_claim(monkeypatc
     monkeypatch.setattr(
         "investos.services.reasoning.RuntimeSettingsStore.load",
         lambda: SimpleNamespace(
-            llm=SimpleNamespace(provider="nvidia_nim", api_key=None),
+            llm=llm_settings("nvidia_nim", None),
         ),
     )
     service = ReasoningService(None)
@@ -546,7 +547,7 @@ def test_configured_nvidia_failure_labels_unauthorized(monkeypatch):
     monkeypatch.setattr(
         "investos.services.reasoning.RuntimeSettingsStore.load",
         lambda: SimpleNamespace(
-            llm=SimpleNamespace(provider="nvidia_nim", api_key="configured"),
+            llm=llm_settings("nvidia_nim", "configured"),
         ),
     )
 
@@ -575,7 +576,7 @@ def test_configured_nvidia_failure_labels_operational_category(
     monkeypatch.setattr(
         "investos.services.reasoning.RuntimeSettingsStore.load",
         lambda: SimpleNamespace(
-            llm=SimpleNamespace(provider="nvidia_nim", api_key="configured"),
+            llm=llm_settings("nvidia_nim", "configured"),
         ),
     )
 
@@ -586,7 +587,7 @@ def test_failure_category_is_provider_agnostic(monkeypatch):
     monkeypatch.setattr(
         "investos.services.reasoning.RuntimeSettingsStore.load",
         lambda: SimpleNamespace(
-            llm=SimpleNamespace(provider="codex_cli", api_key=None),
+            llm=llm_settings("codex_cli", None),
         ),
     )
 

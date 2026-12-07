@@ -16,6 +16,7 @@ from investos.core.providers import (
     LLM_PROVIDER_CAPABILITIES,
     LLMConnectionProvider,
     llm_provider_capability,
+    normalize_llm_provider,
     selectable_llm_providers,
 )
 from investos.core.research_providers import (
@@ -113,21 +114,102 @@ class LLMConnection(BaseModel):
 
 
 class LLMRuntimeSettings(BaseModel):
-    provider: str = settings.LLM_PROVIDER
-    hosted_base_url: str = settings.NVIDIA_BASE_URL
-    hosted_model: str = settings.NVIDIA_MODEL
-    vision_model: str = ""
-    # Models for kinds of work; blank means the main model (#299).
-    chat_model: str = ""
-    bulk_model: str = ""
-    api_key: str | None = settings.NVIDIA_API_KEY
+    # Every model connection, tried in this order: the first that can take a
+    # piece of work does it. There is no separate main connection.
     connections: list[LLMConnection] = Field(default_factory=list)
-    # Where the main provider sits in the connection list: tried before the
-    # connection at this index (0 = first, the default; #299).
-    main_position: int = Field(default=0, ge=0)
     # Whether models may run on this computer (Ollama). The owner switches it
     # in Settings; the .env value is only the starting default.
     allow_local_models: bool = settings.LLM_ALLOW_LOCAL_PROVIDER
+
+
+# Fields of the single main model that settings saved before 2026-12-07 hold.
+LEGACY_MAIN_FIELDS = (
+    "provider",
+    "hosted_base_url",
+    "hosted_model",
+    "vision_model",
+    "chat_model",
+    "bulk_model",
+    "api_key",
+    "main_position",
+)
+
+
+def _free_connection_name(taken: set[str]) -> str:
+    index = 0
+    while f"connection-{index}" in taken:
+        index += 1
+    taken.add(f"connection-{index}")
+    return f"connection-{index}"
+
+
+def absorb_main_connection(llm: dict, main_key: str | None) -> bool:
+    """Move the old main model into the connection list, where it was placed.
+
+    Settings saved before 2026-12-07 held the main model in fields of its own
+    and put it before the connection at ``main_position``. It becomes an
+    ordinary connection at that place, with its key, its image model and the
+    private context it always took. A model it used only for quick replies or
+    for reading documents becomes a connection that takes only that work, just
+    ahead of it. Returns whether the settings changed.
+    """
+    if not any(field in llm for field in LEGACY_MAIN_FIELDS):
+        return False
+    connections = list(llm.get("connections") or [])
+    taken = {str(item.get("name") or "") for item in connections}
+    provider = normalize_llm_provider(llm.get("provider") or settings.LLM_PROVIDER)
+    capability = llm_provider_capability(provider)
+    if capability is not None and provider in CONNECTION_FIELDS:
+        needs = CONNECTION_FIELDS[provider]
+        default_model = (
+            settings.NVIDIA_MODEL
+            if provider == "nvidia_nim"
+            else settings.OLLAMA_MODEL if provider == "ollama" else ""
+        )
+        model = str(llm.get("hosted_model") or "").strip() or default_model
+        base_url = (
+            str(llm.get("hosted_base_url") or "").strip().rstrip("/")
+            or capability.default_base_url
+            or ""
+        )
+        key = (str(llm.get("api_key") or "").strip() or main_key or "").strip()
+
+        def connection(roles, connection_model, vision_model=""):
+            return {
+                "name": _free_connection_name(taken),
+                "provider": provider,
+                "base_url": base_url if "base_url" in needs else "",
+                "model": connection_model,
+                "api_key": (key or None) if "api_key" in needs else None,
+                "roles": roles,
+                "enabled": True,
+                "rate_per_minute": max(
+                    1, min(6000, int(settings.LLM_RATE_LIMIT_PER_MINUTE))
+                ),
+                "max_concurrency": max(1, min(64, int(settings.LLM_MAX_CONCURRENCY))),
+                "private_context": True,
+                "vision_model": vision_model,
+            }
+
+        absorbed = []
+        for role in ("chat", "bulk"):
+            role_model = str(llm.get(f"{role}_model") or "").strip()
+            if role_model and role_model != model:
+                absorbed.append(connection([role], role_model))
+        absorbed.append(
+            connection(
+                ["chat", "bulk", "planning"],
+                model,
+                str(llm.get("vision_model") or "").strip()
+                or (capability.default_vision_model or ""),
+            )
+        )
+        position = max(0, min(int(llm.get("main_position") or 0), len(connections)))
+        connections[position:position] = absorbed
+    for field in LEGACY_MAIN_FIELDS:
+        llm.pop(field, None)
+    llm["connections"] = connections
+    return True
 
 
 class SearchConnection(BaseModel):
@@ -191,7 +273,10 @@ class RuntimeSettings(BaseModel):
 
 
 class RuntimeSecrets(BaseModel):
+    # The old single main model's key; read once, when it becomes a connection.
     llm_api_key: str | None = settings.NVIDIA_API_KEY
+    # Each model connection's key, by connection name.
+    llm_connection_keys: dict[str, str] = Field(default_factory=dict)
     research_api_key: str | None = settings.TAVILY_API_KEY
     gmail_password: str | None = None
     plaid_client_id: str | None = settings.PLAID_CLIENT_ID
@@ -233,21 +318,39 @@ class RuntimeSettingsStore:
     @classmethod
     def load(cls) -> RuntimeSettings:
         path = Path(settings.RUNTIME_SETTINGS_PATH)
+        secrets = cls._load_secrets()
         if not path.exists():
-            runtime = RuntimeSettings()
+            # A first start offers the model set in .env, if there is one.
+            llm: dict = {"provider": settings.LLM_PROVIDER}
+            absorb_main_connection(
+                llm if secrets.llm_api_key else {}, secrets.llm_api_key
+            )
+            runtime = RuntimeSettings(
+                llm=LLMRuntimeSettings.model_validate(
+                    {"connections": llm.get("connections") or []}
+                )
+            )
             cls.save(runtime)
             return runtime
         raw = json.loads(path.read_text(encoding="utf-8"))
+        absorbed = absorb_main_connection(
+            raw.setdefault("llm", {}), secrets.llm_api_key
+        )
         runtime = RuntimeSettings.model_validate(raw)
-        secrets = cls._load_secrets()
-        runtime.llm.api_key = secrets.llm_api_key
+        # Keys live in the secrets file; one still in the settings file (saved
+        # before 2026-12-07) is moved there by the save below.
+        keys_in_settings = any(c.api_key for c in runtime.llm.connections)
+        for connection in runtime.llm.connections:
+            connection.api_key = connection.api_key or secrets.llm_connection_keys.get(
+                connection.name
+            )
         runtime.research.api_key = secrets.research_api_key
         runtime.gmail.password = secrets.gmail_password
         runtime.gmail.password_set = bool(secrets.gmail_password)
         runtime.plaid.client_id = secrets.plaid_client_id
         runtime.plaid.secret = secrets.plaid_secret
         runtime.plaid.access_token = secrets.plaid_access_token
-        if cls._needs_secret_migration(raw):
+        if absorbed or keys_in_settings or cls._needs_secret_migration(raw):
             cls.save(runtime)
         return runtime
 
@@ -255,7 +358,8 @@ class RuntimeSettingsStore:
     def save(cls, runtime: RuntimeSettings) -> None:
         path = Path(settings.RUNTIME_SETTINGS_PATH)
         runtime_public = runtime.model_copy(deep=True)
-        runtime_public.llm.api_key = None
+        for connection in runtime_public.llm.connections:
+            connection.api_key = None
         runtime_public.research.api_key = None
         runtime_public.gmail.password = None
         runtime_public.plaid.client_id = None
@@ -264,7 +368,11 @@ class RuntimeSettingsStore:
         cls._write_private_json(path, runtime_public)
         cls._save_secrets(
             RuntimeSecrets(
-                llm_api_key=runtime.llm.api_key,
+                # The old main model's key now lives with its connection.
+                llm_api_key=None,
+                llm_connection_keys={
+                    c.name: c.api_key for c in runtime.llm.connections if c.api_key
+                },
                 research_api_key=runtime.research.api_key,
                 gmail_password=runtime.gmail.password,
                 plaid_client_id=runtime.plaid.client_id,
@@ -398,12 +506,6 @@ class RuntimeSettingsStore:
                 ),
             ),
             llm=LLMIntegrationSettings(
-                provider=runtime.llm.provider,
-                hosted_base_url=runtime.llm.hosted_base_url,
-                hosted_model=runtime.llm.hosted_model,
-                vision_model=runtime.llm.vision_model,
-                chat_model=runtime.llm.chat_model,
-                bulk_model=runtime.llm.bulk_model,
                 connections=[
                     LLMConnectionView(
                         name=connection.name,
@@ -423,9 +525,6 @@ class RuntimeSettingsStore:
                     )
                     for connection in runtime.llm.connections
                 ],
-                main_position=min(
-                    runtime.llm.main_position, len(runtime.llm.connections)
-                ),
                 available_providers=[
                     capability.public_dict()
                     # Local kinds are listed too; choosing one asks for the
@@ -433,11 +532,6 @@ class RuntimeSettingsStore:
                     for capability in selectable_llm_providers(allow_local=True)
                 ],
                 allow_local_models=runtime.llm.allow_local_models,
-                api_key_set=bool(runtime.llm.api_key),
-                model_catalog_available=bool(
-                    runtime.llm.api_key
-                    and catalog_base_url(runtime.llm.hosted_base_url)
-                ),
                 ready=llm_ready,
                 status_message=llm_msg,
             ),
@@ -487,21 +581,28 @@ class RuntimeSettingsStore:
     def _configured_provider_status(
         runtime: RuntimeSettings,
     ) -> tuple[bool, str, bool, str]:
-        capability = llm_provider_capability(runtime.llm.provider)
-        if capability is None:
+        from investos.core.llm import connection_configuration_issue
+
+        enabled = [c for c in runtime.llm.connections if c.enabled]
+        ready = [
+            c
+            for c in enabled
+            if connection_configuration_issue(
+                c, local_allowed=runtime.llm.allow_local_models
+            )
+            is None
+        ]
+        if not enabled:
             llm_ready = False
-            llm_msg = f"Unknown LLM provider: {runtime.llm.provider}."
-        elif capability.is_local and not runtime.llm.allow_local_models:
+            llm_msg = "Add a model in Settings → Models."
+        elif not ready:
             llm_ready = False
-            llm_msg = "Local models are off. Turn on Allow local models to use them."
-        elif capability.requires_api_key and not runtime.llm.api_key:
-            llm_ready = False
-            llm_msg = "LLM API key is missing."
+            llm_msg = "No model is set up yet. Each model's card says what it needs."
         else:
             llm_ready = True
             llm_msg = (
-                "Configured. Live availability is checked when Prophet calls "
-                "the provider."
+                f"{len(ready)} of {len(enabled)} models are set up. Prophet "
+                "checks that each one answers when it uses it."
             )
 
         configured = configured_research_providers(runtime.research)
@@ -617,22 +718,8 @@ class RuntimeSettingsStore:
         update: LLMIntegrationSettingsUpdate,
     ) -> LLMRuntimeSettings:
         data = current.model_dump()
-        if update.provider is not None:
-            data["provider"] = update.provider.strip().lower()
-        if update.main_position is not None:
-            data["main_position"] = max(0, update.main_position)
         if update.allow_local_models is not None:
             data["allow_local_models"] = update.allow_local_models
-        if update.hosted_base_url is not None:
-            data["hosted_base_url"] = update.hosted_base_url.strip()
-        if update.hosted_model is not None:
-            data["hosted_model"] = update.hosted_model.strip()
-        if update.vision_model is not None:
-            data["vision_model"] = update.vision_model.strip()
-        if update.chat_model is not None:
-            data["chat_model"] = update.chat_model.strip()
-        if update.bulk_model is not None:
-            data["bulk_model"] = update.bulk_model.strip()
         if update.connections is not None:
             existing = {c.name: c for c in current.connections}
             names = set()
@@ -684,8 +771,6 @@ class RuntimeSettingsStore:
                     }
                 )
             data["connections"] = connections
-        if update.api_key is not None:
-            data["api_key"] = update.api_key.strip() or current.api_key
         return LLMRuntimeSettings.model_validate(data)
 
     @staticmethod
@@ -826,22 +911,6 @@ class RuntimeSettingsStore:
             raise ValueError(
                 "Maximum paper buy order size must be between 0 and 100 percent of equity."
             )
-        capability = llm_provider_capability(runtime.llm.provider)
-        if capability is None:
-            supported = ", ".join(
-                item.provider for item in selectable_llm_providers(allow_local=True)
-            )
-            raise ValueError(f"Unknown LLM provider. Supported providers: {supported}.")
-        if capability.connection_only:
-            raise ValueError(f"Add {capability.label} as a model connection.")
-        if capability.is_local and not runtime.llm.allow_local_models:
-            raise ValueError(
-                "Local models are off. Turn on Allow local models to use them."
-            )
-        if capability.accepts_base_url and not runtime.llm.hosted_base_url.strip():
-            raise ValueError(f"A base URL is required for {capability.label}.")
-        if capability.accepts_model and not runtime.llm.hosted_model.strip():
-            raise ValueError(f"A model identifier is required for {capability.label}.")
         provider_order = runtime.research.provider_order
         if not provider_order or len(provider_order) != len(set(provider_order)):
             raise ValueError("Research provider order must contain unique providers.")

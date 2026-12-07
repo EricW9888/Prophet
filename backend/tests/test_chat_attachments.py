@@ -31,6 +31,7 @@ from investos.services.chat_attachments import (
     _read_document,
 )
 from investos.services.runtime_settings import RuntimeSettingsStore
+from tests.model_settings import nim_connection
 from tests.test_investor_workflows import workflow_session
 
 
@@ -191,7 +192,7 @@ async def test_pdf_visual_reading_resumes_after_provider_failure_without_repeati
         lambda *args: type("Healthy", (), {"state": "healthy"})(),
     )
     runtime = RuntimeSettingsStore.load()
-    runtime.llm.provider = "nvidia_nim"
+    runtime.llm.connections = [nim_connection(vision_model="synthetic/vision-model")]
     monkeypatch.setattr(RuntimeSettingsStore, "load", lambda: runtime)
     first = {
         "pages": [
@@ -299,7 +300,7 @@ async def test_real_nvidia_adapter_transmits_images_instead_of_text_only_fallbac
     from investos.services.runtime_settings import RuntimeSettings
 
     runtime = RuntimeSettings()
-    runtime.llm.api_key = "synthetic-key"
+    runtime.llm.connections = [nim_connection("synthetic-key")]
     monkeypatch.setattr(RuntimeSettingsStore, "load", lambda: runtime)
     captured = []
 
