@@ -44,6 +44,7 @@ class HoldingSubjectResponse(BaseModel):
 
 @router.get("/holding-subjects", response_model=list[HoldingSubjectResponse])
 async def get_holding_subjects(session: AsyncSession = Depends(get_session)):
+    """Open holdings, largest position first, so a page can start on it."""
     profile_exists = (
         select(Profile.id)
         .where(Profile.subject_type == "entity", Profile.subject_id == Entity.id)
@@ -54,7 +55,11 @@ async def get_holding_subjects(session: AsyncSession = Depends(get_session)):
         .join(Security, Position.security_id == Security.id)
         .join(Entity, Security.entity_id == Entity.id)
         .where(Position.list_type == "holding", Position.quantity != 0)
-        .order_by(Security.ticker, Position.id)
+        .order_by(
+            func.abs(func.coalesce(Position.market_value, 0)).desc(),
+            Security.ticker,
+            Position.id,
+        )
     )
     return [
         HoldingSubjectResponse(

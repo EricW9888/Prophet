@@ -508,14 +508,16 @@ function GraphWorkspace() {
   );
 
   const loadInventory = useCallback(async (signal: AbortSignal) => {
-    await Promise.allSettled([
+    const [holdings] = await Promise.allSettled([
       apiFetch<NonNullable<typeof holdingSubjects>>("/graph/holding-subjects", { signal }).then((holdings) => {
         if (!signal.aborted) { setHoldingSubjects(holdings); setHoldingsError(false); }
-      }, () => { if (!signal.aborted) setHoldingsError(true); }),
+        return holdings;
+      }, () => { if (!signal.aborted) setHoldingsError(true); return null; }),
       apiFetch<GraphStats>("/graph/stats", { signal }).then((stats) => {
         if (!signal.aborted) setGraphStats(stats);
       }),
     ]);
+    return holdings.status === "fulfilled" ? holdings.value : null;
   }, []);
 
   useEffect(() => {
@@ -606,12 +608,21 @@ function GraphWorkspace() {
 
   useEffect(() => {
     const inventory = new AbortController();
-    if (linkedType && linkedId && /^[a-z_]+$/.test(linkedType)) {
-      void fetchGraph("focused", false, { nodeType: linkedType, nodeId: linkedId });
-    } else {
-      void fetchGraph("all", false);
-    }
-    void loadInventory(inventory.signal);
+    const linked = Boolean(linkedType && linkedId && /^[a-z_]+$/.test(linkedType));
+    if (linked) void fetchGraph("focused", false, { nodeType: linkedType!, nodeId: linkedId! });
+    // Without a linked record, start where an investor starts: the largest
+    // holding and what connects to it, like a local graph. "Your holdings"
+    // and "Everything" widen the view.
+    void loadInventory(inventory.signal).then((holdings) => {
+      if (linked || inventory.signal.aborted) return;
+      const first = holdings?.[0];
+      if (first) {
+        setShowMap(true);
+        void fetchGraph("focused", false, { nodeType: "entity", nodeId: first.entity_id });
+      } else {
+        void fetchGraph("all", false);
+      }
+    });
     return () => {
       graphRequestRef.current?.abort();
       inventory.abort();
