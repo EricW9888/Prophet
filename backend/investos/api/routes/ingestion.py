@@ -20,7 +20,7 @@ router = APIRouter(prefix="/ingestion", tags=["ingestion"])
 
 def _unexpected_ingestion_error(exc: Exception) -> HTTPException:
     logger.exception("Evidence ingestion failed")
-    return HTTPException(status_code=500, detail="Evidence ingestion failed.")
+    return HTTPException(status_code=500, detail="Could not add the source.")
 
 
 @router.post("/upload", response_model=RawEvidenceResponse)

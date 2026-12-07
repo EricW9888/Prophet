@@ -288,8 +288,8 @@ class IntegrityService:
                 node_id=evidence.id,
                 change_type="provenance_enriched",
                 reason=(
-                    "Deterministic lineage backfill added a versioned near-duplicate "
-                    "signature checkpoint for independent-source corroboration."
+                    "Recorded a fingerprint of this source so later copies of it are not "
+                    "counted as independent confirmation."
                 ),
                 actor="integrity_maintenance",
                 source_type="source",

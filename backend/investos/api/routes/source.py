@@ -153,7 +153,7 @@ async def create_youtube_ingestion_job(
         request_message=payload.url,
         session_id=None,
         job_kind="youtube_ingestion",
-        queued_message="Queued for YouTube transcript ingestion.",
+        queued_message="Waiting to add the video's transcript.",
     )
 
     async def run_job() -> None:
@@ -177,7 +177,7 @@ async def create_youtube_ingestion_job(
                 tracker.complete(
                     record.id,
                     result=result,
-                    message="YouTube transcript ingestion finished.",
+                    message="Added the video's transcript.",
                 )
             except asyncio.CancelledError:
                 pass
@@ -188,7 +188,7 @@ async def create_youtube_ingestion_job(
     tracker.mark_running(
         record.id,
         task=task,
-        message="Prophet started YouTube transcript ingestion.",
+        message="Started adding the video's transcript.",
     )
     return _media_job_response(tracker, record.id)
 
@@ -207,7 +207,7 @@ async def cancel_youtube_ingestion_job(job_id: UUID, request: Request):
         raise HTTPException(status_code=404, detail="job_not_found")
     if not tracker.cancel_job(job_id):
         raise HTTPException(status_code=404, detail="job_not_found_or_not_cancellable")
-    return {"ok": True, "detail": "Video ingestion cancellation signal sent."}
+    return {"ok": True, "detail": "Stopping the video import."}
 
 
 from investos.core.presentation_language import PresentationLanguage

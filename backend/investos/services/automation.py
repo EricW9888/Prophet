@@ -1632,10 +1632,10 @@ class AutomationCoordinator:
                         else (
                             f"Integrity self-repair healed {repair['total_repaired']} issue(s); "
                             f"restored {graph_repair['edges_created']} investment edge(s); "
-                            f"provenance enriched {lineage['enriched']} item(s); state is now clean."
+                            f"recorded the origin of {lineage['enriched']} source(s); everything is now consistent."
                             if repair["total_repaired"] or graph_repair["edges_created"]
                             else "Integrity audit passed with no duplicate canonical rows or orphan edges; "
-                            f"provenance enriched {lineage['enriched']} item(s)."
+                            f"recorded the origin of {lineage['enriched']} source(s)."
                         )
                     ),
                     metadata={
@@ -1909,7 +1909,7 @@ class AutomationCoordinator:
                 telemetry.detail = (
                     f"sources={result.get('sources_reviewed', 0)} "
                     f"observed={result.get('uploads_observed', 0)} "
-                    f"ingested={result.get('uploads_ingested', 0)} "
+                    f"added={result.get('uploads_ingested', 0)} "
                     f"known={result.get('uploads_already_known', 0)} "
                     f"failed={result.get('uploads_failed', 0)}"
                 )
@@ -1922,7 +1922,7 @@ class AutomationCoordinator:
                         "YouTube channel review checked "
                         f"{result.get('sources_reviewed', 0)} tracked source(s), "
                         f"observed {result.get('uploads_observed', 0)} new upload(s), "
-                        f"and ingested {result.get('uploads_ingested', 0)} attributable transcript(s)."
+                        f"and added {result.get('uploads_ingested', 0)} transcript(s)."
                     ),
                     metadata=result,
                 )
@@ -2283,7 +2283,7 @@ class AutomationCoordinator:
                     telemetry.detail = (
                         "no_pending_evidence"
                         if model_available
-                        else f"model_extraction_deferred:{health['state']}; deterministic receipts remain eligible"
+                        else f"model_extraction_deferred:{health['state']}; sources read without a model are still added"
                     )
                     return
                 loop_detail = await ExtractionWorker(
@@ -2580,7 +2580,7 @@ class AutomationCoordinator:
                 self._log_job_action(
                     job_name="shadow_refresh",
                     status="ok",
-                    summary=f"Shadow run {experiment.name} advanced to {experiment.run_status}.",
+                    summary=f"Paper run {experiment.name} moved to {experiment.run_status}.",
                     metadata={
                         "experiment_id": str(experiment.id),
                         "run_status": experiment.run_status,
@@ -2598,7 +2598,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="shadow_refresh",
                     error=exc,
-                    summary=f"Shadow refresh failed: {describe_failure(exc)}",
+                    summary=f"Updating paper runs failed: {describe_failure(exc)}",
                 )
 
     async def _run_gmail_sync(self) -> None:
@@ -2780,14 +2780,14 @@ class AutomationCoordinator:
                     self._log_job_action(
                         job_name="shadow_discovery",
                         status="ok",
-                        summary=f"Shadow discovery queued {count} new experiments.",
+                        summary=f"Paper run discovery queued {count} new runs.",
                         metadata={"discovered_count": count},
                     )
             except Exception as exc:
                 self._record_job_failure(
                     job_name="shadow_discovery",
                     error=exc,
-                    summary=f"Shadow discovery failed: {describe_failure(exc)}",
+                    summary=f"Paper run discovery failed: {describe_failure(exc)}",
                 )
 
     async def _run_opportunity_discovery(self, *, resume_run_id=None) -> None:

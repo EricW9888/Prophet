@@ -950,15 +950,15 @@ class YouTubeService:
             "current_best_path": (
                 "Ingest or track a YouTube source. Prophet reads captions first, assesses what remains unresolved, and runs only available material follow-up passes."
                 if transcription_readiness["available"]
-                else "Ingest or track YouTube sources for caption-first analysis. Missing material audio or visual coverage is reported honestly unless the optional adapter is configured."
+                else "Add a video or follow a channel to read its captions. Missing material audio or visual coverage is reported honestly unless the optional adapter is configured."
             ),
             "capabilities": [
                 {
                     "key": "caption_transcript",
-                    "label": "Caption transcript ingestion",
+                    "label": "Adding caption transcripts",
                     "status": "available" if transcript_available else "not_configured",
                     "detail": (
-                        "Can ingest an individual video's existing YouTube captions."
+                        "Can add a video's existing YouTube captions."
                         if transcript_available
                         else "youtube-transcript-api is not installed in the backend environment."
                     ),
@@ -974,14 +974,14 @@ class YouTubeService:
                     "detail": (
                         "Assesses the actual transcript for material unresolved questions and requests bounded follow-up passes only when warranted."
                         if settings.YOUTUBE_ADAPTIVE_INVESTIGATION_ENABLED
-                        else "Disabled by operator policy."
+                        else "Turned off in settings."
                     ),
                 },
                 {
                     "key": "channel_source_record",
-                    "label": "Channel source tracking",
+                    "label": "Following channels",
                     "status": "available",
-                    "detail": "Can store a channel as a trusted source and preserve provenance.",
+                    "detail": "Can save a channel as a trusted source and keep where each video came from.",
                 },
                 {
                     "key": "channel_video_enumeration",

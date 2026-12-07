@@ -247,13 +247,13 @@ class SetupService:
             SetupStepResponse(
                 id="research_memory",
                 label="Seed research memory",
-                description="Ingest notes, confirmations, or other evidence so profiles and reasoning can build state.",
+                description="Add notes, trade confirmations, or other sources so Prophet can build company profiles and views.",
                 status=research_memory_status,
                 status_label=self._status_label(research_memory_status),
                 detail=(
                     f"{evidence_count} evidence records, {profile_count} profiles"
                     if evidence_count > 0
-                    else "No evidence ingested yet."
+                    else "No sources added yet."
                 ),
                 hint=(
                     "Stored evidence is the durable memory Prophet uses for theses, graph links, and follow-up checks."
