@@ -1420,6 +1420,11 @@ class RetrievalService:
             position_details=position_details,
             subject_id=subject_id if subject_type == "entity" else None,
         )
+        subject_tickers = (
+            await self._subject_tickers(subject_id)
+            if subject_type == "entity" and subject_id is not None
+            else set()
+        )
         market_setup_service = MarketSetupSignalService(self.session)
         fundamental_service = FundamentalMetricService(self.session)
         fundamental_metrics = await fundamental_service.relevant_metrics(
@@ -1523,12 +1528,7 @@ class RetrievalService:
                 and subject_id is not None
                 and (
                     watcher.get("entity_id") == str(subject_id)
-                    or watcher.get("ticker")
-                    in {
-                        detail["ticker"]
-                        for detail in position_details.values()
-                        if detail.get("entity_id") == str(subject_id)
-                    }
+                    or str(watcher.get("ticker") or "").upper() in subject_tickers
                 )
             ][:8],
             "fundamental_metrics": fundamental_metrics,
@@ -1546,6 +1546,12 @@ class RetrievalService:
                 else None
             ),
         }
+
+    async def _subject_tickers(self, subject_id: UUID) -> set[str]:
+        rows = await self.session.execute(
+            select(Security.ticker).where(Security.entity_id == subject_id)
+        )
+        return {str(ticker).upper() for ticker in rows.scalars().all() if ticker}
 
     async def _active_watchers_for_positions(
         self,
@@ -1565,6 +1571,10 @@ class RetrievalService:
         }
         if subject_id is not None:
             entity_ids.add(subject_id)
+            # A watch can name only a ticker. Without the subject's own tickers,
+            # a watch on a company that is researched but not held is never
+            # shown to the next analysis, which then proposes it again.
+            tickers |= await self._subject_tickers(subject_id)
         filters = []
         if tickers:
             filters.append(ActiveWatcher.ticker.in_(sorted(tickers)))
