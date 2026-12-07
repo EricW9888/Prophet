@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import math
+import re
 import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
@@ -167,6 +168,39 @@ def retry_after_seconds(headers, *, now=None) -> float | None:
         return max(0.0, (deadline - now).total_seconds())
     except (TypeError, ValueError, OverflowError):
         return None
+
+
+_TOKEN_LIKE = re.compile(r"[A-Za-z0-9_\-]{24,}")
+
+
+def provider_message(response) -> dict | None:
+    """The provider's own explanation of a refused request, so a card can say
+    why (2026-12-07: Groq's "Access denied. Please check your network settings."
+    showed only as HTTP 403). Anything shaped like a key or token is masked."""
+    # Best effort: the failure itself is already recorded by its code; a body
+    # that is not JSON, or not read, only means there are no words to show.
+    try:
+        body = response.json()
+    except Exception:  # best effort: fall back to the raw text
+        try:
+            body = response.text
+        except Exception:  # best effort: no readable body
+            return None
+    message = body
+    for _ in range(3):
+        if isinstance(message, list) and message:
+            message = message[0]
+        if isinstance(message, dict):
+            message = (
+                message.get("error")
+                or message.get("message")
+                or message.get("detail")
+                or ""
+            )
+    if not isinstance(message, str):
+        return None
+    text = _TOKEN_LIKE.sub("…", " ".join(message.split()))[:240]
+    return {"kind": "provider_message", "message": text} if text else None
 
 
 class ProviderHealthRecord(BaseModel):
@@ -451,7 +485,13 @@ class ProviderHealthStore:
                 )
             )
             record.failure_detail = (
-                exc.diagnostic if isinstance(exc, StructuredGenerationError) else None
+                exc.diagnostic
+                if isinstance(exc, StructuredGenerationError)
+                else (
+                    provider_message(exc.response)
+                    if isinstance(exc, httpx.HTTPStatusError)
+                    else None
+                )
             )
             record.next_probe_at = max(next_probe_at, record.next_probe_at or now)
             cls._write(registry)
@@ -696,6 +736,9 @@ def connection_statuses(*, runtime=None):
                 and ProviderHealthStore.can_admit_work(status),
                 "configuration_issue": config_issue,
                 "failure_code": None if config_issue else status.get("failure_code"),
+                "failure_detail": (
+                    None if config_issue else status.get("failure_detail")
+                ),
                 "next_probe_at": None if config_issue else status.get("next_probe_at"),
                 "last_success_at": status.get("last_success_at"),
                 "last_probe_success_at": status.get("last_probe_success_at"),

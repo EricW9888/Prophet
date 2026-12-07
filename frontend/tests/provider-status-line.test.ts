@@ -17,7 +17,12 @@ test("the main model's error is distinct from eligible fallback work", () => {
 
 test("a saved connection, a passing test, and work success are distinct", () => {
   assert.equal(describeModelHealth({ state: "unobserved" }).label, "Not checked yet");
-  assert.equal(describeModelHealth({ state: "recovering", failure_code: "http_503" }).label, "Test passed");
+  assert.equal(describeModelHealth({ state: "recovering", failure_code: "http_503" }).label, "Ready");
+  assert.equal(describeModelHealth({ state: "recovering", failure_code: "http_503" }).tone, "positive");
+  assert.match(
+    describeModelHealth({ state: "open", failure_code: "http_403", failure_detail: { kind: "provider_message", message: "Access denied. Please check your network settings." } }).detail ?? "",
+    /The service says: "Access denied\. Please check your network settings\."/,
+  );
   assert.equal(describeModelHealth({ state: "healthy" }).label, "Available");
   assert.equal(describeModelHealth({ state: "storage_unavailable" }).label, "Health record unavailable");
 });
