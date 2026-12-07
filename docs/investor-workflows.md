@@ -14,6 +14,12 @@ behind it. A second model pass checks the grouping, economic reasoning and next
 question against the retained evidence before a ranking is published. A next
 check can be useful when an economic effect remains unclear.
 
+Each story offers an action. **Investigate** opens Chat with the story's source.
+**Track** starts a watch on the story's company for the answer to its next check;
+each new source about that company is checked against it, and the watch appears
+under Chat's **Watches**. **Not relevant** removes the story and it is not offered
+again. Prophet counts the stories shown and the share that led to an action.
+
 Workspace navigation and task surfaces use the available window width with a
 shared gutter. Reading areas, forms and dialogs can still constrain their own
 line length. On wide screens, drag the Knowledge inspector or Chat sidebar

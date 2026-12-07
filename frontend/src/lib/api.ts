@@ -160,6 +160,10 @@ export type BriefingStory = {
   url?: string | null;
   evidence_id?: string | null;
   subjects: string[];
+  /** The lead statement's subject; a company can be tracked as a watch. */
+  subject_id?: string | null;
+  subject_type?: string | null;
+  tracked?: boolean;
   statements: string[];
   when?: string | null;
   when_label?: string | null;
@@ -194,6 +198,8 @@ export type TimelineItem = {
   contradiction_role?: string | null;
   signal_score: number;
   subject_name?: string | null;
+  subject_id?: string | null;
+  subject_type?: string | null;
   source_name?: string | null;
   source_type?: string | null;
   sources: EvidenceSourceReference[];

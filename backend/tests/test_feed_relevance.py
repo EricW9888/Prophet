@@ -585,6 +585,8 @@ async def test_briefing_supplies_the_bound_original_passage_for_an_unheld_issuer
     ]
     assert story.statements == [fact.statement]
     assert story.statement_context[0].source_passage == quote
+    # The story names its company by id, so Today can track it as a watch.
+    assert (story.subject_type, story.subject_id) == ("entity", str(issuer.id))
 
 
 async def test_exposure_lifts_your_larger_holding_and_one_document_gets_three_slots(

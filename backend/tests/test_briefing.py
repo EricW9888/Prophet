@@ -442,6 +442,8 @@ async def test_the_issuers_denial_beside_a_quoted_report_reaches_the_ranker(
         item_type="fact",
         text=report,
         subject_name="Synthco",
+        subject_id=None,
+        subject_type=None,
         source_name="sec.gov",
         display_time=datetime(2026, 12, 1, tzinfo=UTC),
         display_time_label="published",
@@ -493,9 +495,61 @@ async def test_a_dismissed_story_is_not_served_or_offered_again(isolated):
     assert briefing.usefulness() == {
         "shown": 2,
         "investigated": 1,
+        "tracked": 0,
         "dismissed": 1,
         "acted_share": 0.5,
     }
+
+
+async def test_tracking_a_story_watches_its_company_for_the_answer(
+    isolated, monkeypatch
+):
+    from uuid import uuid4
+
+    entity_id = uuid4()
+    story = BriefingStory(
+        key="evidence:9",
+        subjects=["Synthetic Co"],
+        subject_id=str(entity_id),
+        subject_type="entity",
+        statements=["A plan was reported."],
+        next_check="Has Synthetic Co confirmed the plan?",
+    )
+    monkeypatch.setattr(briefing, "candidate_stories", AsyncMock(return_value=[story]))
+    registered = {}
+
+    class Watches:
+        def __init__(self, session):
+            pass
+
+        async def register_watcher(self, **kwargs):
+            registered.update(kwargs)
+            return type("Watch", (), {"id": "watch-1"})()
+
+    monkeypatch.setattr("investos.services.watcher.WatcherService", Watches)
+
+    class Session:
+        async def scalars(self, statement):
+            return ["SYN"]
+
+    await briefing.track_story(Session(), "evidence:9")
+    assert registered["entity_id"] == entity_id
+    assert registered["ticker"] == "SYN"
+    assert registered["objective"].endswith("Has Synthetic Co confirmed the plan?")
+    assert registered["source"] == "briefing"
+    [shown] = (await briefing.current_briefing(None)).stories
+    assert shown.tracked
+    assert briefing.usefulness()["tracked"] == 1
+    assert briefing.usefulness()["acted_share"] == 1.0
+
+
+async def test_a_story_without_a_company_or_follow_up_cannot_be_tracked(isolated):
+    import pytest
+
+    with pytest.raises(ValueError):
+        await briefing.track_story(None, "evidence:1")
+    with pytest.raises(LookupError):
+        await briefing.track_story(None, "evidence:404")
 
 
 def test_unknown_feedback_is_refused(isolated):
