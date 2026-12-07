@@ -352,3 +352,11 @@ async def test_translation_failures_never_store_a_derivative(monkeypatch, outcom
             await transaction.rollback()
     finally:
         await engine.dispose()
+
+
+def test_every_human_facing_field_is_written_as_prophet():
+    """A reply written for the user never claims it cannot see their records:
+    every caller that names a human-facing field gets Prophet's voice."""
+    instruction = presentation_instruction("assistant_message")
+    assert "You write as Prophet" in instruction
+    assert "Never say you are stateless" in instruction

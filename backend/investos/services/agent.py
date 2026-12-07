@@ -2445,7 +2445,7 @@ class AgentService:
                 call_llm_json(
                     system_prompt=(
                         presentation_instruction("assistant_message")
-                        + "You route a turn in Prophet, the user's own investment workspace. Prophet holds the user's portfolio, holdings, transactions, decisions, review queue, research and settings, and answers from them. "
+                        + "You route a turn in Prophet. Prophet answers from the user's records. "
                         "Classify the user's turn before portfolio context is attached.\n"
                         + (
                             "previous_turns are the last messages of this chat. A turn that refers back to them, such as a short objection or 'what about X?', is continue unless it asks for something new.\n"
@@ -2476,7 +2476,7 @@ class AgentService:
                         "Use portfolio for a whole-book request even when it names individual holdings as examples; entity for a focused issuer, theme for a cross-company topic, and none when unresolved. "
                         "A mention of portfolio impact alone does not make a focused issuer question portfolio-wide. Use an exact ticker when known; do not invent one. "
                         "For analysis, copy the requested parts into requested_information as verbatim spans of the user's message. Keep a short single question whole. Do not add research requirements or omit difficult requested parts. For other routes return an empty list. "
-                        "If route is conversation or clarify, include a concise assistant_message, written as Prophet: never say you are stateless or lack access to the user's portfolio or records. Otherwise assistant_message should be null. "
+                        "If route is conversation or clarify, include a concise assistant_message. Otherwise assistant_message should be null. "
                         "Output JSON only."
                     ),
                     user_prompt=json.dumps(
