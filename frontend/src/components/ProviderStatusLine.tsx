@@ -50,7 +50,7 @@ function clock(value?: string | null) {
 }
 
 type StatusTone = "positive" | "negative" | "caution" | "muted";
-type ModelHealth = Pick<ConnectionHealth, "state" | "configuration_issue" | "failure_code" | "next_probe_at" | "last_success_at" | "last_probe_success_at">;
+type ModelHealth = Pick<ConnectionHealth, "state" | "configuration_issue" | "failure_code" | "next_probe_at" | "last_success_at" | "last_probe_success_at"> & { failure_detail?: { kind?: string; message?: string } | null };
 
 export function describeModelHealth(health: ModelHealth): { label: string; tone: StatusTone; detail?: string } {
   const answered = clock(health.last_success_at);
@@ -60,9 +60,13 @@ export function describeModelHealth(health: ModelHealth): { label: string; tone:
     case "healthy":
       return { label: "Available", tone: "positive", detail: answered ? `Last answered ${answered}` : undefined };
     case "recovering":
-      return { label: "Test passed", tone: "caution", detail: passed ? `Passed at ${passed}. Waiting for a new work result.` : "Waiting for a new work result." };
-    case "open":
-      return { label: `Unavailable (${failureWords(health.failure_code)})`, tone: "negative", detail: retry ? `Next check ${retry}` : undefined };
+      // A passed test makes a connection usable. A backup gets work only when
+      // the connections above it cannot answer, so "no work since" is normal.
+      return { label: "Ready", tone: "positive", detail: passed ? `Test passed ${passed}. No work since.` : "Test passed. No work since." };
+    case "open": {
+      const said = health.failure_detail?.kind === "provider_message" ? health.failure_detail.message : null;
+      return { label: `Unavailable (${failureWords(health.failure_code)})`, tone: "negative", detail: [said ? `The service says: "${said}"` : null, retry ? `Next check ${retry}` : null].filter(Boolean).join(" · ") || undefined };
+    }
     case "probing":
       return { label: "Checking connection…", tone: "muted" };
     case "waiting_for_config":
