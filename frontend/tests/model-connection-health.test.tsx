@@ -32,7 +32,7 @@ test("a Settings card shows a pending test and the returned result", async () =>
     assert.match(container.textContent ?? "", /Testing connection/);
     await finish(1, { state: "recovering" });
     await finish(2, status("recovering"));
-    assert.match(container.textContent ?? "", /Test passed.*Waiting for a new work result/);
+    assert.match(container.textContent ?? "", /Ready.*Test passed.*No work since/);
     assert.doesNotMatch(container.textContent ?? "", /Testing connection/);
   } finally {
     await act(async () => root.unmount());

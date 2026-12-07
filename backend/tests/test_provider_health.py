@@ -2186,3 +2186,36 @@ async def test_a_health_check_gets_the_real_work_token_budget(
     monkeypatch.setattr("investos.core.llm._nvidia_chat_json_text", capture)
     await probe_llm_provider()
     assert sent and sent[0]["max_tokens"] == settings.LLM_STRUCTURED_MAX_TOKENS
+
+
+def test_a_refused_request_keeps_the_providers_own_words():
+    """2026-12-07: Groq refused this network, but the card showed only HTTP 403."""
+    import httpx
+
+    from investos.core.provider_health import provider_message
+
+    request = httpx.Request("GET", "https://api.example.test/v1/models")
+    refused = httpx.Response(
+        403,
+        json={
+            "error": {"message": "Access denied. Please check your network settings."}
+        },
+        request=request,
+    )
+    assert provider_message(refused) == {
+        "kind": "provider_message",
+        "message": "Access denied. Please check your network settings.",
+    }
+    echoed = httpx.Response(
+        401,
+        json=[
+            {
+                "error": {
+                    "message": "Incorrect API key provided: gsk_abcdefghijklmnopqrstuvwxyz0123"
+                }
+            }
+        ],
+        request=request,
+    )
+    assert "gsk_" not in provider_message(echoed)["message"]
+    assert provider_message(httpx.Response(502, text="", request=request)) is None
