@@ -1,5 +1,6 @@
 """Synthetic uncertainties exercise the actual PostgreSQL work lifecycle."""
 
+import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -595,6 +596,59 @@ async def test_coverage_refresh_preserves_answers_and_archives_omitted_work(
         stale.status == "archived"
         and stale.last_material_outcome == "coverage_no_longer_prioritized"
     )
+
+
+async def test_source_led_question_competes_for_the_list_once_researched(
+    question_session,
+):
+    session = question_session
+    coverage, _ = await tracked_scope(session)
+    raw, _ = await evidence(session)
+    lifecycle = QuestionLifecycleService(session)
+    waiting = await lifecycle.ensure_question(
+        coverage, prompt(mechanism="not yet researched"), [], lead_evidence_id=raw.id
+    )
+    researched = await lifecycle.ensure_question(
+        coverage, prompt(mechanism="researched once"), [], lead_evidence_id=raw.id
+    )
+    researched.research_attempt_count = 1
+    await CoverageWorker(session)._reconcile_unresolved_questions(coverage.id, [])
+    assert waiting.status == "needs_research"
+    assert (
+        researched.status == "archived"
+        and researched.last_material_outcome == "coverage_no_longer_prioritized"
+    )
+
+
+async def test_audit_is_shown_the_newest_open_questions(question_session, monkeypatch):
+    session = question_session
+    coverage, ids = await tracked_scope(session)
+    lifecycle = QuestionLifecycleService(session)
+    for index in range(31):
+        row = await lifecycle.ensure_question(
+            coverage, prompt(mechanism=f"retired uncertainty {index}"), []
+        )
+        lifecycle.transition(row, status="archived", outcome="owner_retired")
+    newest = await lifecycle.ensure_question(
+        coverage, prompt(mechanism="newest open uncertainty", urgency=1), []
+    )
+    await session.flush()
+    seen = {}
+
+    async def audit(**kwargs):
+        seen.update(json.loads(kwargs["user_prompt"]))
+        return {
+            "overall_coverage_score": 50,
+            "missing_classes": [],
+            "unresolved_questions": [],
+        }
+
+    monkeypatch.setattr("investos.workers.coverage.call_llm_json", audit)
+    await CoverageWorker(session).audit_subject_coverage(
+        ids["entity"], "entity", "Synthetic Memory Company"
+    )
+    shown = [row["id"] for row in seen["existing_uncertainties"]]
+    assert shown == [str(newest.id)]
 
 
 async def test_extraction_wait_has_an_explicit_end(question_session, monkeypatch):
