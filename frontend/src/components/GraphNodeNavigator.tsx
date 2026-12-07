@@ -1,5 +1,6 @@
 "use client";
 
+import { nodeTypeLabel } from "@/lib/graph-labels";
 import { useMemo, useState } from "react";
 import { formatUserLabel } from "@/lib/formatting";
 import type { GraphWebNode } from "@/lib/api";
@@ -33,7 +34,7 @@ export function sortBrowseNodes<T extends BrowseNode>(nodes: T[], sort: BrowseSo
 /** The specific kind ("company", "person") when known, else the record type. */
 export function browseKind(node: Pick<GraphWebNode, "node_type" | "subtitle">): string {
   const subtitle = (node.subtitle ?? "").trim();
-  return node.node_type === "entity" && subtitle && !subtitle.includes(" ") ? formatUserLabel(subtitle) : formatUserLabel(node.node_type);
+  return node.node_type === "entity" && subtitle && !subtitle.includes(" ") ? formatUserLabel(subtitle) : nodeTypeLabel(node.node_type);
 }
 
 export default function GraphNodeNavigator({ nodes, onSelect, library = false, search }: {
@@ -57,9 +58,9 @@ export default function GraphNodeNavigator({ nodes, onSelect, library = false, s
   }, [nodes, query, library, search?.remote, sort]);
   const pageOffset = Math.min(offset, Math.max(0, Math.ceil(matches.length / 20) - 1) * 20);
   const page = matches.slice(pageOffset, pageOffset + 20);
-  return <section aria-label="Find a graph node" className="mt-3 border-t border-line pt-3">
+  return <section aria-label="Find a record" className="mt-3 border-t border-line pt-3">
     <div className="flex flex-wrap items-center gap-2">
-      <input type="search" aria-label={library ? "Search all stored knowledge" : "Find in this graph"} placeholder={library ? "Search all stored knowledge…" : "Find a holding, company, claim or source…"}
+      <input type="search" aria-label={library ? "Search all stored knowledge" : "Find on this map"} placeholder={library ? "Search all stored knowledge…" : "Find a holding, company, claim or source…"}
         value={query} onFocus={() => setExpanded(true)} onChange={event => {(search?.onChange ?? setQuery)(event.target.value); setOffset(0); setExpanded(true);}}
         className="workspace-control min-w-0 flex-1" />
       {library && !search?.remote ? <label className="inline-flex items-center gap-2 text-sm text-muted">
@@ -70,7 +71,7 @@ export default function GraphNodeNavigator({ nodes, onSelect, library = false, s
           <option value="name">Name A–Z</option>
         </select>
       </label> : null}
-      {!library && <button className="workspace-control" aria-expanded={expanded} aria-controls="graph-node-results" onClick={() => setExpanded(value => !value)}>{expanded ? "Hide node list" : `Browse ${nodes.length} nodes`}</button>}
+      {!library && <button className="workspace-control" aria-expanded={expanded} aria-controls="graph-node-results" onClick={() => setExpanded(value => !value)}>{expanded ? "Hide the list" : `Browse ${nodes.length} records`}</button>}
     </div>
     {expanded && <div id="graph-node-results" className="mt-3">
       {search?.status ? <p role="status" className="mb-2 text-sm text-muted">{search.status}</p> : <p className="mb-2 text-sm text-muted">{search?.remote ? `${matches.length} results across stored knowledge (up to 12 best matches).` : `${matches.length} records.`} {library ? "Choose one to see its evidence and connections." : "Choose one to center its connections and open its details."}</p>}

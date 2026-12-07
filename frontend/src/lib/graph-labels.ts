@@ -46,3 +46,25 @@ export function refreshGraphLabels(svg: SVGSVGElement, zoom: number) {
   const visible = nonOverlappingLabels(boxes, svg.getBoundingClientRect());
   for (const element of elements) element.style.visibility = visible.has(element.dataset.labelKey!) ? "visible" : "hidden";
 }
+
+/** What each kind of record is called, everywhere Knowledge names one. */
+export function nodeTypeLabel(nodeType: string): string {
+  if (nodeType === "fact") return "Fact";
+  if (nodeType === "claim") return "Claim";
+  if (nodeType === "event") return "Event";
+  if (nodeType === "entity") return "Subject";
+  if (nodeType === "position") return "Position";
+  if (nodeType === "theme") return "Theme";
+  if (nodeType === "source_item") return "Research note";
+  if (nodeType === "source") return "Source";
+  if (nodeType === "conclusion") return "View";
+  if (nodeType === "lesson") return "Lesson";
+  if (nodeType === "fundamental_metric") return "Financial figure";
+  if (nodeType === "market_setup_signal") return "Setup";
+  if (nodeType === "review_item") return "Review item";
+  if (nodeType === "shadow_experiment") return "Paper run";
+  if (nodeType === "experiment_result") return "Result";
+  if (nodeType === "coverage_map") return "Coverage status";
+  if (nodeType === "raw_evidence") return "Source document";
+  return nodeType.replaceAll("_", " ");
+}

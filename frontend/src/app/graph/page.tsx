@@ -1,5 +1,6 @@
 "use client";
 
+import { nodeTypeLabel } from "@/lib/graph-labels";
 import { labelText } from "@/lib/formatting";
 import { type SetStateAction, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -131,33 +132,13 @@ function isSystemDiagnosticNode(node: GraphWebNode) {
   return node.layer === "system";
 }
 
-function layerLabel(layer: string) {
-  if (layer === "operating") return "operating memory";
-  if (layer === "source") return "source";
-  if (layer === "system") return "internal system";
-  return "knowledge";
+/** Says where a record comes from when it is not ordinary knowledge. */
+function layerLabel(layer: string): string | null {
+  if (layer === "operating" || layer === "system") return "Prophet's note";
+  if (layer === "source") return "Source";
+  return null;
 }
 
-function nodeTypeLabel(nodeType: string) {
-  if (nodeType === "fact") return "Fact";
-  if (nodeType === "claim") return "Claim";
-  if (nodeType === "event") return "Event";
-  if (nodeType === "entity") return "Entity";
-  if (nodeType === "position") return "Position";
-  if (nodeType === "theme") return "Theme";
-  if (nodeType === "source_item") return "Research note";
-  if (nodeType === "source") return "Source";
-  if (nodeType === "conclusion") return "View";
-  if (nodeType === "lesson") return "Lesson";
-  if (nodeType === "fundamental_metric") return "Financial figure";
-  if (nodeType === "market_setup_signal") return "Setup";
-  if (nodeType === "review_item") return "Review signal";
-  if (nodeType === "shadow_experiment") return "Paper run";
-  if (nodeType === "experiment_result") return "Result";
-  if (nodeType === "coverage_map") return "Coverage status";
-  if (nodeType === "raw_evidence") return "Source document";
-  return nodeType.replaceAll("_", " ");
-}
 
 function citationOriginClasses(kind?: string | null) {
   const normalized = (kind ?? "").toLowerCase();
@@ -182,7 +163,7 @@ function humanizeGraphError(error: unknown) {
     return "Prophet lost the backend connection for a moment. Keeping your last saved knowledge view on screen.";
   }
   if (raw.includes("graph_node_not_found")) {
-    return "There is not enough saved knowledge yet to open this node cleanly.";
+    return "There is not enough saved knowledge yet to open this record.";
   }
   return raw;
 }
@@ -214,7 +195,7 @@ function nodeTypeSortOrder(nodeType: string) {
 }
 
 function makeNodeAskPrompt(node: GraphNodeDetail) {
-  return `Analyze this graph node in context: ${node.label}. Explain what it means, why it matters, how it connects to my portfolio or current theses, the strongest support and contradiction around it, and what I should watch next.`;
+  return `Analyze ${node.label} in context. Explain what it means, why it matters, how it connects to my portfolio or current theses, the strongest support and contradiction around it, and what I should watch next.`;
 }
 
 function makeEdgeAskPrompt(edge: GraphWebEdge, nodeByKey: Record<string, PositionedNode>) {
@@ -223,7 +204,7 @@ function makeEdgeAskPrompt(edge: GraphWebEdge, nodeByKey: Record<string, Positio
   const sourceLabel = source?.label ?? edge.source_key;
   const targetLabel = target?.label ?? edge.target_key;
   const sourceClaim = edge.supporting_claim_id ? ` Inspect the source-attributed claim ${edge.supporting_claim_id} and its original evidence; distinguish its assertion from independently verified facts.` : "";
-  return `Explain this graph connection: ${sourceLabel} ${edge.relationship_type.replaceAll("_", " ")} ${targetLabel}. Why does this relationship matter, what evidence supports it, what could weaken it, and what are the portfolio implications?${sourceClaim}`;
+  return `Explain this connection: ${sourceLabel} ${edge.relationship_type.replaceAll("_", " ")} ${targetLabel}. Why does this relationship matter, what evidence supports it, what could weaken it, and what are the portfolio implications?${sourceClaim}`;
 }
 
 export default function GraphPage() {
@@ -641,11 +622,11 @@ function GraphWorkspace() {
           if (job.status === "completed") {
             setGraphAskResult(job.result ?? null);
           } else if (job.status === "error") {
-            setGraphAskError(job.error || "Unable to complete the graph analysis.");
+            setGraphAskError(job.error || "Unable to complete the analysis.");
           }
         })
         .catch((err) => {
-          setGraphAskError(err instanceof Error ? err.message : "Unable to refresh graph analysis.");
+          setGraphAskError(err instanceof Error ? err.message : "Unable to refresh the analysis.");
         });
     }, 1200);
     return () => window.clearInterval(interval);
@@ -690,7 +671,6 @@ function GraphWorkspace() {
   const visibleGraph = graphView?.graph ?? null;
   const visibleNodeCount = visibleGraph?.nodes.length ?? 0;
   const visibleEdgeCount = visibleGraph?.edges.length ?? 0;
-  const modeLabel = graphMode === "all" ? "Research map" : graphMode === "focused" ? "Focused neighborhood" : "Holdings lens";
 
   // The bounded physics run must not block pan, navigation or the inspector.
   useEffect(() => {
@@ -708,7 +688,7 @@ function GraphWorkspace() {
     };
     worker.onerror = (event) => {
       event.preventDefault();
-      setLayoutError({ graph: visibleGraph, message: "The graph data loaded, but its layout could not be drawn." });
+      setLayoutError({ graph: visibleGraph, message: "The map loaded, but it could not be drawn." });
     };
     worker.postMessage({
       graph: visibleGraph,
@@ -769,8 +749,8 @@ function GraphWorkspace() {
       return {
         kind: "node",
         title: node.label,
-        eyebrow: `${nodeTypeLabel(node.node_type)} · ${layerLabel(node.layer)}`,
-        detail: node.subtitle ?? `${node.degree ?? 0} graph connections`,
+        eyebrow: [nodeTypeLabel(node.node_type), layerLabel(node.layer)].filter(Boolean).join(" · "),
+        detail: node.subtitle ?? `${node.degree ?? 0} connections`,
         ...toViewportPercent(node.x ?? CENTER_X, node.y ?? CENTER_Y),
       };
     }
@@ -935,7 +915,7 @@ function GraphWorkspace() {
       });
       setGraphAskJob(job);
     } catch (err) {
-      setGraphAskError(err instanceof Error ? err.message : "Unable to start graph analysis.");
+      setGraphAskError(err instanceof Error ? err.message : "Unable to start the analysis.");
     }
   }
 
@@ -1008,7 +988,7 @@ function GraphWorkspace() {
           <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
             <div className="flex min-w-0 flex-wrap items-center gap-3">
               <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Knowledge</h1>
-              <HintMarker label="How to use the knowledge graph">Scroll or pinch to zoom, drag the background to pan, and select a node or connection to inspect it. Search or browse the node list for full names and center a node’s connections. The library searches stored knowledge; choosing a record opens its focused neighborhood. Overview labels prioritize subjects and your selection; hidden labels do not remove records.</HintMarker>
+              <HintMarker label="How to use the knowledge map">Scroll or pinch to zoom, drag the background to pan, and select a record or connection to inspect it. Search or browse the list for full names and center a record’s connections. The library searches stored knowledge; choosing a record opens the records connected to it. Overview labels prioritize subjects and your selection; hidden labels do not remove records.</HintMarker>
               <div role="group" aria-label="View" className="inline-flex items-center gap-1"><span className="text-xs text-muted">View</span>
                 <button type="button" className="workspace-control" aria-pressed={!showMap} onClick={() => {setShowMap(false); if (graphMode === "focused") void loadGraph("all", showSystemNodes);}}>List</button>
                 <button type="button" className="workspace-control" aria-pressed={showMap} onClick={() => setShowMap(true)}>Map</button>
@@ -1061,7 +1041,7 @@ function GraphWorkspace() {
         <section className="min-w-0">
           <section className="min-w-0 rounded-lg border border-line bg-panel p-3 sm:p-6">
             {graphNotice ? (
-              <WorkspaceState compact kind="degraded" className="mb-3" title="Could not switch graph views" description={`${graphNotice} The last loaded graph is still available.`} />
+              <WorkspaceState compact kind="degraded" className="mb-3" title="Could not switch views" description={`${graphNotice} The last loaded map is still available.`} />
             ) : null}
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium text-muted">
@@ -1071,17 +1051,9 @@ function GraphWorkspace() {
                 <span className="rounded-none bg-panel-muted px-3 py-1">
                   {visibleEdgeCount} connections
                 </span>
-                <span className="rounded-none bg-panel-muted px-3 py-1">
-                  {modeLabel}
-                </span>
-                {showMap && connectedGroupCount > 0 && <span title="Groups follow stored connections. Distance on the map does not imply relevance or a causal relationship.">{connectedGroupCount} connected groups</span>}
+                {showMap && connectedGroupCount > 1 && <span title="Groups follow stored connections. Distance on the map does not imply relevance or a causal relationship.">{connectedGroupCount} separate groups</span>}
                 {(graphView?.filteredNodeCount ?? 0) > 0 || (graphView?.filteredEdgeCount ?? 0) > 0 ? (
                   <span className="text-muted">Filters exclude {graphView?.filteredNodeCount} records and {graphView?.filteredEdgeCount} connections</span>
-                ) : null}
-                {graphMode === "focused" ? (
-                  <span className="rounded-none bg-panel-muted px-3 py-1 text-muted">
-                    Focused view
-                  </span>
                 ) : null}
               </div>
               {showMap && <div className="flex flex-wrap items-center gap-2">
@@ -1109,11 +1081,11 @@ function GraphWorkspace() {
                   type="button"
                   onClick={() => fitNodesToViewport(displayedNodes, true)}
                   className="rounded-none border border-line px-3 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300"
-                  title="Fit graph"
+                  title="Fit the whole map"
                 >
                   <span className="inline-flex items-center gap-1.5">
                     <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    Fit graph
+                    Fit map
                   </span>
                 </button>
                 <button
@@ -1203,9 +1175,6 @@ function GraphWorkspace() {
                   />
                   <span>Show Prophet’s notes</span>
                 </label>
-                <span>
-                  The research map includes stored subjects beyond your holdings. The holdings lens narrows the starting subjects; neither view limits what Prophet researches.
-                </span>
               </div>
             </div>
             {!activeGraph && !showMap ? (error ? <WorkspaceState kind="error" title="Knowledge unavailable" description={error} /> : <WorkspaceSkeleton label="Loading knowledge" rows={4} />) : null}
@@ -1265,13 +1234,13 @@ function GraphWorkspace() {
                 >
                   {activeLayoutError ? (
                     <div className="absolute inset-0 z-20 grid place-items-center p-4">
-                      <WorkspaceState kind="error" title="Graph layout unavailable" description={activeLayoutError} actionLabel="Retry" onAction={() => { setLayoutError(null); setLayoutNonce((value) => value + 1); }} />
+                      <WorkspaceState kind="error" title="Map unavailable" description={activeLayoutError} actionLabel="Retry" onAction={() => { setLayoutError(null); setLayoutNonce((value) => value + 1); }} />
                     </div>
                   ) : (loading || layoutPending) && (
                     <div className="absolute inset-0 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] z-20 pointer-events-none">
                       <div className="flex flex-col items-center gap-4">
                         <div className="h-8 w-8 rounded-full border-4 border-line border-t-sky-500 motion-safe:animate-spin" aria-hidden="true" />
-                        <p className="text-sm text-sky-100" role="status">{loading ? "Loading graph…" : "Arranging graph…"}</p>
+                        <p className="text-sm text-sky-100" role="status">{loading ? "Loading map…" : "Arranging map…"}</p>
                       </div>
                     </div>
                   )}
@@ -1347,7 +1316,7 @@ function GraphWorkspace() {
                     <div className="absolute inset-x-3 bottom-3 z-30 flex min-w-0 items-start justify-between gap-3 rounded-lg border border-white/15 bg-slate-950/92 px-3 py-3 text-white shadow-xl backdrop-blur-md sm:inset-x-auto sm:left-4 sm:max-w-[420px]">
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-sky-200">
-                          {labelText(nodeTypeLabel(selectedNode.node_type))} · {labelText(layerLabel(selectedNode.layer))}
+                          {[nodeTypeLabel(selectedNode.node_type), layerLabel(selectedNode.layer)].filter(Boolean).map((label) => labelText(label as string)).join(" · ")}
                         </p>
                         <p className="mt-1 break-words text-sm font-semibold leading-5 [overflow-wrap:anywhere]">
                           {selectedNode.label}
@@ -1422,13 +1391,13 @@ function GraphWorkspace() {
                 </div>
                 <div className="grid grid-cols-1 gap-2">
                   <div className="rounded-lg border border-line px-3 py-2">
-                    <div className="text-xs text-muted">Source node</div>
+                    <div className="text-xs text-muted">From</div>
                     <div className="mt-0.5 text-xs text-foreground">
                       {nodeByKey[activeEdge.source_key]?.label ?? activeEdge.source_key}
                     </div>
                   </div>
                   <div className="rounded-lg border border-line px-3 py-2">
-                    <div className="text-xs text-muted">Target node</div>
+                    <div className="text-xs text-muted">To</div>
                     <div className="mt-0.5 text-xs text-foreground">
                       {nodeByKey[activeEdge.target_key]?.label ?? activeEdge.target_key}
                     </div>
@@ -1461,13 +1430,12 @@ function GraphWorkspace() {
           <section id="knowledge-node-detail" className="min-w-0 rounded-lg border border-line bg-panel p-4 sm:p-6">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-bold text-muted">Node detail</h2>
-                <p className="mt-1 text-xs text-muted">Inspect the selected node, its evidence, and why it belongs in the system.</p>
+                <h2 className="text-sm font-bold text-muted">Details</h2>
               </div>
             </div>
 
             {detailLoading ? (
-              <div className="mt-5"><WorkspaceSkeleton label="Loading node detail" /></div>
+              <div className="mt-5"><WorkspaceSkeleton label="Loading details" /></div>
             ) : detailError ? (
               <p role="alert" className="mt-4 text-sm text-rose-700 dark:text-rose-300">{detailError}</p>
             ) : selectedDetail ? (
@@ -1489,9 +1457,11 @@ function GraphWorkspace() {
                         {labelText(["fact", "claim"].includes(selectedDetail.node_type) && selectedDetail.properties.is_verified !== true ? "Unverified" : selectedDetail.tier?.replaceAll("_", " "))}
                       </span>
                     ) : null}
-                    <span className="rounded-md border border-line-strong bg-white/40 px-2 py-0.5 text-xs font-semibold text-muted dark:bg-slate-800/40">
-                      {layerLabel(selectedDetail.layer)}
-                    </span>
+                    {layerLabel(selectedDetail.layer) ? (
+                      <span className="rounded-md border border-line-strong bg-white/40 px-2 py-0.5 text-xs font-semibold text-muted dark:bg-slate-800/40">
+                        {layerLabel(selectedDetail.layer)}
+                      </span>
+                    ) : null}
                   </div>
                   <h3 className="mt-3 text-base font-semibold text-foreground">{selectedDetail.label}</h3>
                   {(selectedDetail.properties?.entity_type === "company" || propertyText(selectedDetail.properties?.profile_summary) || propertyText(selectedDetail.properties?.profile_business_model)) && (
