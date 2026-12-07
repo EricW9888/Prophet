@@ -768,7 +768,7 @@ test("Today opens model work with answers, deferrals, failures and tests counted
   await expect(page).toHaveURL(/\/activity#model-work$/);
   const work = page.getByRole("region", { name: "Model work" });
   await expect(work).toContainText("3 work answers · 1 failed · 8 deferred · 1 of 2 tests passed");
-  await expect(work).toContainText("Deferred by provider availability (8)");
+  await expect(work).toContainText("Waited for the service to be available (8)");
   expect(mutations).toEqual([]);
 });
 
