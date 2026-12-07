@@ -127,7 +127,7 @@ export default function OutcomeScoreboard() {
         </p>
       </div>
       <div className="grid gap-4 md:grid-cols-3">
-        <Scorecard title="Market setups that held" group={summary.market_setups} hitsKey="validated" missesKey="invalidated" rate={summary.market_setups.held_rate} note="Setups Prophet tracked." />
+        <Scorecard title="Setups that held" group={summary.market_setups} hitsKey="validated" missesKey="invalidated" rate={summary.market_setups.held_rate} note="Setups Prophet tracked." />
         <Scorecard title="Source claims that proved correct" group={summary.source_claims} hitsKey="correct" missesKey="incorrect" rate={summary.source_claims.correct_rate} note="Claims made by sources." />
         <div className="border border-line bg-panel p-4">
           <p className="text-sm text-muted">Shadow experiments</p>
