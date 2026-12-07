@@ -30,7 +30,7 @@ from investos.services import agent_turn_jobs
 from investos.services.agent import AgentService
 from investos.services.chat_attachments import ChatAttachmentService
 from investos.services.chat_turn_state import ChatTurnState
-from investos.services.live_jobs import LiveJobTracker
+from investos.services.live_jobs import LiveJobEvent, LiveJobTracker
 from investos.services.reasoning import ReasoningService
 from investos.services.retrieval import RetrievalService
 from investos.services.runtime_settings import RuntimeSettings, RuntimeSettingsStore
@@ -879,3 +879,89 @@ async def test_a_failed_turn_never_reports_an_empty_error(
     record = tracker.get(result.job_id)
     await record._task
     assert record.status == "error" and record.error == "ValueError"
+
+
+async def test_a_retry_that_keeps_failing_waits_longer_each_time(monkeypatch):
+    """A connection that looks free does not release a question early: the
+    failure that deferred it may be about something else."""
+    tracker = LiveJobTracker()
+    payload = AgentTurnRequest(
+        session_id=uuid4(),
+        message="What changed?",
+        auto_execute=False,
+        use_session_attachments=False,
+    )
+    record = tracker.create_job(
+        request_message=payload.message,
+        session_id=payload.session_id,
+        request_context={
+            "resume_payload": payload.model_dump(mode="json"),
+            "turn_state": ChatTurnState.initial(),
+        },
+    )
+    monkeypatch.setattr(settings, "CHAT_JOB_HEALTH_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(agent_turn_jobs, "retryable", lambda exc: True)
+    monkeypatch.setattr(
+        agent_turn_jobs, "waiting_route", lambda record: (None, None, {"state": "ok"})
+    )
+    monkeypatch.setattr(
+        ProviderHealthStore, "can_admit_work", staticmethod(lambda health: True)
+    )
+    model = AsyncMock(side_effect=RuntimeError("Synthetic interruption"))
+    monkeypatch.setattr("investos.services.agent.AgentService.handle_turn", model)
+
+    task = agent_turn_jobs.start_agent_turn_job(tracker, record)
+    await asyncio.sleep(0.6)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+    # After the first failure, waits of 0.05, 0.1, 0.2 and 0.4 seconds allow
+    # about five attempts in 0.6 seconds; retrying whenever a connection
+    # looks free allows hundreds.
+    assert 3 <= model.await_count <= 6
+    deferrals = [event for event in record.events if event.phase == "deferred"]
+    assert record.request_context["retry_streak"]["count"] == len(deferrals)
+    gaps = [
+        (later.created_at - earlier.created_at).total_seconds()
+        for earlier, later in zip(deferrals, deferrals[1:])
+    ]
+    assert gaps[-1] > gaps[1] * 2
+
+
+def test_a_job_keeps_its_first_and_latest_steps():
+    from investos.services.live_jobs import EVENT_HEAD, EVENT_LIMIT
+
+    tracker = LiveJobTracker()
+    record = tracker.create_job(
+        request_message="Synthetic question", session_id=None, request_context={}
+    )
+    for index in range(1000):
+        tracker.add_event(record.id, phase="running", message=f"Step {index}")
+
+    assert len(record.events) == EVENT_LIMIT
+    assert record.events[0].phase == "queued"
+    assert record.events[EVENT_HEAD].phase == "omitted"
+    assert record.events[EVENT_HEAD].detail["count"] == 1001 - EVENT_LIMIT + 1
+    assert record.events[-1].message == "Step 999"
+
+    tracker.add_event(record.id, phase="running", message="Step 1000")
+    assert len(record.events) == EVENT_LIMIT
+    assert record.events[EVENT_HEAD].detail["count"] == 1002 - EVENT_LIMIT + 1
+
+
+def test_an_oversized_saved_history_is_trimmed_when_loaded():
+    from investos.services.live_jobs import EVENT_LIMIT
+
+    tracker = LiveJobTracker()
+    record = tracker.create_job(
+        request_message="Synthetic question", session_id=None, request_context={}
+    )
+    record.events.extend(
+        LiveJobEvent(phase="running", message=f"Step {index}") for index in range(5000)
+    )
+    tracker._save_to_disk()
+
+    restored = LiveJobTracker().get(record.id)
+    # Loading trims the history, then notes the restart after the last step.
+    assert len(restored.events) == EVENT_LIMIT
+    assert restored.events[-2].message == "Step 4999"

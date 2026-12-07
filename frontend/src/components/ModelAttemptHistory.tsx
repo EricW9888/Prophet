@@ -9,7 +9,7 @@ import { formatModelUsedLabel } from "@/lib/formatting";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 
 const failureLabels: Record<string, string> = {
-  LLMProviderCooldownError: "Deferred by provider availability",
+  LLMProviderCooldownError: "Waited for the service to be available",
   LocalAdmissionTimeout: "Timed out waiting for a local slot",
   BudgetBelowObservedLatency: "Remaining time fell below observed latency",
   ReadTimeout: "Provider timed out",

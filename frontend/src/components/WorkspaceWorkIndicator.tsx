@@ -43,7 +43,7 @@ export default function WorkspaceWorkIndicator() {
       {waiting.length ? <ul className="mt-3 space-y-2">{waiting.map(job => <li key={job.name} className="flex items-start gap-2 text-sm">
         <ActivityIndicator state={work.automationError ? "reconnecting" : "waiting"} />
         <span>{formatUserLabel(job.name)}<span className="block text-xs text-muted">
-          {work.automationError ? "Last known · " : ""}{job.provider_deferred ? "Waiting for AI" : "Deferred"}
+          {work.automationError ? "Last known · " : ""}{job.provider_deferred ? "Waiting for AI" : "Paused"}
         </span></span>
       </li>)}</ul> : null}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs"><Link href="/activity" className="text-action-strong underline" onClick={() => disclosure.current?.removeAttribute("open")}>Open activity</Link>{work.checkedAt ? <span className="text-muted">Last check {new Date(work.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span> : null}</div>

@@ -860,7 +860,7 @@ async def test_router_knows_prophet_and_sees_the_turn_before(monkeypatch):
         "what Prophet needs from or wants to ask the user is never conversation"
         in prompt
     )
-    assert "never say you are stateless" in prompt
+    assert "Never say you are stateless" in prompt
     assert "previous_turns are the last messages of this chat" in prompt
     assert '"previous_turns"' in kwargs["user_prompt"]
 

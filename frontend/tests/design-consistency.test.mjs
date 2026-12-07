@@ -52,3 +52,43 @@ test("uppercase labels do not grow; use sentence case", () => {
   const { total, top } = count(UPPERCASE, /\.tsx$/);
   assert.ok(total <= BASELINE.uppercase, `${total} uppercase labels (baseline ${BASELINE.uppercase}). Use sentence case. Most: ${top}`);
 });
+
+// A rule outside a cascade layer outranks every utility class, so a utility
+// added to that element is silently ignored (2026-12-07: a global focus
+// outline drew a second box inside the Chat composer). Top-level rules in
+// globals.css are at-rules or theme variables on :root.
+function unlayeredRules(css) {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const found = [];
+  let depth = 0;
+  let prelude = "";
+  let media = null;
+  for (const char of text) {
+    if (char === "{") {
+      const head = prelude.trim();
+      if (depth === 0) {
+        if (head.startsWith("@media")) media = head;
+        else if (!head.startsWith("@") && head !== ":root") found.push(head);
+      } else if (depth === 1 && media && head !== ":root") {
+        found.push(`${media} ${head}`);
+      }
+      depth += 1;
+      prelude = "";
+    } else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) media = null;
+      prelude = "";
+    } else if (char === ";") {
+      prelude = "";
+    } else {
+      prelude += char;
+    }
+  }
+  return found;
+}
+
+test("global styles sit in a cascade layer", () => {
+  const css = fs.readFileSync(path.join(SRC, "app", "globals.css"), "utf8");
+  assert.deepEqual(unlayeredRules(css), []);
+  assert.deepEqual(unlayeredRules("body { color: red; }\n@media (x) { .a { b: c; } }"), ["body", "@media (x) .a"]);
+});

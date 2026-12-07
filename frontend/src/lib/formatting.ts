@@ -113,7 +113,7 @@ function formatFallbackExecution(reason: string): string {
 export function formatModelUsedLabel(value?: string | null): string {
   const raw = (value ?? "").trim();
   const normalized = raw.toLowerCase().replaceAll("-", "_");
-  if (!raw) return "Unknown execution";
+  if (!raw) return "Model not recorded";
   if (normalized === "cache_hit:previous_analysis" || normalized.startsWith("cached:")) {
     return "Cached previous analysis";
   }

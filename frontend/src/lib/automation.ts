@@ -4,20 +4,20 @@ type AutomationJob = AutomationStatus["jobs"][number];
 
 export function automationJobPresentation(job: AutomationJob): { tone: "ok" | "warn" | "error" | "idle"; meaning: string } {
   const states = {
-    disabled: { tone: "idle", meaning: "Disabled by runtime settings." },
-    error: { tone: "error", meaning: "Last attempt failed; inspect the cause before retrying." },
-    warning: { tone: "warn", meaning: "Some work remains incomplete or needs attention." },
-    waiting_for_config: { tone: "warn", meaning: "Waiting for a required setting before work can run." },
-    deferred: { tone: "warn", meaning: "Work is deferred. Its prerequisite must recover before it can proceed." },
-    rejected: { tone: "warn", meaning: "The result was rejected; no accepted conclusion is implied." },
-    idle: { tone: "idle", meaning: "Waiting for eligible work or the next check." },
-    running: { tone: "idle", meaning: "Work is in progress; no completed result yet." },
-    cancelled: { tone: "idle", meaning: "Work was interrupted; no completed result is implied." },
-    skipped: { tone: "idle", meaning: "No work was performed on this check." },
-    no_new_evidence: { tone: "idle", meaning: "The check found no new evidence." },
-    no_new_knowledge: { tone: "idle", meaning: "The check produced no new accepted knowledge." },
-    ok: { tone: "ok", meaning: "Last run completed. Inspect its recorded result for what changed." },
-    unknown: { tone: "idle", meaning: "Status is unavailable; completion has not been verified." },
+    disabled: { tone: "idle", meaning: "Off in Settings." },
+    error: { tone: "error", meaning: "The last run failed." },
+    warning: { tone: "warn", meaning: "The last run left some work unfinished." },
+    waiting_for_config: { tone: "warn", meaning: "Needs a setting before it can run." },
+    deferred: { tone: "warn", meaning: "Paused until the service it needs is back." },
+    rejected: { tone: "warn", meaning: "Its result did not pass review, so nothing was added." },
+    idle: { tone: "idle", meaning: "Nothing to do until the next check." },
+    running: { tone: "idle", meaning: "Running now." },
+    cancelled: { tone: "idle", meaning: "Stopped before it finished; nothing was added." },
+    skipped: { tone: "idle", meaning: "Nothing needed doing this time." },
+    no_new_evidence: { tone: "idle", meaning: "Checked; nothing new found." },
+    no_new_knowledge: { tone: "idle", meaning: "Checked; nothing new added to Knowledge." },
+    ok: { tone: "ok", meaning: "The last run finished." },
+    unknown: { tone: "idle", meaning: "Not known whether the last run finished." },
   } as const;
   return states[automationJobOutcome(job)];
 }

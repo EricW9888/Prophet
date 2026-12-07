@@ -51,6 +51,38 @@ def _cooldown_for(connection, model):
     return _cooldown_remaining(_connection_provider(connection), model)
 
 
+# A retry that fails again before finishing any new stage must wait before
+# the next one, twice as long each time, up to this many seconds. The first
+# failure waits only for the provider, as before.
+MAX_RETRY_BACKOFF_SECONDS = 900
+
+
+def backoff_after_failure(record) -> float:
+    """Seconds this question must wait, whatever the provider's health says.
+
+    Zero after the first failure. While retries keep failing without
+    completing a new stage, the wait doubles; completing a stage resets it.
+    The earliest restart is saved with the question, so a backend restart
+    keeps it.
+    """
+    stages = len((record.request_context.get("turn_state") or {}).get("stages") or {})
+    previous = record.request_context.get("retry_streak") or {}
+    streak = previous.get("count", 0) + 1 if previous.get("stages") == stages else 1
+    record.request_context["retry_streak"] = {"stages": stages, "count": streak}
+    seconds = (
+        0.0
+        if streak == 1
+        else min(
+            MAX_RETRY_BACKOFF_SECONDS,
+            settings.CHAT_JOB_HEALTH_POLL_SECONDS * 2 ** (streak - 2),
+        )
+    )
+    record.request_context["not_before"] = (
+        datetime.now(UTC) + timedelta(seconds=seconds)
+    ).isoformat()
+    return seconds
+
+
 def retry_time(health, cooldown=0):
     now = datetime.now(UTC)
     candidates = [
@@ -66,6 +98,17 @@ def retry_time(health, cooldown=0):
 
 async def wait_for_capacity(tracker, record):
     while record.status == "deferred":
+        # After repeated failures the backoff holds even if a connection
+        # looks free: the failure may not be about that connection.
+        not_before = record.request_context.get("not_before")
+        remaining = (
+            (datetime.fromisoformat(not_before) - datetime.now(UTC)).total_seconds()
+            if not_before
+            else 0
+        )
+        if remaining > 0:
+            await asyncio.sleep(min(remaining, settings.CHAT_JOB_HEALTH_POLL_SECONDS))
+            continue
         connection, model, health = waiting_route(record)
         if health.get("failure_code") in PERMANENT_CODES or health["state"] in {
             "waiting_for_config",
@@ -167,9 +210,20 @@ def start_agent_turn_job(tracker, record, payload=None):
                     connection, model, health = waiting_route(record)
                     if health.get("failure_code") in PERMANENT_CODES:
                         raise
+                    retry_at = max(
+                        retry_time(health, _cooldown_for(connection, model)),
+                        datetime.now(UTC)
+                        + timedelta(seconds=backoff_after_failure(record)),
+                    )
+                    logger.warning(
+                        "Chat question %s waits until %s after: %s",
+                        record.id,
+                        retry_at.isoformat(timespec="seconds"),
+                        compact_exception_message(exc),
+                    )
                     tracker.defer(
                         record.id,
-                        retry_at=retry_time(health, _cooldown_for(connection, model)),
+                        retry_at=retry_at,
                         message="Waiting for the AI provider. Completed work is saved; this question will resume automatically.",
                     )
                 finally:

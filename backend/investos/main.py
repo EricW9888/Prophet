@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from investos.config import settings
+from investos.core.loop_monitor import start_loop_monitor
 from investos.core.request_security import api_request_allowed
 from investos.core.tls import shared_ssl_context
 from investos.services.agent_turn_jobs import (
@@ -36,6 +37,7 @@ def load_compiled_dependencies() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     load_compiled_dependencies()
+    loop_monitor = start_loop_monitor()
     # Parse the CA bundle once, off the event loop, before any client exists.
     await asyncio.to_thread(shared_ssl_context)
     automation = AutomationCoordinator()
@@ -52,6 +54,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
+    loop_monitor.stop()
     await app.state.live_jobs.shutdown()
     try:
         await automation.shutdown()

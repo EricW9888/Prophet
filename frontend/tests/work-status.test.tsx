@@ -59,7 +59,7 @@ test("workspace activity uses current execution, not a previous running outcome"
   assert.equal(workspaceActivity([], unavailable, true, false).label, "Status unavailable");
   const waiting = automation(false);
   waiting.jobs[0].last_status = "deferred";
-  assert.equal(workspaceActivity([], waiting, true, false).label, "Work deferred");
+  assert.equal(workspaceActivity([], waiting, true, false).label, "Work paused");
 });
 
 test("a job's deferral reason is independent of main model health", () => {
@@ -73,7 +73,7 @@ test("a job's deferral reason is independent of main model health", () => {
   assert.equal(workspaceActivity([], activity, true, false).label, "Waiting for AI");
   activity.provider_health = { state: "open" };
   activity.jobs.shift();
-  assert.equal(workspaceActivity([], activity, true, false).label, "Work deferred");
+  assert.equal(workspaceActivity([], activity, true, false).label, "Work paused");
   activity.jobs.shift();
   assert.equal(workspaceActivity([], activity, true, false).label, "Standing by");
 });
@@ -113,7 +113,7 @@ test("the activity menu names deferred jobs and only attributes recorded model w
   try {
     const rows = [...view.container.querySelectorAll("li")].map(row => row.textContent);
     assert.ok(rows.includes("Research LoopWaiting for AI"));
-    assert.ok(rows.includes("News IntakeDeferred"));
+    assert.ok(rows.includes("News IntakePaused"));
   } finally {
     await view.dispose(); globalThis.fetch = originalFetch;
   }

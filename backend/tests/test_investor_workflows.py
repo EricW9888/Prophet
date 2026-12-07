@@ -2406,3 +2406,39 @@ async def test_a_watch_on_a_researched_company_reaches_its_next_analysis(
         adjustment_plan="Compare with the thesis",
     )
     assert created.entity_id == entity.id
+
+
+async def test_holdings_list_starts_with_the_largest_position(workflow_session):
+    session = workflow_session
+    positions = []
+    for ticker, value in (("SYNAAA", 100), ("SYNZZZ", 9000), ("SYNMMM", -500)):
+        entity = Entity(name=f"Synthetic {ticker}", entity_type="company")
+        session.add(entity)
+        await session.flush()
+        security = Security(
+            entity_id=entity.id,
+            ticker=ticker,
+            asset_class="equity",
+            instrument_type="common_stock",
+        )
+        session.add(security)
+        await session.flush()
+        position = Position(
+            security_id=security.id,
+            direction="long" if value > 0 else "short",
+            list_type="holding",
+            quantity=1,
+            market_value=value,
+        )
+        session.add(position)
+        positions.append(position)
+    await session.flush()
+
+    ours = {position.id for position in positions}
+    order = [
+        item.ticker
+        for item in await get_holding_subjects(session)
+        if item.position_id in ours
+    ]
+    # By size, not by ticker: the ticker order would be AAA, MMM, ZZZ.
+    assert order == ["SYNZZZ", "SYNMMM", "SYNAAA"]
