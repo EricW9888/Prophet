@@ -1,5 +1,6 @@
 "use client";
 
+import { ownerDecisions } from "@/lib/waiting-for-you";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
@@ -46,7 +47,8 @@ const paths: Record<keyof Reads, string> = {
   stories: "/briefing",
   summary: "/dashboard/summary",
   overview: "/portfolio/overview?refresh=false",
-  reviews: `/review/queue/page?domain=investment&limit=${REVIEWS}`,
+  // More than shown: checkpoints of Prophet's own paper runs are skipped.
+  reviews: `/review/queue/page?domain=investment&limit=${REVIEWS * 4}`,
   experiments: "/shadow/experiments",
 };
 
@@ -206,7 +208,7 @@ export default function TodayPage() {
                   </p>
                   {reads.reviews.items.length ? (
                     <ol className="divide-y divide-line border-y border-line">
-                      {reads.reviews.items.map((item) => {
+                      {ownerDecisions(reads.reviews.items, reads.experiments, REVIEWS).map((item) => {
                         const record = reviewRecordLink(item);
                         const run = item.experiment_id && reads.experiments?.find(experiment => experiment.id === item.experiment_id);
                         return (
