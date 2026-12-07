@@ -74,7 +74,7 @@ function Receipt({ evidenceId }: { evidenceId: string }) {
 
   return (
     <div className="workspace-frame py-6">
-      <Link href="/sources" className="mb-6 inline-flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100">
+      <Link href="/sources" className="mb-6 inline-flex items-center gap-2 text-sm font-semibold text-muted hover:text-foreground">
         <ArrowLeft className="h-4 w-4" />
         Sources
       </Link>
@@ -118,7 +118,7 @@ function Receipt({ evidenceId }: { evidenceId: string }) {
                   href={originalUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-800 dark:text-slate-300 dark:hover:border-slate-700"
+                  className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm font-semibold text-slate-600 hover:border-line-strong hover:text-slate-900 dark:text-slate-300"
                 >
                   {primaryFilingUrl ? "Filing index" : "Open source"}
                   <ExternalLink className="h-4 w-4" />
@@ -156,7 +156,7 @@ function Receipt({ evidenceId }: { evidenceId: string }) {
               <h2 className="text-sm font-bold text-muted">
                 Source excerpt
               </h2>
-              <div className="mt-4 whitespace-pre-wrap break-words rounded-lg border border-slate-100 bg-slate-50 p-4 text-sm leading-relaxed text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
+              <div className="mt-4 whitespace-pre-wrap break-words rounded-lg border border-slate-100 bg-background p-4 text-sm leading-relaxed text-slate-700 dark:border-slate-800 dark:text-slate-300">
                 {receipt.source_item_excerpt || "No source excerpt is attached to this receipt yet."}
               </div>
               {receipt.source_item_summary && receipt.source_item_summary !== receipt.source_item_excerpt ? (
@@ -304,7 +304,7 @@ function ProcessingStage({ label, status }: { label: string; status: string }) {
       ? "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/20 dark:text-rose-200"
       : tone === "warning"
       ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-200"
-      : "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300";
+      : "border-line bg-background text-slate-700 dark:text-slate-300";
   return (
     <div className={`rounded-lg border px-3 py-3 ${styles}`}>
       <Icon className="h-4 w-4" />
@@ -316,8 +316,8 @@ function ProcessingStage({ label, status }: { label: string; status: string }) {
 
 function ReceiptMetric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-slate-100 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-950">
-      <div className="text-xs font-bold text-slate-400">{labelText(label)}</div>
+    <div className="rounded-lg border border-slate-100 bg-background px-4 py-3 dark:border-slate-800">
+      <div className="text-xs font-bold text-muted">{labelText(label)}</div>
       <div className="mt-1 truncate text-sm font-bold text-foreground">{value}</div>
     </div>
   );
@@ -327,7 +327,7 @@ function MetadataRow({ label, value }: { label: string; value?: string | null })
   if (!value) return null;
   return (
     <div className="rounded-lg border border-slate-100 px-3 py-2 text-sm dark:border-slate-800">
-      <div className="text-xs font-bold text-slate-400">{labelText(label)}</div>
+      <div className="text-xs font-bold text-muted">{labelText(label)}</div>
       <div className="mt-1 break-words text-foreground">{value}</div>
     </div>
   );
@@ -341,7 +341,7 @@ function StatusPill({ children, tone = "neutral" }: { children: string; tone?: "
       ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300"
       : tone === "warning"
       ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300"
-      : "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300";
+      : "border-line bg-background text-slate-600 dark:text-slate-300";
   return (
     <span className={`rounded-none border px-2.5 py-1 text-xs font-bold ${className}`}>
       {labelText(children)}
@@ -354,7 +354,7 @@ function OriginPill({ children, kind }: { children: string; kind?: string | null
   const normalized = (kind || "").toLowerCase();
   const className =
     normalized === "manual"
-      ? "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900 dark:bg-sky-950/30 dark:text-sky-300"
+      ? "border-sky-200 bg-sky-50 text-action-strong dark:border-sky-900 dark:bg-sky-950/30"
       : normalized === "email"
       ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300"
       : normalized === "automation"
@@ -362,10 +362,10 @@ function OriginPill({ children, kind }: { children: string; kind?: string | null
       : normalized === "discovery"
       ? "border-cyan-200 bg-cyan-50 text-cyan-700 dark:border-cyan-900 dark:bg-cyan-950/30 dark:text-cyan-300"
       : normalized === "chat"
-      ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300"
+      ? "border-amber-200 bg-amber-50 text-caution dark:border-amber-900 dark:bg-amber-950/30"
       : normalized === "disclosure"
       ? "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300"
-      : "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300";
+      : "border-line bg-background text-slate-600 dark:text-slate-300";
   return (
     <span className={`rounded-none border px-2.5 py-1 text-xs font-bold ${className}`}>
       {labelText(children)}

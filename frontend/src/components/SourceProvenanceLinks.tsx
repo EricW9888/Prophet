@@ -37,7 +37,7 @@ export default function SourceProvenanceLinks({
 
   if (!externalUrl && !evidenceId) {
     return showUnavailable ? (
-      <span className={`${textSize} text-slate-400`}>No source link recorded</span>
+      <span className={`${textSize} text-muted`}>No source link recorded</span>
     ) : null;
   }
 
@@ -55,7 +55,7 @@ export default function SourceProvenanceLinks({
           {externalLabel}
         </a>
       ) : showUnavailable ? (
-        <span className="text-slate-400">No external URL recorded</span>
+        <span className="text-muted">No external URL recorded</span>
       ) : null}
       {evidenceId ? (
         <Link

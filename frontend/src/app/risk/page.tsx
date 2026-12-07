@@ -180,7 +180,7 @@ export default function RiskPage() {
                   <ExposureList title="Asset classes" items={summary.asset_class_exposures} />
                 </div>
                 <div className="mt-4 rounded-lg border border-line p-4">
-                  <p className="text-xs text-slate-400">Concentration stats</p>
+                  <p className="text-xs text-muted">Concentration stats</p>
                   <p className="mt-2 text-sm text-foreground">
                     {summary.top_sector ? "Top known sector " + summary.top_sector + " · " + summary.top_sector_weight_pct.toFixed(1) + "%" : "No classified sector exposure"}
                   </p>
@@ -192,7 +192,7 @@ export default function RiskPage() {
 
               <Panel title="Benchmark trend + scenarios" eyebrow="Price rule and hypothetical shocks">
                 <div className="rounded-lg border border-line p-4">
-                  <p className="text-xs text-slate-400">Current regime</p>
+                  <p className="text-xs text-muted">Current regime</p>
                   <p className="mt-2 text-lg font-semibold tracking-tight">
                     {summary.current_regime?.regime_type ? readableMachineText(summary.current_regime.regime_type) : "Not computed"}
                   </p>
@@ -255,7 +255,7 @@ export default function RiskPage() {
                   <div key={benchmark.id} className="rounded-lg border border-line p-4">
                     <div className="flex items-center justify-between gap-4">
                       <p className="font-medium">{benchmark.name}</p>
-                      <span className="text-xs text-slate-400">{labelText(benchmark.benchmark_type)}</span>
+                      <span className="text-xs text-muted">{labelText(benchmark.benchmark_type)}</span>
                     </div>
                     <p className="mt-1 text-sm text-muted">
                       {benchmark.ticker ?? "custom"} · {new Date(benchmark.created_at).toLocaleDateString()}
@@ -297,7 +297,7 @@ function PerformanceAttributionPanel({
   const sectors = summarizeSectors(attribution?.items ?? []);
 
   return (
-    <section className="border-y border-slate-200 py-6 dark:border-slate-800">
+    <section className="border-y border-line py-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-sm font-medium text-muted">Measured performance</p>
@@ -308,14 +308,14 @@ function PerformanceAttributionPanel({
         </div>
         <div className="flex items-end gap-2">
           <label className="block">
-            <span className="text-xs font-medium text-slate-500">Calendar days</span>
+            <span className="text-xs font-medium text-muted">Calendar days</span>
             <input
               type="number"
               min={1}
               max={1825}
               value={windowDays}
               onChange={(event) => onWindowDaysChange(event.target.value)}
-              className="mt-1 w-28 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+              className="mt-1 w-28 rounded-md border border-line-strong bg-white px-3 py-2 text-sm dark:bg-slate-900"
             />
           </label>
           <button onClick={onAnalyze} disabled={loading} className="rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
@@ -325,11 +325,11 @@ function PerformanceAttributionPanel({
       </div>
 
       {error ? <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p> : null}
-      {loading && !attribution ? <p className="mt-6 text-sm text-slate-500">Calculating cash-flow-aware attribution...</p> : null}
+      {loading && !attribution ? <p className="mt-6 text-sm text-muted">Calculating cash-flow-aware attribution...</p> : null}
 
       {attribution ? (
         <>
-          <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-y border-slate-200 py-5 md:grid-cols-5 dark:border-slate-800">
+          <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-y border-line py-5 md:grid-cols-5">
             <AttributionStat label="Invested return" value={formatPct(attribution.return_pct)} />
             <AttributionStat label="Gain / loss" value={formatCurrency(attribution.gain)} tone={attribution.gain} />
             <AttributionStat label="Net flows" value={formatCurrency(attribution.net_flow)} />
@@ -342,7 +342,7 @@ function PerformanceAttributionPanel({
             <AttributionList title="Largest gains" items={gains} empty="No measured gains in this window." />
             <div>
               <h3 className="text-sm font-semibold">Sector contribution</h3>
-              <div className="mt-3 divide-y divide-slate-200 border-y border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+              <div className="mt-3 divide-y divide-line border-y border-line">
                 {sectors.map((sector) => (
                   <div key={sector.label} className="flex items-center justify-between gap-4 py-3 text-sm">
                     <span>{sector.label}</span>
@@ -375,9 +375,9 @@ function AttributionStat({ label, value, detail, tone }: { label: string; value:
   const toneClass = tone == null ? "" : tone < 0 ? "text-red-600 dark:text-red-400" : tone > 0 ? "text-emerald-600 dark:text-emerald-400" : "";
   return (
     <div>
-      <p className="text-xs text-slate-500">{labelText(label)}</p>
+      <p className="text-xs text-muted">{labelText(label)}</p>
       <p className={`mt-1 text-xl font-semibold ${toneClass}`}>{value}</p>
-      {detail ? <p className="mt-1 text-xs text-slate-500">{detail}</p> : null}
+      {detail ? <p className="mt-1 text-xs text-muted">{detail}</p> : null}
     </div>
   );
 }
@@ -386,18 +386,18 @@ function AttributionList({ title, items, empty }: { title: string; items: Perfor
   return (
     <div>
       <h3 className="text-sm font-semibold">{title}</h3>
-      <div className="mt-3 divide-y divide-slate-200 border-y border-slate-200 dark:divide-slate-800 dark:border-slate-800">
-        {items.length === 0 ? <p className="py-3 text-sm text-slate-500">{empty}</p> : items.map((item) => (
+      <div className="mt-3 divide-y divide-line border-y border-line">
+        {items.length === 0 ? <p className="py-3 text-sm text-muted">{empty}</p> : items.map((item) => (
           <div key={item.ticker} className="flex items-center justify-between gap-4 py-3">
             <div className="min-w-0">
               <p className="text-sm font-medium">{item.ticker}</p>
-              <p className="truncate text-xs text-slate-500">{item.name} · {item.contribution_pct.toFixed(2)} pts</p>
+              <p className="truncate text-xs text-muted">{item.name} · {item.contribution_pct.toFixed(2)} pts</p>
             </div>
             <div className="text-right">
               <p className={`text-sm font-medium ${item.gain < 0 ? "text-red-600 dark:text-red-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                 {formatCurrency(item.gain)}
               </p>
-              <p className="text-xs text-slate-500">{formatPct(item.capital_return_pct)} on capital</p>
+              <p className="text-xs text-muted">{formatPct(item.capital_return_pct)} on capital</p>
             </div>
           </div>
         ))}
@@ -445,7 +445,7 @@ function MetricCard({ label, value, detail }: { label: string; value: string; de
 function ExposureList({ title, items }: { title: string; items: RiskSummary["sector_exposures"] }) {
   return (
     <div className="rounded-lg border border-line p-4">
-      <p className="text-xs text-slate-400">{labelText(title)}</p>
+      <p className="text-xs text-muted">{labelText(title)}</p>
       <div className="mt-3 space-y-2">
         {items.length === 0 ? (
           <p className="text-sm text-muted">No exposure data yet.</p>

@@ -165,12 +165,12 @@ function citationOriginClasses(kind?: string | null) {
     return "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300";
   }
   if (["discovery", "automation"].includes(normalized)) {
-    return "border-sky-300 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-300";
+    return "border-sky-300 bg-sky-50 text-action-strong dark:border-sky-800 dark:bg-sky-950/30";
   }
   if (["manual", "chat"].includes(normalized)) {
-    return "border-sky-300 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-300";
+    return "border-sky-300 bg-sky-50 text-action-strong dark:border-sky-800 dark:bg-sky-950/30";
   }
-  return "border-slate-300 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300";
+  return "border-line-strong bg-slate-50 text-slate-600 dark:bg-slate-900 dark:text-slate-300";
 }
 
 function humanizeGraphError(error: unknown) {
@@ -945,7 +945,7 @@ function GraphWorkspace() {
             ) : null}
           </div>
           {graphAskJob ? (
-            <span className="rounded-none border border-amber-300 px-3 py-1 text-xs font-semibold text-amber-700 dark:border-amber-800 dark:text-amber-300">
+            <span className="rounded-none border border-amber-300 px-3 py-1 text-xs font-semibold text-caution dark:border-amber-800">
               {labelText(graphAskJob.status)}
             </span>
           ) : null}
@@ -978,7 +978,7 @@ function GraphWorkspace() {
                 </div>
                 <Link
                   href={`/chat?session_id=${graphAskResult.session_id}`}
-                  className="inline-flex items-center justify-center rounded-none border border-slate-300 px-3 py-1.5 text-xs text-slate-600 hover:border-slate-400 dark:border-slate-700 dark:text-slate-300"
+                  className="inline-flex items-center justify-center rounded-none border border-line-strong px-3 py-1.5 text-xs text-slate-600 hover:border-slate-400 dark:text-slate-300"
                 >
                   Open in chat
                 </Link>
@@ -1038,7 +1038,7 @@ function GraphWorkspace() {
                 <button
                   type="button"
                   onClick={() => void openGraph(selectedDetail.node_type, selectedDetail.id)}
-                  className="rounded-none border border-sky-200 bg-sky-50 px-4 py-2 text-sm text-sky-700 hover:border-sky-300 dark:border-sky-800/40 dark:bg-sky-900/20 dark:text-sky-300"
+                  className="rounded-none border border-sky-200 bg-sky-50 px-4 py-2 text-sm text-action-strong hover:border-sky-300 dark:border-sky-800/40 dark:bg-sky-900/20"
                 >
                   Focus on node
                 </button>
@@ -1054,13 +1054,13 @@ function GraphWorkspace() {
             ) : null}
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium text-muted">
-                <span className="rounded-none bg-slate-100 px-3 py-1 dark:bg-slate-900">
+                <span className="rounded-none bg-panel-muted px-3 py-1">
                   {showMap ? visibleNodeCount : graphView?.browseNodes.length ?? 0} records
                 </span>
-                <span className="rounded-none bg-slate-100 px-3 py-1 dark:bg-slate-900">
+                <span className="rounded-none bg-panel-muted px-3 py-1">
                   {visibleEdgeCount} connections
                 </span>
-                <span className="rounded-none bg-slate-100 px-3 py-1 dark:bg-slate-900">
+                <span className="rounded-none bg-panel-muted px-3 py-1">
                   {modeLabel}
                 </span>
                 {showMap && connectedGroupCount > 0 && <span title="Groups follow stored connections. Distance on the map does not imply relevance or a causal relationship.">{connectedGroupCount} connected groups</span>}
@@ -1080,7 +1080,7 @@ function GraphWorkspace() {
                     const anchor = viewportAnchor();
                     adjustZoom(viewTransformRef.current.k * 0.85, anchor.x, anchor.y);
                   }}
-                  className="rounded-none hover:bg-slate-100 p-2 text-slate-400 hover:text-slate-600 dark:hover:bg-slate-800"
+                  className="rounded-none hover:bg-slate-100 p-2 text-muted hover:text-foreground dark:hover:bg-slate-800"
                   aria-label="Zoom out"
                   title="Zoom out"
                 >
@@ -1097,7 +1097,7 @@ function GraphWorkspace() {
                 <button
                   type="button"
                   onClick={() => fitNodesToViewport(displayedNodes, true)}
-                  className="rounded-none border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:text-slate-300"
+                  className="rounded-none border border-line px-3 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300"
                   title="Fit graph"
                 >
                   <span className="inline-flex items-center gap-1.5">
@@ -1115,7 +1115,7 @@ function GraphWorkspace() {
                     setManualPositions({});
                     setLayoutNonce((current) => current + 1);
                   }}
-                  className="rounded-none border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:text-slate-300"
+                  className="rounded-none border border-line px-3 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300"
                   title="Reset layout"
                 >
                   <span className="inline-flex items-center gap-1.5">
@@ -1129,7 +1129,7 @@ function GraphWorkspace() {
                     const anchor = viewportAnchor();
                     adjustZoom(viewTransformRef.current.k * 1.15, anchor.x, anchor.y);
                   }}
-                  className="rounded-none hover:bg-slate-100 p-2 text-slate-400 hover:text-slate-600 dark:hover:bg-slate-800"
+                  className="rounded-none hover:bg-slate-100 p-2 text-muted hover:text-foreground dark:hover:bg-slate-800"
                   aria-label="Zoom in"
                   title="Zoom in"
                 >
@@ -1212,7 +1212,7 @@ function GraphWorkspace() {
             </label> : null}
 
             {graphStats ? (
-              <details className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+              <details className="mt-4 border-t border-line pt-4">
                 <summary className="cursor-pointer text-xs font-semibold text-muted">
                   Knowledge inventory
                 </summary>
@@ -1386,7 +1386,7 @@ function GraphWorkspace() {
                 <button
                   type="button"
                   onClick={() => setSelectedEdgeId(null)}
-                  className="rounded-none border border-slate-300 px-3 py-1 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                  className="rounded-none border border-line-strong px-3 py-1 text-xs text-slate-600 dark:text-slate-300"
                 >
                   Clear
                 </button>
@@ -1410,14 +1410,14 @@ function GraphWorkspace() {
                   ) : null}
                 </div>
                 <div className="grid grid-cols-1 gap-2">
-                  <div className="rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
-                    <div className="text-xs text-slate-400">Source node</div>
+                  <div className="rounded-lg border border-line px-3 py-2">
+                    <div className="text-xs text-muted">Source node</div>
                     <div className="mt-0.5 text-xs text-foreground">
                       {nodeByKey[activeEdge.source_key]?.label ?? activeEdge.source_key}
                     </div>
                   </div>
-                  <div className="rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
-                    <div className="text-xs text-slate-400">Target node</div>
+                  <div className="rounded-lg border border-line px-3 py-2">
+                    <div className="text-xs text-muted">Target node</div>
                     <div className="mt-0.5 text-xs text-foreground">
                       {nodeByKey[activeEdge.target_key]?.label ?? activeEdge.target_key}
                     </div>
@@ -1438,7 +1438,7 @@ function GraphWorkspace() {
                       context: "edge",
                     });
                   }}
-                  className="inline-flex items-center justify-center rounded-none border border-sky-300 px-4 py-2 text-xs font-medium text-sky-700 hover:border-sky-400 dark:border-sky-800 dark:text-sky-300"
+                  className="inline-flex items-center justify-center rounded-none border border-sky-300 px-4 py-2 text-xs font-medium text-action-strong hover:border-sky-400 dark:border-sky-800"
                 >
                   Analyze this connection
                 </button>
@@ -1478,7 +1478,7 @@ function GraphWorkspace() {
                         {labelText(["fact", "claim"].includes(selectedDetail.node_type) && selectedDetail.properties.is_verified !== true ? "Unverified" : selectedDetail.tier?.replaceAll("_", " "))}
                       </span>
                     ) : null}
-                    <span className="rounded-md border border-slate-300 bg-white/40 px-2 py-0.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400">
+                    <span className="rounded-md border border-line-strong bg-white/40 px-2 py-0.5 text-xs font-semibold text-muted dark:bg-slate-800/40">
                       {layerLabel(selectedDetail.layer)}
                     </span>
                   </div>
@@ -1551,7 +1551,7 @@ function GraphWorkspace() {
 
                 <details className="border-y border-line py-3">
                   <summary className="cursor-pointer text-sm font-medium">Ask about this record</summary>
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900">
+                <div className="rounded-lg border border-line bg-slate-50 p-3 dark:bg-slate-900">
                   <label className="block text-xs font-bold text-muted">
                     Guide this analysis
                   </label>
@@ -1581,7 +1581,7 @@ function GraphWorkspace() {
                         context: "node",
                       })
                     }
-                    className="inline-flex items-center justify-center rounded-none border border-amber-300 px-4 py-2 text-xs font-medium text-amber-700 hover:border-amber-400 dark:border-amber-800 dark:text-amber-300"
+                    className="inline-flex items-center justify-center rounded-none border border-amber-300 px-4 py-2 text-xs font-medium text-caution hover:border-amber-400 dark:border-amber-800"
                   >
                     Run node analysis
                   </button>
@@ -1686,7 +1686,7 @@ function GraphWorkspace() {
                         <div className="min-w-0 rounded-lg border border-line bg-panel-muted px-2 py-1.5">
                           <div className="text-xs text-muted font-bold">Match relevance</div>
                           <div className="mt-0.5 flex items-center gap-2">
-                            <div className="h-1.5 flex-1 bg-slate-200 dark:bg-slate-800 rounded-none overflow-hidden">
+                            <div className="h-1.5 flex-1 bg-line rounded-none overflow-hidden">
                               <div
                                 className="h-full bg-muted transition-all duration-1000"
                                 style={{ width: `${(selectedDetail.relevance || 0) * 100}%` }}
@@ -1701,8 +1701,8 @@ function GraphWorkspace() {
 	                      {Object.entries(selectedDetail.properties)
 	                        .filter(([key]) => !HIDDEN_DETAIL_PROPERTY_KEYS.has(key))
 	                        .map(([key, value]) => (
-                        <div key={key} className="min-w-0 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 dark:border-slate-800 dark:bg-slate-900">
-                          <div className="text-xs text-slate-500">{formatUserLabel(key)}</div>
+                        <div key={key} className="min-w-0 rounded-lg border border-line bg-slate-50 px-2 py-1.5 dark:bg-slate-900">
+                          <div className="text-xs text-muted">{formatUserLabel(key)}</div>
                           <div className="mt-0.5"><RecordFields value={value} /></div>
                         </div>
                       ))}
@@ -1714,24 +1714,24 @@ function GraphWorkspace() {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <h4 className="text-xs font-bold text-muted">Citations</h4>
-                    <span className="text-xs text-slate-400">{visibleCitations.length}{systemCitations.length > 0 ? ` + ${systemCitations.length} internal` : ""}</span>
+                    <span className="text-xs text-muted">{visibleCitations.length}{systemCitations.length > 0 ? ` + ${systemCitations.length} internal` : ""}</span>
                   </div>
                   {visibleCitations.length === 0 ? (
-                    <div className="rounded-lg border border-slate-200 p-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    <div className="rounded-lg border border-line p-3 text-xs text-muted">
                       {systemCitations.length > 0
                         ? "No outside source is attached yet. Prophet's notes on where this came from are below."
                         : "No source citation attached yet."}
                     </div>
                   ) : (
                     visibleCitations.map((citation) => (
-                      <div key={citation.raw_evidence_id} className="min-w-0 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+                      <div key={citation.raw_evidence_id} className="min-w-0 rounded-lg border border-line p-3">
                         <div className="text-xs font-semibold text-foreground">{citation.source_name}</div>
                         <div className="mt-2 flex flex-wrap gap-1.5">
-                          <span className="rounded-none border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+                          <span className="rounded-none border border-line bg-slate-50 px-2 py-0.5 text-xs font-semibold text-muted dark:bg-slate-900">
                             {labelText(citation.source_type.replaceAll("_", " "))}
                           </span>
                           {citation.source_item_type ? (
-                            <span className="rounded-none border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+                            <span className="rounded-none border border-line bg-slate-50 px-2 py-0.5 text-xs font-semibold text-muted dark:bg-slate-900">
                               {labelText(citation.source_item_type.replaceAll("_", " "))}
                             </span>
                           ) : null}
@@ -1774,7 +1774,7 @@ function GraphWorkspace() {
                         <button
                           type="button"
                           onClick={() => setShowSystemCitations((current) => !current)}
-                          className="rounded-none border border-amber-300 px-3 py-1 text-xs text-amber-700 dark:border-amber-800 dark:text-amber-300"
+                          className="rounded-none border border-amber-300 px-3 py-1 text-xs text-caution dark:border-amber-800"
                         >
                           {showSystemCitations ? "Hide" : "Show"}
                         </button>
@@ -1785,7 +1785,7 @@ function GraphWorkspace() {
                             <div key={citation.raw_evidence_id} className="min-w-0 rounded-lg border border-amber-100 bg-amber-50/60 p-4 dark:border-amber-950 dark:bg-amber-950/10">
                               <div className="text-sm font-semibold text-foreground">{citation.source_name}</div>
                               <div className="mt-2 flex flex-wrap gap-1.5">
-                                <span className="rounded-none border border-amber-200 bg-white/70 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+                                <span className="rounded-none border border-amber-200 bg-white/70 px-2 py-0.5 text-xs font-semibold text-caution dark:border-amber-900 dark:bg-amber-950/40">
                                   {labelText(citation.system_reason?.replaceAll("_", " ") ?? "system memory")}
                                 </span>
                                 <span className={`rounded-none border px-2 py-0.5 text-xs font-semibold ${citationOriginClasses(citation.origin_kind)}`}>
@@ -1818,7 +1818,7 @@ function GraphWorkspace() {
                 </div>
               </div>
             ) : (
-              <div className="mt-5 rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+              <div className="mt-5 rounded-lg border border-dashed border-line-strong p-4 text-sm text-muted">
                 Select a node in the graph to inspect its detail.
               </div>
             )}
@@ -1829,8 +1829,8 @@ function GraphWorkspace() {
               <h2 className="text-sm font-bold text-muted">
                 {labelText(knowledgeQuery.trim().length >= 2 ? "Knowledge search" : `Portfolio holdings${holdingSubjects ? ` (${holdingSubjects.length})` : ""}`)}
               </h2>
-              <label className="flex w-full items-center gap-2 border-b border-slate-300 px-1 py-1.5 text-sm focus-within:border-action dark:border-slate-700">
-                <Search size={15} className="shrink-0 text-slate-400" aria-hidden="true" />
+              <label className="flex w-full items-center gap-2 border-b border-line-strong px-1 py-1.5 text-sm focus-within:border-action">
+                <Search size={15} className="shrink-0 text-muted" aria-hidden="true" />
                 <input
                   value={knowledgeQuery}
                   onChange={(event) => setKnowledgeQuery(event.target.value)}
@@ -1851,14 +1851,14 @@ function GraphWorkspace() {
                     key={item.key}
                     type="button"
                     onClick={() => void openGraph(item.type, item.id).then(() => setShowMap(true))}
-                    className="min-w-0 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs text-slate-700 hover:border-sky-400 hover:bg-white dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-sky-600 dark:hover:bg-slate-950"
+                    className="min-w-0 rounded-lg border border-line bg-slate-50 px-3 py-2 text-left text-xs text-slate-700 hover:border-sky-400 hover:bg-white dark:bg-slate-900 dark:text-slate-300 dark:hover:border-sky-600 dark:hover:bg-slate-950"
                   >
                     <span className="flex min-w-0 items-start justify-between gap-2">
-                      <span className="shrink-0 text-xs font-semibold text-slate-400">
+                      <span className="shrink-0 text-xs font-semibold text-muted">
                         {labelText(item.caption)}
                       </span>
                       {item.subtitle ? (
-                        <span className="min-w-0 break-words text-right text-xs text-slate-400 [overflow-wrap:anywhere]">
+                        <span className="min-w-0 break-words text-right text-xs text-muted [overflow-wrap:anywhere]">
                           {item.subtitle}
                         </span>
                       ) : null}
@@ -1870,11 +1870,11 @@ function GraphWorkspace() {
                 );
               })}
               {knowledgeSearching ? (
-                <span className="py-1.5 text-xs text-slate-400">Searching...</span>
+                <span className="py-1.5 text-xs text-muted">Searching...</span>
               ) : null}
               {knowledgeSearchError ? <p role="status" className="text-sm text-muted">{knowledgeSearchError}</p> : null}
               {!knowledgeSearchError && !knowledgeSearching && knowledgeQuery.trim().length >= 2 && knowledgeResults.length === 0 ? (
-                <span className="py-1.5 text-xs text-slate-400">No matching knowledge</span>
+                <span className="py-1.5 text-xs text-muted">No matching knowledge</span>
               ) : null}
             </div>
           </section>

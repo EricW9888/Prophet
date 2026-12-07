@@ -732,11 +732,11 @@ function AddDisclosurePanel({
         <input value={form.actorType} onChange={(e) => setForm((current) => ({ ...current, actorType: e.target.value }))} placeholder="Actor type" className={inputClass} title="Example: insider, director, fund, senator, institution." />
         <input value={form.transactionType} onChange={(e) => setForm((current) => ({ ...current, transactionType: e.target.value }))} placeholder="Transaction" className={inputClass} title="Example: buy, sell, option exercise, new position, increased stake." />
         <input value={form.transactionValue} onChange={(e) => setForm((current) => ({ ...current, transactionValue: e.target.value }))} placeholder="$ value or range" className={inputClass} title="Use the disclosed dollar value, share count, or range. Ranges are preserved as text." />
-        <label className="space-y-1 text-xs font-semibold text-slate-400">
+        <label className="space-y-1 text-xs font-semibold text-muted">
           Trade date
           <input type="datetime-local" value={form.transactionDate} onChange={(e) => setForm((current) => ({ ...current, transactionDate: e.target.value }))} className={inputClass} title="When the trade or ownership event happened." />
         </label>
-        <label className="space-y-1 text-xs font-semibold text-slate-400">
+        <label className="space-y-1 text-xs font-semibold text-muted">
           Disclosure date
           <input type="datetime-local" value={form.disclosureDate} onChange={(e) => setForm((current) => ({ ...current, disclosureDate: e.target.value }))} className={inputClass} title="When the market could reasonably know about it." />
         </label>
@@ -836,7 +836,7 @@ function SourceSection({
                   ) : null}
               <SourceScoreSummary source={source} />
               <details className="mt-3 border border-line bg-panel-muted px-3 py-2 text-sm text-muted">
-                <summary className="cursor-pointer select-none text-xs font-bold text-slate-400">
+                <summary className="cursor-pointer select-none text-xs font-bold text-muted">
                   Score details
                 </summary>
                 <div className="mt-3 grid gap-3 md:grid-cols-2">
@@ -853,7 +853,7 @@ function SourceSection({
                 </div>
                 {source.performance_history.length > 0 ? (
                   <div className="mt-3 rounded-lg border border-slate-100 bg-white/70 px-3 py-3 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
-                    <div className="text-xs font-bold text-slate-400">Outcome history</div>
+                    <div className="text-xs font-bold text-muted">Outcome history</div>
                     {source.performance_history.slice(0, 1).map((history) => (
                       <div key={history.id} className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
                         <span>{history.total_claims} assessed claims</span>
@@ -864,8 +864,8 @@ function SourceSection({
                   </div>
                 ) : null}
                 {source.claim_queue.total > 0 ? (
-                  <div className="mt-3 border-t border-slate-200 pt-3 text-sm text-slate-600 dark:border-slate-800 dark:text-slate-300">
-                    <div className="text-xs font-bold text-slate-400">Claim calibration queue</div>
+                  <div className="mt-3 border-t border-line pt-3 text-sm text-slate-600 dark:text-slate-300">
+                    <div className="text-xs font-bold text-muted">Claim calibration queue</div>
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
                       <span>{source.claim_queue.total} tracked</span>
                       <span>{source.claim_queue.assessed} assessed</span>
@@ -913,7 +913,7 @@ function DiscoveryObservationPanel({ discoveries }: { discoveries: ResearchDisco
         </p>
       </div>
       {discoveries.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-line bg-panel p-5 text-sm text-slate-500">
+        <div className="rounded-lg border border-dashed border-line bg-panel p-5 text-sm text-muted">
           No discovery observations recorded yet.
         </div>
       ) : (
@@ -1003,7 +1003,7 @@ function SourceScoreSummary({ source }: { source: SourceRecord }) {
 function SourceMetric({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="rounded-lg border border-slate-100 bg-white/70 px-3 py-3 dark:border-slate-800 dark:bg-slate-950/60">
-      <div className="text-xs font-bold text-slate-400">{title}</div>
+      <div className="text-xs font-bold text-muted">{title}</div>
       <div className="mt-2 space-y-1 text-sm text-muted">{children}</div>
     </div>
   );
@@ -1035,7 +1035,7 @@ function SubjectAliasPanel({
         ) : null}
       </div>
       {visibleAliases.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-line bg-panel p-5 text-sm text-slate-500">
+        <div className="rounded-lg border border-dashed border-line bg-panel p-5 text-sm text-muted">
           No subject aliases recorded yet.
         </div>
       ) : (
@@ -1089,7 +1089,7 @@ function SubjectAliasPanel({
                 <p className="mt-3 line-clamp-2 text-sm text-muted">{alias.reason}</p>
               ) : null}
               {alias.normalized_alias !== alias.alias.toLowerCase() ? (
-                <p className="mt-3 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+                <p className="mt-3 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 font-mono text-xs text-muted dark:border-slate-800 dark:bg-slate-900">
                   {alias.normalized_alias}
                 </p>
               ) : null}
@@ -1160,7 +1160,7 @@ function RecentEvidence({
               <div className="flex shrink-0 items-center gap-2">
                 <Link
                   href={`/sources/evidence/${item.id}`}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-900"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-900"
                   title="Open evidence receipt"
                 >
                   <ExternalLink className="h-4 w-4" />
@@ -1192,7 +1192,7 @@ function RecentEvidence({
                 setFeedbackNotes((current) => ({ ...current, [item.id]: event.target.value }))
               }
               placeholder="Optional feedback note"
-              className="mt-3 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 dark:border-slate-800 dark:bg-slate-900"
+              className="mt-3 w-full rounded-lg border border-line bg-slate-50 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 dark:bg-slate-900"
             />
           </div>
           );
@@ -1308,7 +1308,7 @@ function MediaCapabilityPanel({
           <Video className="h-4 w-4" />
         </div>
       </div>
-      <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/60">
+      <div className="mt-4 rounded-lg border border-line bg-slate-50/70 p-3 dark:bg-slate-900/60">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
           <label className="min-w-0 flex-1 space-y-1 text-xs font-semibold text-muted">
             Tracked channel
@@ -1328,7 +1328,7 @@ function MediaCapabilityPanel({
             type="button"
             onClick={onLoadChannel}
             disabled={!channelSourceId || channelLoading || jobActive}
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line-strong bg-white px-3 py-2 text-sm font-medium text-slate-700 disabled:opacity-50 dark:bg-slate-950 dark:text-slate-200"
           >
             <RotateCcw className={`h-4 w-4 ${channelLoading ? "animate-spin" : ""}`} />
             {channelLoading ? "Checking..." : "Review recent videos"}
@@ -1341,7 +1341,7 @@ function MediaCapabilityPanel({
               <span>{channelPreview.videos.length} recent uploads</span>
             </div>
             {channelPreview.videos.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-slate-200 px-3 py-3 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">
+              <p className="rounded-lg border border-dashed border-line px-3 py-3 text-sm text-muted">
                 No recent public videos were returned for this channel.
               </p>
             ) : channelPreview.videos.map((video) => (
@@ -1358,7 +1358,7 @@ function MediaCapabilityPanel({
                   type="button"
                   onClick={() => onIngestChannelVideo(video)}
                   disabled={video.already_ingested || jobActive}
-                  className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-sky-700 disabled:border-slate-200 disabled:text-slate-400 dark:border-sky-900 dark:text-sky-300 dark:disabled:border-slate-800 dark:disabled:text-slate-600"
+                  className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-action-strong disabled:border-line disabled:text-slate-400 dark:border-sky-900 dark:disabled:text-slate-600"
                 >
                   {video.already_ingested ? <CheckCircle2 className="h-4 w-4" /> : <Video className="h-4 w-4" />}
                   {video.already_ingested ? "Added" : "Add"}
@@ -1418,7 +1418,7 @@ function MediaCapabilityPanel({
             <button
               type="button"
               onClick={onCancel}
-              className="min-h-10 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-sky-700 dark:border-sky-900 dark:text-sky-300"
+              className="min-h-10 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-action-strong dark:border-sky-900"
             >
               Cancel
             </button>
@@ -1477,7 +1477,7 @@ function MediaCapabilityPanel({
           <button
             type="button"
             onClick={onManualTranscript}
-            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-sky-700 hover:bg-sky-50 dark:border-sky-900 dark:text-sky-300 dark:hover:bg-sky-950/30"
+            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-action-strong hover:bg-sky-50 dark:border-sky-900 dark:hover:bg-sky-950/30"
             title="Prepare a note that stores user-supplied transcript text or detailed notes from a YouTube video."
           >
             <FileText className="h-4 w-4" />
@@ -1542,7 +1542,7 @@ function AddNotePanel({
           className={inputClass}
         />
         <textarea value={form.content} onChange={(e) => setForm((current) => ({ ...current, content: e.target.value }))} rows={5} placeholder="Write the note, test, assumption, or calculation..." className={inputClass} />
-        <button disabled={saving || !form.content.trim()} className="w-full rounded-lg bg-slate-900 px-4 py-3 text-sm font-medium text-white disabled:opacity-50 dark:bg-slate-100 dark:text-slate-950">
+        <button disabled={saving || !form.content.trim()} className="w-full rounded-lg bg-foreground px-4 py-3 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950">
           {saving ? "Saving..." : "Save note"}
         </button>
       </div>
@@ -1581,7 +1581,7 @@ function FlaggedPanel({ feedback, onClear }: { feedback: SourceFeedbackRecord[];
                   Preference lesson: {item.lesson_title}
                 </p>
               ) : null}
-              <button type="button" aria-label={`Clear flag for ${item.title || "untitled evidence"}`} onClick={() => void onClear(item.evidence_id)} className="mt-2 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200">
+              <button type="button" aria-label={`Clear flag for ${item.title || "untitled evidence"}`} onClick={() => void onClear(item.evidence_id)} className="mt-2 inline-flex items-center gap-1 text-xs text-muted hover:text-slate-800 dark:hover:text-slate-200">
                 <RotateCcw className="h-3.5 w-3.5" />
                 Clear flag
               </button>
@@ -1639,8 +1639,8 @@ function StatusPill({
       : tone === "warning"
       ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300"
       : tone === "info"
-      ? "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900 dark:bg-sky-950/30 dark:text-sky-300"
-      : "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300";
+      ? "border-sky-200 bg-sky-50 text-action-strong dark:border-sky-900 dark:bg-sky-950/30"
+      : "border-line bg-slate-50 text-slate-600 dark:bg-slate-900 dark:text-slate-300";
   return (
     <span title={title} className={`inline-block rounded-none border px-2.5 py-1 text-xs font-semibold first-letter:uppercase ${className}`}>
       {children}
@@ -1685,4 +1685,4 @@ function compactRecord(record: Record<string, unknown>) {
 }
 
 const inputClass =
-  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 dark:border-slate-700 dark:bg-slate-900";
+  "w-full rounded-lg border border-line-strong bg-white px-3 py-2.5 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 dark:bg-slate-900";

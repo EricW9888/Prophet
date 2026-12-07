@@ -106,10 +106,10 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
               <span className="text-xs font-medium mt-2 opacity-80">Confidence: {profile.confidence_band ?? "unknown"}</span>
             </div>
             <div className="flex flex-col p-3 bg-white dark:bg-[#111] border border-line rounded-lg min-w-[140px]">
-              <span className="text-xs font-bold text-slate-500 mb-1">Coverage score</span>
+              <span className="text-xs font-bold text-muted mb-1">Coverage score</span>
               <div className="flex items-baseline gap-1">
                 <span className="text-2xl font-bold tracking-tight text-foreground leading-none">{profile.coverage_score == null ? "Not assessed" : profile.coverage_score.toFixed(1)}</span>
-                {profile.coverage_score != null && <span className="text-sm text-slate-400">/ 100</span>}
+                {profile.coverage_score != null && <span className="text-sm text-muted">/ 100</span>}
               </div>
             </div>
           </div>
@@ -130,7 +130,7 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
           ) : null}
 
           {(profile.fundamental_metrics?.length || profile.market_setup_signals?.length) ? (
-            <section className="border-y border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111]">
+            <section className="border-y border-line bg-white dark:bg-[#111]">
               {profile.fundamental_metrics?.length ? (
                 <div className="px-6 py-6">
                   <div className="mb-4 flex items-start gap-3">
@@ -153,19 +153,19 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                             </span>
                           </div>
                           <p className="mt-2 text-lg font-semibold text-foreground">{metricDisplay(metric)}</p>
-                          <p className="mt-1 text-xs text-slate-500">
+                          <p className="mt-1 text-xs text-muted">
                             {[metric.ticker, metric.period_label, compactDate(metric.as_of ?? metric.public_time)].filter(Boolean).join(" · ")}
                           </p>
                         </div>
                         <div className="text-sm leading-relaxed text-foreground">
                           <p>{metric.investment_relevance ?? "Investment relevance has not been recorded yet."}</p>
                           {metric.next_test ? <p className="mt-2 text-muted">Next check: {metric.next_test}</p> : null}
-                          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
                             <span>{metric.freshness_status?.replaceAll("_", " ") ?? "freshness unscored"}</span>
                             <span aria-hidden="true">·</span>
                             <span>{metric.source_name ?? metric.source_type ?? "source unavailable"}</span>
                             {metric.url ? (
-                              <a href={metric.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline dark:text-sky-300">
+                              <a href={metric.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-action-strong hover:underline">
                                 Open source <ExternalLink className="h-3 w-3" aria-hidden="true" />
                               </a>
                             ) : null}
@@ -178,7 +178,7 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
               ) : null}
 
               {profile.market_setup_signals?.length ? (
-                <div className="border-t border-slate-200 px-6 py-6 dark:border-slate-800">
+                <div className="border-t border-line px-6 py-6">
                   <div className="mb-4 flex items-start gap-3">
                     <Activity className="mt-0.5 h-5 w-5 text-caution" aria-hidden="true" />
                     <div>
@@ -194,7 +194,7 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div>
                             <h3 className="font-semibold text-slate-950 dark:text-white">{signal.signal_name}</h3>
-                            <p className="mt-1 text-xs text-slate-500">
+                            <p className="mt-1 text-xs text-muted">
                               {[signal.ticker, signal.signal_family.replaceAll("_", " "), compactDate(signal.as_of ?? signal.public_time)].filter(Boolean).join(" · ")}
                             </p>
                           </div>
@@ -209,7 +209,7 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                           </p>
                         </div>
                         {signal.outcome_status === "unscored" && signal.outcome_assessment_attempt ? (
-                          <div className="mt-3 border-l-2 border-amber-300 pl-3 text-xs text-slate-600 dark:border-amber-700 dark:text-slate-400">
+                          <div className="mt-3 border-l-2 border-amber-300 pl-3 text-xs text-muted dark:border-amber-700">
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-medium text-foreground">
                               <span className="inline-flex items-center gap-1">
                                 <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -236,10 +236,10 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                           </div>
                         ) : null}
                         {signal.next_test ? <p className="mt-2 text-sm text-muted">Next check: {signal.next_test}</p> : null}
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
                           <span>{signal.source_name ?? signal.source_type ?? "source unavailable"}</span>
                           {signal.url ? (
-                            <a href={signal.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-amber-700 hover:underline dark:text-amber-300">
+                            <a href={signal.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-caution hover:underline">
                               Open source <ExternalLink className="h-3 w-3" aria-hidden="true" />
                             </a>
                           ) : null}
@@ -268,7 +268,7 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-base font-bold text-foreground">{lens.name}</h3>
                       {lens.period ? (
-                        <span className="rounded-none bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500 dark:bg-slate-900 dark:text-slate-400">
+                        <span className="rounded-none bg-panel-muted px-2 py-0.5 text-xs font-semibold text-muted">
                           {lens.period}
                         </span>
                       ) : null}
@@ -278,25 +278,25 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                     ) : null}
                     <div className="mt-4 grid gap-3 md:grid-cols-2">
                       {lens.dominant_channel_test ? (
-                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                        <div className="rounded-lg border border-line bg-slate-50 p-3 dark:bg-slate-950/40">
                           <p className="text-xs font-bold text-muted">Channel to test</p>
                           <p className="mt-1 text-sm text-foreground">{lens.dominant_channel_test}</p>
                         </div>
                       ) : null}
                       {lens.where_analogy_breaks ? (
-                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                        <div className="rounded-lg border border-line bg-slate-50 p-3 dark:bg-slate-950/40">
                           <p className="text-xs font-bold text-muted">Break condition</p>
                           <p className="mt-1 text-sm text-foreground">{lens.where_analogy_breaks}</p>
                         </div>
                       ) : null}
                       {lens.portfolio_transmission ? (
-                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                        <div className="rounded-lg border border-line bg-slate-50 p-3 dark:bg-slate-950/40">
                           <p className="text-xs font-bold text-muted">Portfolio route</p>
                           <p className="mt-1 text-sm text-foreground">{lens.portfolio_transmission}</p>
                         </div>
                       ) : null}
                       {lens.best_next_check ? (
-                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                        <div className="rounded-lg border border-line bg-slate-50 p-3 dark:bg-slate-950/40">
                           <p className="text-xs font-bold text-muted">Best next check</p>
                           <p className="mt-1 text-sm text-foreground">{lens.best_next_check}</p>
                         </div>
@@ -306,7 +306,7 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                       <ul className="mt-4 space-y-2">
                         {lens.investor_questions.slice(0, 3).map((question) => (
                           <li key={question} className="text-sm text-foreground">
-                            <span className="mr-2 text-slate-400">•</span>
+                            <span className="mr-2 text-muted">•</span>
                             {question}
                           </li>
                         ))}
@@ -328,7 +328,7 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                   </span>
                   <span className="text-foreground">{item}</span>
                 </li>
-              )) : <li className="text-sm text-slate-500">No falsifiers recorded yet.</li>}
+              )) : <li className="text-sm text-muted">No falsifiers recorded yet.</li>}
             </ul>
           </section>
 
@@ -338,8 +338,8 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
               {profile.recent_evidence.map((item) => (
                 <div key={item.id} className="rounded-lg border border-line p-4">
                   <div className="flex items-center justify-between gap-4">
-                    <span className="text-xs text-slate-400">{labelText(item.node_type)}</span>
-                    <span className="text-xs font-mono text-slate-400">{item.tier ?? "unknown"}</span>
+                    <span className="text-xs text-muted">{labelText(item.node_type)}</span>
+                    <span className="text-xs font-mono text-muted">{item.tier ?? "unknown"}</span>
                   </div>
                   <p className="mt-2 text-sm text-foreground">{item.text}</p>
                   {item.source_evidence_id ? <Link href={`/sources/evidence/${item.source_evidence_id}`} className="mt-3 inline-block text-xs text-action hover:underline">Inspect original receipt and source dates</Link> : <p className="mt-3 text-xs text-muted">No original receipt is linked to this node.</p>}
@@ -354,7 +354,7 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
             <h3 className="text-xs font-bold text-muted mb-5 border-b border-slate-100 dark:border-slate-800 pb-2">Coverage audit</h3>
             <div className="space-y-4">
               <div>
-                <span className="text-xs text-slate-500 block mb-1">Missing Evidence Classes</span>
+                <span className="text-xs text-muted block mb-1">Missing Evidence Classes</span>
                 <div className="flex flex-wrap gap-2">
                   {profile.missing_evidence.map((item) => (
                     <span key={item.id} className="inline-flex items-center px-2 py-1 rounded bg-amber-100 dark:bg-amber-900/30 text-caution text-xs font-medium border border-amber-200 dark:border-amber-800/50">
@@ -364,7 +364,7 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                 </div>
               </div>
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-                <span className="text-xs text-slate-500 block mb-1">Unresolved Questions</span>
+                <span className="text-xs text-muted block mb-1">Unresolved Questions</span>
                 <div className="space-y-3">
                   {profile.unresolved_questions.map((item) => (
                     <div key={item.id}>
@@ -372,7 +372,7 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                       <div className="mt-1 text-xs text-action font-mono">
                         Status: {item.status.replaceAll("_", " ")} · Urgency: {item.urgency}
                       </div>
-                      <div className="mt-1 text-xs text-slate-500">
+                      <div className="mt-1 text-xs text-muted">
                         {item.last_material_outcome.replaceAll("_", " ")} · Next: {item.next_action?.replaceAll("_", " ") ?? "No scheduled work"}
                         {item.next_review_at ? ` · ${new Date(item.next_review_at).toLocaleString()}` : ""}
                       </div>
@@ -387,11 +387,11 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
             <h3 className="text-xs font-bold text-muted mb-4 border-b border-slate-100 dark:border-slate-800 pb-2">Narrative split</h3>
             <div className="space-y-4 text-sm">
               <div>
-                <p className="text-xs text-slate-400 mb-1">Bull case</p>
+                <p className="text-xs text-muted mb-1">Bull case</p>
                 <p>{profile.bull_case ?? "Not set yet."}</p>
               </div>
               <div>
-                <p className="text-xs text-slate-400 mb-1">Bear case</p>
+                <p className="text-xs text-muted mb-1">Bear case</p>
                 <p>{profile.bear_case ?? "Not set yet."}</p>
               </div>
             </div>
