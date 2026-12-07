@@ -87,7 +87,7 @@ class Fact(TimestampMixin, Base):
 
 
 # What kind of statement a claim is. Only a forecast can later prove right
-# or wrong; scoring that separation waits on the owner (#330).
+# or wrong; how scoring uses that separation is open in #330.
 CLAIM_KINDS = ("forecast", "assessment", "reported_fact")
 
 

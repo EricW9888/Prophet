@@ -842,7 +842,7 @@ class OperatingStateService:
                 {
                     "name": experiment.name,
                     # Manual accounts never act by themselves; Chat must be
-                    # able to say so (the owner asked about one, 2026-12-01).
+                    # able to say so when asked about one.
                     "mode": mode,
                     "what_mode_means": (
                         "Manual paper account: Prophet places no orders and does "

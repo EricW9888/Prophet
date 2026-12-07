@@ -6307,7 +6307,7 @@ class AgentService:
             question_research_plan.get("research_objective") or "the user's question"
         ).strip()
         # Thin evidence changes how sure the answer is, not whether there is
-        # one (owner, 2026-11-28; #412). Replacing the analysis with a
+        # one (#412). Replacing the analysis with a
         # decline discarded on-topic answers built from real evidence. The
         # answer leads at very low confidence; the review's reason and the
         # missing information follow it, and nothing is promoted.

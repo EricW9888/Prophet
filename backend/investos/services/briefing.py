@@ -1,7 +1,7 @@
 """What matters now: the attention view's stories, ranked relative to each other.
 
-Relevance is largely relative and hard to quantify (the owner, 2026-12-02), so
-fixed weights do not settle it. Code does broad recall and measures what can be
+Relevance is largely relative and hard to quantify, so fixed weights do not
+settle it. Code does broad recall and measures what can be
 measured: holdings with their weights and day changes, each story's subjects,
 statements, dates and sources. One model call ranks the stories against each
 other and against the portfolio, marking each a danger, an opportunity or
