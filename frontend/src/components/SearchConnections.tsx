@@ -1,6 +1,6 @@
 "use client";
 
-import ConnectionCard from "@/components/ConnectionCard";
+import ConnectionCard, { useOpenCards } from "@/components/ConnectionCard";
 
 export type SearchConnection = {
   name: string;
@@ -42,6 +42,7 @@ export function searchStatus(connection: SearchConnection): { ready: boolean; la
 
 /** Web search connections, tried top to bottom; the same provider can be added more than once (#299). */
 export default function SearchConnections({ value, onChange }: { value: SearchConnection[]; onChange: (next: SearchConnection[]) => void }) {
+  const openCards = useOpenCards();
   const update = (index: number, patch: Partial<SearchConnection>) => onChange(value.map((c, i) => (i === index ? { ...c, ...patch } : c)));
   return (
     <section aria-label="Search connections" className="space-y-3">
@@ -57,15 +58,17 @@ export default function SearchConnections({ value, onChange }: { value: SearchCo
             <ConnectionCard
               key={index}
               position={index + 1}
-              title={`${connection.name} · ${kind?.label ?? connection.type}`}
+              title={connection.name === connection.type ? kind?.label ?? connection.type : `${kind?.label ?? connection.type} · ${connection.name}`}
               status={status.label}
               ready={status.ready}
               statusTone={status.ready || !connection.enabled ? "muted" : "caution"}
+              open={openCards.isOpen(index, !status.ready && connection.enabled)}
+              onOpenChange={(open) => openCards.setOpen(index, open)}
               enabled={connection.enabled}
               onEnabledChange={(enabled) => update(index, { enabled })}
-              onMoveUp={index > 0 ? () => onChange(moved(value, index, -1)) : undefined}
-              onMoveDown={index < value.length - 1 ? () => onChange(moved(value, index, 1)) : undefined}
-              onRemove={() => onChange(value.filter((_, i) => i !== index))}
+              onMoveUp={index > 0 ? () => { openCards.move(index, -1); onChange(moved(value, index, -1)); } : undefined}
+              onMoveDown={index < value.length - 1 ? () => { openCards.move(index, 1); onChange(moved(value, index, 1)); } : undefined}
+              onRemove={() => { openCards.remove(index); onChange(value.filter((_, i) => i !== index)); }}
               advanced={<label className="block text-xs text-muted">Name<input className={inputClass} value={connection.name} onChange={(e) => update(index, { name: e.target.value })} /></label>}
             >
               <label className="block text-xs text-muted">
