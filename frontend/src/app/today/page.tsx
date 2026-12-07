@@ -12,6 +12,7 @@ import SourceProvenanceLinks from "@/components/SourceProvenanceLinks";
 import TodayLeads from "@/components/TodayLeads";
 import { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
 import {
+  apiFetch,
   type Briefing,
   type DashboardSummary,
   type PortfolioOverview,
@@ -78,7 +79,11 @@ export default function TodayPage() {
   }, [refresh]);
 
   const briefing = reads.stories;
-  const stories = briefing?.stories;
+  // Stories marked not relevant leave at once; the server stops offering them.
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const stories = briefing?.stories.filter((story) => !dismissed.includes(story.key));
+  const feedback = (key: string, action: "dismissed") =>
+    apiFetch("/briefing/feedback", { method: "POST", body: JSON.stringify({ key, action }), headers: { "Content-Type": "application/json" } }).catch(() => undefined);
   const day = reads.overview ? dayChangeTotal(reads.overview.holdings ?? []) : null;
   const mine = (reads.experiments ?? []).filter((experiment) => experiment.initiated_by === "user" && !isFinishedPaperRun(experiment));
 
@@ -163,6 +168,7 @@ export default function TodayPage() {
                       ) : null}
                       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
                         <Link href={briefingResearchHref(story)} prefetch={false} className="font-medium text-action hover:underline">{story.next_check ? "Investigate in Chat" : "Ask in Chat"}</Link>
+                        <button type="button" className="text-muted hover:text-foreground hover:underline" onClick={() => { setDismissed((keys) => [...keys, story.key]); void feedback(story.key, "dismissed"); }}>Not relevant</button>
                         {story.evidence_id ? <SourceProvenanceLinks evidenceId={story.evidence_id} sourceName={story.source_name ?? "Source"} url={story.url ?? null} urlKind={story.url ? "evidence_item" : "unavailable"} compact /> : null}
                       </div>
                       {story.impact_basis || related.length ? (
