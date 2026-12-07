@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from investos.core.service_errors import describe_failure
+
 
 @dataclass(frozen=True)
 class ResearchProviderCapability:
@@ -237,7 +239,7 @@ async def search_research_provider(
                 provider=provider,
                 status="research_failed",
                 query=query,
-                error=f"{type(exc).__name__}: {exc}",
+                error=describe_failure(exc),
             )
         if not isinstance(payload, dict) or not isinstance(
             payload.get("results", []), list
@@ -313,7 +315,7 @@ async def search_research_provider(
                 provider=provider,
                 status="research_failed",
                 query=query,
-                error=f"{type(exc).__name__}: {exc}",
+                error=describe_failure(exc),
             )
         if not isinstance(payload, dict) or not isinstance(
             payload.get("results", []), list

@@ -1092,3 +1092,32 @@ def test_a_listed_searxng_address_is_validated_like_the_old_one():
 
     with pytest.raises(ValueError, match="SearXNG base URL"):
         RuntimeSettingsStore._validate(runtime)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "provider, body",
+    [
+        ("tavily", {"detail": {"error": "Unauthorized: missing or invalid API key."}}),
+        ("searxng", {"error": "Unauthorized: missing or invalid API key."}),
+    ],
+)
+async def test_a_refused_search_keeps_the_services_reason(provider, body):
+    async def handler(request):
+        return httpx.Response(401, json=body)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        response = await search_research_provider(
+            provider=provider,
+            client=client,
+            query="market developments",
+            search_depth="basic",
+            include_raw_content=False,
+            searxng_base_url="https://search.example.test",
+        )
+
+    assert response.status == "research_failed"
+    assert response.error == (
+        'HTTP 401 Unauthorized. The service says: "Unauthorized: missing or'
+        ' invalid API key."'
+    )

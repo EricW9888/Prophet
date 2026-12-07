@@ -5,6 +5,7 @@ import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from investos.core.service_errors import describe_failure
 from investos.db import async_session_maker, get_session
 from investos.schemas.integrations import (
     IntegrationSettingsResponse,
@@ -45,7 +46,7 @@ async def list_connection_models(connection: str = Query(max_length=120)):
         return await fetch_catalog_model_ids(base_url, key)
     except httpx.HTTPStatusError as exc:
         raise HTTPException(
-            502, f"The provider catalog returned HTTP {exc.response.status_code}."
+            502, f"The model list could not be read: {describe_failure(exc)}"
         ) from exc
     except (httpx.RequestError, ValueError) as exc:
         raise HTTPException(502, "The provider catalog could not be read.") from exc

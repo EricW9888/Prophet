@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import json
 import math
-import re
 import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
@@ -26,6 +25,7 @@ from investos.core.providers import (
     llm_structured_request_options,
     normalize_llm_provider,
 )
+from investos.core.service_errors import service_explanation
 
 _call_depth = ContextVar("provider_call_depth", default=0)
 _probe_call = ContextVar("provider_probe_call", default=False)
@@ -170,36 +170,11 @@ def retry_after_seconds(headers, *, now=None) -> float | None:
         return None
 
 
-_TOKEN_LIKE = re.compile(r"[A-Za-z0-9_\-]{24,}")
-
-
 def provider_message(response) -> dict | None:
     """The provider's own explanation of a refused request, so a card can say
     why (2026-12-07: Groq's "Access denied. Please check your network settings."
-    showed only as HTTP 403). Anything shaped like a key or token is masked."""
-    # Best effort: the failure itself is already recorded by its code; a body
-    # that is not JSON, or not read, only means there are no words to show.
-    try:
-        body = response.json()
-    except Exception:  # best effort: fall back to the raw text
-        try:
-            body = response.text
-        except Exception:  # best effort: no readable body
-            return None
-    message = body
-    for _ in range(3):
-        if isinstance(message, list) and message:
-            message = message[0]
-        if isinstance(message, dict):
-            message = (
-                message.get("error")
-                or message.get("message")
-                or message.get("detail")
-                or ""
-            )
-    if not isinstance(message, str):
-        return None
-    text = _TOKEN_LIKE.sub("…", " ".join(message.split()))[:240]
+    showed only as HTTP 403)."""
+    text = service_explanation(response)
     return {"kind": "provider_message", "message": text} if text else None
 
 
