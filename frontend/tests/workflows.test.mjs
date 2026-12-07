@@ -13,7 +13,7 @@ test("asking about a briefing carries the exact evidence ID and a short unsent q
   assert.equal(entry.hasEntry, true);
   assert.equal(entry.subject, null);
   assert.equal(entry.evidenceId, profile);
-  assert.equal(entry.question, "What changed, why does it matter, and what should I check next?");
+  assert.equal(entry.question, "What does this mean for my portfolio, and what should I check next?");
   assert.equal(url.includes("licensing"), false);
   const fallback = readResearchEntry(new URL(briefingResearchHref({ ...story, evidence_id: null }), "http://localhost").searchParams);
   assert.equal(fallback.evidenceId, null);
@@ -29,9 +29,9 @@ test("a briefing's next check opens Chat with an explicit task, the development 
   };
   const entry = readResearchEntry(new URL(briefingResearchHref(story), "http://localhost").searchParams);
   assert.equal(entry.evidenceId, profile);
-  assert.match(entry.question, /^What changed, why does it matter, and what should I check next\?/);
-  assert.match(entry.question, /Development: Supplier delayed equipment delivery/);
-  assert.match(entry.question, /Check this lead and explain what it can establish: Supplier shipment schedule/);
+  assert.match(entry.question, /^What does this mean for my portfolio, and what should I check next\?/);
+  assert.match(entry.question, /"Supplier delayed equipment delivery\."/);
+  assert.match(entry.question, /Suggested check: Supplier shipment schedule/);
   const withoutCheck = readResearchEntry(new URL(briefingResearchHref({ ...story, next_check: null }), "http://localhost").searchParams);
   assert.match(withoutCheck.question, /Supplier delayed equipment delivery/);
   assert.doesNotMatch(withoutCheck.question, /Two developments/);

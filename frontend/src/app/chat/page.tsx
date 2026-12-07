@@ -1849,11 +1849,18 @@ function ChatWorkspace() {
                           <button type="button" className="workspace-control mt-3" onClick={() => draftFollowUp("What evidence would change your conclusion, and how would you check it?")}>Draft follow-up</button>
                         ) : null}
                         <AttachmentReceipts attachments={m.meta?.attachments} showReadStatus={m.role === "assistant"} />
-                        {m.meta?.evidence_reference ? (
-                          <Link className="mt-2 inline-block max-w-full break-words text-xs text-action underline" href={`/sources/evidence/${m.meta.evidence_reference.id}`}>
-                            Referenced evidence · {m.meta.evidence_reference.title || "Open record"}
-                          </Link>
-                        ) : null}
+                        {(() => {
+                          // A source belongs to the question it was sent with, as an attached file does.
+                          if (m.role !== "user") return null;
+                          const next = messages[idx + 1];
+                          const sent = next?.role === "assistant" ? next.meta?.evidence_reference
+                            : !next && activeJob?.request_evidence_id && preview?.id === activeJob.request_evidence_id ? { id: preview.id, title: preview.title } : null;
+                          return sent ? (
+                            <Link className="mt-2 block max-w-full break-words text-xs text-action underline" href={`/sources/evidence/${sent.id}`}>
+                              Source · {sent.title || "Open record"}
+                            </Link>
+                          ) : null;
+                        })()}
                         {m.meta?.review_reference ? (
                           <Link className="mt-2 block max-w-full break-words text-xs text-action underline" href={reviewConcernHref(m.meta.review_reference.id)}>
                             Review concern · {m.meta.review_reference.title}
@@ -1942,10 +1949,10 @@ function ChatWorkspace() {
               {evidenceId ? (
                 <div aria-label="Referenced evidence" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-line bg-panel px-3 py-2 text-xs">
                   {referenceError ? <span role="alert" className="text-negative">{referenceError}</span>
-                    : preview ? <Link className="min-w-0 max-w-full break-words text-action underline" href={`/sources/evidence/${evidenceId}`}>Evidence · {preview.title || "Open record"}</Link>
+                    : preview ? <span className="min-w-0 max-w-full break-words text-muted">{referenceChoice === undefined && previousReference?.id === evidenceId ? "Follow-ups ask about" : "Asking about"} <Link className="text-action underline" href={`/sources/evidence/${evidenceId}`}>{preview.title || "Open record"}</Link></span>
                     : <span role="status" className="text-muted">Opening evidence record…</span>}
                   {preview?.error ? <button type="button" className="text-action underline" onClick={() => { setReferencePreview(undefined); setReferenceRetry((attempt) => attempt + 1); }}>Retry</button> : null}
-                  <button type="button" className="text-action underline disabled:opacity-50" disabled={isTyping} onClick={() => { setReferenceChoice(null); if (entry.evidenceId) router.replace("/chat", { scroll: false }); }}>Remove evidence</button>
+                  <button type="button" className="text-action underline disabled:opacity-50" disabled={isTyping} onClick={() => { setReferenceChoice(null); if (entry.evidenceId) router.replace("/chat", { scroll: false }); }}>Remove</button>
                 </div>
               ) : null}
               {reviewId ? (
