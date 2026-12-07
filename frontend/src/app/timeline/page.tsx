@@ -174,10 +174,10 @@ function KnowledgeCount({
   deprecated: number;
 }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/50">
-      <div className="text-xs font-bold text-slate-400">{labelText(label)}</div>
+    <div className="rounded-lg border border-line bg-slate-50 px-3 py-2 dark:bg-slate-900/50">
+      <div className="text-xs font-bold text-muted">{labelText(label)}</div>
       <div className="mt-1 text-lg font-bold tabular-nums text-foreground">{active.toLocaleString()}</div>
-      <div className="text-xs text-slate-400">{deprecated.toLocaleString()} archived</div>
+      <div className="text-xs text-muted">{deprecated.toLocaleString()} archived</div>
     </div>
   );
 }
@@ -190,10 +190,10 @@ function getChangeTone(changeType: string) {
     changeType.startsWith("closed") ||
     changeType.startsWith("reset")
   ) {
-    return "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300";
+    return "border-amber-200 bg-amber-50 text-caution dark:border-amber-900 dark:bg-amber-950/30";
   }
   if (changeType === "updated") {
-    return "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900 dark:bg-sky-950/30 dark:text-sky-300";
+    return "border-sky-200 bg-sky-50 text-action-strong dark:border-sky-900 dark:bg-sky-950/30";
   }
   return "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300";
 }
@@ -236,7 +236,7 @@ function VisibleNodeProperties({ node }: { node: GraphNodeDetail }) {
           <div className="rounded-lg border border-line bg-panel-muted px-3 py-2">
             <div className="text-xs text-muted">Match relevance</div>
             <div className="mt-2 flex items-center gap-2">
-              <div className="h-2 flex-1 overflow-hidden rounded-none bg-slate-200 dark:bg-slate-800">
+              <div className="h-2 flex-1 overflow-hidden rounded-none bg-line">
                 <div className="h-full bg-muted" style={{ width: `${Math.round((node.relevance || 0) * 100)}%` }} />
               </div>
               <span className="text-xs font-mono font-bold text-action">
@@ -246,8 +246,8 @@ function VisibleNodeProperties({ node }: { node: GraphNodeDetail }) {
           </div>
         ) : null}
         {visibleProperties.map(([key, value]) => (
-          <div key={key} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
-            <div className="text-xs text-slate-400">{labelText(key.replaceAll("_", " "))}</div>
+          <div key={key} className="rounded-lg border border-line bg-slate-50 px-3 py-2 dark:bg-slate-900">
+            <div className="text-xs text-muted">{labelText(key.replaceAll("_", " "))}</div>
             <div className="mt-1 text-sm text-foreground">
               {formatPropertyValue(key, value)}
             </div>
@@ -484,7 +484,7 @@ export default function TimelinePage() {
             description="What Prophet has learned, as dated facts, claims and events. Open one to see its sources and connections."
           />
 
-          <section className="border-y border-slate-200 py-3 dark:border-slate-800">
+          <section className="border-y border-line py-3">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex w-full shrink-0 rounded border border-line bg-panel-muted p-1 sm:w-auto">
                 {([
@@ -521,7 +521,7 @@ export default function TimelinePage() {
             ) : feedError && !feedLoaded ? (
               <WorkspaceState kind="error" title="Monitor is unavailable" description={feedError} actionLabel="Retry" onAction={() => void loadTimeline()} className="ml-6" />
             ) : visibleItems.length === 0 ? (
-              <div className="pl-6 text-sm text-slate-500">
+              <div className="pl-6 text-sm text-muted">
                 {feedMode === "attention"
                   ? "Nothing needs your attention right now."
                   : feedMode === "history"
@@ -664,7 +664,7 @@ export default function TimelinePage() {
                 <p className="mt-1 text-sm text-muted">Audit events when available; older rows are marked as derived.</p>
               </div>
               {knowledgeChanges ? (
-                <span className="rounded-none border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                <span className="rounded-none border border-line px-2.5 py-1 text-xs font-bold text-muted">
                   {labelText(knowledgeChanges.changes.length)} latest
                 </span>
               ) : null}
@@ -687,7 +687,7 @@ export default function TimelinePage() {
                         if (openable) void openNode(change.node_type, change.id);
                       }}
                       disabled={!openable}
-                      className={`w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left transition-colors dark:border-slate-800 dark:bg-slate-900/50 ${
+                      className={`w-full rounded-lg border border-line bg-slate-50 px-3 py-2 text-left transition-colors dark:bg-slate-900/50 ${
                         openable
                           ? "hover:border-sky-300 hover:bg-sky-50 dark:hover:border-sky-800 dark:hover:bg-sky-950/20"
                           : "cursor-default"
@@ -697,11 +697,11 @@ export default function TimelinePage() {
                         <span className={`rounded-none border px-2 py-0.5 text-xs font-bold ${getChangeTone(change.change_type)}`}>
                           {labelText(change.change_type)}
                         </span>
-                        <span className="text-xs font-bold text-slate-400">{labelText(change.node_type)}</span>
-                        <span className="rounded-none border border-slate-200 px-2 py-0.5 text-xs font-bold text-slate-400 dark:border-slate-700">
+                        <span className="text-xs font-bold text-muted">{labelText(change.node_type)}</span>
+                        <span className="rounded-none border border-slate-200 px-2 py-0.5 text-xs font-bold text-muted dark:border-slate-700">
                           {labelText(change.change_source === "audit_event" ? "audit" : "derived")}
                         </span>
-                        <span className="ml-auto text-xs text-slate-400">{formatDateTime(change.changed_at)}</span>
+                        <span className="ml-auto text-xs text-muted">{formatDateTime(change.changed_at)}</span>
                       </div>
                       <p className="line-clamp-2 text-xs leading-relaxed text-foreground">{change.text}</p>
                       {change.reason ? (
@@ -711,7 +711,7 @@ export default function TimelinePage() {
                         <p className="mt-1 line-clamp-1 text-xs text-caution">{change.deprecated_reason}</p>
                       ) : null}
                       {change.actor ? (
-                        <p className="mt-1 text-xs text-slate-400">{labelText(change.actor.replaceAll("_", " "))}</p>
+                        <p className="mt-1 text-xs text-muted">{labelText(change.actor.replaceAll("_", " "))}</p>
                       ) : null}
                     </button>
                   );
@@ -719,7 +719,7 @@ export default function TimelinePage() {
                 </div>
               </div>
             ) : (
-              <div className="mt-4 rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+              <div className="mt-4 rounded-lg border border-dashed border-line-strong p-4 text-sm text-muted">
                 Loading knowledge ledger...
               </div>
             )}
@@ -739,7 +739,7 @@ export default function TimelinePage() {
                     setSelectedNode(null);
                     setSelectedNodeKey(null);
                   }}
-                  className="rounded-none border border-slate-300 px-3 py-1 text-xs text-slate-500 hover:border-slate-400 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-500 dark:hover:text-slate-200"
+                  className="rounded-none border border-line-strong px-3 py-1 text-xs text-muted hover:border-slate-400 hover:text-slate-700 dark:hover:border-slate-500 dark:hover:text-slate-200"
                 >
                   Clear
                 </button>
@@ -747,13 +747,13 @@ export default function TimelinePage() {
             </div>
 
             {!selectedNode && !graphLoading ? (
-              <div className="mt-5 rounded-lg border border-dashed border-slate-300 p-5 text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+              <div className="mt-5 rounded-lg border border-dashed border-line-strong p-5 text-sm text-muted">
                 Select a node from the feed to open its connected view.
               </div>
             ) : null}
 
             {graphLoading ? (
-              <div className="mt-5 rounded-lg border border-slate-200 p-5 text-sm text-slate-500 animate-pulse dark:border-slate-800 dark:text-slate-400">
+              <div className="mt-5 rounded-lg border border-line p-5 text-sm text-muted animate-pulse">
                 Loading connected node detail...
               </div>
             ) : null}
@@ -774,7 +774,7 @@ export default function TimelinePage() {
                     <p className="mt-2 text-sm leading-relaxed text-muted">{selectedNode.body}</p>
                   ) : null}
                   {selectedNode.created_at ? (
-                    <p className="mt-3 text-xs font-mono text-slate-400">recorded {formatDateTime(selectedNode.created_at)}</p>
+                    <p className="mt-3 text-xs font-mono text-muted">recorded {formatDateTime(selectedNode.created_at)}</p>
                   ) : null}
                 </div>
 
@@ -784,14 +784,14 @@ export default function TimelinePage() {
                 <section className="space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <h4 className="text-xs font-bold text-muted">Connected web</h4>
-                    <span className="text-xs text-slate-400">{connectedWeb.length} visible links</span>
+                    <span className="text-xs text-muted">{connectedWeb.length} visible links</span>
                   </div>
-                  <div className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+                  <div className="rounded-lg border border-line p-4">
                     {connectedWeb.length === 0 ? (
                       <p className="text-sm text-muted">No connected nodes have been recorded for this node yet.</p>
                     ) : (
                       <div className="space-y-4">
-                        <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/50">
+                        <div className="overflow-hidden rounded-lg border border-line bg-slate-50 dark:bg-slate-900/50">
                           <svg viewBox="0 0 460 360" className="h-[360px] w-full">
                             {graphNodes.slice(1).map((node, index) => (
                               <g key={`edge:${node.id}`}>
@@ -826,10 +826,10 @@ export default function TimelinePage() {
                                   <button
                                     type="button"
                                     onClick={() => void openNode(node.nodeType, node.nodeId)}
-                                    className="w-full rounded-lg bg-white/90 px-2 py-1 text-center text-xs text-slate-700 hover:text-sky-700 dark:bg-slate-950/90 dark:text-slate-200 dark:hover:text-sky-300"
+                                    className="w-full rounded-lg bg-white/90 px-2 py-1 text-center text-xs text-slate-700 hover:text-action-strong dark:bg-slate-950/90 dark:text-slate-200"
                                   >
                                     <div className="truncate font-semibold">{node.label}</div>
-                                    <div className="truncate text-slate-400">{node.subtitle}</div>
+                                    <div className="truncate text-muted">{node.subtitle}</div>
                                   </button>
                                 </foreignObject>
                               </g>
@@ -839,18 +839,18 @@ export default function TimelinePage() {
                         {(["incoming", "outgoing"] as const).map((direction) =>
                           groupedConnections[direction]?.length ? (
                             <div key={direction}>
-                              <div className="mb-2 text-xs text-slate-400">{labelText(direction)}</div>
+                              <div className="mb-2 text-xs text-muted">{labelText(direction)}</div>
                               <div className="flex flex-wrap gap-2">
                                 {groupedConnections[direction].map((connection) => (
                                   <button
                                     key={`${direction}:${connection.edge_id}`}
                                     type="button"
                                     onClick={() => void openNode(connection.node_type, connection.node_id)}
-                                    className="rounded-none border border-slate-300 bg-white px-3 py-2 text-left text-xs hover:border-sky-400 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-950 dark:hover:border-sky-600 dark:hover:text-sky-300"
+                                    className="rounded-none border border-line-strong bg-white px-3 py-2 text-left text-xs hover:border-sky-400 hover:text-action-strong dark:bg-slate-950 dark:hover:border-sky-600"
                                   >
                                     <span className="font-semibold">{connection.label}</span>
-                                    <span className="mx-1 text-slate-400">·</span>
-                                    <span className="text-slate-500">{connection.relationship_type}</span>
+                                    <span className="mx-1 text-muted">·</span>
+                                    <span className="text-muted">{connection.relationship_type}</span>
                                   </button>
                                 ))}
                               </div>
@@ -865,19 +865,19 @@ export default function TimelinePage() {
                 <section className="space-y-3">
                   <h4 className="text-xs font-bold text-muted">Source citations</h4>
                   {selectedNode.citations.length === 0 ? (
-                    <div className="rounded-lg border border-slate-200 p-4 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    <div className="rounded-lg border border-line p-4 text-sm text-muted">
                       No source citation is attached to this node yet.
                     </div>
                   ) : (
                     <div className="space-y-3">
                       {selectedNode.citations.map((citation) => (
-                        <div key={citation.raw_evidence_id} className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+                        <div key={citation.raw_evidence_id} className="rounded-lg border border-line p-4">
                           <div className="flex items-center justify-between gap-3">
                             <div>
                               <div className="text-sm font-semibold text-foreground">{citation.source_name}</div>
-                              <div className="text-xs text-slate-400">{citation.source_type}</div>
+                              <div className="text-xs text-muted">{citation.source_type}</div>
                             </div>
-                            <div className="text-xs font-mono text-slate-400">{formatDateTime(citation.created_at)}</div>
+                            <div className="text-xs font-mono text-muted">{formatDateTime(citation.created_at)}</div>
                           </div>
                           {citation.title ? (
                             <p className="mt-3 text-sm text-foreground">{readableSourceTitle(citation.title)}</p>
@@ -954,7 +954,7 @@ export default function TimelinePage() {
             >
               <input value={urlTitle} onChange={(e) => setUrlTitle(e.target.value)} placeholder="Optional title override" className="w-full px-3 py-2 rounded-lg border border-line-strong bg-white dark:bg-slate-900" />
               <input value={urlValue} onChange={(e) => setUrlValue(e.target.value)} placeholder="https://example.com/article" className="w-full px-3 py-2 rounded-lg border border-line-strong bg-white dark:bg-slate-900" />
-              <button disabled={saving || !urlValue.trim()} className="w-full rounded-lg border border-sky-300 bg-sky-50 px-4 py-2 text-sky-700 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300 disabled:opacity-50">
+              <button disabled={saving || !urlValue.trim()} className="w-full rounded-lg border border-sky-300 bg-sky-50 px-4 py-2 text-action-strong dark:border-sky-800 dark:bg-sky-950/40 disabled:opacity-50">
                 {saving ? "Fetching..." : "Fetch, Store, and Extract"}
               </button>
             </form>

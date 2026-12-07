@@ -281,11 +281,11 @@ function VerificationWorkspace() {
                       {expandedSignals[item.id] ? "Hide rationale and signals" : "View rationale and signals"}
                     </button>
                     {expandedSignals[item.id] ? (
-                      <div className="mt-3 space-y-3 border-t border-slate-200 pt-3 dark:border-slate-800">
+                      <div className="mt-3 space-y-3 border-t border-line pt-3">
                         <p className="break-words text-sm leading-6 text-foreground">
                           {item.why_now_summary}
                         </p>
-                        <div className="flex flex-wrap gap-2 text-xs text-slate-400">
+                        <div className="flex flex-wrap gap-2 text-xs text-muted">
                           <span>What raised it:</span>
                           <span>contradicting evidence {item.contradiction_pressure.toFixed(1)}</span>
                           <span>thin research {item.coverage_weakness.toFixed(1)}</span>

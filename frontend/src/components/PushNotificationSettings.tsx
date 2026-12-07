@@ -222,7 +222,7 @@ export default function PushNotificationSettings() {
             {active ? (
               <Bell className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
             ) : (
-              <BellOff className="h-5 w-5 text-slate-500" />
+              <BellOff className="h-5 w-5 text-muted" />
             )}
           </div>
           <div>
@@ -245,19 +245,19 @@ export default function PushNotificationSettings() {
         </span>
       </div>
 
-      <div className="mt-5 grid gap-px overflow-hidden rounded-md border border-slate-200 bg-slate-200 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-800">
+      <div className="mt-5 grid gap-px overflow-hidden rounded-md border border-line bg-line sm:grid-cols-3">
         <div className="bg-slate-50 p-3 dark:bg-slate-900">
-          <p className="text-xs text-slate-500">Permission</p>
+          <p className="text-xs text-muted">Permission</p>
           <p className="mt-1 text-sm font-medium">{permissionLabel(permission)}</p>
         </div>
         <div className="bg-slate-50 p-3 dark:bg-slate-900">
-          <p className="text-xs text-slate-500">This device</p>
+          <p className="text-xs text-muted">This device</p>
           <p className="mt-1 text-sm font-medium">
             {activePush ? "Web Push subscribed" : activeForeground ? "Alerts while open" : "Off"}
           </p>
         </div>
         <div className="bg-slate-50 p-3 dark:bg-slate-900">
-          <p className="text-xs text-slate-500">Background subscriptions</p>
+          <p className="text-xs text-muted">Background subscriptions</p>
           <p className="mt-1 text-sm font-medium tabular-nums">
             {status?.active_subscription_count ?? "-"}
           </p>
@@ -308,7 +308,7 @@ export default function PushNotificationSettings() {
             type="button"
             onClick={() => void enable()}
             disabled={busy}
-            className="rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:bg-slate-100 dark:text-slate-950"
+            className="rounded-md bg-foreground px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950"
           >
             {busy ? "Working..." : "Enable on this device"}
           </button>
@@ -317,7 +317,7 @@ export default function PushNotificationSettings() {
               type="button"
               onClick={() => void test()}
               disabled={busy}
-              className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:bg-slate-100 dark:text-slate-950"
+              className="inline-flex items-center gap-2 rounded-md bg-foreground px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950"
             >
               <Send className="h-4 w-4" />
               Send test
@@ -326,7 +326,7 @@ export default function PushNotificationSettings() {
               type="button"
               onClick={() => void disable()}
               disabled={busy}
-              className="rounded-md border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200"
+              className="rounded-md border border-line-strong px-4 py-2.5 text-sm font-medium text-slate-700 disabled:opacity-50 dark:text-slate-200"
             >
               Turn off
         </button>}

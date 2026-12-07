@@ -446,7 +446,7 @@ function LiveWatchers() {
             <div className="flex items-center justify-between">
               <Link href={`/watch/${w.id}`} className="font-semibold text-action underline">{w.ticker ? `${w.ticker} watch` : "Open watch"}</Link>
               <div className="flex items-center gap-1.5">
-                <span className="text-xs text-slate-400 font-bold">
+                <span className="text-xs text-muted font-bold">
                   {labelText(w.condition_type.replaceAll("_", " "))}
                 </span>
                 <button
@@ -454,7 +454,7 @@ function LiveWatchers() {
                   title="Dismiss watch"
                   aria-label={`Dismiss ${w.ticker ?? "untargeted"} watch`}
                   onClick={() => void dismissWatcher(w.id)}
-                  className="grid size-6 place-items-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  className="grid size-6 place-items-center text-muted hover:text-slate-700 dark:hover:text-slate-200"
                 >
                   <X size={13} aria-hidden="true" />
                 </button>
@@ -467,12 +467,12 @@ function LiveWatchers() {
               </p>
             ) : null}
             {!w.evaluation_status && !["price_above", "price_below", "deadline", "reminder"].includes(w.condition_type) ? (
-              <p className="mt-1 text-xs text-slate-400">
+              <p className="mt-1 text-xs text-muted">
                 Monitoring new source-backed evidence
               </p>
             ) : null}
             {w.evaluation_status === "no_match" && w.last_checked_at ? (
-              <p className="mt-1 text-xs text-slate-400" title={w.evaluation_detail ?? undefined}>
+              <p className="mt-1 text-xs text-muted" title={w.evaluation_detail ?? undefined}>
                 Last evidence check {formatTimestamp(w.last_checked_at)} · condition unconfirmed
               </p>
             ) : null}
@@ -562,7 +562,7 @@ function RunningChats({
   if (jobs.length === 0) return null;
 
   return (
-    <div className="shrink-0 border-b border-slate-200 p-4 dark:border-slate-800">
+    <div className="shrink-0 border-b border-line p-4">
       <p className="mb-3 text-xs font-medium text-muted">
         Active chats ({labelText(jobs.length)})
       </p>
@@ -574,7 +574,7 @@ function RunningChats({
                 <span className="flex items-center gap-2 font-medium text-foreground">
                   <ActivityIndicator state={chatActivity(job).state} />{chatActivity(job).label}
                 </span>
-                <span className="text-xs text-slate-400">{formatTimestamp(job.updated_at)}</span>
+                <span className="text-xs text-muted">{formatTimestamp(job.updated_at)}</span>
               </div>
               <p className="mt-1 line-clamp-2 font-medium text-foreground">{job.request_message}</p>
             </button>
@@ -1444,13 +1444,13 @@ function ChatWorkspace() {
           } h-full min-h-0 shrink-0 flex-col border-r border-line bg-panel lg:relative lg:inset-auto lg:z-auto lg:w-[clamp(260px,var(--pane-width),min(720px,50%))] lg:shadow-none ${researchPane.open ? "lg:flex" : "lg:hidden"}`}
         >
           {mobileWorkspaceOpen ? (
-            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800 lg:hidden">
+            <div className="flex items-center justify-between border-b border-line px-4 py-3 lg:hidden">
               <p className="text-sm font-semibold">Research workspace</p>
               <button
                 type="button"
                 autoFocus
                 onClick={closeMobileWorkspace}
-                className="inline-flex h-9 w-9 items-center justify-center rounded border border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400"
+                className="inline-flex h-9 w-9 items-center justify-center rounded border border-line text-muted"
                 title="Close research workspace"
               >
                 <X className="h-4 w-4" />
@@ -1474,7 +1474,7 @@ function ChatWorkspace() {
             </WorkspaceRead>
           </div> : null}
           {researchView === "Chats" ? <>
-          <div className="border-b border-slate-200 p-4 dark:border-slate-800">
+          <div className="border-b border-line p-4">
             <p className="mb-3 text-xs font-medium text-muted">
               Saved chats
             </p>
@@ -1539,7 +1539,7 @@ function ChatWorkspace() {
                               cancelRename();
                             }
                           }}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 dark:border-slate-700 dark:bg-slate-900"
+                          className="w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 dark:bg-slate-900"
                         />
                         <div className="flex justify-end gap-2">
                           <button
@@ -1554,7 +1554,7 @@ function ChatWorkspace() {
                           <button
                             type="button"
                             onClick={cancelRename}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 dark:border-slate-800"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line text-muted"
                             title="Cancel rename"
                           >
                             <X className="h-4 w-4" />
@@ -1629,7 +1629,7 @@ function ChatWorkspace() {
         ) : null}
 
         <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="shrink-0 border-b border-slate-200 bg-white/70 px-4 py-4 dark:border-slate-800 dark:bg-slate-950/70 sm:px-6">
+          <div className="shrink-0 border-b border-line bg-white/70 px-4 py-4 dark:bg-slate-950/70 sm:px-6">
             <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
               <div>
                 {activeConversation && renamingSessionId === activeConversation.session_id ? (
@@ -1650,7 +1650,7 @@ function ChatWorkspace() {
                           cancelRename();
                         }
                       }}
-                      className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xl font-semibold tracking-tight outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 dark:border-slate-700 dark:bg-slate-900"
+                      className="min-w-0 flex-1 rounded-lg border border-line-strong bg-white px-3 py-2 text-xl font-semibold tracking-tight outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 dark:bg-slate-900"
                     />
                     <button
                       type="submit"
@@ -1664,7 +1664,7 @@ function ChatWorkspace() {
                     <button
                       type="button"
                       onClick={cancelRename}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 dark:border-slate-800"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line text-muted"
                       title="Cancel rename"
                     >
                       <X className="h-4 w-4" />
@@ -1680,7 +1680,7 @@ function ChatWorkspace() {
                       <button
                         type="button"
                         onClick={() => startRename(activeConversation)}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-900 dark:hover:text-slate-200"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-panel-muted hover:text-slate-700 dark:hover:text-slate-200"
                         title="Rename chat"
                       >
                         <Pencil className="h-4 w-4" />
@@ -1822,7 +1822,7 @@ function ChatWorkspace() {
                           </div>
                         ) : null}
                         {m.isArtifact ? (
-                          <p className="mb-2 text-xs font-medium text-slate-400">
+                          <p className="mb-2 text-xs font-medium text-muted">
                             {labelText(formatUserLabel(m.messageKind ?? "system_artifact"))}
                           </p>
                         ) : null}
@@ -1868,7 +1868,7 @@ function ChatWorkspace() {
                         ) : null}
                         {m.meta?.research_receipt ? <ResearchReceipt receipt={m.meta.research_receipt} /> : null}
                         {m.role === "assistant" && m.meta ? (
-                          <div className="mt-4 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+                          <div className="mt-4 space-y-3 border-t border-line pt-4">
                             <ActualProcessSummary
                               message={m}
                               trace={m.meta.reasoning_run_id ? traceCache[m.meta.reasoning_run_id] : undefined}
@@ -1886,13 +1886,13 @@ function ChatWorkspace() {
                               ) : null}
                             </div>
                             {m.meta.actions && m.meta.actions.length > 0 ? (
-                              <details className="rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
+                              <details className="rounded-lg border border-line px-3 py-2">
                                 <summary className="cursor-pointer text-xs font-medium text-muted">
                                   Agent actions · {labelText(m.meta.actions.length)}
                                 </summary>
                                 <div className="mt-3 space-y-2">
                                 {m.meta.actions.map((action, actionIndex) => (
-                                  <div key={`${action.action_type}-${actionIndex}`} className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-800">
+                                  <div key={`${action.action_type}-${actionIndex}`} className="rounded-lg border border-line px-3 py-2 text-sm">
                                     <p className="font-medium">{action.action_type.replaceAll("_", " ")}</p>
                                     <p className="mt-1 text-muted">{action.summary}</p>
                                   </div>
@@ -1901,13 +1901,13 @@ function ChatWorkspace() {
                               </details>
                             ) : null}
                             {m.meta.subagents && Object.keys(m.meta.subagents).length > 0 ? (
-                              <details className="rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
+                              <details className="rounded-lg border border-line px-3 py-2">
                                 <summary className="cursor-pointer text-xs font-medium text-muted">
                                   Independent analysis lenses · {labelText(Object.keys(m.meta.subagents).length)}
                                 </summary>
                                 <div className="mt-3 space-y-2">
                                 {Object.entries(m.meta.subagents).map(([label, insight]) => (
-                                  <div key={label} className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-800">
+                                  <div key={label} className="rounded-lg border border-line px-3 py-2 text-sm">
                                     <p className="font-medium">{label.replaceAll("_", " ")}</p>
                                     <p className="mt-1 text-muted">{insight}</p>
                                   </div>
@@ -1920,7 +1920,7 @@ function ChatWorkspace() {
                                 <button
                                   type="button"
                                   onClick={() => void toggleTrace(m.meta!.reasoning_run_id!)}
-                                  className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-800"
+                                  className="rounded-lg border border-line px-3 py-2 text-sm"
                                 >
                                   {openTraceRunId === m.meta.reasoning_run_id ? "Hide analysis detail" : "View analysis detail"}
                                 </button>
@@ -2190,7 +2190,7 @@ function AutonomousReport({
 function ReasoningTraceCard({ trace }: { trace?: ReasoningTrace }) {
   if (!trace) {
     return (
-      <div className="rounded-lg border border-slate-200 px-3 py-3 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">
+      <div className="rounded-lg border border-line px-3 py-3 text-sm text-muted">
         Loading trace...
       </div>
     );
@@ -2213,19 +2213,19 @@ function ReasoningTraceCard({ trace }: { trace?: ReasoningTrace }) {
     summarizeReasoningTrace(trace);
 
   return (
-    <div className="space-y-3 rounded-lg border border-slate-200 px-3 py-3 text-sm dark:border-slate-800">
+    <div className="space-y-3 rounded-lg border border-line px-3 py-3 text-sm">
       <div className="flex flex-wrap gap-2 text-xs">
-        <span className="rounded-none border border-slate-200 px-2 py-1 dark:border-slate-800">{formatUserLabel(trace.run_type)}</span>
-        <span className="rounded-none border border-slate-200 px-2 py-1 dark:border-slate-800">{formatModelUsedLabel(trace.model_used)}{trace.model_version ? ` · ${trace.model_version}` : ""}</span>
-        <span className="rounded-none border border-slate-200 px-2 py-1 dark:border-slate-800">{trace.input_tokens ?? 0} in</span>
-        <span className="rounded-none border border-slate-200 px-2 py-1 dark:border-slate-800">{trace.output_tokens ?? 0} out</span>
-        <span className="rounded-none border border-slate-200 px-2 py-1 dark:border-slate-800">{trace.duration_ms ?? 0}ms</span>
+        <span className="rounded-none border border-line px-2 py-1">{formatUserLabel(trace.run_type)}</span>
+        <span className="rounded-none border border-line px-2 py-1">{formatModelUsedLabel(trace.model_used)}{trace.model_version ? ` · ${trace.model_version}` : ""}</span>
+        <span className="rounded-none border border-line px-2 py-1">{trace.input_tokens ?? 0} in</span>
+        <span className="rounded-none border border-line px-2 py-1">{trace.output_tokens ?? 0} out</span>
+        <span className="rounded-none border border-line px-2 py-1">{trace.duration_ms ?? 0}ms</span>
       </div>
       {researchPlan ? (
-        <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+        <div className="rounded-lg border border-line p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-medium">Question research plan</p>
-            <span className="rounded-none border border-slate-200 px-2 py-1 text-xs dark:border-slate-800">
+            <span className="rounded-none border border-line px-2 py-1 text-xs">
               {formatUserLabel(researchPlan.mode)}
             </span>
           </div>
@@ -2248,7 +2248,7 @@ function ReasoningTraceCard({ trace }: { trace?: ReasoningTrace }) {
         </div>
       ) : null}
       {trace.evidence_packet ? (
-        <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+        <div className="rounded-lg border border-line p-3">
           <p className="font-medium">Evidence packet</p>
           <p className="mt-1 text-muted">
             direct {trace.evidence_packet.direct_evidence_count} · connected {trace.evidence_packet.connected_evidence_count} · historical {trace.evidence_packet.historical_evidence_count} · contradiction {trace.evidence_packet.contradiction_evidence_count}
@@ -2281,7 +2281,7 @@ function ReasoningTraceCard({ trace }: { trace?: ReasoningTrace }) {
           ) : null}
         </div>
       ) : null}
-      <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+      <div className="rounded-lg border border-line p-3">
         <p className="font-medium">Readable summary</p>
         <div className="mt-2 space-y-3 text-sm text-muted">
           {thesisSummary ? <p>{thesisSummary}</p> : null}
@@ -2290,12 +2290,12 @@ function ReasoningTraceCard({ trace }: { trace?: ReasoningTrace }) {
           ) : null}
           <div className="flex flex-wrap gap-2 text-xs">
             {stance ? (
-              <span className="rounded-none border border-slate-200 px-2 py-1 dark:border-slate-800">
+              <span className="rounded-none border border-line px-2 py-1">
                 stance {formatUserLabel(stance)}
               </span>
             ) : null}
             {confidenceBand ? (
-              <span className="rounded-none border border-slate-200 px-2 py-1 dark:border-slate-800">
+              <span className="rounded-none border border-line px-2 py-1">
                 confidence {formatUserLabel(confidenceBand)}
               </span>
             ) : null}
@@ -2350,7 +2350,7 @@ function ReasoningTraceCard({ trace }: { trace?: ReasoningTrace }) {
                 {retrievalLayers.map((item) => (
                   <span
                     key={item}
-                    className="rounded-none border border-slate-200 px-2 py-1 text-xs dark:border-slate-800"
+                    className="rounded-none border border-line px-2 py-1 text-xs"
                   >
                     {formatUserLabel(item)}
                   </span>
@@ -2377,7 +2377,7 @@ function ReasoningTraceCard({ trace }: { trace?: ReasoningTrace }) {
               </p>
               <div className="mt-2 space-y-2">
                 {alternativeHypotheses.slice(0, 4).map((item, index) => (
-                  <div key={`${item.hypothesis}-${index}`} className="rounded-lg border border-slate-200 p-2 dark:border-slate-800">
+                  <div key={`${item.hypothesis}-${index}`} className="rounded-lg border border-line p-2">
                     <p>{item.hypothesis}</p>
                     {item.decisiveTest ? (
                       <p className="mt-1 text-xs text-muted">Test: {item.decisiveTest}</p>
@@ -2396,7 +2396,7 @@ function ReasoningTraceCard({ trace }: { trace?: ReasoningTrace }) {
         </DeferredDisclosure>
       </div>
       {trace.critique ? (
-        <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+        <div className="rounded-lg border border-line p-3">
           <p className="font-medium">Critique</p>
           <p className="mt-1 text-muted">{trace.critique.critique_text}</p>
           {trace.critique.issues_found.length > 0 ? (
@@ -2404,7 +2404,7 @@ function ReasoningTraceCard({ trace }: { trace?: ReasoningTrace }) {
           ) : null}
         </div>
       ) : (
-        <div className="rounded-lg border border-slate-200 p-3 text-slate-500 dark:border-slate-800 dark:text-slate-400">
+        <div className="rounded-lg border border-line p-3 text-muted">
           No critique stored for this interactive turn.
         </div>
       )}
@@ -2421,23 +2421,23 @@ function EvidenceSourceList({
 }) {
   if (sources.length === 0) {
     return (
-      <p className="mt-2 text-xs text-slate-400">
+      <p className="mt-2 text-xs text-muted">
         No attributable source receipt is available for the stored packet items.
       </p>
     );
   }
 
   return (
-    <details className="mt-3 border-t border-slate-200 pt-3 dark:border-slate-800" open={!compact}>
+    <details className="mt-3 border-t border-line pt-3" open={!compact}>
       <summary className="cursor-pointer text-xs font-medium text-muted">
         {sources.length} attributable source {sources.length === 1 ? "record" : "records"}
       </summary>
-      <div className="mt-3 max-h-80 divide-y divide-slate-200 overflow-y-auto pr-1 dark:divide-slate-800">
+      <div className="mt-3 max-h-80 divide-y divide-line overflow-y-auto pr-1">
         {sources.map((source) => (
           <div key={source.raw_evidence_id} className="py-3 first:pt-0 last:pb-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">{source.source_name}</span>
-              <span className="rounded border border-slate-200 px-1.5 py-0.5 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+              <span className="rounded border border-slate-200 px-1.5 py-0.5 text-xs text-muted dark:border-slate-700">
                 {labelText(readableMachineText(source.origin_label) || source.source_type.replaceAll("_", " "))}
               </span>
               {source.evidence_roles.map((role) => (
@@ -2489,7 +2489,7 @@ function ActualProcessSummary({
   const nextBestStep = summary.strengthen[0] ?? null;
 
   return (
-    <details className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-3 text-sm dark:border-slate-800 dark:bg-slate-950/40">
+    <details className="rounded-lg border border-line bg-slate-50/70 px-3 py-3 text-sm dark:bg-slate-950/40">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-medium text-muted">
         <span>{fileAnswer ? "File evidence" : "Answer audit"}</span>
         {labelText(displayedConfidence ? (
@@ -2509,7 +2509,7 @@ function ActualProcessSummary({
         {sourceFeedbackSummary ? <p>source feedback: {sourceFeedbackSummary}</p> : null}
         {trace ? (
           <details className="pt-1">
-            <summary className="cursor-pointer text-xs text-slate-400">
+            <summary className="cursor-pointer text-xs text-muted">
               Technical trace
             </summary>
             <p className="mt-1">
@@ -2530,7 +2530,7 @@ function ActualProcessSummary({
         ) : null}
       </div>
       {summary.researchPlan ? (
-        <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+        <div className="rounded-lg border border-line p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-medium text-muted">
               Research scope
@@ -2554,7 +2554,7 @@ function ActualProcessSummary({
         </div>
       ) : null}
       {summary.answerability ? (
-        <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+        <div className="rounded-lg border border-line p-3">
           <p className="text-xs font-medium text-muted">
             Scope verdict · {labelText(formatUserLabel(summary.answerability.status))}
           </p>
@@ -2567,7 +2567,7 @@ function ActualProcessSummary({
       ) : null}
       <CorroborationPanel summary={summary} />
       {historicalLens ? (
-        <div className="mt-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+        <div className="mt-3 rounded-lg border border-line p-3">
           <p className="text-xs font-medium text-muted">
             Historical rhyme
           </p>
@@ -2606,7 +2606,7 @@ function ActualProcessSummary({
       {displayedThesis || summary.gapFlags.length > 0 || nextBestStep ? (
         <div className="mt-3 grid gap-3 md:grid-cols-3">
           {displayedThesis ? (
-            <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+            <div className="rounded-lg border border-line p-3">
               <p className="text-xs font-medium text-muted">
                 Current read
               </p>
@@ -2621,7 +2621,7 @@ function ActualProcessSummary({
             </div>
           ) : null}
           {summary.gapFlags.length > 0 ? (
-            <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+            <div className="rounded-lg border border-line p-3">
               <p className="text-xs font-medium text-muted">
                 Missing or thin
               </p>
@@ -2633,7 +2633,7 @@ function ActualProcessSummary({
             </div>
           ) : null}
           {nextBestStep ? (
-            <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+            <div className="rounded-lg border border-line p-3">
               <p className="text-xs font-medium text-muted">
                 Best next check
               </p>

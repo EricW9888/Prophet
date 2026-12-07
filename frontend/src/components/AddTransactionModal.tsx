@@ -71,7 +71,7 @@ export default function AddTransactionModal({
               Use this for manual portfolio bootstrap or corrections. CSV import is available in Setup.
             </p>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors">
+          <button onClick={onClose} className="text-muted hover:text-foreground transition-colors">
             ✕
           </button>
         </div>

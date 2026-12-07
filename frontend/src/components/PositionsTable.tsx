@@ -95,7 +95,7 @@ export default function PositionsTable({ view = "positions" }: { view?: "overvie
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => setIsResearchModalOpen(true)} className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium transition-colors hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-900">
+                <button onClick={() => setIsResearchModalOpen(true)} className="rounded-md border border-line-strong px-3 py-2 text-sm font-medium transition-colors hover:bg-panel-muted">
                   Track name
                 </button>
                 <button onClick={() => setIsTransactionModalOpen(true)} className="rounded-md bg-sky-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-sky-700">
@@ -269,13 +269,13 @@ function SidebarList({
           <p className="text-sm text-muted">{emptyState}</p>
         ) : (
           items.map((item) => (
-            <div key={item.id} className="rounded-lg border border-slate-200 px-4 py-3 dark:border-slate-800">
+            <div key={item.id} className="rounded-lg border border-line px-4 py-3">
               <Link href={researchHref({ subject_id: item.id, subject_type: "position", subject_name: item.ticker ?? item.entity_name ?? "Tracked name" })} aria-label={`Research ${item.ticker ?? item.entity_name ?? "tracked name"}`} className="font-medium text-action underline decoration-dotted underline-offset-4">{item.ticker ?? item.security_id}</Link>
               {item.entity_name ? (
                 <p className="mt-1 text-sm text-muted">{item.entity_name}</p>
               ) : null}
               {item.conviction != null ? (
-                <p className="mt-1 text-xs text-slate-400">conviction {labelText(item.conviction)}/5</p>
+                <p className="mt-1 text-xs text-muted">conviction {labelText(item.conviction)}/5</p>
               ) : null}
             </div>
           ))

@@ -50,7 +50,7 @@ export default function ReconcilePanel({ id, initiallyOpen = false }: ReconcileP
   const discrepancyCount = (result?.discrepancies.length ?? 0) + Number(Boolean(result?.cash_discrepancy));
 
   return (
-    <section id={id} className="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111]">
+    <section id={id} className="rounded-lg border border-line bg-white p-5 dark:bg-[#111]">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -69,7 +69,7 @@ export default function ReconcilePanel({ id, initiallyOpen = false }: ReconcileP
           </p>
           </div>
         </div>
-        <span className="ml-4 text-xs text-slate-400">{open ? "Hide" : "Open"}</span>
+        <span className="ml-4 text-xs text-muted">{open ? "Hide" : "Open"}</span>
       </button>
 
       {open ? (
@@ -82,7 +82,7 @@ export default function ReconcilePanel({ id, initiallyOpen = false }: ReconcileP
             disabled={Boolean(busy)}
             rows={6}
             placeholder={"One holding per line, e.g.\nEXMPL 10\nDEMO 1.5\nCASH 2500\n\n…or paste a CSV with Symbol/Quantity columns."}
-            className="w-full resize-y rounded-lg border border-slate-300 bg-white p-3 font-mono text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            className="w-full resize-y rounded-lg border border-line-strong bg-white p-3 font-mono text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500 dark:bg-slate-900 dark:text-white"
           />
           <div className="flex flex-wrap items-center gap-3">
             <button
@@ -141,7 +141,7 @@ export default function ReconcilePanel({ id, initiallyOpen = false }: ReconcileP
               {result.discrepancies.length > 0 ? (
                 <div className="overflow-x-auto border border-line">
                   <table className="w-full min-w-[30rem] text-sm">
-                    <thead className="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400">
+                    <thead className="bg-slate-50 text-left text-xs uppercase tracking-wider text-muted dark:bg-slate-900">
                       <tr>
                         <th className="px-3 py-2">Ticker</th>
                         <th className="px-3 py-2">Issue</th>

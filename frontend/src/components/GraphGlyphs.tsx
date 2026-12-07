@@ -275,7 +275,7 @@ export const GraphEdgeGlyph = memo(function GraphEdgeGlyph({ edgeKey, sourceAttr
       <line
         className={[
           "graph-edge-visible",
-          selected ? "text-amber-400" : highlighted ? "text-foreground" : "text-slate-500"
+          selected ? "text-amber-400" : highlighted ? "text-foreground" : "text-muted"
         ].join(" ")}
         x1={source.x ?? 0} y1={source.y ?? 0}
         x2={target.x ?? 0} y2={target.y ?? 0}

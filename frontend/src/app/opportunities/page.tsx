@@ -65,7 +65,7 @@ const candidateFilters: Array<{ value: CandidateFilter; label: string }> = [
 ];
 
 const fieldClass =
-  "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-500 focus:ring-2 focus:ring-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-500 dark:focus:ring-slate-800";
+  "w-full rounded-md border border-line-strong bg-white px-3 py-2 text-sm text-foreground outline-none transition focus:border-slate-500 focus:ring-2 focus:ring-line dark:bg-slate-950 dark:focus:border-slate-500";
 
 function formatDate(value?: string | null): string {
   if (!value) return "Not yet";
@@ -87,9 +87,9 @@ function displayValue(value: unknown): string {
 
 function statusTone(status: string): string {
   if (status === "new") return "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300";
-  if (status === "monitoring") return "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300";
+  if (status === "monitoring") return "border-amber-200 bg-amber-50 text-caution dark:border-amber-900 dark:bg-amber-950/40";
   if (status === "shadow_tested") return "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300";
-  return "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300";
+  return "border-slate-200 bg-panel-muted text-slate-600 dark:border-slate-700 dark:text-slate-300";
 }
 
 function EvidenceItem({ item, index }: { item: Record<string, unknown>; index: number }) {
@@ -114,7 +114,7 @@ function EvidenceItem({ item, index }: { item: Record<string, unknown>; index: n
         ) : null}
       </div>
       {detail != null && detail !== "" ? <div className="mt-1 break-words text-sm text-muted">{typeof detail === "object" ? <RecordFields value={detail} raw /> : displayValue(detail)}</div> : null}
-      {timestamp ? <p className="mt-1 text-xs text-slate-400">{formatDate(String(timestamp))}</p> : null}
+      {timestamp ? <p className="mt-1 text-xs text-muted">{formatDate(String(timestamp))}</p> : null}
     </li>
   );
 }
@@ -385,7 +385,7 @@ export default function OpportunitiesPage() {
             <button
               type="button"
               onClick={() => void loadState()}
-              className="inline-flex h-9 items-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:hover:bg-slate-900"
+              className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-white px-3 text-sm font-medium hover:bg-slate-50 dark:bg-slate-950 dark:hover:bg-slate-900"
             >
               <RefreshCw className="h-4 w-4" /> Refresh
             </button>
@@ -393,7 +393,7 @@ export default function OpportunitiesPage() {
               type="button"
               onClick={() => void runDiscovery()}
               disabled={busy === "run" || !(universe.some((item) => item.enabled) || (listingCoverage?.scope === "us_listed" && listingCoverage.eligible > 0))}
-              className="inline-flex h-9 items-center gap-2 rounded-md bg-slate-900 px-3 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white"
+              className="inline-flex h-9 items-center gap-2 rounded-md bg-foreground px-3 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50 dark:text-slate-950 dark:hover:bg-white"
             >
               {busy === "run" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
               Check due companies now
@@ -410,7 +410,7 @@ export default function OpportunitiesPage() {
           </p>
         )}
 
-        <section className="grid grid-cols-2 gap-px border-b border-slate-200 bg-slate-200 sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-800">
+        <section className="grid grid-cols-2 gap-px border-b border-line bg-line sm:grid-cols-4">
           {[
             ["Companies queued for research", status.universe?.ready ? `${universe.filter((item) => item.enabled).length} active of ${universe.length}` : "Unavailable"],
             ["Due for a check", status.universe?.ready ? String(dueCount) : "—"],
@@ -418,13 +418,13 @@ export default function OpportunitiesPage() {
             ["Model cost of last check", latestRun ? `${latestRun.estimated_credits} estimated credits` : "Not recorded"],
           ].map(([label, value]) => (
             <div key={label} className="bg-panel-muted px-4 py-4">
-              <p className="text-xs font-semibold text-slate-400">{labelText(label)}</p>
+              <p className="text-xs font-semibold text-muted">{labelText(label)}</p>
               <p className="mt-1 break-words text-sm font-semibold text-foreground">{value}</p>
             </div>
           ))}
         </section>
 
-        <div className="flex flex-wrap gap-1 border-b border-slate-200 py-4 dark:border-slate-800">
+        <div className="flex flex-wrap gap-1 border-b border-line py-4">
           <div className="flex flex-wrap gap-1" role="tablist" aria-label="Opportunity workspace views">
           {([
             ["queue", "Queue"],
@@ -453,14 +453,14 @@ export default function OpportunitiesPage() {
           <WorkspaceState compact kind="degraded" title="Discovery controls unavailable" description={status.settings.error} actionLabel="Retry" onAction={() => void loadState()} />
         ) : null}
         {loading ? (
-          <div className="flex min-h-64 items-center justify-center text-sm text-slate-500">
+          <div className="flex min-h-64 items-center justify-center text-sm text-muted">
             <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> Loading opportunity state
           </div>
         ) : null}
 
         {status.queue?.ready && tab === "queue" ? (
           <div className="grid min-h-[620px] min-w-0 grid-cols-1 gap-6 py-6 xl:grid-cols-[380px_minmax(0,1fr)]">
-            <aside className="min-w-0 border-r-0 border-slate-200 xl:border-r xl:pr-6 dark:border-slate-800">
+            <aside className="min-w-0 border-r-0 border-line xl:border-r xl:pr-6">
               <div className="flex max-w-full gap-1 overflow-x-auto pb-3" aria-label="Candidate status filters">
                 {candidateFilters.map((item) => {
                   const count = candidates.filter((candidate) => item.value === "all" || candidate.status === item.value).length;
@@ -485,8 +485,8 @@ export default function OpportunitiesPage() {
               </div>
               <div className="space-y-2">
                 {filteredCandidates.length === 0 ? (
-                  <div className="min-w-0 border border-dashed border-slate-300 px-4 py-8 text-center dark:border-slate-700">
-                    <CircleDot className="mx-auto h-5 w-5 text-slate-400" />
+                  <div className="min-w-0 border border-dashed border-line-strong px-4 py-8 text-center">
+                    <CircleDot className="mx-auto h-5 w-5 text-muted" />
                     <p className="mt-2 text-sm font-medium">No candidates in this state</p>
                     <p className="mt-1 break-words text-xs text-muted">Inspect Run history for completed coverage and any failures. A prepared subject becomes a candidate only after investigation.</p>
                   </div>
@@ -512,7 +512,7 @@ export default function OpportunitiesPage() {
                         <span className={`rounded border px-2 py-0.5 text-xs font-medium ${statusTone(candidate.status)}`}>
                           {displayValue(candidate.status)}
                         </span>
-                        {candidate.signal_stage ? <span className="text-xs text-slate-400">{displayValue(candidate.signal_stage)}</span> : null}
+                        {candidate.signal_stage ? <span className="text-xs text-muted">{displayValue(candidate.signal_stage)}</span> : null}
                       </div>
                       <p className="mt-3 line-clamp-2 break-words text-xs leading-5 text-muted">{candidate.why_now}</p>
                     </button>
@@ -523,23 +523,23 @@ export default function OpportunitiesPage() {
 
             <section className={`min-w-0 ${filteredCandidates.length === 0 ? "hidden xl:block" : ""}`}>
               {!selected ? (
-                <div className="flex min-h-64 items-center justify-center border border-dashed border-slate-300 text-sm text-slate-500 dark:border-slate-700">Select a candidate to inspect its evidence and thesis.</div>
+                <div className="flex min-h-64 items-center justify-center border border-dashed border-line-strong text-sm text-muted">Select a candidate to inspect its evidence and thesis.</div>
               ) : (
                 <div className="min-w-0 space-y-6">
-                  <header className="border-b border-slate-200 pb-5 dark:border-slate-800">
+                  <header className="border-b border-line pb-5">
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-semibold text-blue-700 dark:text-blue-300">{selected.ticker}</span>
                           <span className={`rounded border px-2 py-0.5 text-xs font-medium ${statusTone(selected.status)}`}>{displayValue(selected.status)}</span>
-                          {selected.signal_stage ? <span className="text-xs text-slate-500">Stage: {displayValue(selected.signal_stage)}</span> : null}
+                          {selected.signal_stage ? <span className="text-xs text-muted">Stage: {displayValue(selected.signal_stage)}</span> : null}
                         </div>
                         <h2 className="mt-2 break-words text-xl font-semibold sm:text-2xl">{selected.title}</h2>
-                        <p className="mt-2 text-xs text-slate-400">Captured {formatDate(selected.captured_at)} · expires {formatDate(selected.expires_at)}</p>
+                        <p className="mt-2 text-xs text-muted">Captured {formatDate(selected.captured_at)} · expires {formatDate(selected.expires_at)}</p>
                       </div>
                       {prioritiesDiffer ? (
                         <div className="shrink-0 text-left sm:text-right">
-                          <p className="text-xs font-semibold text-slate-400">Priority score</p>
+                          <p className="text-xs font-semibold text-muted">Priority score</p>
                           <p className="mt-1 text-2xl font-semibold tabular-nums">{Math.round(selected.priority_score * 100)}</p>
                         </div>
                       ) : null}
@@ -548,15 +548,15 @@ export default function OpportunitiesPage() {
 
                   <div className="grid gap-6 lg:grid-cols-2">
                     <section className="min-w-0">
-                      <h3 className="text-xs font-semibold text-slate-400">Why now</h3>
+                      <h3 className="text-xs font-semibold text-muted">Why now</h3>
                       <p className="mt-2 break-words text-sm leading-6 text-foreground">{selected.why_now}</p>
                     </section>
                     <section className="min-w-0">
-                      <h3 className="text-xs font-semibold text-slate-400">Investable thesis</h3>
+                      <h3 className="text-xs font-semibold text-muted">Investable thesis</h3>
                       <p className="mt-2 break-words text-sm leading-6 text-foreground">{selected.investable_thesis}</p>
                     </section>
                     <section className="min-w-0">
-                      <h3 className="text-xs font-semibold text-slate-400">Expected edge</h3>
+                      <h3 className="text-xs font-semibold text-muted">Expected edge</h3>
                       <p className="mt-2 break-words text-sm leading-6 text-foreground">{selected.expected_edge}</p>
                     </section>
                   </div>
@@ -597,8 +597,8 @@ export default function OpportunitiesPage() {
 
                   <section>
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <h3 className="text-xs font-semibold text-slate-400">Evidence snapshot</h3>
-                      <span className="text-xs text-slate-400">{selected.evidence_snapshot.length} items · {selected.evidence_refs.length} refs</span>
+                      <h3 className="text-xs font-semibold text-muted">Evidence snapshot</h3>
+                      <span className="text-xs text-muted">{selected.evidence_snapshot.length} items · {selected.evidence_refs.length} refs</span>
                     </div>
                     {selected.evidence_snapshot.length ? (
                       <ul className="mt-4 space-y-4">
@@ -609,9 +609,9 @@ export default function OpportunitiesPage() {
                     )}
                   </section>
 
-                  <section className="grid gap-6 border-t border-slate-200 pt-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.7fr)] dark:border-slate-800">
+                  <section className="grid gap-6 border-t border-line pt-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.7fr)]">
                     <div>
-                      <label htmlFor="review-reason" className="text-xs font-semibold text-slate-400">Review note</label>
+                      <label htmlFor="review-reason" className="text-xs font-semibold text-muted">Review note</label>
                       <textarea id="review-reason" rows={4} value={reviewReason} onChange={(event) => setReviewReason(event.target.value)} className={`${fieldClass} mt-2`} placeholder="Why this should be monitored, rejected, or revisited" />
                       {selected.status !== "shadow_tested" ? (
                         <div className="mt-3 flex flex-wrap gap-2">
@@ -622,7 +622,7 @@ export default function OpportunitiesPage() {
                         </div>
                       ) : null}
                     </div>
-                    <div className="border-l-0 border-slate-200 lg:border-l lg:pl-6 dark:border-slate-800">
+                    <div className="border-l-0 border-line lg:border-l lg:pl-6">
                       <div className="flex items-center gap-2">
                         <FlaskConical className="h-4 w-4" />
                         <h3 className="text-sm font-semibold">Paper-only test</h3>
@@ -640,10 +640,10 @@ export default function OpportunitiesPage() {
                             ))}
                           </div>
                           {shadowBasis === "cash_only" ? <input aria-label="Starting cash" type="number" min="1" value={startingCash} onChange={(event) => setStartingCash(event.target.value)} className={`${fieldClass} mt-2`} /> : null}
-                          <button type="button" onClick={() => void startShadowTest()} disabled={busy === "shadow" || selected.status === "rejected" || selected.status === "expired" || (shadowBasis === "cash_only" && Number(startingCash) <= 0)} className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-md border border-slate-900 px-3 py-2 text-sm font-medium hover:bg-slate-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-100 dark:hover:bg-slate-100 dark:hover:text-slate-950">
+                          <button type="button" onClick={() => void startShadowTest()} disabled={busy === "shadow" || selected.status === "rejected" || selected.status === "expired" || (shadowBasis === "cash_only" && Number(startingCash) <= 0)} className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-md border border-foreground px-3 py-2 text-sm font-medium hover:bg-foreground hover:text-white disabled:cursor-not-allowed disabled:opacity-40 dark:hover:text-slate-950">
                             {busy === "shadow" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FlaskConical className="h-4 w-4" />} Start shadow test
                           </button>
-                          <p className="mt-2 text-xs leading-5 text-slate-500">Creates a simulated account only. It cannot place a real order or add a real holding.</p>
+                          <p className="mt-2 text-xs leading-5 text-muted">Creates a simulated account only. It cannot place a real order or add a real holding.</p>
                         </>
                       )}
                     </div>
@@ -659,7 +659,7 @@ export default function OpportunitiesPage() {
             <div className="space-y-6">
               <section className="border border-line bg-panel p-5">
                 <div className="flex items-center gap-2"><Database className="h-4 w-4" /><h2 className="text-sm font-semibold">Build from Prophet</h2></div>
-                <p className="mt-2 text-xs leading-5 text-slate-500">
+                <p className="mt-2 text-xs leading-5 text-muted">
                   Preview eligible active equities and ETFs from durable Prophet state, then import one source at a time. Imports are additive and never remove, re-enable, or reprioritize existing members.
                 </p>
                 <div className="mt-4 divide-y divide-line">
@@ -668,7 +668,7 @@ export default function OpportunitiesPage() {
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                         <div className="min-w-0">
                           <p className="text-sm font-medium">{source.label}</p>
-                          <p className="mt-1 break-words text-xs text-slate-500">
+                          <p className="mt-1 break-words text-xs text-muted">
                             {source.eligible_count} eligible · {source.existing_count} present · {source.missing_count} missing
                             {source.skipped_count ? ` · ${source.skipped_count} skipped` : ""}
                           </p>
@@ -678,39 +678,39 @@ export default function OpportunitiesPage() {
                           onClick={() => void importUniverseSource(source.source_type)}
                           disabled={!source.missing_count || busy === `import-${source.source_type}`}
                           title={`Import missing securities from ${source.label}`}
-                          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md border border-slate-300 px-3 text-xs font-medium hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700"
+                          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md border border-line-strong px-3 text-xs font-medium hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           {busy === `import-${source.source_type}` ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                           Import {source.missing_count}
                         </button>
                       </div>
                       <details className="mt-2 text-xs">
-                        <summary className="cursor-pointer select-none text-slate-500 hover:text-slate-800 dark:hover:text-slate-200">
+                        <summary className="cursor-pointer select-none text-muted hover:text-slate-800 dark:hover:text-slate-200">
                           Review eligible securities
                         </summary>
-                        <div className="mt-2 max-h-48 overflow-y-auto border-l border-slate-200 pl-3 dark:border-slate-800">
+                        <div className="mt-2 max-h-48 overflow-y-auto border-l border-line pl-3">
                           {importPreview.candidates
                             .filter((candidate) => candidate.origins.some((origin) => origin.source_type === source.source_type))
                             .map((candidate) => (
                               <div key={`${source.source_type}-${candidate.security_id}`} className="flex items-baseline justify-between gap-3 py-1.5">
                                 <p className="min-w-0 truncate">
                                   <span className="font-semibold text-foreground">{candidate.ticker}</span>
-                                  <span className="ml-2 text-slate-500">{candidate.entity_name}</span>
+                                  <span className="ml-2 text-muted">{candidate.entity_name}</span>
                                 </p>
-                                <span className="shrink-0 text-slate-400">
+                                <span className="shrink-0 text-muted">
                                   {candidate.status === "present" ? "Present" : "Will add"}
                                 </span>
                               </div>
                             ))}
-                          {!source.eligible_count ? <p className="py-2 text-slate-500">No eligible stored securities.</p> : null}
+                          {!source.eligible_count ? <p className="py-2 text-muted">No eligible stored securities.</p> : null}
                         </div>
                       </details>
                     </div>
                   ))}
-                  {!importPreview && !importPreviewError ? <p className="py-3 text-xs text-slate-500">Loading import preview...</p> : null}
+                  {!importPreview && !importPreviewError ? <p className="py-3 text-xs text-muted">Loading import preview...</p> : null}
                   {importPreviewError ? <p className="py-3 text-xs text-red-600 dark:text-red-400">Import preview unavailable: {importPreviewError}</p> : null}
                 </div>
-                <p className="mt-4 border-t border-slate-200 pt-3 text-xs leading-5 text-slate-500 dark:border-slate-800">
+                <p className="mt-4 border-t border-line pt-3 text-xs leading-5 text-muted">
                   Tracked positions include holdings, watchlists, and considering lists. Research catalog entries require an entity profile. Benchmark imports use only each benchmark&apos;s latest stored constituent snapshot.
                 </p>
               </section>
@@ -720,15 +720,15 @@ export default function OpportunitiesPage() {
                 <div className="mt-4 grid gap-3">
                   <input required value={ticker} onChange={(event) => setTicker(event.target.value)} className={fieldClass} placeholder="Ticker" aria-label="Ticker" />
                   <input value={entityName} onChange={(event) => setEntityName(event.target.value)} className={fieldClass} placeholder="Company name (optional)" aria-label="Company name" />
-                  <label className="text-xs font-medium text-slate-500">Priority 0–1<input required type="number" min="0" max="1" step="0.05" value={priority} onChange={(event) => setPriority(event.target.value)} className={`${fieldClass} mt-1`} /></label>
-                  <button disabled={busy === "add-member"} className="inline-flex items-center justify-center gap-2 rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-slate-100 dark:text-slate-950">{busy === "add-member" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Add to universe</button>
+                  <label className="text-xs font-medium text-muted">Priority 0–1<input required type="number" min="0" max="1" step="0.05" value={priority} onChange={(event) => setPriority(event.target.value)} className={`${fieldClass} mt-1`} /></label>
+                  <button disabled={busy === "add-member"} className="inline-flex items-center justify-center gap-2 rounded-md bg-foreground px-3 py-2 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950">{busy === "add-member" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Add to universe</button>
                 </div>
               </form>
 
               {settings ? (
                 <section className="border border-line bg-panel p-5">
                   <div className="flex items-center gap-2"><Settings2 className="h-4 w-4" /><h2 className="text-sm font-semibold">Discovery controls</h2></div>
-                  <p className="mt-2 text-xs leading-5 text-slate-500">These limits apply to scheduled scans and are recorded on each run. Manual scans use the same per-run limits.</p>
+                  <p className="mt-2 text-xs leading-5 text-muted">These limits apply to scheduled scans and are recorded on each run. Manual scans use the same per-run limits.</p>
                   <label className="mt-4 flex items-center justify-between gap-4 text-sm"><span>Scheduled discovery</span><input type="checkbox" checked={settings.opportunity_discovery.enabled} onChange={(event) => updateDiscoverySettings("enabled", event.target.checked)} className="h-4 w-4 accent-slate-900" /></label>
                   <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <NumberSetting label="Cadence (hours)" value={settings.opportunity_discovery.interval_seconds / 3600} min={1} max={168} onChange={(value) => updateDiscoverySettings("interval_seconds", Math.round(value * 3600))} />
@@ -736,8 +736,8 @@ export default function OpportunitiesPage() {
                     <NumberSetting label="Revisit (hours)" value={settings.opportunity_discovery.revisit_hours} min={1} max={8760} onChange={(value) => updateDiscoverySettings("revisit_hours", value)} />
                     <NumberSetting label="Candidate TTL (days)" value={settings.opportunity_discovery.candidate_ttl_days} min={1} max={365} onChange={(value) => updateDiscoverySettings("candidate_ttl_days", value)} />
                   </div>
-                  <button type="button" onClick={() => void saveDiscoverySettings()} disabled={busy === "settings"} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md border border-slate-900 px-3 py-2 text-sm font-medium hover:bg-slate-900 hover:text-white disabled:opacity-50 dark:border-slate-100 dark:hover:bg-slate-100 dark:hover:text-slate-950">{busy === "settings" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Apply controls</button>
-                  <div className="mt-4 border-t border-slate-200 pt-3 text-xs text-slate-500 dark:border-slate-800">
+                  <button type="button" onClick={() => void saveDiscoverySettings()} disabled={busy === "settings"} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md border border-foreground px-3 py-2 text-sm font-medium hover:bg-foreground hover:text-white disabled:opacity-50 dark:hover:text-slate-950">{busy === "settings" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Apply controls</button>
+                  <div className="mt-4 border-t border-line pt-3 text-xs text-muted">
                     Scheduler: {job?.enabled ? `active every ${formatDuration(job.interval_seconds ?? settings.opportunity_discovery.interval_seconds)}` : "disabled"}. Last status: {displayValue(job?.last_status)}.
                   </div>
                 </section>
@@ -745,28 +745,28 @@ export default function OpportunitiesPage() {
             </div>
 
             <section>
-              <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-3 dark:border-slate-800">
-                <div className="min-w-0"><h2 className="text-lg font-semibold">Investable universe</h2><p className="mt-1 break-words text-sm text-slate-500">This list is the explicit boundary of discovery coverage.</p></div>
-                <span className="text-xs text-slate-400">{dueCount} due</span>
+              <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-3">
+                <div className="min-w-0"><h2 className="text-lg font-semibold">Investable universe</h2><p className="mt-1 break-words text-sm text-muted">This list is the explicit boundary of discovery coverage.</p></div>
+                <span className="text-xs text-muted">{dueCount} due</span>
               </div>
               <div className="divide-y divide-line">
                 {universe.map((member) => (
                   <div key={member.id} className="grid gap-4 py-4 sm:grid-cols-[minmax(0,1fr)_160px_auto] sm:items-center">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2"><p className="font-semibold text-blue-700 dark:text-blue-300">{member.ticker}</p><span className="truncate text-sm text-slate-500">{member.entity_name}</span></div>
-                      <p className="mt-1 text-xs text-slate-400">Last inspected: {formatDate(member.last_inspected_at)} · Next: {formatDate(member.next_inspection_at)}</p>
-                      <p className="mt-1 truncate text-xs text-slate-500" title={member.origins.map((origin) => origin.label).join(", ")}>
+                      <div className="flex items-center gap-2"><p className="font-semibold text-blue-700 dark:text-blue-300">{member.ticker}</p><span className="truncate text-sm text-muted">{member.entity_name}</span></div>
+                      <p className="mt-1 text-xs text-muted">Last inspected: {formatDate(member.last_inspected_at)} · Next: {formatDate(member.next_inspection_at)}</p>
+                      <p className="mt-1 truncate text-xs text-muted" title={member.origins.map((origin) => origin.label).join(", ")}>
                         Sources: {member.origins.length ? member.origins.map((origin) => origin.label).join(" · ") : displayValue(member.source)}
                       </p>
                     </div>
-                    <label className="text-xs font-medium text-slate-500">Priority<input type="number" min="0" max="1" step="0.05" defaultValue={member.priority} onBlur={(event) => { const value = Number(event.target.value); if (value !== member.priority) void updateUniverseMember(member, { priority: value }); }} className={`${fieldClass} mt-1`} /></label>
+                    <label className="text-xs font-medium text-muted">Priority<input type="number" min="0" max="1" step="0.05" defaultValue={member.priority} onBlur={(event) => { const value = Number(event.target.value); if (value !== member.priority) void updateUniverseMember(member, { priority: value }); }} className={`${fieldClass} mt-1`} /></label>
                     <div className="flex items-center justify-end gap-2">
                       <button type="button" onClick={() => void updateUniverseMember(member, { enabled: !member.enabled })} disabled={busy === `member-${member.id}`} title={member.enabled ? "Pause discovery for this security" : "Enable discovery for this security"} className={`inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium ${member.enabled ? "border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300" : "border-slate-300 text-slate-500 dark:border-slate-700"}`}>{member.enabled ? <Check className="h-4 w-4" /> : <CircleDot className="h-4 w-4" />}{member.enabled ? "Enabled" : "Paused"}</button>
-                      <button type="button" onClick={() => void removeUniverseMember(member)} disabled={busy === `member-${member.id}`} title={`Remove ${member.ticker} from discovery`} aria-label={`Remove ${member.ticker} from discovery`} className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 text-slate-500 hover:border-red-300 hover:text-red-600 dark:border-slate-700"><Trash2 className="h-4 w-4" /></button>
+                      <button type="button" onClick={() => void removeUniverseMember(member)} disabled={busy === `member-${member.id}`} title={`Remove ${member.ticker} from discovery`} aria-label={`Remove ${member.ticker} from discovery`} className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-line-strong text-muted hover:border-red-300 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
                     </div>
                   </div>
                 ))}
-                {!universe.length ? <p className="py-12 text-center text-sm text-slate-500">No securities are in the discovery universe.</p> : null}
+                {!universe.length ? <p className="py-12 text-center text-sm text-muted">No securities are in the discovery universe.</p> : null}
               </div>
             </section>
           </div>
@@ -774,9 +774,9 @@ export default function OpportunitiesPage() {
 
         {status.runs?.ready && tab === "runs" ? (
           <section className="py-6">
-            <div className="border-b border-slate-200 pb-3 dark:border-slate-800">
+            <div className="border-b border-line pb-3">
               <h2 className="text-lg font-semibold">Run history</h2>
-              <p className="mt-1 text-sm text-slate-500">Point-in-time coverage, provider attempts, skips, failures, and the exact limits used.</p>
+              <p className="mt-1 text-sm text-muted">Point-in-time coverage, provider attempts, skips, failures, and the exact limits used.</p>
             </div>
             <div className="divide-y divide-line">
               {runs.map((run) => {
@@ -784,7 +784,7 @@ export default function OpportunitiesPage() {
                 return (
                   <article key={run.id} className="py-4">
                     <button type="button" onClick={() => setExpandedRun(expanded ? null : run.id)} className="grid w-full gap-3 text-left sm:grid-cols-[minmax(200px,1fr)_repeat(4,minmax(90px,auto))_auto] sm:items-center">
-                      <div><div className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${run.failed_count ? "bg-red-500" : run.status === "completed" ? "bg-emerald-500" : "bg-amber-500"}`} /><p className="text-sm font-semibold">{displayValue(run.status)}</p></div><p className="mt-1 text-xs text-slate-400">{formatDate(run.captured_at)}</p></div>
+                      <div><div className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${run.failed_count ? "bg-red-500" : run.status === "completed" ? "bg-emerald-500" : "bg-amber-500"}`} /><p className="text-sm font-semibold">{displayValue(run.status)}</p></div><p className="mt-1 text-xs text-muted">{formatDate(run.captured_at)}</p></div>
                       <RunMetric label="Coverage" value={`${run.inspected_count}/${run.universe_size}`} />
                       <RunMetric label="Skipped" value={String(run.skipped_count)} />
                       <RunMetric label="Failed" value={String(run.failed_count)} />
@@ -796,13 +796,13 @@ export default function OpportunitiesPage() {
                         <section><h3 className="mb-3 text-sm font-semibold">Limits and context</h3><RecordFields value={run.limits} raw /></section>
                         <RunDetail title="Provider attempts" items={run.provider_attempts.map((item) => ({ label: displayValue(item.provider ?? item.status), detail: `${displayValue(item.status)} · ${displayValue(item.estimated_credits)} credits · ${displayValue(item.query)}` }))} />
                         <RunDetail title="Skips and failures" items={[...run.skipped, ...run.failures].map((item) => ({ label: displayValue(item.ticker ?? item.stage ?? item.member_id ?? "Run item"), detail: displayValue(item.reason ?? item.error) }))} />
-                        <p className="text-xs text-slate-500 lg:col-span-3">Detail: {displayValue(run.detail)} · started {formatDate(run.started_at)} · completed {formatDate(run.completed_at)}</p>
+                        <p className="text-xs text-muted lg:col-span-3">Detail: {displayValue(run.detail)} · started {formatDate(run.started_at)} · completed {formatDate(run.completed_at)}</p>
                       </div>
                     ) : null}
                   </article>
                 );
               })}
-              {!runs.length ? <p className="py-12 text-center text-sm text-slate-500">No discovery runs have been recorded.</p> : null}
+              {!runs.length ? <p className="py-12 text-center text-sm text-muted">No discovery runs have been recorded.</p> : null}
             </div>
           </section>
         ) : null}
@@ -815,17 +815,17 @@ function ListSection({ title, items, tone }: { title: string; items: string[]; t
   return (
     <section>
       <h3 className={`text-xs font-semibold ${tone === "warning" ? "text-caution" : "text-slate-400"}`}>{labelText(title)}</h3>
-      {items.length ? <ul className="mt-3 space-y-2 text-sm text-foreground">{items.map((item, index) => <li key={`${item}-${index}`} className="flex min-w-0 gap-2">{tone === "warning" ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" /> : <CircleDot className="mt-1 h-3 w-3 shrink-0 text-slate-400" />}<span className="min-w-0 break-words">{item}</span></li>)}</ul> : <p className="mt-3 text-sm text-slate-400">None recorded.</p>}
+      {items.length ? <ul className="mt-3 space-y-2 text-sm text-foreground">{items.map((item, index) => <li key={`${item}-${index}`} className="flex min-w-0 gap-2">{tone === "warning" ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" /> : <CircleDot className="mt-1 h-3 w-3 shrink-0 text-muted" />}<span className="min-w-0 break-words">{item}</span></li>)}</ul> : <p className="mt-3 text-sm text-muted">None recorded.</p>}
     </section>
   );
 }
 
 function ActionButton({ icon: Icon, label, busy, onClick }: { icon: typeof Eye; label: string; busy: boolean; onClick: () => void }) {
-  return <button type="button" onClick={onClick} disabled={busy} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-900">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Icon className="h-4 w-4" />}{label}</button>;
+  return <button type="button" onClick={onClick} disabled={busy} className="inline-flex items-center gap-2 rounded-md border border-line-strong px-3 py-2 text-sm font-medium hover:bg-panel-muted disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Icon className="h-4 w-4" />}{label}</button>;
 }
 
 function NumberSetting({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
-  return <label className="text-xs font-medium text-slate-500">{label}<input type="number" min={min} max={max} value={value} onChange={(event) => onChange(Number(event.target.value))} className={`${fieldClass} mt-1`} /></label>;
+  return <label className="text-xs font-medium text-muted">{label}<input type="number" min={min} max={max} value={value} onChange={(event) => onChange(Number(event.target.value))} className={`${fieldClass} mt-1`} /></label>;
 }
 
 function RunMetric({ label, value }: { label: string; value: string }) {
@@ -846,9 +846,9 @@ function OutcomeSection({
   const observation = observations[0] ?? null;
   if (!observation) {
     return (
-      <section className="border-b border-slate-200 pb-6 dark:border-slate-800">
-        <h3 className="text-xs font-semibold text-slate-400">Point-in-time outcome</h3>
-        <p className="mt-2 text-sm text-slate-500">
+      <section className="border-b border-line pb-6">
+        <h3 className="text-xs font-semibold text-muted">Point-in-time outcome</h3>
+        <p className="mt-2 text-sm text-muted">
           No immutable discovery observation exists for this legacy candidate. Prophet will not infer a historical direction after seeing the result.
         </p>
       </section>
@@ -864,14 +864,14 @@ function OutcomeSection({
         : "text-muted";
 
   return (
-    <section className="border-b border-slate-200 pb-6 dark:border-slate-800">
+    <section className="border-b border-line pb-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h3 className="text-xs font-semibold text-slate-400">Point-in-time outcome</h3>
+          <h3 className="text-xs font-semibold text-muted">Point-in-time outcome</h3>
           <p className="mt-2 text-sm font-medium">
             Expected {ticker} to {displayValue(observation.expected_relative_direction)} {observation.benchmark_ticker}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-xs text-muted">
             {observation.horizon_days}-day calibration window · due {formatDate(observation.due_at)}
           </p>
         </div>
@@ -881,21 +881,21 @@ function OutcomeSection({
       </div>
 
       {evaluated ? (
-        <div className="mt-4 grid grid-cols-2 gap-px bg-slate-200 sm:grid-cols-4 dark:bg-slate-800">
+        <div className="mt-4 grid grid-cols-2 gap-px bg-line sm:grid-cols-4">
           <OutcomeMetric label={ticker} value={formatPct(observation.candidate_return_pct)} />
           <OutcomeMetric label={`${observation.benchmark_ticker} control`} value={formatPct(observation.benchmark_return_pct)} />
           <OutcomeMetric label="Excess return" value={formatPct(observation.excess_return_pct)} />
           <OutcomeMetric label="Cash control" value={formatPct(observation.cash_return_pct)} />
         </div>
       ) : (
-        <p className="mt-4 text-sm text-slate-500">
+        <p className="mt-4 text-sm text-muted">
           {observation.candidate_start_time
             ? `Baseline anchored after capture at ${formatDate(observation.candidate_start_time)}.`
             : "The first eligible shared settled close has not been anchored yet."}
         </p>
       )}
 
-      <p className="mt-3 text-xs leading-5 text-slate-500">
+      <p className="mt-3 text-xs leading-5 text-muted">
         Uses stored adjusted closes from {displayValue(observation.market_data_provider)}. The baseline is the first shared close after capture; the outcome is the first shared close on or after the fixed due date. Current-day and future-dated prices are ineligible.
       </p>
       {observation.last_error ? (
@@ -904,14 +904,14 @@ function OutcomeSection({
         </p>
       ) : null}
       {observations.length > 1 ? (
-        <div className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-800">
-          <p className="text-xs font-semibold text-slate-400">Prior frozen observations</p>
+        <div className="mt-4 border-t border-line pt-3">
+          <p className="text-xs font-semibold text-muted">Prior frozen observations</p>
           <div className="mt-2 divide-y divide-line">
             {observations.slice(1).map((item) => (
               <div key={item.id} className="grid gap-1 py-2 text-xs sm:grid-cols-[1fr_auto_auto] sm:items-center sm:gap-4">
-                <span className="text-slate-500">Captured {formatDate(item.captured_at)}</span>
+                <span className="text-muted">Captured {formatDate(item.captured_at)}</span>
                 <span>{displayValue(item.result_label ?? item.status)}</span>
-                <span className="tabular-nums text-slate-500">{formatPct(item.excess_return_pct)} excess</span>
+                <span className="tabular-nums text-muted">{formatPct(item.excess_return_pct)} excess</span>
               </div>
             ))}
           </div>
@@ -924,7 +924,7 @@ function OutcomeSection({
 function OutcomeMetric({ label, value }: { label: string; value: string }) {
   return (
     <div className="bg-panel-muted px-3 py-3">
-      <p className="text-xs font-semibold text-slate-400">{labelText(label)}</p>
+      <p className="text-xs font-semibold text-muted">{labelText(label)}</p>
       <p className="mt-1 text-sm font-semibold tabular-nums">{value}</p>
     </div>
   );
