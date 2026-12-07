@@ -62,7 +62,7 @@ export function workspaceActivity(jobs: AgentTurnJob[], automation: AutomationSt
   if (jobs.some((job) => job.status === "queued")) return { state: "queued" as ActivityState, label: "Queued" };
   const waiting = deferredBackgroundJobs(automation);
   if (jobs.some((job) => job.status === "deferred") || waiting.some(job => job.provider_deferred)) return { state: "waiting" as ActivityState, label: "Waiting for AI" };
-  if (waiting.length) return { state: "waiting" as ActivityState, label: "Work deferred" };
+  if (waiting.length) return { state: "waiting" as ActivityState, label: "Work paused" };
   if (automation?.jobs.some((job) => job.enabled && ["error", "waiting_for_config"].includes(job.last_status))) return { state: "error" as ActivityState, label: "Needs attention" };
   return { state: "idle" as ActivityState, label: "Standing by" };
 }

@@ -37,20 +37,20 @@ function displayTime(value: string | null, missing = "Not checked") {
 }
 
 const outcomes: Record<string, string> = {
-  observed: "Awaiting source fetch", fetching: "Fetching source", ingested_evidence: "Source captured",
-  fetch_failed: "Fetch retry pending", fetch_retry_exhausted: "Fetch needs review",
-  fetch_access_required: "Source requires sign-in",
-  fetch_content_unavailable: "Source content unavailable",
-  fetch_size_limit: "Source exceeds storage size limit",
-  publication_unverified: "Publication time unverified", publication_outside_window: "Outside intake window",
-  feed_update_outside_window: "Feed update outside intake window",
+  observed: "Not read yet", fetching: "Reading the page", ingested_evidence: "Added",
+  fetch_failed: "Will try reading again", fetch_retry_exhausted: "Could not read the page",
+  fetch_access_required: "Needs a sign-in to read",
+  fetch_content_unavailable: "Page had no readable text",
+  fetch_size_limit: "Too large to store",
+  publication_unverified: "Publication date unknown", publication_outside_window: "Too old to add",
+  feed_update_outside_window: "Update too old to add",
   superseded_by_feed_update: "Publisher updated this item",
 };
 
 const extractionLabels: Record<string, string> = {
-  pending: "Awaiting extraction", running: "Extracting evidence", completed: "Evidence extracted",
-  retry_scheduled: "Extraction retry pending", retry_exhausted: "Extraction needs review",
-  blocked_missing_content: "Extraction needs source text", not_applicable: "Extraction not applicable",
+  pending: "Facts not read yet", running: "Reading facts", completed: "Facts read",
+  retry_scheduled: "Will try reading facts again", retry_exhausted: "Could not read facts",
+  blocked_missing_content: "No text to read facts from", not_applicable: "No facts to read",
 };
 
 function extractionDetails(item: Arrival) {
