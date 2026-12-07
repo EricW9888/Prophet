@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { automationJobHealth, automationJobOutcome, automationJobPresentation, automationOverallHealth } from "../src/lib/automation.ts";
+import { automationJobHealth, automationJobOutcome, automationJobPresentation, automationOverallHealth, jobsSummary } from "../src/lib/automation.ts";
 
 const job = (last_status) => ({
   name: "gmail_sync", enabled: true, last_status,
@@ -40,4 +40,10 @@ test("overall health distinguishes disabled, unobserved and deferred automation"
   assert.equal(automationOverallHealth(true, []), "Starting");
   assert.equal(automationOverallHealth(true, [job("deferred")]), "Needs review");
   assert.equal(automationOverallHealth(true, [job("no_new_evidence")]), "Operational");
+});
+
+test("the jobs summary leads with what needs the reader", () => {
+  assert.equal(jobsSummary(30, 0, 0), "All 30 background jobs are working normally.");
+  assert.equal(jobsSummary(30, 2, 3), "2 of 30 background jobs need attention. 3 running now.");
+  assert.equal(jobsSummary(1, 1, 0), "1 of 1 background job needs attention.");
 });
