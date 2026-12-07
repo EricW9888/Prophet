@@ -856,6 +856,10 @@ class AgentService:
             if payload.evidence_id
             else None
         )
+        if payload.evidence_id:
+            from investos.services.briefing import record_investigated
+
+            record_investigated(f"evidence:{payload.evidence_id}")
         reference_label = (
             {key: evidence_reference[key] for key in ("id", "title")}
             if evidence_reference

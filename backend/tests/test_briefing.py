@@ -503,3 +503,10 @@ def test_unknown_feedback_is_refused(isolated):
 
     with pytest.raises(ValueError):
         briefing.record_feedback("evidence:1", "liked")
+
+
+async def test_a_question_sent_about_a_shown_story_counts_as_investigated(isolated):
+    await briefing.current_briefing(None)
+    briefing.record_investigated("evidence:2")
+    briefing.record_investigated("evidence:not-shown")
+    assert briefing.read_feedback().investigated.keys() == {"evidence:2"}

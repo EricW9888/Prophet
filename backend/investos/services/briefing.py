@@ -322,6 +322,14 @@ def record_feedback(key: str, action: str) -> BriefingFeedback:
     return feedback
 
 
+def record_investigated(key: str) -> None:
+    """A Chat question was sent about a story's source. Counted only for a
+    story Today showed, so other questions about the same record do not count."""
+    feedback = read_feedback()
+    if key in feedback.shown and key not in feedback.investigated:
+        record_feedback(key, "investigated")
+
+
 def usefulness(feedback: BriefingFeedback | None = None) -> dict:
     """How many shown stories the owner acted on or dismissed."""
     feedback = feedback or read_feedback()
