@@ -263,12 +263,12 @@ export default function HistoryPage() {
         <section className="mb-8 rounded-lg border border-line bg-panel p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-bold text-slate-400">Correction history</div>
+              <div className="text-xs font-bold text-muted">Correction history</div>
               <p className="mt-1 text-sm text-muted">
                 Superseded fills stay visible here with their replacement row and reason.
               </p>
             </div>
-            <span className="rounded-none border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            <span className="rounded-none border border-line px-2.5 py-1 text-xs font-bold text-muted">
               {labelText(correctionHistory.length)} corrections
             </span>
           </div>
@@ -284,28 +284,28 @@ export default function HistoryPage() {
                       {(item.original.entity_name || item.replacement?.entity_name || "Portfolio transaction")} · {formatLedgerDate(item.corrected_at || item.replacement?.executed_at || item.original.executed_at)}
                     </div>
                   </div>
-                  <span className="rounded-none border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
+                  <span className="rounded-none border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-bold text-caution dark:border-amber-900 dark:bg-amber-950/30">
                     Superseded
                   </span>
                 </div>
                 <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs">
                   <CorrectionTxnMini label="Original" txn={item.original} />
-                  <ArrowRight className="h-4 w-4 text-slate-300 dark:text-slate-700" />
+                  <ArrowRight className="h-4 w-4 text-line-strong" />
                   {item.replacement ? (
                     <CorrectionTxnMini label="Replacement" txn={item.replacement} />
                   ) : (
-                    <div className="rounded-lg border border-dashed border-slate-200 px-3 py-2 text-slate-400 dark:border-slate-800">Missing replacement row</div>
+                    <div className="rounded-lg border border-dashed border-line px-3 py-2 text-muted">Missing replacement row</div>
                   )}
                 </div>
                 {item.reason ? (
-                  <div className="mt-3 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
+                  <div className="mt-3 rounded-lg border border-slate-100 bg-background px-3 py-2 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
                     {item.reason}
                   </div>
                 ) : null}
               </div>
             ))}
             {status.corrections?.ready && correctionHistory.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-slate-200 px-4 py-6 text-sm italic text-slate-400 dark:border-slate-800 dark:text-slate-500">
+              <div className="rounded-lg border border-dashed border-line px-4 py-6 text-sm italic text-muted">
                 No transaction corrections have been recorded yet.
               </div>
             ) : null}
@@ -316,14 +316,14 @@ export default function HistoryPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-12">
           <div className="flex flex-col justify-between rounded-lg border border-line bg-panel p-6">
             <div className="flex items-center justify-between mb-4">
-              <span className="text-xs font-bold text-slate-400">Total realized P&L</span>
+              <span className="text-xs font-bold text-muted">Total realized P&L</span>
               <DollarSign className="w-4 h-4 text-slate-300" />
             </div>
             <div>
               <div className={`text-3xl font-bold tracking-tighter ${totalRealizedPnl >= 0 ? "text-emerald-500" : "text-rose-500"}`}>
                 {totalRealizedPnl >= 0 ? "+" : ""}${totalRealizedPnl.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </div>
-              <p className="text-xs text-slate-500 mt-1 font-bold">
+              <p className="text-xs text-muted mt-1 font-bold">
                 From {results.known} closed position{results.known === 1 ? "" : "s"} with recorded trades{results.unknown ? ` · ${results.unknown} without recorded trades, result unknown` : ""}
               </p>
             </div>
@@ -331,14 +331,14 @@ export default function HistoryPage() {
 
           <div className="flex flex-col justify-between rounded-lg border border-line bg-panel p-6">
             <div className="flex items-center justify-between mb-4">
-              <span className="text-xs font-bold text-slate-400">Closed at a gain</span>
+              <span className="text-xs font-bold text-muted">Closed at a gain</span>
               <TrendingUp className="w-4 h-4 text-slate-300" />
             </div>
             <div>
               <div className="text-3xl font-bold tracking-tighter">
                 {results.gainRate == null ? "No known results" : `${Math.round(results.gainRate)}%`}
               </div>
-              <p className="text-xs text-slate-500 mt-1 font-bold">{results.gains} of {results.known} with a known result</p>
+              <p className="text-xs text-muted mt-1 font-bold">{results.gains} of {results.known} with a known result</p>
             </div>
           </div>
 
@@ -391,12 +391,12 @@ export default function HistoryPage() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-100 dark:border-slate-800/50">
-                  <th className="px-5 py-3 text-xs font-bold text-slate-400">Asset</th>
-                  <th className="px-5 py-3 text-xs font-bold text-slate-400">Book state</th>
-                  <th className="px-5 py-3 text-xs font-bold text-slate-400 text-right">Quantity</th>
-                  <th className="px-5 py-3 text-xs font-bold text-slate-400 text-right">Avg cost</th>
-                  <th className="px-5 py-3 text-xs font-bold text-slate-400 text-right">Value / outcome</th>
-                  <th className="px-5 py-3 text-xs font-bold text-slate-400 text-right">Last activity</th>
+                  <th className="px-5 py-3 text-xs font-bold text-muted">Asset</th>
+                  <th className="px-5 py-3 text-xs font-bold text-muted">Book state</th>
+                  <th className="px-5 py-3 text-xs font-bold text-muted text-right">Quantity</th>
+                  <th className="px-5 py-3 text-xs font-bold text-muted text-right">Avg cost</th>
+                  <th className="px-5 py-3 text-xs font-bold text-muted text-right">Value / outcome</th>
+                  <th className="px-5 py-3 text-xs font-bold text-muted text-right">Last activity</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50 dark:divide-slate-900/50">
@@ -411,7 +411,7 @@ export default function HistoryPage() {
                       <td className="px-5 py-3">
                         <div className="flex flex-col">
                           <span className="text-sm font-bold tracking-tight text-foreground">{pos.ticker || "UNKNOWN"}</span>
-                          <span className="text-xs text-slate-500 mt-0.5">{labelText(pos.entity_name)}</span>
+                          <span className="text-xs text-muted mt-0.5">{labelText(pos.entity_name)}</span>
                         </div>
                       </td>
                       <td className="px-5 py-3">
@@ -441,7 +441,7 @@ export default function HistoryPage() {
                         </div>
                       </td>
                       <td className="px-5 py-3 text-right">
-                        <span className="text-xs font-bold text-slate-400">
+                        <span className="text-xs font-bold text-muted">
                           {labelText(new Date((pos.updated_at || pos.added_at) as string).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }))}
                         </span>
                       </td>
@@ -459,8 +459,8 @@ export default function HistoryPage() {
 
 function CorrectionTxnMini({ label, txn }: { label: string; txn: Transaction }) {
   return (
-    <div className="min-w-0 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 dark:border-slate-800 dark:bg-slate-950">
-      <div className="text-xs font-bold text-slate-400">{labelText(label)}</div>
+    <div className="min-w-0 rounded-lg border border-slate-100 bg-background px-3 py-2 dark:border-slate-800">
+      <div className="text-xs font-bold text-muted">{labelText(label)}</div>
       <div className="mt-1 truncate text-xs font-bold text-foreground">
         {txn.action.toUpperCase()} {formatQuantity(txn.quantity)}
       </div>

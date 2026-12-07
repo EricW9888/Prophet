@@ -38,7 +38,6 @@ from investos.core.provider_health import (
 from investos.core.providers import (
     StructuredGenerationError,
     llm_provider_capability,
-    llm_recovery_provider_ids,
     llm_structured_request_options,
     normalize_llm_provider,
 )
@@ -1318,36 +1317,6 @@ def _ollama_requested_model(model: str | None = None) -> str | None:
     except Exception:
         runtime_model = None
     return model or runtime_model or settings.OLLAMA_MODEL
-
-
-def _candidate_json_recovery_providers(
-    primary_provider: str | None = None,
-) -> list[str]:
-    configured = {
-        normalize_llm_provider(item)
-        for item in str(settings.LLM_RECOVERY_PROVIDERS or "").split(",")
-        if normalize_llm_provider(item)
-    }
-    return [
-        provider
-        for provider in llm_recovery_provider_ids(
-            primary_provider or _runtime_llm_provider(),
-            allow_local=local_models_allowed(),
-        )
-        if provider in configured
-    ]
-
-
-async def available_llm_json_recovery_providers(
-    primary_provider: str | None = None,
-) -> list[str]:
-    """Return ready structured-output providers other than the active one."""
-    available: list[str] = []
-    for provider in _candidate_json_recovery_providers(primary_provider):
-        ready, _ = await verify_llm_provider_readiness(provider)
-        if ready:
-            available.append(provider)
-    return available
 
 
 async def verify_llm_readiness() -> tuple[bool, str]:

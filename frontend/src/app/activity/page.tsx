@@ -233,7 +233,7 @@ function ActivityWorkspace() {
               aria-label="Activity source"
               value={source}
               onChange={(event) => setSource(event.target.value as (typeof SOURCES)[number])}
-              className="rounded-none border border-slate-300 bg-white px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              className="rounded-none border border-line-strong bg-white px-4 py-2 text-sm dark:bg-slate-950"
             >
               {SOURCES.map((value) => (
                 <option key={value} value={value}>
@@ -245,7 +245,7 @@ function ActivityWorkspace() {
               aria-label="Activity status"
               value={status}
               onChange={(event) => setStatus(event.target.value as (typeof STATUSES)[number])}
-              className="rounded-none border border-slate-300 bg-white px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              className="rounded-none border border-line-strong bg-white px-4 py-2 text-sm dark:bg-slate-950"
             >
               {STATUSES.map((value) => (
                 <option key={value} value={value}>

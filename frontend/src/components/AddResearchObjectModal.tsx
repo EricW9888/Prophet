@@ -79,7 +79,7 @@ export default function AddResearchObjectModal({
               Start tracking a watchlist or considering name. Advanced thesis fields are optional.
             </p>
           </div>
-          <button onClick={onClose} className="text-slate-400 transition-colors hover:text-slate-600 dark:hover:text-slate-300">
+          <button onClick={onClose} className="text-muted transition-colors hover:text-foreground">
             ✕
           </button>
         </div>
@@ -107,7 +107,7 @@ export default function AddResearchObjectModal({
             </Field>
           </div>
 
-          <details className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+          <details className="rounded-lg border border-line p-4">
             <summary className="cursor-pointer text-sm font-medium text-foreground">
               Optional thesis detail
             </summary>
@@ -140,7 +140,7 @@ export default function AddResearchObjectModal({
           {error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
 
           <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={onClose} className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">
+            <button type="button" onClick={onClose} className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800">
               Cancel
             </button>
             <button disabled={submitting || !ticker.trim()} type="submit" className="rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-sky-700 disabled:opacity-50">
@@ -163,4 +163,4 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 const inputClass =
-  "w-full rounded-md border border-slate-300 px-3 py-2 focus:border-sky-500 focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100";
+  "w-full rounded-md border border-line-strong px-3 py-2 focus:border-sky-500 focus:ring-2 focus:ring-sky-500 dark:bg-slate-950 dark:text-slate-100";

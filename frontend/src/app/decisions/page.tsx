@@ -156,7 +156,7 @@ export default function DecisionsPage() {
               </button>
             </div>
             {showManualEntry ? (
-              <form onSubmit={createDecision} className="space-y-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+              <form onSubmit={createDecision} className="space-y-4 border-t border-line pt-4">
                 <p className="text-xs text-muted">Before acting on a decision, verify its sources and compare your recorded holdings with your broker.</p>
                 <h3 className="text-sm font-semibold text-foreground">Manual operating-memory entry</h3>
                 <select value={form.position_id} onChange={(e) => setForm((current) => ({ ...current, position_id: e.target.value }))} className={inputClass}>
@@ -189,7 +189,7 @@ export default function DecisionsPage() {
 
         <section className="space-y-4">
           {loading ? (
-            <div className="text-sm text-slate-500 animate-pulse">Loading decisions...</div>
+            <div className="text-sm text-muted animate-pulse">Loading decisions...</div>
           ) : decisions.length === 0 ? (
             <div className="rounded-lg border border-line bg-panel p-6  text-muted">
               No decisions recorded yet.
@@ -225,7 +225,7 @@ export default function DecisionsPage() {
                               Extracted lessons
                             </p>
                             {review.extracted_lessons.map((lesson) => (
-                              <div key={lesson.id} className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-800">
+                              <div key={lesson.id} className="rounded-lg border border-line px-3 py-2 text-sm">
                                 <p className="font-medium">{lesson.title}</p>
                                 <p className="mt-1 text-muted">{lesson.summary}</p>
                               </div>

@@ -61,7 +61,7 @@ export default function LiveLogConsole({ onClose }: LiveLogConsoleProps) {
       <div className="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/50 px-4 py-3 sm:px-6 sm:py-4">
         <div className="flex items-center gap-3">
           <Terminal className="w-4 h-4 text-emerald-500" />
-          <span className="text-xs font-bold text-slate-400">Backfill monitor</span>
+          <span className="text-xs font-bold text-muted">Backfill monitor</span>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -70,21 +70,21 @@ export default function LiveLogConsole({ onClose }: LiveLogConsoleProps) {
             title="Clear Console"
             aria-label="Clear console"
           >
-            <Trash2 className="w-4 h-4 text-slate-500" />
+            <Trash2 className="w-4 h-4 text-muted" />
           </button>
           <button
             onClick={() => setIsMaximized(!isMaximized)}
             className="p-1.5 hover:bg-slate-800 rounded-lg transition-colors"
             aria-label={isMaximized ? "Restore log console" : "Maximize log console"}
           >
-            {isMaximized ? <Minimize2 className="w-4 h-4 text-slate-500" /> : <Maximize2 className="w-4 h-4 text-slate-500" />}
+            {isMaximized ? <Minimize2 className="w-4 h-4 text-muted" /> : <Maximize2 className="w-4 h-4 text-muted" />}
           </button>
           <button
             onClick={onClose}
             className="p-1.5 hover:bg-slate-800 rounded-lg transition-colors"
             aria-label="Close log console"
           >
-            <X className="w-4 h-4 text-slate-500" />
+            <X className="w-4 h-4 text-muted" />
           </button>
         </div>
       </div>
@@ -98,7 +98,7 @@ export default function LiveLogConsole({ onClose }: LiveLogConsoleProps) {
           <p className="text-slate-600 animate-pulse">Waiting for logs...</p>
         )}
         {logs.map((log, i) => {
-          let colorClass = "text-slate-400";
+          let colorClass = "text-muted";
           if (log.includes("SUCCESS")) colorClass = "text-emerald-400 font-bold";
           if (log.includes("FAILED") || log.includes("Error")) colorClass = "text-red-400";
           if (log.includes("Scanning")) colorClass = "text-blue-400";
@@ -119,7 +119,7 @@ export default function LiveLogConsole({ onClose }: LiveLogConsoleProps) {
           <div className={`h-2 w-2 rounded-full ${
             connectionState === "live" ? "animate-pulse bg-emerald-500" : "bg-amber-500"
           }`} />
-          <span className="text-xs font-bold text-slate-500">{labelText(statusLabel)}</span>
+          <span className="text-xs font-bold text-muted">{labelText(statusLabel)}</span>
         </div>
         <span className="text-xs font-mono text-slate-600">Gmail backfill</span>
       </div>

@@ -395,10 +395,10 @@ export default function ShadowPage() {
                       </p>
                     ) : null}
                     {experiment.lesson ? (
-                      <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+                      <div className="mt-4 border-t border-line pt-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div>
-                            <p className="text-xs font-semibold text-slate-500">
+                            <p className="text-xs font-semibold text-muted">
                               Learning state
                             </p>
                             <p className="mt-1 text-sm font-medium text-foreground">
@@ -406,7 +406,7 @@ export default function ShadowPage() {
                             </p>
                           </div>
                           <span
-                            className="rounded-none border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                            className="rounded-none border border-line-strong px-2.5 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300"
                             title="Provisional means fewer than the configured minimum repeated experiments. Validated requires repeated, directionally consistent outcomes. Mixed means the family has meaningful counterexamples."
                           >
                             {labelText(experiment.lesson.maturity_status)}
@@ -417,21 +417,21 @@ export default function ShadowPage() {
                         </p>
                         <dl className="mt-4 grid grid-cols-2 gap-x-5 gap-y-3 text-sm sm:grid-cols-4">
                           <div>
-                            <dt className="text-xs text-slate-400">Confidence</dt>
+                            <dt className="text-xs text-muted">Confidence</dt>
                             <dd className="mt-1 font-medium">
                               {formatPct(experiment.lesson.confidence_score)}
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-xs text-slate-400">Supportive</dt>
+                            <dt className="text-xs text-muted">Supportive</dt>
                             <dd className="mt-1 font-medium">{experiment.lesson.supporting_observations}</dd>
                           </div>
                           <div>
-                            <dt className="text-xs text-slate-400">Contradictory</dt>
+                            <dt className="text-xs text-muted">Contradictory</dt>
                             <dd className="mt-1 font-medium">{experiment.lesson.contradicting_observations}</dd>
                           </div>
                           <div>
-                            <dt className="text-xs text-slate-400">Immaterial</dt>
+                            <dt className="text-xs text-muted">Immaterial</dt>
                             <dd className="mt-1 font-medium">{experiment.lesson.neutral_observations}</dd>
                           </div>
                         </dl>
@@ -455,7 +455,7 @@ export default function ShadowPage() {
                 <ShadowRunHistory experiment={experiment} experiments={experiments} loadDetails={(id) => loadExperimentDetails(id, true)} refresh={() => loadState()} />
 
                 <details
-                  className="mt-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800"
+                  className="mt-3 rounded-lg border border-line p-3"
                   open={expandedZones.has(`${experiment.id}:details`)}
                   onToggle={(e) => {
                     const isOpen = (e.target as HTMLDetailsElement).open;
@@ -464,7 +464,7 @@ export default function ShadowPage() {
                     if (isOpen !== expandedZones.has(key)) toggleZone(key);
                   }}
                 >
-                  <summary className="cursor-pointer text-xs font-bold text-slate-500">
+                  <summary className="cursor-pointer text-xs font-bold text-muted">
                     Run details
                   </summary>
                   {detailStatus?.pending ? (
@@ -473,8 +473,8 @@ export default function ShadowPage() {
                     </p>
                   ) : null}
                   {experiment.report?.learning_summary ? (
-                    <div className="mt-4 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
-                      <p className="text-xs text-slate-400">How the system should learn from this</p>
+                    <div className="mt-4 rounded-lg border border-line p-4">
+                      <p className="text-xs text-muted">How the system should learn from this</p>
                       <p className="mt-3 text-sm text-muted">
                         {experiment.report.learning_summary.why_this_matters}
                       </p>
@@ -485,13 +485,13 @@ export default function ShadowPage() {
                   ) : null}
 
                   {experiment.report?.thesis_context?.length ? (
-                    <div className="mt-4 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+                    <div className="mt-4 rounded-lg border border-line p-4">
                       <div className="flex items-start justify-between gap-3">
-                        <p className="text-xs text-slate-400">Thesis context used by the run</p>
+                        <p className="text-xs text-muted">Thesis context used by the run</p>
                       </div>
                       <div className="mt-3 space-y-3">
                         {experiment.report.thesis_context.map((item, index) => (
-                          <div key={`${experiment.id}-thesis-${index}`} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
+                          <div key={`${experiment.id}-thesis-${index}`} className="rounded-lg border border-line p-3 text-sm">
                             <p className="font-medium text-slate-800 dark:text-slate-100">
                               {item.ticker} {item.entity_name ? `· ${item.entity_name}` : ""}
                             </p>
@@ -511,9 +511,9 @@ export default function ShadowPage() {
                   ) : null}
 
                   <div className="mt-4 grid gap-4 lg:grid-cols-2">
-                    <div className="rounded-lg border border-slate-200 p-4 text-sm dark:border-slate-800">
+                    <div className="rounded-lg border border-line p-4 text-sm">
                       <div className="flex items-start justify-between gap-3">
-                        <p className="text-xs text-slate-400">Run state</p>
+                        <p className="text-xs text-muted">Run state</p>
                       </div>
                       <div className="mt-3 space-y-2 text-muted">
                         <p>
@@ -541,9 +541,9 @@ export default function ShadowPage() {
                         </p>
                       </div>
                     </div>
-                    <div className="rounded-lg border border-slate-200 p-4 text-sm dark:border-slate-800">
+                    <div className="rounded-lg border border-line p-4 text-sm">
                       <div className="flex items-start justify-between gap-3">
-                        <p className="text-xs text-slate-400">What the run concluded</p>
+                        <p className="text-xs text-muted">What the run concluded</p>
                       </div>
                       {experiment.run_status === "completed" && experiment.result ? (
                         <p className="mt-3 text-muted">{experiment.result.reasoning}</p>
@@ -563,10 +563,10 @@ export default function ShadowPage() {
 
                   {experiment.run_details.pending_evidence_events?.length ||
                   experiment.run_details.evidence_event_log?.length ? (
-                    <div className="mt-4 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+                    <div className="mt-4 rounded-lg border border-line p-4">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
-                          <p className="text-xs text-slate-400">
+                          <p className="text-xs text-muted">
                             Evidence wake-ups
                           </p>
                           <p className="mt-2 text-sm text-muted">
@@ -574,7 +574,7 @@ export default function ShadowPage() {
                           </p>
                         </div>
                         <span
-                          className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                          className="rounded border border-line-strong px-2 py-1 text-xs text-slate-600 dark:text-slate-300"
                           title="Waiting for the model provider. This checkpoint runs when it responds."
                         >
                           {experiment.run_details.pending_evidence_events?.length ?? 0} pending
@@ -596,7 +596,7 @@ export default function ShadowPage() {
                               <span className="font-medium text-slate-800 dark:text-slate-100">
                                 {readableMachineText(event.trigger_reason)}
                               </span>
-                              <span className="rounded border border-slate-300 px-2 py-0.5 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                              <span className="rounded border border-line-strong px-2 py-0.5 text-xs text-muted">
                                 {event.state}
                               </span>
                             </div>
@@ -617,13 +617,13 @@ export default function ShadowPage() {
                   ) : null}
 
                   {experiment.run_details.checkpoint_log?.length ? (
-                    <div className="mt-4 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+                    <div className="mt-4 rounded-lg border border-line p-4">
                       <div className="flex items-start justify-between gap-3">
-                        <p className="text-xs text-slate-400">Checkpoint timeline</p>
+                        <p className="text-xs text-muted">Checkpoint timeline</p>
                       </div>
                       <div className="mt-3 space-y-3">
                         {experiment.run_details.checkpoint_log.map((checkpoint, index) => (
-                          <div key={`${experiment.id}-checkpoint-${index}`} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
+                          <div key={`${experiment.id}-checkpoint-${index}`} className="rounded-lg border border-line p-3 text-sm">
                             <p className="font-medium text-slate-800 dark:text-slate-100">
                               Checkpoint {checkpoint.step_index}
                               {checkpoint.captured_at ? ` · ${formatDate(checkpoint.captured_at)}` : ""}
@@ -638,13 +638,13 @@ export default function ShadowPage() {
                   ) : null}
 
                   {experiment.run_details.decision_history?.length ? (
-                    <div className="mt-4 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+                    <div className="mt-4 rounded-lg border border-line p-4">
                       <div className="flex items-start justify-between gap-3">
-                        <p className="text-xs text-slate-400">Decision history</p>
+                        <p className="text-xs text-muted">Decision history</p>
                       </div>
                       <div className="mt-3 space-y-3">
                         {experiment.run_details.decision_history.map((entry, index) => (
-                          <div key={`${experiment.id}-decision-${index}`} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
+                          <div key={`${experiment.id}-decision-${index}`} className="rounded-lg border border-line p-3 text-sm">
                             <p className="font-medium text-slate-800 dark:text-slate-100">
                               Checkpoint {entry.step_index}
                               {entry.observed_at ? ` · ${formatDate(entry.observed_at)}` : ""}
@@ -715,14 +715,14 @@ export default function ShadowPage() {
                     onSubmitManual={submitManualPaperOrder}
                   /> : null}
 
-                  <div className="mt-4 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+                  <div className="mt-4 rounded-lg border border-line p-4">
                     <div className="flex items-start justify-between gap-3">
-                      <p className="text-xs text-slate-400">Run log</p>
+                      <p className="text-xs text-muted">Run log</p>
                     </div>
                     {experiment.run_details.run_log?.length ? (
                       <div className="mt-3 space-y-3">
                         {experiment.run_details.run_log.map((entry, index) => (
-                          <div key={`${experiment.id}-${entry.ticker}-${index}`} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
+                          <div key={`${experiment.id}-${entry.ticker}-${index}`} className="rounded-lg border border-line p-3 text-sm">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-medium">{entry.ticker}</span>
                               {entry.entity_name ? <span className="text-muted">{entry.entity_name}</span> : null}
@@ -794,7 +794,7 @@ export default function ShadowPage() {
                     const id = event.target.value; setFamilyId(id);
                     const identity = families.find(row => row.id === id)?.identity;
                     if (identity) { setMechanism(identity.mechanism ?? ""); setCounterfactual(identity.counterfactual ?? ""); setHorizonDays(String((identity.horizon_seconds ?? 604800) / 86400)); }
-                  }} className="mt-2 w-full rounded border border-slate-300 bg-transparent p-2 dark:border-slate-700">
+                  }} className="mt-2 w-full rounded border border-line-strong bg-transparent p-2">
                     <option value="">Define a new test</option>
                     {families.filter(row => row.identity.identity_status === "structured" && row.identity.subjects?.length === 1 && row.identity.subjects[0] === "portfolio").map(row => <option key={row.id} value={row.id}>{row.description}</option>)}
                   </select>
@@ -877,19 +877,19 @@ function PaperBrokerLedger({
   }
 
   return (
-    <section className="mt-5 border-t border-slate-200 pt-5 dark:border-slate-800">
+    <section className="mt-5 border-t border-line pt-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold text-slate-500 dark:text-slate-300">Paper broker ledger</p>
+          <p className="text-xs font-semibold text-muted">Paper broker ledger</p>
           <p className="mt-1 text-sm text-muted">{isManual ? "Only simulated fills change this account." : "Prophet proposes orders. Only simulated fills change this account."}</p>
         </div>
-        <span className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
+        <span className="rounded border border-line-strong px-2 py-1 text-xs text-slate-600 dark:text-slate-300">
           {account?.provider?.replaceAll("_", " ") ?? "local simulator"} · {fills.length} fill{fills.length === 1 ? "" : "s"}
         </span>
       </div>
 
       {isManual ? (
-        <form onSubmit={submitOrder} className="mt-4 border-y border-slate-200 py-4 dark:border-slate-800">
+        <form onSubmit={submitOrder} className="mt-4 border-y border-line py-4">
           <div className="flex flex-wrap items-end gap-3">
             <label className="min-w-[120px] flex-1 text-xs font-medium text-muted">
               Ticker
@@ -898,12 +898,12 @@ function PaperBrokerLedger({
                 onChange={(event) => setTicker(event.target.value.toUpperCase())}
                 placeholder="EXMPL"
                 maxLength={24}
-                className="mt-2 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm uppercase text-slate-900 focus:border-slate-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-2 block w-full rounded-md border border-line-strong bg-white px-3 py-2 text-sm uppercase text-slate-900 focus:border-slate-500 focus:outline-none dark:bg-slate-900 dark:text-white"
               />
             </label>
             <div className="text-xs font-medium text-muted">
               Side
-              <div className="mt-2 flex rounded-md border border-slate-300 p-1 dark:border-slate-700" role="group" aria-label="Paper order side">
+              <div className="mt-2 flex rounded-md border border-line-strong p-1" role="group" aria-label="Paper order side">
                 {(["buy", "sell"] as const).map((value) => (
                   <button
                     key={value}
@@ -925,13 +925,13 @@ function PaperBrokerLedger({
                 min="0"
                 step="any"
                 placeholder="0.00"
-                className="mt-2 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-2 block w-full rounded-md border border-line-strong bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-500 focus:outline-none dark:bg-slate-900 dark:text-white"
               />
             </label>
             <button
               type="submit"
               disabled={submittingOrder || !ticker.trim() || !(Number(quantity) > 0)}
-              className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-slate-100 dark:text-slate-950"
+              className="rounded-md bg-foreground px-4 py-2 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950"
             >
               {submittingOrder ? "Submitting..." : "Submit paper order"}
             </button>
@@ -943,7 +943,7 @@ function PaperBrokerLedger({
               onChange={(event) => setRationale(event.target.value)}
               placeholder="What this simulated order is testing"
               maxLength={1000}
-              className="mt-2 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-2 block w-full rounded-md border border-line-strong bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-500 focus:outline-none dark:bg-slate-900 dark:text-white"
             />
           </label>
           <p className="mt-3 text-xs text-muted">
@@ -954,7 +954,7 @@ function PaperBrokerLedger({
       ) : null}
 
       {account ? (
-        <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-y border-slate-200 py-4 text-sm md:grid-cols-3 dark:border-slate-800">
+        <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-y border-line py-4 text-sm md:grid-cols-3">
           <Metric label="Equity" value={formatCurrency(account.equity)} />
           <Metric label="Cash" value={formatCurrency(account.cash)} />
           <Metric label="Reserved" value={formatCurrency(account.cash_reserved)} />
@@ -967,7 +967,7 @@ function PaperBrokerLedger({
       {paperPositions.length ? (
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[720px] border-collapse text-left text-sm">
-            <thead className="border-b border-slate-200 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            <thead className="border-b border-line text-xs text-muted">
               <tr>
                 <th className="py-2 pr-4 font-medium">Position</th>
                 <th className="px-4 py-2 text-right font-medium">Quantity</th>
@@ -1004,9 +1004,9 @@ function PaperBrokerLedger({
       ) : null}
 
       {accountEvents.length ? (
-        <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800">
+        <div className="mt-5 border-t border-line pt-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-300">
+            <p className="text-xs font-semibold text-muted">
               Account events
             </p>
             <p className="text-xs text-muted">
@@ -1030,7 +1030,7 @@ function PaperBrokerLedger({
                     {event.derivation.replaceAll("_", " ")}
                   </p>
                 </div>
-                <div className="text-left text-xs tabular-nums text-slate-500 md:text-right dark:text-slate-400">
+                <div className="text-left text-xs tabular-nums text-muted md:text-right">
                   <p>{formatDate(event.occurred_at)}</p>
                   {event.event_type === "split" ? (
                     <p className="mt-1">{event.quantity_before.toFixed(4)} → {event.quantity_after.toFixed(4)} shares</p>
@@ -1082,7 +1082,7 @@ function PaperBrokerLedger({
                   {adjustments.map((adjustment, index) => <p key={`${order.id}-adjustment-${index}`} className="mt-1 text-caution">{adjustment}</p>)}
                   <p className="mt-2 text-muted">{readableMachineText(order.rationale)}</p>
                 </div>
-                <div className="text-left text-xs text-slate-500 md:text-right dark:text-slate-400">
+                <div className="text-left text-xs text-muted md:text-right">
                   <p>reference {formatCurrency(order.reference_price)}</p>
                   <p className="mt-1">session {order.quote_session?.replaceAll("_", " ") ?? "unknown"}</p>
                   {order.evidence_refs_json.length ? <p className="mt-1">{order.evidence_refs_json.length} evidence ref{order.evidence_refs_json.length === 1 ? "" : "s"}</p> : null}
@@ -1103,7 +1103,7 @@ function OrderStatus({ status, reason }: { status: string; reason?: string | nul
     ? "border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300"
     : status === "rejected"
       ? "border-red-300 text-red-700 dark:border-red-800 dark:text-red-300"
-      : "border-amber-300 text-amber-700 dark:border-amber-800 dark:text-amber-300";
+      : "border-amber-300 text-caution dark:border-amber-800";
   return <span title={reason ?? undefined} className={`rounded border px-2 py-0.5 text-xs font-medium ${tone}`}>{status}</span>;
 }
 
@@ -1113,8 +1113,8 @@ function AccountEventStatus({ status }: { status: string }) {
     : status === "rejected"
       ? "border-red-300 text-red-700 dark:border-red-800 dark:text-red-300"
       : status === "needs_reconciliation"
-        ? "border-amber-300 text-amber-700 dark:border-amber-800 dark:text-amber-300"
-        : "border-slate-300 text-slate-600 dark:border-slate-700 dark:text-slate-300";
+        ? "border-amber-300 text-caution dark:border-amber-800"
+        : "border-line-strong text-slate-600 dark:text-slate-300";
   return (
     <span className={`rounded border px-2 py-0.5 text-xs font-medium ${tone}`}>
       {status.replaceAll("_", " ")}
@@ -1206,7 +1206,7 @@ function OpportunitySummary({
         {controls.length ? <CompactList title="Risk controls" items={controls} /> : null}
       </div>
       {evidenceSnapshot.length ? (
-        <details className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-800">
+        <details className="mt-4 border-t border-line pt-3">
           <summary className="cursor-pointer text-xs font-medium text-muted">
             Point-in-time evidence ({evidenceSnapshot.length})
             {profile.captured_at ? ` · captured ${formatDate(profile.captured_at)}` : ""}
@@ -1378,13 +1378,13 @@ function StatusBadge({ status }: { status: string }) {
     normalized === "completed"
       ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
       : normalized === "running"
-      ? "bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"
+      ? "bg-sky-50 text-action-strong dark:bg-sky-950/40"
       : normalized === "queued"
-      ? "bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"
+      ? "bg-sky-50 text-action-strong dark:bg-sky-950/40"
       : normalized === "failed"
       ? "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
       : normalized === "skipped"
-      ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+      ? "bg-amber-50 text-caution dark:bg-amber-950/40"
       : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
   return <span className={`rounded px-2 py-1 text-xs font-medium ${className}`}>{formatUserLabel(normalized)}</span>;
 }
@@ -1397,9 +1397,9 @@ function ShadowComparisonChart({ experiment }: { experiment: ShadowExperiment })
   const maxAbs = Math.max(Math.abs(shadow), Math.abs(actual), Math.abs(experiment.result.alpha), 0.01);
 
   return (
-    <div className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+    <div className="rounded-lg border border-line p-4">
       <div className="flex items-start justify-between gap-3">
-        <p className="text-xs text-slate-400">Paper run against your portfolio</p>
+        <p className="text-xs text-muted">Paper run against your portfolio</p>
       </div>
       <div className="mt-4 grid gap-4 md:grid-cols-3">
         <ComparisonBar label="Paper run" value={shadow} maxAbs={maxAbs} tone="sky" />
@@ -1421,8 +1421,8 @@ function ShadowComparisonChart({ experiment }: { experiment: ShadowExperiment })
           Measured window: {formatDate(experiment.result.performance_metrics_json.first_observed_at)} to {formatDate(experiment.result.performance_metrics_json.last_observed_at)}.
         </p>
       )}
-      {experiment.result.max_drawdown == null && <p className="mt-1 text-xs text-slate-500">Drawdown unavailable: {metricUnavailableReason(experiment.result.performance_metrics_json?.drawdown_reason)}.</p>}
-      {experiment.result.sharpe_ratio == null && <p className="mt-1 text-xs text-slate-500">Sharpe unavailable: {metricUnavailableReason(experiment.result.performance_metrics_json?.sharpe_reason)}.</p>}
+      {experiment.result.max_drawdown == null && <p className="mt-1 text-xs text-muted">Drawdown unavailable: {metricUnavailableReason(experiment.result.performance_metrics_json?.drawdown_reason)}.</p>}
+      {experiment.result.sharpe_ratio == null && <p className="mt-1 text-xs text-muted">Sharpe unavailable: {metricUnavailableReason(experiment.result.performance_metrics_json?.sharpe_reason)}.</p>}
     </div>
   );
 }
@@ -1462,10 +1462,10 @@ function ComparisonBar({
       ? "bg-emerald-500"
       : "bg-rose-500";
   return (
-    <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
-      <p className="text-xs text-slate-400">{labelText(label)}</p>
+    <div className="rounded-lg border border-line p-3">
+      <p className="text-xs text-muted">{labelText(label)}</p>
       <p className="mt-2 text-lg font-semibold">{formatPct(value)}</p>
-      <div className="mt-3 h-2 rounded-none bg-slate-200 dark:bg-slate-800">
+      <div className="mt-3 h-2 rounded-none bg-line">
         <div className={`h-2 rounded-none ${toneClass}`} style={{ width: pct }} />
       </div>
     </div>

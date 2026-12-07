@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import shutil
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -10,6 +9,7 @@ from urllib.parse import quote, unquote, urlparse
 
 from investos.config import settings
 from investos.core.processes import run_process
+from investos.services.video_tools import downloader_command
 
 
 class YouTubeChannelError(RuntimeError):
@@ -40,11 +40,11 @@ class YouTubeChannelEnumerator:
         self.config = config or YouTubeChannelConfig.from_settings()
 
     def readiness(self) -> dict[str, Any]:
-        downloader_path = shutil.which(self.config.downloader_bin)
+        downloader = downloader_command(self.config.downloader_bin)
         return {
-            "available": downloader_path is not None,
-            "downloader_path": downloader_path,
-            "missing": [] if downloader_path else [self.config.downloader_bin],
+            "available": downloader is not None,
+            "downloader_command": downloader,
+            "missing": [] if downloader else [self.config.downloader_bin],
         }
 
     async def list_recent(self, *, channel_url: str, limit: int) -> dict[str, Any]:
@@ -57,7 +57,7 @@ class YouTubeChannelEnumerator:
             )
 
         stdout = await self._run_process(
-            str(readiness["downloader_path"]),
+            *readiness["downloader_command"],
             "--ignore-config",
             "--no-remote-components",
             "--flat-playlist",

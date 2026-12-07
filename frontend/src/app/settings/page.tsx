@@ -339,7 +339,7 @@ function SettingsWorkspace() {
                               {humanizeJobDetail(job.detail)}
                             </p>
                           ) : null}
-                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                             <span className="inline-flex items-center gap-1">
                               <Clock className="h-3 w-3" />
                               {formatInterval(job.interval_seconds)}
@@ -425,16 +425,16 @@ function SettingsWorkspace() {
             <div className="max-w-4xl space-y-6">
               <section className="rounded-lg border border-line bg-panel p-6">
                 <div className="flex items-center gap-3 mb-8">
-                  <div className="rounded-md border border-slate-200 p-2 dark:border-slate-800">
+                  <div className="rounded-md border border-line p-2">
                     <Database className="h-6 w-6 text-muted" />
                   </div>
                   <div>
                     <h2 className="text-xl font-semibold">Gmail Data Ingestion</h2>
-                    <p className="text-sm text-slate-500">Prophet securely parses broker confirmations from a scoped label.</p>
+                    <p className="text-sm text-muted">Prophet securely parses broker confirmations from a scoped label.</p>
                   </div>
                 </div>
 
-                <div className="mb-8 flex items-center justify-between border-y border-slate-200 py-3 dark:border-slate-800">
+                <div className="mb-8 flex items-center justify-between border-y border-line py-3">
                   <div className="flex items-center gap-3">
                     <div className={`h-2.5 w-2.5 rounded-full ${settings.gmail.enabled ? "bg-emerald-500" : "bg-slate-400"}`} />
                     <span className="text-sm font-medium text-muted">Service status: {settings.gmail.enabled ? "Active" : "Disabled"}</span>
@@ -486,27 +486,27 @@ function SettingsWorkspace() {
                   <button
                     onClick={handleGmailTest}
                     disabled={gmailBusy}
-                    className="rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium transition-colors hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
+                    className="rounded-md border border-line-strong bg-white px-4 py-2.5 text-sm font-medium transition-colors hover:bg-slate-50 disabled:opacity-50 dark:bg-slate-900 dark:hover:bg-slate-800"
                   >
                     Test Connection
                   </button>
                   <button
                     onClick={handleGmailSync}
                     disabled={gmailBusy || !settings.gmail.enabled}
-                    className="rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-slate-700 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-slate-300"
+                    className="rounded-md bg-foreground px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-slate-700 disabled:opacity-50 dark:text-slate-950 dark:hover:bg-slate-300"
                   >
                     {gmailBusy ? "Syncing..." : "Sync Recent"}
                   </button>
                   <button
                     onClick={handleGmailBackfill}
                     disabled={gmailBusy}
-                    className="rounded-md border border-slate-300 px-4 py-2.5 text-sm font-medium transition-colors hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-900"
+                    className="rounded-md border border-line-strong px-4 py-2.5 text-sm font-medium transition-colors hover:bg-slate-50 disabled:opacity-50 dark:hover:bg-slate-900"
                   >
                     Deep Backfill
                   </button>
                 </div>
                 {gmailSyncResult ? (
-                  <div className="mt-5 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-300">
+                  <div className="mt-5 rounded-md border border-line bg-slate-50 px-4 py-3 text-sm text-slate-700 dark:bg-slate-900/50 dark:text-slate-300">
                     <div className="font-semibold">Latest Gmail operation</div>
                     <div className="mt-1 text-xs text-muted">
                       {gmailSyncResult.status ? `${gmailSyncResult.status} · ` : ""}
@@ -546,12 +546,12 @@ function SettingsWorkspace() {
               <section className="rounded-lg border border-line bg-panel p-6">
                 <div className="mb-6 flex items-start justify-between gap-4">
                   <div className="flex items-center gap-3">
-                    <div className="rounded-md border border-slate-200 p-2 dark:border-slate-800">
+                    <div className="rounded-md border border-line p-2">
                       <Landmark className="h-6 w-6 text-muted" />
                     </div>
                     <div>
                       <h2 className="text-xl font-semibold">Paper Broker</h2>
-                      <p className="text-sm text-slate-500">Deterministic orders and fills for Shadow Lab. This broker cannot route real trades.</p>
+                      <p className="text-sm text-muted">Deterministic orders and fills for Shadow Lab. This broker cannot route real trades.</p>
                     </div>
                   </div>
                   <label className="flex items-center gap-2 text-sm font-medium">
@@ -568,7 +568,7 @@ function SettingsWorkspace() {
                   </label>
                 </div>
 
-                <p className="mb-5 text-sm text-slate-500">{settings.paper_trading.status_message}</p>
+                <p className="mb-5 text-sm text-muted">{settings.paper_trading.status_message}</p>
                 <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
                   <Field label="Execution Provider">
                     <select
@@ -623,7 +623,7 @@ function SettingsWorkspace() {
                       className={inputClass}
                     />
                   </Field>
-                  <label className="flex items-center gap-3 rounded-md border border-slate-200 px-4 py-3 text-sm dark:border-slate-800">
+                  <label className="flex items-center gap-3 rounded-md border border-line px-4 py-3 text-sm">
                     <input
                       type="checkbox"
                       checked={settings.paper_trading.allow_fractional}
@@ -635,7 +635,7 @@ function SettingsWorkspace() {
                     />
                     Allow fractional shares
                   </label>
-                  <label className="flex items-center gap-3 rounded-md border border-slate-200 px-4 py-3 text-sm dark:border-slate-800">
+                  <label className="flex items-center gap-3 rounded-md border border-line px-4 py-3 text-sm">
                     <input
                       type="checkbox"
                       checked={settings.paper_trading.require_regular_session}
@@ -653,12 +653,12 @@ function SettingsWorkspace() {
               <section className="rounded-lg border border-line bg-panel p-6">
                 <div className="mb-6 flex items-start justify-between gap-4">
                   <div className="flex items-center gap-3">
-                    <div className="rounded-md border border-slate-200 p-2 dark:border-slate-800">
+                    <div className="rounded-md border border-line p-2">
                       <Landmark className="h-6 w-6 text-muted" />
                     </div>
                     <div>
                       <h2 className="text-xl font-semibold">Brokerage Reconciliation</h2>
-                      <p className="text-sm text-slate-500">Connect through Plaid Investments and compare broker holdings with Prophet&apos;s evidence-built ledger.</p>
+                      <p className="text-sm text-muted">Connect through Plaid Investments and compare broker holdings with Prophet&apos;s evidence-built ledger.</p>
                     </div>
                   </div>
                   <button
@@ -672,7 +672,7 @@ function SettingsWorkspace() {
 
                 <div className="mb-5 border-l-2 border-slate-200 pl-3 text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">
                   <p>{settings.plaid.status_message ?? "Brokerage status unavailable."}</p>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-muted">
                     Reconciliation never silently overwrites lots or cost basis. Differences become review items so broker truth and transaction evidence stay auditable.
                   </p>
                 </div>
@@ -717,7 +717,7 @@ function SettingsWorkspace() {
                   </Field>
                 </div>
 
-                <div className="mt-6 border-t border-slate-200 pt-5 dark:border-slate-800">
+                <div className="mt-6 border-t border-line pt-5">
                   <PlaidConnectionControl
                     enabled={settings.plaid.enabled}
                     credentialsReady={settings.plaid.client_id_set && settings.plaid.secret_set}
@@ -731,12 +731,12 @@ function SettingsWorkspace() {
 
               <section className="rounded-lg border border-line bg-panel p-6">
                 <div className="flex items-center gap-3 mb-8">
-                  <div className="rounded-md border border-slate-200 p-2 dark:border-slate-800">
+                  <div className="rounded-md border border-line p-2">
                     <Shield className="h-6 w-6 text-muted" />
                   </div>
                   <div>
                     <h2 className="text-xl font-semibold">Portfolio Baseline</h2>
-                    <p className="text-sm text-slate-500">Define your benchmark and available buying power.</p>
+                    <p className="text-sm text-muted">Define your benchmark and available buying power.</p>
                   </div>
                 </div>
 
@@ -761,12 +761,12 @@ function SettingsWorkspace() {
 
               <section className="rounded-lg border border-line bg-panel p-6">
                 <div className="flex items-center gap-3 mb-8">
-                  <div className="rounded-md border border-slate-200 p-2 dark:border-slate-800">
+                  <div className="rounded-md border border-line p-2">
                     <Zap className="h-6 w-6 text-muted" />
                   </div>
                   <div>
                     <h2 className="text-xl font-semibold">Market Data</h2>
-                    <p className="text-sm text-slate-500">Configure how Prophet retrieves live pricing and ticker info.</p>
+                    <p className="text-sm text-muted">Configure how Prophet retrieves live pricing and ticker info.</p>
                   </div>
                 </div>
 
@@ -798,12 +798,12 @@ function SettingsWorkspace() {
             <div className="mx-auto w-full max-w-6xl">
               <section className="rounded-lg border border-line bg-panel p-6">
                 <div className="flex items-center gap-3 mb-8">
-                  <div className="rounded-md border border-slate-200 p-2 dark:border-slate-800">
+                  <div className="rounded-md border border-line p-2">
                     <Search className="h-6 w-6 text-muted" />
                   </div>
                   <div>
                     <h2 className="text-xl font-semibold">Web search</h2>
-                    <p className="text-sm text-slate-500">The search services Prophet looks things up with, tried in order.</p>
+                    <p className="text-sm text-muted">The search services Prophet looks things up with, tried in order.</p>
                   </div>
                 </div>
 
@@ -811,9 +811,9 @@ function SettingsWorkspace() {
                   value={settings.research.connections ?? []}
                   onChange={(connections) => updateSettings(c => ({ ...c, research: { ...c.research, connections } }))}
                 />
-                <p className="mt-5 text-sm text-slate-500">
-                  {settings.research.status_message}
-                </p>
+                {settings.research.ready ? null : (
+                  <p className="mt-5 text-sm text-caution">{settings.research.status_message}</p>
+                )}
               </section>
             </div>
           )}
@@ -821,12 +821,12 @@ function SettingsWorkspace() {
             <div className="mx-auto w-full max-w-6xl">
               <section className="rounded-lg border border-line bg-panel p-6">
                 <div className="flex items-center gap-3 mb-8">
-                  <div className="rounded-md border border-slate-200 p-2 dark:border-slate-800">
+                  <div className="rounded-md border border-line p-2">
                     <Zap className="h-6 w-6 text-muted" />
                   </div>
                   <div>
                     <h2 className="text-xl font-semibold">Models</h2>
-                    <p className="text-sm text-slate-500">The AI services Prophet reads, researches and answers with, tried in order.</p>
+                    <p className="text-sm text-muted">The AI services Prophet reads, researches and answers with, tried in order.</p>
                   </div>
                 </div>
 
@@ -850,7 +850,7 @@ function SettingsWorkspace() {
                   </div>
                   <div>
                     <h2 className="text-xl font-semibold text-red-600">Danger Zone</h2>
-                    <p className="text-sm text-slate-500">Permanent actions to reset your environment.</p>
+                    <p className="text-sm text-muted">Permanent actions to reset your environment.</p>
                   </div>
                 </div>
 
@@ -863,7 +863,7 @@ function SettingsWorkspace() {
                       </p>
 
                       <div className="mt-6 space-y-4">
-                        <p className="text-xs font-bold text-slate-400">Type reset investos to confirm</p>
+                        <p className="text-xs font-bold text-muted">Type reset investos to confirm</p>
                         <input
                           value={resetPhrase}
                           onChange={e => setResetPhrase(e.target.value)}
@@ -880,8 +880,8 @@ function SettingsWorkspace() {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex items-start gap-3 border-t border-slate-200 pt-5 dark:border-slate-800">
-                      <Shield className="mt-0.5 h-5 w-5 shrink-0 text-slate-500" />
+                    <div className="flex items-start gap-3 border-t border-line pt-5">
+                      <Shield className="mt-0.5 h-5 w-5 shrink-0 text-muted" />
                       <div>
                         <h3 className="font-semibold text-foreground">Development reset disabled</h3>
                         <p className="mt-1 text-sm text-muted">
@@ -976,7 +976,7 @@ function PlaidConnectionControl({
   }
 
   if (!enabled) {
-    return <p className="text-sm text-slate-500">Enable broker sync, save, then connect an account.</p>;
+    return <p className="text-sm text-muted">Enable broker sync, save, then connect an account.</p>;
   }
   if (!credentialsReady) {
     return <p className="text-sm text-caution">Save a Plaid client ID and secret before opening Plaid Link.</p>;
@@ -998,12 +998,12 @@ function PlaidConnectionControl({
           type="button"
           onClick={() => void reconcile()}
           disabled={busy}
-          className="rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:bg-slate-100 dark:text-slate-950"
+          className="rounded-md bg-foreground px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950"
         >
           {busy ? "Reconciling..." : "Reconcile now"}
         </button>
       )}
-      <span className="text-xs text-slate-500">
+      <span className="text-xs text-muted">
         {connected ? "Connected; an automatic check runs every 6 hours." : "Plaid Link opens in a secure provider flow."}
       </span>
     </div>
@@ -1054,7 +1054,7 @@ function PlaidLinkLauncher({
       type="button"
       onClick={() => open()}
       disabled={!ready || busy || !linkToken || Boolean(error)}
-      className="rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:bg-slate-100 dark:text-slate-950"
+      className="rounded-md bg-foreground px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950"
       title={error ? "Plaid Link is unavailable right now." : undefined}
     >
       {busy ? "Connecting..." : error ? "Plaid unavailable" : "Connect brokerage"}
@@ -1079,14 +1079,14 @@ function setupStepTone(status: string): SetupTone {
   if (status === "in_progress") {
     return {
       border: "border-amber-100 dark:border-amber-900/40",
-      badge: "bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-300",
+      badge: "bg-amber-50 text-caution dark:bg-amber-950/30",
       icon: "text-amber-500",
     };
   }
   return {
     border: "border-line",
-    badge: "bg-slate-100 text-slate-600 dark:bg-slate-900 dark:text-slate-300",
-    icon: "text-slate-400",
+    badge: "bg-panel-muted text-slate-600 dark:text-slate-300",
+    icon: "text-muted",
   };
 }
 
@@ -1267,4 +1267,4 @@ function SecretStatus({ saved, pending }: { saved: boolean; pending: boolean }) 
   );
 }
 
-const inputClass = "w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm transition-colors focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:border-slate-700 dark:bg-slate-900 dark:focus:border-slate-500 dark:focus:ring-white/10";
+const inputClass = "w-full rounded-md border border-line-strong bg-white px-3 py-2.5 text-sm transition-colors focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:bg-slate-900 dark:focus:border-slate-500 dark:focus:ring-white/10";

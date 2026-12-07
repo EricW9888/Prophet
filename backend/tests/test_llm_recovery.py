@@ -8,7 +8,6 @@ from investos.core.llm import (
     AsyncRateLimiter,
     _call_nvidia_json,
     _call_ollama_json,
-    _candidate_json_recovery_providers,
     _enforce_json_collection_bounds,
     _nvidia_chat_json_text,
     _resolve_ollama_model,
@@ -22,34 +21,6 @@ from investos.core.providers import (
     selectable_llm_providers,
 )
 from tests.model_settings import llm_settings
-
-
-def test_local_llm_is_not_an_implicit_recovery_provider(monkeypatch):
-    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: False)
-    monkeypatch.setattr("investos.core.llm.settings.LLM_RECOVERY_PROVIDERS", "")
-
-    providers = _candidate_json_recovery_providers("nvidia_nim")
-
-    assert "ollama" not in providers
-    assert "codex_cli" not in providers
-
-
-def test_codex_recovery_requires_explicit_configuration(monkeypatch):
-    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: False)
-    monkeypatch.setattr(
-        "investos.core.llm.settings.LLM_RECOVERY_PROVIDERS", "codex-cli"
-    )
-
-    assert _candidate_json_recovery_providers("nvidia_nim") == ["codex_cli"]
-
-
-def test_local_llm_recovery_requires_explicit_opt_in(monkeypatch):
-    monkeypatch.setattr("investos.core.llm.local_models_allowed", lambda: True)
-    monkeypatch.setattr("investos.core.llm.settings.LLM_RECOVERY_PROVIDERS", "ollama")
-
-    providers = _candidate_json_recovery_providers("nvidia_nim")
-
-    assert "ollama" in providers
 
 
 def test_provider_capabilities_drive_local_visibility():
