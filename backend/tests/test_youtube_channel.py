@@ -67,7 +67,7 @@ async def test_channel_listing_is_metadata_only_bounded_and_normalized(monkeypat
         "readiness",
         lambda: {
             "available": True,
-            "downloader_path": "/tools/yt-dlp",
+            "downloader_command": ["/tools/yt-dlp"],
             "missing": [],
         },
     )
@@ -131,7 +131,7 @@ async def test_channel_listing_reports_missing_downloader_without_running(monkey
         "readiness",
         lambda: {
             "available": False,
-            "downloader_path": None,
+            "downloader_command": None,
             "missing": ["yt-dlp"],
         },
     )

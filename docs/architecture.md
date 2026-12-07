@@ -359,8 +359,8 @@ ordinary unrestricted search path.
 YouTube ingestion is
 caption-first. A structured assessment of the available representation records
 resolved points, material gaps, and requested follow-up capabilities. It may run
-one bounded audio pass through explicitly enabled `yt-dlp`, `ffmpeg`, and OpenAI
-Whisper CLI tools, or route one specific verification question through the
+one bounded audio pass through the included `yt-dlp` and explicitly enabled
+`ffmpeg` and OpenAI Whisper CLI tools, or route one specific verification question through the
 existing research service. Every pass retains its representation, trigger,
 assessment, parent evidence, and source provenance; raw media remains temporary.
 
