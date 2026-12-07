@@ -334,53 +334,33 @@ class IntegrityService:
         type actually exist with one query per type, then test edges in memory.
         Avoids ~2 queries per edge across tens of thousands of edges.
         """
-        edges = (
+        # The database finds links whose node is gone, one anti-join per node
+        # type; loading every link into Python held the event loop.
+        node_types = (
             await self.session.execute(
-                select(
-                    Edge.id,
-                    Edge.source_type,
-                    Edge.source_id,
-                    Edge.target_type,
-                    Edge.target_id,
-                )
+                select(Edge.source_type).union(select(Edge.target_type))
             )
-        ).all()
-        needed: dict[str, set] = defaultdict(set)
-        for _id, stype, sid, ttype, tid in edges:
-            needed[stype].add(sid)
-            needed[ttype].add(tid)
-
-        existing: dict[str, set | None] = {}
-        for node_type, ids in needed.items():
+        ).scalars()
+        orphans: set = set()
+        for node_type in [str(item) for item in node_types if item]:
             model = self._model_for(node_type)
             if model is None:
                 # Unknown types are reported separately, never presumed absent.
                 # This prevents a new durable graph type from being erased
                 # before the integrity registry learns how to validate it.
-                existing[node_type] = None
                 continue
-            rows = (
-                (
-                    await self.session.execute(
-                        select(model.id).where(_matches_ids(model.id, ids))
+            for type_column, id_column in (
+                (Edge.source_type, Edge.source_id),
+                (Edge.target_type, Edge.target_id),
+            ):
+                rows = await self.session.execute(
+                    select(Edge.id).where(
+                        type_column == node_type,
+                        ~exists().where(model.id == id_column),
                     )
                 )
-                .scalars()
-                .all()
-            )
-            existing[node_type] = set(rows)
-
-        def present(node_type: str, node_id) -> bool:
-            ex = existing.get(node_type)
-            if ex is None:
-                return True
-            return node_id in ex
-
-        return [
-            _id
-            for _id, stype, sid, ttype, tid in edges
-            if not present(stype, sid) or not present(ttype, tid)
-        ]
+                orphans.update(rows.scalars())
+        return list(orphans)
 
     async def _unknown_edge_node_types(self) -> list[str]:
         node_types = {
