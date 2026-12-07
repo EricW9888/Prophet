@@ -15,7 +15,8 @@ test("library lists subjects first, most connected first by default, ties by nam
 test("rows name the specific kind instead of repeating Entity", () => {
   assert.equal(browseKind(node("x", "entity", 1, "company")), "Company");
   assert.equal(browseKind(node("x", "entity", 1, "investment_company")), "Investment Company");
-  assert.equal(browseKind(node("x", "entity", 1, "aircraft configuration program")), "Entity");
+  assert.equal(browseKind(node("x", "entity", 1, "aircraft configuration program")), "Subject");
+  assert.equal(browseKind(node("x", "fundamental_metric")), "Financial figure");
   assert.equal(browseKind(node("x", "theme")), "Theme");
 });
 
