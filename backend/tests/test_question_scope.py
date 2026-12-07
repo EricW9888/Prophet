@@ -16,6 +16,7 @@ from investos.services.reasoning import ReasoningService
 from investos.services.research import ResearchSearchResult, ResearchService
 from investos.services.retrieval import RetrievalService
 from investos.services.runtime_settings import RuntimeSettings, RuntimeSettingsStore
+from tests.model_settings import nim_connection
 from tests.test_investor_workflows import source_records, workflow_session
 
 
@@ -144,7 +145,7 @@ async def test_reviewed_core_answer_survives_planning_and_persists_without_futur
 def isolated_scope_runtime(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "STORAGE_DIR", str(tmp_path))
     runtime = RuntimeSettings()
-    runtime.llm.api_key = "synthetic-scope-test"
+    runtime.llm.connections = [nim_connection("synthetic-scope-test")]
     monkeypatch.setattr(RuntimeSettingsStore, "load", lambda: runtime)
     storage = LocalStorage(str(tmp_path))
     for module in ("agent", "ingestion", "chat_attachments"):

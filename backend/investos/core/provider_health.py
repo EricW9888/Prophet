@@ -14,7 +14,7 @@ from email.utils import parsedate_to_datetime
 from functools import wraps
 from inspect import signature
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 from uuid import uuid4
 
 import httpx
@@ -600,34 +600,106 @@ class ProviderHealthStore:
 active_connection: ContextVar = ContextVar("active_connection", default=None)
 
 
-def hosted_runtime(runtime):
-    """The hosted endpoint in use: the active connection's, else the main one's."""
-    connection = active_connection.get()
-    if connection is None:
-        return runtime
-    return runtime.model_copy(
-        update={
-            "hosted_base_url": connection.base_url,
-            "hosted_model": connection.model,
-            "api_key": connection.api_key,
-        }
+class HostedEndpoint(NamedTuple):
+    provider: str
+    hosted_base_url: str
+    hosted_model: str
+    api_key: str | None
+    vision_model: str
+
+
+def first_connection(runtime):
+    """The first enabled, set-up connection in the owner's order, if any."""
+    from investos.core.llm import connection_usable
+
+    return next(
+        (
+            connection
+            for connection in runtime.connections
+            if connection.enabled
+            and connection_usable(connection, local_allowed=runtime.allow_local_models)
+        ),
+        None,
     )
 
 
-# Kinds of work that may use their own model on the current provider (#299).
-# "chat": short interactive steps; "bulk": reading documents. Anything else, or
-# a blank setting, uses the main model.
-MODEL_ROLES = ("chat", "bulk")
+def hosted_runtime(runtime):
+    """The endpoint in use: the active connection's, else the first in order."""
+    connection = active_connection.get() or first_connection(runtime)
+    if connection is None:
+        return HostedEndpoint(
+            normalize_llm_provider(settings.LLM_PROVIDER or "nvidia_nim"),
+            "",
+            "",
+            None,
+            "",
+        )
+    return HostedEndpoint(
+        _connection_provider(connection),
+        connection.base_url,
+        connection.model,
+        connection.api_key,
+        connection.vision_model,
+    )
 
 
-def model_for_role(role: str | None, model: str | None = None) -> str | None:
-    """An explicit model wins; otherwise the role's configured model, if any."""
-    if model or role not in MODEL_ROLES:
-        return model
-    from investos.services.runtime_settings import RuntimeSettingsStore
+def route_status(connection, model=None):
+    """One connection's health, read under its own identity."""
+    token = active_connection.set(connection)
+    try:
+        return ProviderHealthStore.public_status(
+            _connection_provider(connection), model or connection.model or None
+        )
+    finally:
+        active_connection.reset(token)
 
-    runtime = RuntimeSettingsStore.load().llm
-    return (getattr(runtime, f"{role}_model", "") or "").strip() or None
+
+async def probe_route(connection, model=None, *, manual=False):
+    token = active_connection.set(connection)
+    try:
+        return await probe_llm_provider(
+            provider=_connection_provider(connection),
+            model=model or connection.model or None,
+            manual=manual,
+        )
+    finally:
+        active_connection.reset(token)
+
+
+def watched_route(*, images=False):
+    """The connection waiting work depends on, with its model and health.
+
+    The first in the owner's order that can take the work now; otherwise the
+    one that is due to be checked soonest. None when no connection can take
+    the work at all.
+    """
+    from investos.core.llm import _routes
+
+    candidates = []
+    for connection in _routes(None, False, images):
+        model = (connection.vision_model if images else connection.model) or None
+        health = route_status(connection, model)
+        if ProviderHealthStore.can_admit_work(health):
+            return connection, model, health
+        candidates.append(
+            (health.get("next_probe_at") or "", connection, model, health)
+        )
+    if not candidates:
+        return (
+            None,
+            None,
+            {"state": "waiting_for_config", "failure_code": "no_model_connection"},
+        )
+    _, connection, model, health = min(candidates, key=lambda item: item[0])
+    return connection, model, health
+
+
+def overall_status():
+    """Prophet's model health: the connection work would go to, or wait for."""
+    connection, _, health = watched_route()
+    if connection is None:
+        return health
+    return {**health, "connection": connection.name}
 
 
 def guarded_provider_call(function):
@@ -639,10 +711,8 @@ def guarded_provider_call(function):
             return await function(*args, **kwargs)
         call_parameters = parameters.bind_partial(*args, **kwargs).arguments
         provider = call_parameters.get("provider_override")
-        # The role decides the model, and the model decides which circuit applies.
-        model = model_for_role(
-            call_parameters.get("role"), call_parameters.get("model")
-        )
+        # The model decides which circuit applies.
+        model = call_parameters.get("model")
         key, provider = ProviderHealthStore.configuration(provider, model)
         supplied = call_parameters.get("timeout_seconds")
         try:
@@ -762,15 +832,7 @@ async def probe_connection(name, *, manual=False):
     if connection is None or not connection.enabled:
         return None
     if connection_usable(connection):
-        token = active_connection.set(connection)
-        try:
-            await probe_llm_provider(
-                provider=_connection_provider(connection),
-                model=connection.model or None,
-                manual=manual,
-            )
-        finally:
-            active_connection.reset(token)
+        await probe_route(connection, manual=manual)
     return next((s for s in connection_statuses() if s["name"] == name), None)
 
 

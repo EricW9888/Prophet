@@ -140,10 +140,7 @@ async def test_rejected_proposal_and_exact_input_survive_later_source_changes(
     assert receipt["snapshot"]["input"]["source_dated_signals"][0][
         "evidence_url"
     ].endswith("/capacity")
-    assert (
-        receipt["snapshot"]["generation"]["provider"]
-        == model.call_args.kwargs["provider_override"]
-    )
+    assert receipt["snapshot"]["generation"]["provider"] == "nvidia_nim"
     assert "api_key" not in str(receipt)
     signals[0].setup_context = "Later source correction"
     model.return_value["hypothesis"][

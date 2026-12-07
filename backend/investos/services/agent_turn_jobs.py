@@ -13,15 +13,15 @@ from investos.core.llm import (
 )
 from investos.core.provider_health import (
     ProviderHealthStore,
-    probe_llm_provider,
+    _connection_provider,
+    probe_route,
     retryable_provider_failure,
+    watched_route,
 )
-from investos.core.providers import llm_provider_capability
 from investos.db import async_session_maker
 from investos.schemas.agent import AgentTurnRequest, AgentTurnResponse
 from investos.services.agent import AgentService
 from investos.services.chat_turn_state import ChatTurnState
-from investos.services.runtime_settings import RuntimeSettingsStore
 
 logger = logging.getLogger(__name__)
 
@@ -39,15 +39,16 @@ def retryable(exc):
     return retryable_provider_failure(exc)
 
 
-def waiting_configuration(record):
-    llm = RuntimeSettingsStore.load().llm
-    capability = llm_provider_capability(llm.provider)
-    model = (
-        (llm.vision_model or (capability.default_vision_model if capability else ""))
-        if record.request_context.get("wait_role") == "reader"
-        else None
-    )
-    return llm.provider, model
+def waiting_route(record):
+    """The connection this question waits for: the first in the owner's order
+    that can answer now, else the one that is checked again soonest."""
+    return watched_route(images=record.request_context.get("wait_role") == "reader")
+
+
+def _cooldown_for(connection, model):
+    if connection is None:
+        return 0
+    return _cooldown_remaining(_connection_provider(connection), model)
 
 
 def retry_time(health, cooldown=0):
@@ -65,8 +66,7 @@ def retry_time(health, cooldown=0):
 
 async def wait_for_capacity(tracker, record):
     while record.status == "deferred":
-        provider, model = waiting_configuration(record)
-        health = ProviderHealthStore.public_status(provider, model)
+        connection, model, health = waiting_route(record)
         if health.get("failure_code") in PERMANENT_CODES or health["state"] in {
             "waiting_for_config",
             "storage_unavailable",
@@ -74,7 +74,7 @@ async def wait_for_capacity(tracker, record):
             raise RuntimeError(
                 "The AI provider needs configuration or repair before this question can continue."
             )
-        cooldown = _cooldown_remaining(provider, model)
+        cooldown = _cooldown_for(connection, model)
         if ProviderHealthStore.can_admit_work(health) and not cooldown:
             return
         next_probe = health.get("next_probe_at")
@@ -83,7 +83,7 @@ async def wait_for_capacity(tracker, record):
             or datetime.fromisoformat(next_probe.replace("Z", "+00:00"))
             <= datetime.now(UTC)
         ):
-            health = await probe_llm_provider(provider=provider, model=model)
+            health = await probe_route(connection, model)
             if ProviderHealthStore.can_admit_work(health):
                 return
         planned = retry_time(health, cooldown)
@@ -164,15 +164,12 @@ def start_agent_turn_job(tracker, record, payload=None):
                     ):
                         raise
                     record.request_context["wait_role"] = role
-                    provider, model = waiting_configuration(record)
-                    health = ProviderHealthStore.public_status(provider, model)
+                    connection, model, health = waiting_route(record)
                     if health.get("failure_code") in PERMANENT_CODES:
                         raise
                     tracker.defer(
                         record.id,
-                        retry_at=retry_time(
-                            health, _cooldown_remaining(provider, model)
-                        ),
+                        retry_at=retry_time(health, _cooldown_for(connection, model)),
                         message="Waiting for the AI provider. Completed work is saved; this question will resume automatically.",
                     )
                 finally:

@@ -24,6 +24,7 @@ from investos.schemas.integrations import IntegrationSettingsUpdate
 from investos.services.reasoning import ReasoningService
 from investos.services.runtime_settings import RuntimeSettings, RuntimeSettingsStore
 from investos.services.translation import TranslationService, protect_text, restore_text
+from tests.model_settings import fake_model_health, nim_connection
 
 ORIGINAL = "NVDA revenue was USD 12.50 on 2026-10-11; margin 45%. See [1] https://example.org/report."
 
@@ -35,11 +36,9 @@ def isolated_settings(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(settings, "STORAGE_DIR", str(tmp_path / "storage"))
     monkeypatch.setattr(settings, "NVIDIA_API_KEY", "")
-    monkeypatch.setattr(
-        ProviderHealthStore, "public_status", lambda: {"state": "healthy"}
-    )
+    fake_model_health(monkeypatch, {"state": "healthy"})
     runtime = RuntimeSettings()
-    runtime.llm.api_key = None
+    runtime.llm.connections = [nim_connection("synthetic-translation-key")]
     runtime.research.api_key = None
     runtime.gmail.password = None
     runtime.plaid.client_id = runtime.plaid.secret = runtime.plaid.access_token = None
@@ -334,9 +333,7 @@ async def test_translation_failures_never_store_a_derivative(monkeypatch, outcom
                 if outcome == "provider_failed":
                     call.side_effect = RuntimeError("secret provider diagnostic")
                 if outcome == "provider_deferred":
-                    monkeypatch.setattr(
-                        ProviderHealthStore, "public_status", lambda: {"state": "open"}
-                    )
+                    fake_model_health(monkeypatch, {"state": "open"})
                 monkeypatch.setattr(translation, "call_llm_json", call)
                 result = await service.view(evidence.id, "fr", generate=True)
                 assert result["status"] == outcome and result["translated_text"] is None

@@ -47,6 +47,7 @@ from investos.services.source_text import (
 )
 from investos.services.youtube import YouTubeService
 from investos.workers.extraction import ExtractionWorker
+from tests.model_settings import fake_model_health
 from tests.test_extraction_retention import extraction_payload
 from tests.test_investor_workflows import workflow_session
 
@@ -1021,7 +1022,7 @@ async def test_unattended_extraction_interleaves_new_publisher_work_with_backlog
         "investos.services.automation.async_session_maker", same_session
     )
     health = {"state": "healthy"}
-    monkeypatch.setattr(ProviderHealthStore, "public_status", lambda: health)
+    fake_model_health(monkeypatch, health)
     attempts = []
     processing = EvidenceProcessingService(session)
 

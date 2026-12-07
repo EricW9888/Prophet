@@ -137,26 +137,28 @@ async def run_agent_turn(
 
 @router.get("/model-choices")
 async def model_choices():
-    """What Chat can answer with: Automatic (the Settings order), then the main
-    connection and each enabled connection in that order, with whether it can
-    take a Chat turn now and why not."""
-    from investos.core.llm import _route_identity, _routes
-    from investos.core.provider_health import ProviderHealthStore, connection_statuses
+    """What Chat can answer with: Automatic (the Settings order), then each
+    enabled model in that order, with whether it can take a Chat turn now and
+    why not."""
+    from investos.core.llm import _routes
+    from investos.core.provider_health import connection_statuses
+    from investos.core.providers import llm_provider_capability
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     runtime = RuntimeSettingsStore.load().llm
     health = {status["name"]: status for status in connection_statuses(runtime=runtime)}
-    _, main_provider, main_model = _route_identity(None, "chat", None, None, False)
-    main = ProviderHealthStore.public_status(main_provider, main_model)
-    main["available"] = ProviderHealthStore.can_admit_work(main)
 
-    def entry(key, label, kind, model, status, private):
-        status = status or {}
+    def entry(connection):
+        status = health.get(connection.name) or {}
+        capability = llm_provider_capability(connection.provider)
+        kind_label = capability.label if capability else connection.provider
+        private = bool(connection.private_context)
         return {
-            "key": key,
-            "label": label,
-            "kind": kind,
-            "model": model,
+            "key": connection.name,
+            # The model is what tells two connections of one kind apart.
+            "label": connection.model or kind_label,
+            "kind": connection.provider,
+            "model": connection.model,
             "state": status.get("state") or "unobserved",
             "failure_code": status.get("failure_code"),
             "configuration_issue": status.get("configuration_issue"),
@@ -165,30 +167,8 @@ async def model_choices():
             "available": bool(private and status.get("available")),
         }
 
-    entries = {
-        None: entry(
-            "main",
-            main_model or main_provider,
-            main_provider,
-            main_model,
-            main,
-            True,
-        )
-    }
-    for connection in runtime.connections:
-        if connection.enabled:
-            entries[connection.name] = entry(
-                connection.name,
-                f"{connection.name} · {connection.model or connection.provider}",
-                connection.provider,
-                connection.model,
-                health.get(connection.name),
-                bool(connection.private_context),
-            )
-    ordered = [
-        entries[None if route is None else route.name]
-        for route in _routes("chat", False, runtime=runtime)
-    ]
+    entries = {c.name: entry(c) for c in runtime.connections if c.enabled}
+    ordered = [entries[route.name] for route in _routes("chat", False, runtime=runtime)]
     automatic = next((item for item in ordered if item["available"]), None)
     ordered += [item for item in entries.values() if item not in ordered]
     return {

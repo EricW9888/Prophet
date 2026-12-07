@@ -9,6 +9,7 @@ from investos.config import settings
 from investos.core.provider_health import LLMProviderCooldownError, ProviderHealthStore
 from investos.services.automation import AutomationCoordinator, JobTelemetry
 from investos.services.pattern_discovery import PatternDiscoveryService
+from tests.model_settings import fake_model_health
 from tests.test_pattern_discovery import _registry, _result
 
 
@@ -91,9 +92,7 @@ async def test_active_recovery_does_not_replay_completed_work_or_drop_new_eviden
 ):
     name = "agent_reflection"
     coordinator.telemetry[name] = JobTelemetry(name, 900, last_status="deferred")
-    monkeypatch.setattr(
-        ProviderHealthStore, "public_status", lambda: {"state": "healthy"}
-    )
+    fake_model_health(monkeypatch, {"state": "healthy"})
     monkeypatch.setattr(
         coordinator.scheduler,
         "get_job",
@@ -126,7 +125,7 @@ async def test_real_scheduler_resumes_pattern_work_and_rechecks_provider(monkeyp
     value = AutomationCoordinator()
     monkeypatch.setattr(value, "_log_job_action", Mock())
     health = {"state": "open"}
-    monkeypatch.setattr(ProviderHealthStore, "public_status", lambda: health)
+    fake_model_health(monkeypatch, health)
     service = PatternDiscoveryService(None)
     for method, result in {
         "_tracked_universe": {"MEMA": {"ticker": "MEMA"}, "MEMB": {"ticker": "MEMB"}},
@@ -162,10 +161,6 @@ async def test_real_scheduler_resumes_pattern_work_and_rechecks_provider(monkeyp
         health["state"] = "healthy"
         # A substantive retry already recovered before the probe could observe
         # the outage. Readiness must still wake the retained deferred work.
-        monkeypatch.setattr(
-            "investos.services.automation.probe_llm_provider",
-            AsyncMock(return_value=health),
-        )
         await value._run_provider_health_probe()
         await asyncio.wait_for(completed.wait(), 5)
         model.assert_awaited_once()
@@ -193,13 +188,7 @@ async def test_healthy_probe_only_reconciles_actual_provider_deferral(
         "pattern_discovery", 21600, last_status="deferred"
     )
     coordinator.telemetry["pattern_discovery"].provider_deferred = provider_deferred
-    monkeypatch.setattr(
-        ProviderHealthStore, "public_status", lambda: {"state": "healthy"}
-    )
-    monkeypatch.setattr(
-        "investos.services.automation.probe_llm_provider",
-        AsyncMock(return_value={"state": "healthy"}),
-    )
+    fake_model_health(monkeypatch, {"state": "healthy"})
     signal = Mock()
     monkeypatch.setattr(coordinator, "signal_ready_work", signal)
     await coordinator._run_provider_health_probe()
@@ -215,7 +204,7 @@ async def test_provider_marker_survives_hold_and_clears_only_on_admission(
     name = "pattern_discovery"
     coordinator.telemetry[name] = JobTelemetry(name, 21600)
     health = {"state": "open"}
-    monkeypatch.setattr(ProviderHealthStore, "public_status", lambda: health)
+    fake_model_health(monkeypatch, health)
     worker = AsyncMock()
     await coordinator._dispatch_job(name, worker, trigger="interval")
     assert coordinator.telemetry[name].provider_deferred

@@ -59,16 +59,6 @@ export function newConnection(existing: ModelConnection[]): ModelConnection {
   return { name: `connection-${n}`, provider: "openai_compatible", base_url: "", model: "", roles: ["chat", "bulk", "planning"], enabled: true, rate_per_minute: 30, max_concurrency: 2, private_context: false };
 }
 
-/**
- * Move a connection one place while the main provider holds a place in the same list.
- * Crossing the main provider's row moves the main provider instead of swapping two connections.
- */
-export function movedAroundMain(value: ModelConnection[], mainPosition: number, index: number, step: -1 | 1): { connections: ModelConnection[]; mainPosition: number } {
-  if (step === -1 && index === mainPosition) return { connections: value, mainPosition: mainPosition + 1 };
-  if (step === 1 && index === mainPosition - 1) return { connections: value, mainPosition: mainPosition - 1 };
-  return { connections: moved(value, index, step), mainPosition };
-}
-
 /** Whether a connection has what its kind needs, in the words shown beside it. */
 export function connectionStatus(connection: ModelConnection, localAllowed: boolean): { ready: boolean; label: string } {
   const kind = connection.provider ?? "openai_compatible";
@@ -89,34 +79,18 @@ function kindLabel(kind: ModelConnectionKind | undefined) {
   return CONNECTION_KINDS.find((item) => item.kind === (kind ?? "openai_compatible"))?.label ?? "Connection";
 }
 
-/** Model connections, tried top to bottom, the main provider one of them (#299). */
+/** Model connections, tried top to bottom (#299). Order alone decides which is tried first. */
 export default function ModelConnections({
   value,
   onChange,
-  mainPosition = 0,
-  onMainPositionChange,
-  mainTitle,
-  mainModel,
-  mainStatus,
-  mainFields,
-  mainAdvanced,
   localAllowed,
   onLocalAllowedChange,
-  mainIsLocal = false,
   settingsSaved,
 }: {
   value: ModelConnection[];
   onChange: (next: ModelConnection[]) => void;
-  mainPosition?: number;
-  onMainPositionChange?: (position: number) => void;
-  mainTitle: string;
-  mainModel?: string;
-  mainStatus: { ready: boolean; label: string };
-  mainFields: ReactNode;
-  mainAdvanced?: ReactNode;
   localAllowed: boolean;
   onLocalAllowedChange?: (allowed: boolean) => void;
-  mainIsLocal?: boolean;
   settingsSaved: boolean;
 }) {
   const [snapshot, setSnapshot] = useState<{ health: ProviderHealth; checkedAt: number } | null>(null);
@@ -136,25 +110,21 @@ export default function ModelConnections({
     return () => window.clearInterval(timer);
   }, [refreshHealth, settingsSaved]);
 
-  async function testConnection(name: string | null) {
-    const key = name === null ? "main" : `extra:${name}`;
-    setTesting(key);
+  async function testConnection(name: string) {
+    setTesting(name);
     setTestError(null);
     try {
-      const path = name === null
-        ? "/automation/provider-health/probe?only_main=true"
-        : `/automation/provider-health/connections/${encodeURIComponent(name)}/probe`;
-      await apiFetch(path, { method: "POST" }, API_PROXY_TIMEOUT_MS);
+      await apiFetch(`/automation/provider-health/connections/${encodeURIComponent(name)}/probe`, { method: "POST" }, API_PROXY_TIMEOUT_MS);
     } catch {
-      setTestError(key);
+      setTestError(name);
     } finally {
       await refreshHealth();
       setTesting(null);
     }
   }
 
-  function statusProps(config: { ready: boolean; label: string }, record: ProviderHealth | ConnectionHealth | null, name: string | null) {
-    const key = name === null ? "main" : `extra:${name}`;
+  function statusProps(config: { ready: boolean; label: string }, record: ConnectionHealth | null, name: string) {
+    const key = name;
     const status = !config.ready
       ? { label: config.label, tone: config.label === "Off" ? "muted" as const : "caution" as const }
       : !settingsSaved
@@ -174,7 +144,7 @@ export default function ModelConnections({
       statusTone: status.tone,
       statusDetail: testError === key && settingsSaved ? "The test request could not complete. Check again shortly." : "detail" in status ? status.detail : undefined,
       statusAction: canTest || testing === key ? (
-        <button type="button" className="workspace-control" disabled={testing !== null} aria-label={`Test ${name ?? "main model"}`} onClick={() => void testConnection(name)}>
+        <button type="button" className="workspace-control" disabled={testing !== null} aria-label={`Test ${name}`} onClick={() => void testConnection(name)}>
           {testing === key ? "Testing…" : "Test"}
         </button>
       ) : undefined,
@@ -194,17 +164,8 @@ export default function ModelConnections({
     </button>
   ) : null;
   const update = (index: number, patch: Partial<ModelConnection>) => onChange(value.map((c, i) => (i === index ? { ...c, ...patch } : c)));
-  const position = Math.min(Math.max(0, mainPosition), value.length);
-  const total = value.length + 1;
-  const move = (index: number, step: -1 | 1) => {
-    const next = movedAroundMain(value, position, index, step);
-    if (next.mainPosition !== position) onMainPositionChange?.(next.mainPosition);
-    else onChange(next.connections);
-  };
-  const remove = (index: number) => {
-    if (index < position) onMainPositionChange?.(position - 1);
-    onChange(value.filter((_, i) => i !== index));
-  };
+  const move = (index: number, step: -1 | 1) => onChange(moved(value, index, step));
+  const remove = (index: number) => onChange(value.filter((_, i) => i !== index));
   const setKind = (index: number, kind: ModelConnectionKind) =>
     update(index, {
       provider: kind,
@@ -215,42 +176,24 @@ export default function ModelConnections({
       private_context: false,
     });
 
-  const mainCard = (
-    <ConnectionCard
-      key="main"
-      position={position + 1}
-      title={[mainTitle, mainModel].filter(Boolean).join(" · ")}
-      {...statusProps(mainStatus, health ?? null, null)}
-      onMoveUp={onMainPositionChange && position > 0 ? () => onMainPositionChange(position - 1) : undefined}
-      onMoveDown={onMainPositionChange && position < value.length ? () => onMainPositionChange(position + 1) : undefined}
-      advanced={mainAdvanced}
-    >
-      <p className="text-xs text-muted">The main connection takes every kind of work, including private context, and sets the models for quick replies and for reading documents.</p>
-      {mainFields}
-      {mainIsLocal ? localSwitch : null}
-    </ConnectionCard>
-  );
-
   const cards: ReactNode[] = [];
   value.forEach((connection, index) => {
-    if (index === position) cards.push(mainCard);
     const kind = connection.provider ?? "openai_compatible";
     const status = connectionStatus(connection, localAllowed);
     const record = health?.connections?.find((item) => item.name === connection.name && item.model === connection.model && (!item.kind || item.kind === kind)) ?? null;
     const hint = CONNECTION_KINDS.find((item) => item.kind === kind)?.hint;
     const groq = kind === "openai_compatible" && /^https:\/\/api\.groq\.com(?:\/|$)/i.test(connection.base_url.trim());
     const title = [groq ? "Groq" : kindLabel(kind), connection.model || connection.name].join(" · ");
-    const listIndex = index < position ? index : index + 1;
     cards.push(
       <ConnectionCard
         key={`connection-${index}`}
-        position={listIndex + 1}
+        position={index + 1}
         title={title}
         {...statusProps(status, record, connection.name)}
         enabled={connection.enabled}
         onEnabledChange={(enabled) => update(index, { enabled })}
-        onMoveUp={listIndex > 0 ? () => move(index, -1) : undefined}
-        onMoveDown={listIndex < total - 1 ? () => move(index, 1) : undefined}
+        onMoveUp={index > 0 ? () => move(index, -1) : undefined}
+        onMoveDown={index < value.length - 1 ? () => move(index, 1) : undefined}
         onRemove={() => remove(index)}
         advanced={
           <>
@@ -317,14 +260,13 @@ export default function ModelConnections({
       </ConnectionCard>,
     );
   });
-  if (position >= value.length) cards.push(mainCard);
 
   return (
     <section aria-label="Model connections" className="space-y-3">
       <p className="text-xs leading-5 text-muted">
         Prophet tries eligible connections in this order. Open <Link href="/activity#model-work" className="text-action underline">Model work</Link> to see which models actually answered and which requests failed.
       </p>
-      <ol className="space-y-3">{cards}</ol>
+      {cards.length ? <ol className="space-y-3">{cards}</ol> : <p className="text-sm text-muted">No model yet. Add one to let Prophet read, research and answer.</p>}
       <button type="button" className="workspace-control" onClick={() => onChange([...value, newConnection(value)])}>Add connection</button>
     </section>
   );

@@ -10,10 +10,9 @@ from investos.core.provider_health import (
     BudgetBelowObservedLatency,
     LLMProviderCooldownError,
     LocalAdmissionTimeout,
-    ProviderHealthStore,
     connection_statuses,
+    overall_status,
     probe_connection,
-    probe_llm_provider,
 )
 from investos.db import get_session
 from investos.models.coverage import CoverageMap, QuestionHistory, UnresolvedQuestion
@@ -38,7 +37,7 @@ _MODEL_ADMISSION_OUTCOMES = {
 
 @router.get("/provider-health")
 async def provider_health():
-    return {**ProviderHealthStore.public_status(), "connections": connection_statuses()}
+    return {**overall_status(), "connections": connection_statuses()}
 
 
 @router.get("/model-calls")
@@ -167,12 +166,14 @@ async def probe_connection_health(name: str):
 
 
 @router.post("/provider-health/probe")
-async def probe_provider_health(request: Request, only_main: bool = False):
+async def probe_provider_health(request: Request):
     coordinator = getattr(request.app.state, "automation", None)
-    if not only_main and coordinator is not None and coordinator.enabled:
+    if coordinator is not None and coordinator.enabled:
         await coordinator.run_job("provider_health_probe")
-        return ProviderHealthStore.public_status()
-    return await probe_llm_provider(manual=True)
+        return overall_status()
+    for connection in connection_statuses():
+        await probe_connection(connection["name"], manual=True)
+    return overall_status()
 
 
 @router.get("/questions")
@@ -323,7 +324,7 @@ async def get_automation_status(request: Request):
     return AutomationStatusResponse(
         automation_enabled=bool(coordinator and coordinator.enabled),
         jobs=jobs,
-        provider_health=ProviderHealthStore.public_status(),
+        provider_health=overall_status(),
     )
 
 

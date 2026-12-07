@@ -20,6 +20,7 @@ from investos.core.prompting import (
     estimate_tokens_from_text,
     hash_llm_request,
 )
+from investos.core.provider_health import hosted_runtime
 from investos.core.providers import normalize_llm_provider
 from investos.models.catalog import HistoricalEpisode
 from investos.models.coverage import CoverageMap, UnresolvedQuestion
@@ -159,13 +160,11 @@ class PatternDiscoveryService:
         payload = json.loads(json.dumps(payload, ensure_ascii=True, default=str))
         system_prompt = self._system_prompt()
         user_prompt = json.dumps(payload, ensure_ascii=True)
-        runtime = RuntimeSettingsStore.load().llm
-        provider = normalize_llm_provider(runtime.provider)
-        model = {
-            "nvidia_nim": runtime.hosted_model or settings.NVIDIA_MODEL,
-            "codex_cli": settings.CODEX_MODEL,
-            "ollama": settings.OLLAMA_MODEL,
-        }.get(provider)
+        # The first model in the owner's order; the call moves on to the next
+        # if it cannot answer, and the model-call record names who did.
+        endpoint = hosted_runtime(RuntimeSettingsStore.load().llm)
+        provider = normalize_llm_provider(endpoint.provider)
+        model = endpoint.hosted_model or None
         policy = {
             "minimum_confidence": settings.PATTERN_DISCOVERY_MIN_CONFIDENCE,
             "minimum_independent_sources": minimum_sources,
@@ -267,8 +266,6 @@ class PatternDiscoveryService:
                 user_prompt=user_prompt,
                 schema=PATTERN_DISCOVERY_SCHEMA,
                 timeout_seconds=generation["timeout_seconds"],
-                provider_override=provider,
-                model=model,
             )
             receipt["proposal"] = deepcopy(result)
             await save_receipt("validating", "proposal_received")

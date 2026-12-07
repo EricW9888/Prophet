@@ -12,6 +12,7 @@ from investos.services.runtime_settings import (
     RuntimeSettingsStore,
 )
 from investos.services.setup import SetupService
+from tests.model_settings import nim_connection
 
 
 @pytest.mark.parametrize(
@@ -43,7 +44,8 @@ async def test_setup_actions_exist_and_empty_folder_is_not_safe_scope(
     status = await service.status([])
     app = Path(__file__).resolve().parents[2] / "frontend" / "src" / "app"
     for step in status.steps:
-        assert (app / step.href.lstrip("/") / "page.tsx").is_file(), step.href
+        page = step.href.split("?")[0].lstrip("/")
+        assert (app / page / "page.tsx").is_file(), step.href
     assert (
         next(step for step in status.steps if step.id == "gmail_scope").status
         == expected
@@ -56,10 +58,9 @@ def _runtime(
     return SimpleNamespace(
         llm=llm
         or SimpleNamespace(
-            provider="nvidia_nim",
-            api_key_set=True,
+            connections=[SimpleNamespace(name="connection-0")],
             ready=True,
-            status_message="LLM ready.",
+            status_message="1 of 1 models are set up.",
         ),
         research=research
         or SimpleNamespace(
@@ -73,57 +74,41 @@ def _runtime(
     )
 
 
-def test_setup_llm_step_surfaces_missing_hosted_key():
+def test_setup_model_step_asks_for_a_model_when_there_is_none():
     step = SetupService._llm_provider_step(
         _runtime(
             llm=SimpleNamespace(
-                provider="nvidia_nim",
-                api_key_set=False,
-                ready=False,
-                status_message="LLM API key is missing.",
+                connections=[], ready=False, status_message="Add a model."
             )
         )
     )
 
     assert step.id == "llm_provider"
     assert step.status == "pending"
-    assert step.status_label == "Needs setup"
-    assert "API key" in step.detail
-    assert "Paste" in step.hint
+    assert step.href == "/settings?tab=models"
+    assert "Settings → Models" in step.hint
 
 
-def test_setup_llm_step_does_not_imply_prophet_starts_local_providers():
+def test_setup_model_step_points_to_what_an_added_model_still_needs():
     step = SetupService._llm_provider_step(
         _runtime(
             llm=SimpleNamespace(
-                provider="ollama",
-                api_key_set=False,
+                connections=[SimpleNamespace(name="connection-0")],
                 ready=False,
-                status_message="Connection refused.",
+                status_message="No model is set up yet.",
             )
         )
     )
 
     assert step.status == "in_progress"
-    assert "will not start local providers automatically" in step.hint
+    assert "card" in step.hint
 
 
-def test_setup_llm_step_keeps_config_complete_during_provider_cooldown():
-    step = SetupService._llm_provider_step(
-        _runtime(
-            llm=SimpleNamespace(
-                provider="nvidia_nim",
-                api_key_set=True,
-                ready=False,
-                status_message="NVIDIA NIM is cooling down for 12s.",
-            )
-        )
-    )
+def test_setup_model_step_is_complete_when_a_model_is_set_up():
+    step = SetupService._llm_provider_step(_runtime())
 
     assert step.status == "complete"
-    assert step.status_label == "Complete"
-    assert "cooling down" in step.detail
-    assert "resume" in step.hint
+    assert step.detail == "1 of 1 models are set up."
 
 
 def test_setup_research_step_surfaces_missing_discovery_provider():
@@ -166,36 +151,12 @@ def test_setup_research_step_allows_rate_limited_but_configured_provider():
     assert "rate-limited" in step.detail
 
 
-def test_runtime_validation_allows_partial_hosted_llm_setup_without_key():
+def test_runtime_validation_allows_a_model_that_is_not_set_up_yet():
     runtime = RuntimeSettings(
-        llm=LLMRuntimeSettings(
-            provider="nvidia_nim",
-            hosted_base_url="https://integrate.api.nvidia.com/v1",
-            hosted_model="nvidia/nemotron-3-ultra-550b-a55b",
-            api_key=None,
-        )
+        llm=LLMRuntimeSettings(connections=[nim_connection(None)])
     )
 
     RuntimeSettingsStore._validate(runtime)
-
-
-def test_runtime_validation_rejects_local_provider_until_the_owner_allows_it():
-    runtime = RuntimeSettings(
-        llm=LLMRuntimeSettings(
-            provider="ollama",
-            hosted_base_url="http://localhost:11434",
-            hosted_model="local-model",
-            api_key=None,
-            allow_local_models=False,
-        )
-    )
-
-    with pytest.raises(ValueError, match="Local models are off"):
-        RuntimeSettingsStore._validate(runtime)
-    allowed = runtime.model_copy(
-        update={"llm": runtime.llm.model_copy(update={"allow_local_models": True})}
-    )
-    RuntimeSettingsStore._validate(allowed)
 
 
 def test_the_allow_local_models_switch_is_saved_from_settings():
@@ -257,12 +218,7 @@ def test_opportunity_discovery_runtime_validation_rejects_unsafe_limits(
 
 def test_configured_provider_status_does_not_require_network_probe():
     runtime = RuntimeSettings(
-        llm=LLMRuntimeSettings(
-            provider="nvidia_nim",
-            hosted_base_url="https://integrate.api.nvidia.com/v1",
-            hosted_model="nvidia/nemotron-3-ultra-550b-a55b",
-            api_key="test-key",
-        )
+        llm=LLMRuntimeSettings(connections=[nim_connection("test-key")])
     )
     runtime.research.api_key = "test-key"
 
@@ -272,18 +228,13 @@ def test_configured_provider_status_does_not_require_network_probe():
 
     assert llm_ready is True
     assert research_ready is True
-    assert "Live availability" in llm_message
+    assert llm_message.startswith("1 of 1 models are set up.")
     assert research_message == "Research discovery order: Tavily."
 
 
 def test_configured_provider_status_reports_missing_keys():
     runtime = RuntimeSettings(
-        llm=LLMRuntimeSettings(
-            provider="nvidia_nim",
-            hosted_base_url="https://integrate.api.nvidia.com/v1",
-            hosted_model="nvidia/nemotron-3-ultra-550b-a55b",
-            api_key=None,
-        )
+        llm=LLMRuntimeSettings(connections=[nim_connection(None)])
     )
     runtime.research.api_key = None
 
@@ -293,5 +244,7 @@ def test_configured_provider_status_reports_missing_keys():
 
     assert llm_ready is False
     assert research_ready is False
-    assert llm_message == "LLM API key is missing."
+    assert (
+        llm_message == "No model is set up yet. Each model's card says what it needs."
+    )
     assert research_message == "Configure a SearXNG endpoint or Tavily API key."

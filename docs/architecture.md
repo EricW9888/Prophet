@@ -730,10 +730,10 @@ a shared mutex off the API event loop. Pillow validates and normalizes image
 inputs. Word and spreadsheet readers retain text/tables/cell coordinates and
 formulas without executing them; representation omissions are explicit.
 
-Images and PDF page graphics use the configured provider's vision model in
-documented provider-sized batches. Completed page observations are retained
+Images and PDF page graphics use the image model of the first connection in
+the model list that has one, in documented provider-sized batches. Completed page observations are retained
 and resumed after an interruption. These are provisional model readings, not
-accepted facts. The main model answers from file representations with filename
+accepted facts. A text model answers from file representations with filename
 and page/row/section references. Text-only provider recovery cannot replace a
 failed image read. Health probes and cooldowns use the same endpoint,
 credential and model identity; one model cannot clear or block a different

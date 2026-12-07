@@ -34,6 +34,7 @@ from investos.services.live_jobs import LiveJobTracker
 from investos.services.reasoning import ReasoningService
 from investos.services.retrieval import RetrievalService
 from investos.services.runtime_settings import RuntimeSettings, RuntimeSettingsStore
+from tests.model_settings import nim_connection
 from tests.test_chat_attachments import pdf_bytes, upload
 from tests.test_investor_workflows import source_records, workflow_session
 
@@ -41,7 +42,11 @@ from tests.test_investor_workflows import source_records, workflow_session
 @pytest.fixture(autouse=True)
 def isolated_jobs(tmp_path, monkeypatch):
     runtime = RuntimeSettings()
-    runtime.llm.api_key = "synthetic-test-credential"
+    runtime.llm.connections = [
+        nim_connection(
+            "synthetic-test-credential", vision_model="synthetic/vision-model"
+        )
+    ]
     monkeypatch.setattr(RuntimeSettingsStore, "load", lambda: runtime)
     monkeypatch.setattr(settings, "STORAGE_DIR", str(tmp_path))
     monkeypatch.setattr(

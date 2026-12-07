@@ -17,6 +17,7 @@ from investos.models.source import Source
 from investos.services.automation import AutomationCoordinator, JobTelemetry
 from investos.services.evidence_processing import EvidenceProcessingService
 from investos.workers.extraction import ExtractionWorker
+from tests.model_settings import fake_model_health
 
 
 async def test_only_committed_evidence_wakes_the_existing_worker(monkeypatch):
@@ -110,11 +111,17 @@ async def test_work_signals_preserve_provider_recovery_and_paid_work_limits(
     coordinator.telemetry["provider_health_probe"] = JobTelemetry(
         "provider_health_probe", 30, last_status="deferred"
     )
-    monkeypatch.setattr(ProviderHealthStore, "public_status", lambda: {"state": "open"})
+    health = {"state": "open"}
+    fake_model_health(monkeypatch, health)
     monkeypatch.setattr(
-        "investos.services.automation.probe_llm_provider",
-        AsyncMock(return_value={"state": "healthy"}),
+        "investos.core.provider_health.connection_statuses",
+        lambda: [{"name": "connection-0", "state": health["state"]}],
     )
+
+    async def probe_answers(_name):
+        health["state"] = "healthy"
+
+    monkeypatch.setattr("investos.core.provider_health.probe_connection", probe_answers)
     signal = Mock()
     monkeypatch.setattr(coordinator, "signal_ready_work", signal)
     await coordinator._run_provider_health_probe()
@@ -142,9 +149,7 @@ async def test_extraction_drains_ready_work_after_one_wake_and_yields_on_deferra
     monkeypatch,
 ):
     monkeypatch.setattr(settings, "AUTOMATION_ENABLED", True)
-    monkeypatch.setattr(
-        ProviderHealthStore, "public_status", lambda: {"state": "healthy"}
-    )
+    fake_model_health(monkeypatch, {"state": "healthy"})
     coordinator = AutomationCoordinator()
     first = SimpleNamespace(id=uuid4())
     second = SimpleNamespace(id=uuid4())
@@ -189,9 +194,7 @@ async def test_committed_extraction_wakes_planner_only_when_it_retains_objects(
     monkeypatch, object_count
 ):
     monkeypatch.setattr(settings, "AUTOMATION_ENABLED", True)
-    monkeypatch.setattr(
-        ProviderHealthStore, "public_status", lambda: {"state": "healthy"}
-    )
+    fake_model_health(monkeypatch, {"state": "healthy"})
     monkeypatch.setattr(ProviderHealthStore, "can_admit_work", lambda health: True)
     coordinator = AutomationCoordinator()
     called = asyncio.Event()
