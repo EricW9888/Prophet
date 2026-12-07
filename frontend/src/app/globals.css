@@ -53,8 +53,8 @@
   --color-positive: var(--positive);
   --color-negative: var(--negative);
   --color-caution: var(--caution);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-geist-sans), sans-serif;
+  --font-mono: var(--font-geist-mono), monospace;
   --text-xs: 0.8125rem;
   --text-xs--line-height: 1.5;
   --text-sm: 0.9375rem;
@@ -102,47 +102,52 @@
   &[aria-pressed="true"] { border-color: var(--action); color: var(--action-strong); }
 }
 
-.workspace-divider {
-  position: relative;
-  display: none;
-  width: 0.75rem;
-  min-width: 0.75rem;
-  align-self: stretch;
-  cursor: col-resize;
-  touch-action: none;
-  user-select: none;
-}
-
-.workspace-divider::before {
-  position: absolute;
-  inset: 0 calc(50% - 0.5px);
-  background: var(--line);
-  content: "";
-}
-
-.workspace-divider:hover::before,
-.workspace-divider:focus-visible::before,
-.workspace-divider:active::before {
-  background: var(--focus);
-}
-
-.knowledge-split {
-  display: grid;
-  min-width: 0;
-  gap: 0.75rem;
-}
-
-.knowledge-canvas {
-  height: clamp(22rem, 62dvh, 52rem);
-}
-
-@media (min-width: 64rem) {
-  .workspace-divider { display: block; }
-  .knowledge-split { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .knowledge-split[data-inspector-open="true"] {
-    grid-template-columns: minmax(0, 1fr) 0.75rem clamp(260px, var(--pane-width), min(720px, 50%));
+/* Unlayered rules outrank every utility class, so a class added to these
+   elements would be ignored. Component rules sit in the components layer;
+   element defaults in the base layer. */
+@layer components {
+  .workspace-divider {
+    position: relative;
+    display: none;
+    width: 0.75rem;
+    min-width: 0.75rem;
+    align-self: stretch;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
   }
-  .knowledge-canvas { height: max(24rem, calc(100dvh - var(--knowledge-canvas-top, 13rem) - 1.5rem)); }
+
+  .workspace-divider::before {
+    position: absolute;
+    inset: 0 calc(50% - 0.5px);
+    background: var(--line);
+    content: "";
+  }
+
+  .workspace-divider:hover::before,
+  .workspace-divider:focus-visible::before,
+  .workspace-divider:active::before {
+    background: var(--focus);
+  }
+
+  .knowledge-split {
+    display: grid;
+    min-width: 0;
+    gap: 0.75rem;
+  }
+
+  .knowledge-canvas {
+    height: clamp(22rem, 62dvh, 52rem);
+  }
+
+  @media (min-width: 64rem) {
+    .workspace-divider { display: block; }
+    .knowledge-split { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .knowledge-split[data-inspector-open="true"] {
+      grid-template-columns: minmax(0, 1fr) 0.75rem clamp(260px, var(--pane-width), min(720px, 50%));
+    }
+    .knowledge-canvas { height: max(24rem, calc(100dvh - var(--knowledge-canvas-top, 13rem) - 1.5rem)); }
+  }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -163,26 +168,28 @@
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-geist-sans), sans-serif;
-}
+@layer base {
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-geist-sans), sans-serif;
+  }
 
-html {
-  /* Anchor jumps land below the header, on every page. */
-  scroll-padding-top: calc(var(--app-header-height) + 1rem);
-}
+  html {
+    /* Anchor jumps land below the header, on every page. */
+    scroll-padding-top: calc(var(--app-header-height) + 1rem);
+  }
 
-html,
-body {
-  max-width: 100%;
-  min-width: 0;
-  overflow-x: clip;
-}
+  html,
+  body {
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: clip;
+  }
 
-::selection {
-  background: color-mix(in srgb, var(--action) 28%, transparent);
+  ::selection {
+    background: color-mix(in srgb, var(--action) 28%, transparent);
+  }
 }
 
 /* In the base layer, so a control that draws its own focus (outline-none plus
