@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
-import ConnectionCard from "@/components/ConnectionCard";
+import ConnectionCard, { useOpenCards } from "@/components/ConnectionCard";
 import ModelCatalogPicker from "@/components/ModelCatalogPicker";
 import { describeModelHealth } from "@/components/ProviderStatusLine";
 import SwitchTrack from "@/components/SwitchTrack";
@@ -151,6 +151,7 @@ export default function ModelConnections({
     };
   }
 
+  const openCards = useOpenCards();
   const localSwitch = onLocalAllowedChange ? (
     <button
       type="button"
@@ -164,8 +165,14 @@ export default function ModelConnections({
     </button>
   ) : null;
   const update = (index: number, patch: Partial<ModelConnection>) => onChange(value.map((c, i) => (i === index ? { ...c, ...patch } : c)));
-  const move = (index: number, step: -1 | 1) => onChange(moved(value, index, step));
-  const remove = (index: number) => onChange(value.filter((_, i) => i !== index));
+  const move = (index: number, step: -1 | 1) => {
+    openCards.move(index, step);
+    onChange(moved(value, index, step));
+  };
+  const remove = (index: number) => {
+    openCards.remove(index);
+    onChange(value.filter((_, i) => i !== index));
+  };
   const setKind = (index: number, kind: ModelConnectionKind) =>
     update(index, {
       provider: kind,
@@ -184,12 +191,15 @@ export default function ModelConnections({
     const hint = CONNECTION_KINDS.find((item) => item.kind === kind)?.hint;
     const groq = kind === "openai_compatible" && /^https:\/\/api\.groq\.com(?:\/|$)/i.test(connection.base_url.trim());
     const title = [groq ? "Groq" : kindLabel(kind), connection.model || connection.name].join(" · ");
+    const cardStatus = statusProps(status, record, connection.name);
     cards.push(
       <ConnectionCard
         key={`connection-${index}`}
         position={index + 1}
         title={title}
-        {...statusProps(status, record, connection.name)}
+        {...cardStatus}
+        open={openCards.isOpen(index, connection.enabled && cardStatus.statusTone === "caution")}
+        onOpenChange={(open) => openCards.setOpen(index, open)}
         enabled={connection.enabled}
         onEnabledChange={(enabled) => update(index, { enabled })}
         onMoveUp={index > 0 ? () => move(index, -1) : undefined}

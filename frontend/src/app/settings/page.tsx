@@ -811,9 +811,9 @@ function SettingsWorkspace() {
                   value={settings.research.connections ?? []}
                   onChange={(connections) => updateSettings(c => ({ ...c, research: { ...c.research, connections } }))}
                 />
-                <p className="mt-5 text-sm text-slate-500">
-                  {settings.research.status_message}
-                </p>
+                {settings.research.ready ? null : (
+                  <p className="mt-5 text-sm text-caution">{settings.research.status_message}</p>
+                )}
               </section>
             </div>
           )}
