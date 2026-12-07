@@ -54,7 +54,7 @@ test("publisher search finds earlier observations and opens the saved evidence i
     };
   });
   await page.goto("/sources");
-  await page.getByRole("button", { name: "News intake", exact: true }).click();
+  await page.getByRole("button", { name: "News feeds", exact: true }).click();
   const search = page.getByRole("searchbox", { name: "Search publisher observations" });
   await search.fill("jobs");
   await search.press("Enter");
