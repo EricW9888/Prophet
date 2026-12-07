@@ -35,7 +35,7 @@ export function chatActivity(job?: AgentTurnJob | null, connectionError?: string
   if (job.status === "error") return { state: "error" as const, label: "Needs attention", detail: job.error || "This question could not finish." };
   if (job.status === "completed") return { state: "completed" as const, label: "Complete", detail: "The response is ready." };
   const latest = visibleWorkEvents(job).at(-1);
-  return { state: "working" as const, label: phaseLabels[latest?.phase ?? "running"] ?? "Working", detail: latest?.message || "Prophet is working on your question." };
+  return { state: "working" as const, label: phaseLabels[latest?.phase ?? "running"] ?? "Working", detail: latest?.message || "" };
 }
 
 export function elapsedLabel(seconds: number) {

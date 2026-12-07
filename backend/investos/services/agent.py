@@ -902,11 +902,8 @@ class AgentService:
             turn_intent = {"route": "analyze"}
         else:
             if not state.has_completed("intent"):
-                await self._emit_progress(
-                    progress_callback,
-                    "routing",
-                    "Reading your question.",
-                )
+                # The stage label already says it; no detail line repeats it.
+                await self._emit_progress(progress_callback, "routing", "")
             turn_intent = await state.run(
                 "intent",
                 lambda: self._classify_turn_intent(
