@@ -100,7 +100,7 @@ def test_youtube_media_capabilities_report_disabled_local_fallback(monkeypatch):
         lambda _self: {
             "enabled": False,
             "available": False,
-            "downloader_path": None,
+            "downloader_command": None,
             "transcriber_path": None,
             "ffmpeg_path": None,
             "missing": ["yt-dlp", "whisper", "ffmpeg"],
@@ -112,7 +112,7 @@ def test_youtube_media_capabilities_report_disabled_local_fallback(monkeypatch):
         "readiness",
         lambda _self: {
             "available": False,
-            "downloader_path": None,
+            "downloader_command": None,
             "missing": ["yt-dlp"],
         },
     )
@@ -122,7 +122,7 @@ def test_youtube_media_capabilities_report_disabled_local_fallback(monkeypatch):
         lambda _self: {
             "enabled": False,
             "available": False,
-            "downloader_path": None,
+            "downloader_command": None,
             "ffmpeg_path": None,
             "ocr_path": None,
             "missing": ["yt-dlp", "ffmpeg", "tesseract"],
@@ -209,7 +209,7 @@ async def test_captionless_video_uses_local_fallback_and_cleans_workspace(
             return {
                 "enabled": True,
                 "available": True,
-                "downloader_path": "/tools/yt-dlp",
+                "downloader_command": ["/tools/yt-dlp"],
                 "transcriber_path": "/tools/whisper",
                 "ffmpeg_path": "/tools/ffmpeg",
                 "missing": [],
@@ -293,7 +293,7 @@ async def test_captionless_transcript_survives_timeout_and_retry_skips_transcrip
             return {
                 "enabled": True,
                 "available": True,
-                "downloader_path": "/tools/yt-dlp",
+                "downloader_command": ["/tools/yt-dlp"],
                 "transcriber_path": "/tools/whisper",
                 "ffmpeg_path": "/tools/ffmpeg",
                 "missing": [],
@@ -468,7 +468,7 @@ async def test_material_caption_gap_runs_linked_audio_pass(tmp_path, monkeypatch
             return {
                 "enabled": True,
                 "available": True,
-                "downloader_path": "/tools/yt-dlp",
+                "downloader_command": ["/tools/yt-dlp"],
                 "transcriber_path": "/tools/whisper",
                 "ffmpeg_path": "/tools/ffmpeg",
                 "missing": [],
@@ -595,7 +595,7 @@ async def test_failed_supplemental_pass_preserves_primary_caption_evidence(
             return {
                 "enabled": True,
                 "available": True,
-                "downloader_path": "/tools/yt-dlp",
+                "downloader_command": ["/tools/yt-dlp"],
                 "transcriber_path": "/tools/whisper",
                 "ffmpeg_path": "/tools/ffmpeg",
                 "missing": [],
@@ -646,7 +646,7 @@ async def test_material_visual_gap_runs_linked_frame_ocr_pass(tmp_path, monkeypa
             return {
                 "enabled": True,
                 "available": True,
-                "downloader_path": "/tools/yt-dlp",
+                "downloader_command": ["/tools/yt-dlp"],
                 "ffmpeg_path": "/tools/ffmpeg",
                 "ocr_path": "/tools/tesseract",
                 "missing": [],
@@ -729,7 +729,7 @@ async def test_captionless_video_fails_honestly_when_local_fallback_is_disabled(
             return {
                 "enabled": False,
                 "available": False,
-                "downloader_path": None,
+                "downloader_command": None,
                 "transcriber_path": None,
                 "ffmpeg_path": None,
                 "missing": ["yt-dlp", "whisper", "ffmpeg"],

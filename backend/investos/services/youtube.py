@@ -985,16 +985,16 @@ class YouTubeService:
                 },
                 {
                     "key": "channel_video_enumeration",
-                    "label": "Channel video enumeration",
+                    "label": "Checking followed channels",
                     "status": (
                         "available"
                         if channel_readiness["available"]
                         else "not_configured"
                     ),
                     "detail": (
-                        "Periodically reviews a bounded list of uploads from operator-tracked channels; metadata remains provisional until the video content is fetched."
+                        "Checks followed channels for recent uploads. An upload is a lead until Prophet reads the video."
                         if channel_readiness["available"]
-                        else "Install yt-dlp to review recent uploads from tracked channels."
+                        else "The video downloader that comes with Prophet could not be found. Starting Prophet again reinstalls it."
                     ),
                 },
                 {
@@ -1138,13 +1138,13 @@ class YouTubeService:
     def _audio_capability_detail(readiness: dict[str, Any]) -> str:
         if readiness["available"]:
             return (
-                "Captionless videos can use installed yt-dlp, ffmpeg, and the OpenAI Whisper CLI "
-                f"with model {readiness['model']}; raw media is deleted after transcript extraction."
+                "Videos without captions are transcribed with ffmpeg and the OpenAI Whisper "
+                f"command line (model {readiness['model']}). The audio is deleted afterward."
             )
         if not readiness["enabled"]:
             return (
-                "Disabled by operator policy. Set YOUTUBE_LOCAL_TRANSCRIPTION_ENABLED=true only "
-                "after installing yt-dlp, ffmpeg, and the OpenAI Whisper CLI."
+                "Off. To transcribe videos without captions, install ffmpeg and the OpenAI "
+                "Whisper command line, then set YOUTUBE_LOCAL_TRANSCRIPTION_ENABLED=true."
             )
         missing = ", ".join(readiness["missing"]) or "required local tools"
         return f"Enabled but not ready; missing: {missing}."
@@ -1153,14 +1153,14 @@ class YouTubeService:
     def _frame_ocr_capability_detail(readiness: dict[str, Any]) -> str:
         if readiness["available"]:
             return (
-                "Material visual gaps can use installed yt-dlp, ffmpeg, and Tesseract with "
-                f"one frame every {readiness['interval_seconds']} seconds, bounded to "
-                f"{readiness['max_frames']} frames; raw media is deleted afterward."
+                "On-screen text is read with ffmpeg and Tesseract, one frame every "
+                f"{readiness['interval_seconds']} seconds, at most {readiness['max_frames']} "
+                "frames. The video is deleted afterward."
             )
         if not readiness["enabled"]:
             return (
-                "Disabled by operator policy. Set YOUTUBE_FRAME_OCR_ENABLED=true only "
-                "after installing yt-dlp, ffmpeg, and Tesseract."
+                "Off. To read on-screen text, install ffmpeg and Tesseract, then set "
+                "YOUTUBE_FRAME_OCR_ENABLED=true."
             )
         missing = ", ".join(readiness["missing"]) or "required local tools"
         return f"Enabled but not ready; missing: {missing}."

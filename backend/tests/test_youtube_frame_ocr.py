@@ -43,7 +43,7 @@ async def test_frame_ocr_is_bounded_attributed_and_deduplicated(tmp_path, monkey
         lambda: {
             "enabled": True,
             "available": True,
-            "downloader_path": "/tools/yt-dlp",
+            "downloader_command": ["/tools/yt-dlp"],
             "ffmpeg_path": "/tools/ffmpeg",
             "ocr_path": "/tools/tesseract",
             "missing": [],

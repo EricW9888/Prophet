@@ -206,8 +206,8 @@ public captions when available. Automatic URL intake captures this text without
 running the optional audio or frame passes.
 The dedicated YouTube investigation uses available captions first and may request a deeper pass
 when the representation leaves a material question unresolved. An operator may
-explicitly enable a free local audio adapter backed by separately installed
-`yt-dlp`, `ffmpeg`, and the OpenAI Whisper CLI. Tool availability, model download,
+explicitly enable a free local audio adapter backed by the `yt-dlp` that
+comes with Prophet and separately installed `ffmpeg` and OpenAI Whisper CLI. Tool availability, model download,
 source access, duration, size, timeout, language, and speech quality can all
 prevent or degrade extraction. A separately enabled Tesseract adapter can read
 text from bounded frame samples, but it does not interpret chart geometry,
@@ -215,7 +215,7 @@ expressions, product demonstrations, motion, or every intervening frame. A
 requested visual pass that cannot run is reported as unavailable rather than
 silently treated as covered.
 
-Periodic channel review is bounded, depends on `yt-dlp`, and applies only to
+Periodic channel review is bounded, uses the included `yt-dlp`, and applies only to
 operator-trusted YouTube sources. Upload metadata is provisional discovery, not
 evidence. Automatic transcript ingestion is separately bounded, can fail or be
 disabled, and never implies that every upload was discovered, watched, or fully

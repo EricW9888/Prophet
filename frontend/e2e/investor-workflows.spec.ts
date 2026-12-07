@@ -795,6 +795,9 @@ test("Models and Web search have direct settings pages and keep an unsaved edit"
   await expect(page.getByText("Groq · fixture/backup", { exact: true })).toBeVisible();
   await expect(page.getByText("Unavailable (the service denied access (403))", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Web search" })).toHaveCount(0);
+  // A failing connection stays one line; its fields open with Edit.
+  await expect(page.getByRole("button", { name: "Browse provider models" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit Groq · fixture/backup" }).click();
   await page.getByRole("button", { name: "Browse provider models" }).click();
   await page.getByLabel("Available API model IDs", { exact: true }).selectOption("fixture/selected-api-id");
   await sections.getByRole("link", { name: "Web search" }).click();
@@ -802,6 +805,7 @@ test("Models and Web search have direct settings pages and keep an unsaved edit"
   await expect(page.getByText("Configured", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Models" })).toHaveCount(0);
   await sections.getByRole("link", { name: "Models" }).click();
+  await page.getByRole("button", { name: "Edit Groq · fixture/selected-api-id" }).click();
   await expect(page.getByLabel("API model ID", { exact: true })).toHaveValue("fixture/selected-api-id");
   expect(reads).not.toContain("/api_proxy/risk/summary");
   expect(mutations).toEqual([]);

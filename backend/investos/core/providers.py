@@ -50,7 +50,6 @@ class LLMProviderCapability:
     accepts_model: bool
     accepts_base_url: bool
     supports_streaming: bool
-    recovery_priority: int
     structured_output_mode: str = "json_schema"
     default_model: str = ""
     default_base_url: str = ""
@@ -100,7 +99,6 @@ LLM_PROVIDER_CAPABILITIES: dict[str, LLMProviderCapability] = {
         accepts_model=True,
         accepts_base_url=True,
         supports_streaming=True,
-        recovery_priority=20,
         structured_output_mode="json_object",
         default_model="nvidia/nemotron-3-ultra-550b-a55b",
         default_vision_model="nvidia/nemotron-3.5-super-vl-120b-a12b",
@@ -115,7 +113,6 @@ LLM_PROVIDER_CAPABILITIES: dict[str, LLMProviderCapability] = {
         accepts_model=False,
         accepts_base_url=False,
         supports_streaming=False,
-        recovery_priority=10,
     ),
     "claude_code": LLMProviderCapability(
         provider="claude_code",
@@ -126,7 +123,6 @@ LLM_PROVIDER_CAPABILITIES: dict[str, LLMProviderCapability] = {
         accepts_model=True,
         accepts_base_url=False,
         supports_streaming=False,
-        recovery_priority=15,
     ),
     "ollama": LLMProviderCapability(
         provider="ollama",
@@ -136,7 +132,6 @@ LLM_PROVIDER_CAPABILITIES: dict[str, LLMProviderCapability] = {
         accepts_model=True,
         accepts_base_url=True,
         supports_streaming=True,
-        recovery_priority=30,
         default_base_url="http://localhost:11434",
     ),
     "ollama_cloud": LLMProviderCapability(
@@ -147,7 +142,6 @@ LLM_PROVIDER_CAPABILITIES: dict[str, LLMProviderCapability] = {
         accepts_model=True,
         accepts_base_url=False,
         supports_streaming=True,
-        recovery_priority=30,
         structured_output_mode="prompt_json",
         default_base_url="https://ollama.com/v1",
         connection_only=True,
@@ -205,21 +199,4 @@ def selectable_llm_providers(*, allow_local: bool) -> list[LLMProviderCapability
         capability
         for capability in LLM_PROVIDER_CAPABILITIES.values()
         if not capability.connection_only and (allow_local or not capability.is_local)
-    ]
-
-
-def llm_recovery_provider_ids(
-    primary_provider: str | None,
-    *,
-    allow_local: bool,
-) -> list[str]:
-    primary = normalize_llm_provider(primary_provider)
-    capabilities = sorted(
-        selectable_llm_providers(allow_local=allow_local),
-        key=lambda capability: capability.recovery_priority,
-    )
-    return [
-        capability.provider
-        for capability in capabilities
-        if capability.provider != primary
     ]
