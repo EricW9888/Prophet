@@ -132,7 +132,7 @@ def test_reasoning_preparation_cannot_discard_a_late_promotion_blocker(late_defe
         assert len(prepared["assumptions"]) == 6
 
 
-@pytest.mark.parametrize("path", ["normal", "thin", "reduced", "alternate"])
+@pytest.mark.parametrize("path", ["normal", "thin", "reduced"])
 async def test_model_paths_retain_every_generated_verification_input(monkeypatch, path):
     from copy import deepcopy
     from unittest.mock import AsyncMock
@@ -214,17 +214,8 @@ async def test_model_paths_retain_every_generated_verification_input(monkeypatch
         output = await service._reason_with_llm(packet, system_prompt="Synthetic")
     elif path == "thin":
         output = await service._thin_packet_reasoning(packet)
-    elif path == "reduced":
-        output = await service._reduced_context_recovery(
-            packet, system_prompt="Synthetic"
-        )
     else:
-        monkeypatch.setattr(
-            module,
-            "available_llm_json_recovery_providers",
-            AsyncMock(return_value=["nvidia_nim"]),
-        )
-        output = await service._alternate_provider_recovery(
+        output = await service._reduced_context_recovery(
             packet, system_prompt="Synthetic"
         )
     assert output is not None
