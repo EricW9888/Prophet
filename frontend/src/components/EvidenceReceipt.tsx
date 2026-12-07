@@ -169,7 +169,7 @@ function Receipt({ evidenceId }: { evidenceId: string }) {
 
             <div className="rounded-lg border border-line bg-panel p-6">
               <h2 className="text-sm font-bold text-muted">
-                Provenance metadata
+                Where this came from
               </h2>
               <div className="mt-4 space-y-2">
                 <MetadataRow label="External ID" value={receipt.external_id} />
@@ -178,7 +178,7 @@ function Receipt({ evidenceId }: { evidenceId: string }) {
                   <MetadataRow label="Found while researching" value={receipt.metadata.search_title} />
                 ) : null}
                 <MetadataRow label="Captured content" value={captureDescription(receipt.metadata)} />
-                <MetadataRow label="Ingested" value={formatReceiptDate(receipt.ingest_time)} />
+                <MetadataRow label="Added" value={formatReceiptDate(receipt.ingest_time)} />
                 <MetadataRow label="Action eligible" value={formatReceiptDate(receipt.eligible_action_time)} />
                 <MetadataRow label="Processing" value={formatUserLabel(receipt.source_item_processing_status)} />
                 {metadataRows.map((row) => (

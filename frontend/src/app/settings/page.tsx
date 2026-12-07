@@ -473,7 +473,7 @@ function SettingsWorkspace() {
                     />
                     <SecretStatus saved={settings.gmail.password_set} pending={Boolean(gmailPassword.trim())} />
                   </Field>
-                  <Field label="Scoped Folder (Label)">
+                  <Field label="Gmail label">
                     <input
                       value={settings.gmail.folder}
                       onChange={e => updateSettings(c => ({ ...c, gmail: { ...c.gmail, folder: e.target.value }}))}
@@ -579,7 +579,7 @@ function SettingsWorkspace() {
                       }))}
                       className={inputClass}
                     >
-                      <option value="local_simulator">Local deterministic simulator</option>
+                      <option value="local_simulator">Built-in simulator</option>
                     </select>
                   </Field>
                   <Field label="Slippage (bps)">
@@ -1131,7 +1131,7 @@ const AUTOMATION_JOB_COPY: Record<string, { label: string; description: string }
   company_filings_refresh: { label: "Company filings", description: "Reads each held, watched and researched company's own SEC filing list every 30 minutes and queues new reports, earnings releases and current reports for reading, so none scroll past between checks of the market-wide feed." },
   sec_financials_refresh: { label: "Company financial statements", description: "Reads each company's reported revenue, profit, cash flow, cash and debt from its SEC filings, so Chat and research work from the company's own numbers. Holdings first; re-read weekly." },
   business_map_refresh: { label: "Company revenue maps", description: "Reads each company's latest annual report and records where its revenue comes from: segments, products, regions and major customers. Holdings first; each company is re-checked monthly." },
-  media_cleanup: { label: "Temporary media cleanup", description: "Removes expired temporary media files while preserving extracted evidence and provenance." },
+  media_cleanup: { label: "Temporary media cleanup", description: "Deletes expired temporary media files. What Prophet read from them, and where it came from, is kept." },
   youtube_channel_review: { label: "YouTube source review", description: "Checks operator-trusted channels for new uploads, records provisional discovery, and runs a bounded number through caption-first investigation." },
   source_claim_assessment: { label: "Source calibration", description: "Tests due source claims against later evidence, defers inconclusive reviews with a visible retry time, and can launch one bounded follow-up research pass." },
   market_setup_assessment: { label: "Setup outcome review", description: "Revisits due expectations against later evidence, defers uncertain cases with retry timing, and can launch bounded follow-up research." },

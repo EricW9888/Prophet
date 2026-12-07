@@ -1025,7 +1025,7 @@ function PaperBrokerLedger({
                   <p className="mt-1 text-muted">{readableMachineText(event.detail)}</p>
                   <p
                     className="mt-1 text-xs text-muted"
-                    title="Derivation records whether the amount came directly from broker provenance or was reconstructed from the settled transaction ledger."
+                    title="Whether the amount came from your broker or was rebuilt from your settled trades."
                   >
                     {event.derivation.replaceAll("_", " ")}
                   </p>
@@ -1399,11 +1399,11 @@ function ShadowComparisonChart({ experiment }: { experiment: ShadowExperiment })
   return (
     <div className="rounded-lg border border-line p-4">
       <div className="flex items-start justify-between gap-3">
-        <p className="text-xs text-muted">Shadow vs real portfolio</p>
+        <p className="text-xs text-muted">Paper run against your portfolio</p>
       </div>
       <div className="mt-4 grid gap-4 md:grid-cols-3">
-        <ComparisonBar label="Shadow" value={shadow} maxAbs={maxAbs} tone="sky" />
-        <ComparisonBar label="Actual" value={actual} maxAbs={maxAbs} tone="slate" />
+        <ComparisonBar label="Paper run" value={shadow} maxAbs={maxAbs} tone="sky" />
+        <ComparisonBar label="Your portfolio" value={actual} maxAbs={maxAbs} tone="slate" />
         <ComparisonBar label="Alpha" value={experiment.result.alpha} maxAbs={maxAbs} tone={experiment.result.alpha >= 0 ? "emerald" : "rose"} />
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">

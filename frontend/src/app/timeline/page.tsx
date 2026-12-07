@@ -921,7 +921,7 @@ export default function TimelinePage() {
           </section>
 
           <section className="rounded-lg border border-line bg-panel p-6">
-            <h2 className="text-sm font-bold text-muted mb-4">Ingest URL</h2>
+            <h2 className="text-sm font-bold text-muted mb-4">Add a web page</h2>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -945,7 +945,7 @@ export default function TimelinePage() {
                   setUrlValue("");
                   await loadTimeline();
                 } catch (err) {
-                  setError(err instanceof Error ? err.message : "Unable to ingest URL.");
+                  setError(err instanceof Error ? err.message : "Could not add the page.");
                 } finally {
                   setSaving(false);
                 }

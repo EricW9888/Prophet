@@ -2491,7 +2491,7 @@ function ActualProcessSummary({
   return (
     <details className="rounded-lg border border-line bg-slate-50/70 px-3 py-3 text-sm dark:bg-slate-950/40">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-medium text-muted">
-        <span>{fileAnswer ? "File evidence" : "Answer audit"}</span>
+        <span>{fileAnswer ? "File evidence" : "Sources and confidence"}</span>
         {labelText(displayedConfidence ? (
           <span className="rounded-none border border-slate-200 px-2 py-1 text-xs dark:border-slate-700">
             {formatUserLabel(displayedConfidence)}
