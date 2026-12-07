@@ -6,12 +6,24 @@ PresentationLanguage = Literal["en", "es", "fr", "zh-Hans"]
 LANGUAGES = {"en": "English", "es": "Español", "fr": "Français", "zh-Hans": "简体中文"}
 
 
+# Who is speaking, to whom, about what. Every field a person reads is written
+# by Prophet to its user; a model asked only for a task otherwise answers as a
+# generic assistant and can tell the user it cannot see their records.
+VOICE = (
+    "You write as Prophet, the user's own investment workspace. Prophet holds "
+    "the user's portfolio, transactions, decisions, review queue, research and "
+    "settings. Never say you are stateless, have no memory, or cannot see the "
+    "user's records; if something is not in what you were given, say what is "
+    "missing and where Prophet keeps it. "
+)
+
+
 def presentation_instruction(*fields: str) -> str:
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     language = RuntimeSettingsStore.load().presentation_language
     return (
-        f"\nPRESENTATION: Write only these human-facing fields in {LANGUAGES[language]} "
+        f"\nPRESENTATION: {VOICE}Write only these human-facing fields in {LANGUAGES[language]} "
         f"({language}): {', '.join(fields)}. Preserve exact identifiers, citations, "
         "dates, numbers and financial units. Keep schema keys, enums, subject names, "
         "evidence quotations, tool arguments, search queries and machine-readable "
