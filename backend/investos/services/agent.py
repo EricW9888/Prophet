@@ -19,12 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
 from investos.core.dates import parse_publication_datetime
-from investos.core.llm import (
-    available_llm_json_recovery_providers,
-    call_llm_json,
-    call_llm_tools,
-    compact_exception_message,
-)
+from investos.core.llm import call_llm_json, call_llm_tools, compact_exception_message
 from investos.core.presentation_language import presentation_instruction
 from investos.core.prompting import (
     compact_context_text,
@@ -7458,15 +7453,6 @@ class AgentService:
                 "Auto-research planner fell back after LLM failure: %s",
                 self._compact_exception(exc),
             )
-            recovered = await self._auto_research_plan_alternate_provider(
-                message=message,
-                subject_type=subject_type,
-                subject_name=subject_name,
-                payload=payload,
-                system_prompt=system_prompt,
-            )
-            if recovered:
-                return recovered
             return self._generic_auto_research_plan(
                 message=message,
                 subject_type=subject_type,
@@ -7504,7 +7490,6 @@ class AgentService:
         payload: dict[str, Any],
         system_prompt: str,
         timeout_seconds: int,
-        provider_override: str | None = None,
     ) -> dict[str, Any]:
         return await asyncio.wait_for(
             call_llm_json(
@@ -7512,48 +7497,9 @@ class AgentService:
                 user_prompt=json.dumps(payload, ensure_ascii=True, default=str),
                 schema=AUTO_RESEARCH_PLAN_SCHEMA,
                 timeout_seconds=timeout_seconds,
-                provider_override=provider_override,
             ),
             timeout=timeout_seconds,
         )
-
-    async def _auto_research_plan_alternate_provider(
-        self,
-        *,
-        message: str,
-        subject_type: str,
-        subject_name: str,
-        payload: dict[str, Any],
-        system_prompt: str,
-    ) -> dict[str, Any] | None:
-        for provider in await available_llm_json_recovery_providers():
-            try:
-                result = await self._call_auto_research_planner(
-                    payload=payload,
-                    system_prompt=system_prompt,
-                    timeout_seconds=10,
-                    provider_override=provider,
-                )
-                plan = self._normalize_auto_research_plan_result(
-                    result,
-                    message=message,
-                    subject_type=subject_type,
-                    subject_name=subject_name,
-                )
-                plan["planner_recovery_provider"] = provider
-                if plan.get("reason"):
-                    plan["reason"] = (
-                        f"{plan['reason']} Planned by alternate provider: {provider}."
-                    )
-                return plan
-            except Exception as exc:
-                logger.warning(
-                    "Research planning on %s failed: %s",
-                    provider,
-                    compact_exception_message(exc),
-                )
-                continue
-        return None
 
     def _normalize_auto_research_plan_result(
         self,

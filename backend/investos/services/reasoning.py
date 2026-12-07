@@ -13,7 +13,6 @@ from investos.config import settings
 from investos.core.llm import (
     LLMProviderCooldownError,
     answered_by,
-    available_llm_json_recovery_providers,
     call_llm_json,
     compact_exception_message,
     model_route_available,
@@ -373,8 +372,6 @@ class ReasoningService:
         if answer is not None and answer[1] != provider:
             return answer[1]
         mode = str((result or {}).get("recovery_mode") or "").strip()
-        if mode.startswith("alternate_provider:"):
-            return f"{provider}->{mode.removeprefix('alternate_provider:')}"
         if mode == "reduced_context":
             return f"{provider}:reduced_context"
         return provider
@@ -794,7 +791,6 @@ class ReasoningService:
         except Exception as exc:
             if defer_on_provider_failure and provider_failure_cause(exc) is not None:
                 raise
-            recovery_context = self._recovery_packet_context(packet_context)
             recovery_result = await self._reduced_context_recovery(
                 packet_context,
                 system_prompt=system_prompt,
@@ -802,12 +798,6 @@ class ReasoningService:
             )
             if recovery_result is not None:
                 return recovery_result
-            alternate_result = await self._alternate_provider_recovery(
-                recovery_context,
-                system_prompt=system_prompt,
-            )
-            if alternate_result is not None:
-                return alternate_result
             if self._is_timeout_like(exc):
                 return self._timeout_fallback_reasoning(
                     packet_context,
@@ -1007,20 +997,6 @@ class ReasoningService:
         except Exception as exc:
             if defer_on_provider_failure and provider_failure_cause(exc) is not None:
                 raise
-            alternate_result = await self._alternate_provider_recovery(
-                thin_payload,
-                system_prompt=self._thin_packet_system_prompt() + QUANTITY_RULES,
-            )
-            if alternate_result is not None:
-                if alternate_result.get("confidence_band") not in {
-                    "very_low",
-                    "low",
-                    "medium",
-                }:
-                    alternate_result["confidence_band"] = "low"
-                return self._attach_source_feedback_influence(
-                    alternate_result, thin_payload
-                )
             return self._fallback_reasoning(
                 packet_context,
                 failure_reason=self._fallback_reason_label(exc),
@@ -1069,37 +1045,6 @@ class ReasoningService:
         ):
             result.setdefault(field, [])
         return result
-
-    async def _alternate_provider_recovery(
-        self,
-        recovery_context: dict,
-        *,
-        system_prompt: str,
-    ) -> dict | None:
-        for provider in await available_llm_json_recovery_providers(
-            self._provider_label()
-        ):
-            try:
-                result = await call_llm_json(
-                    system_prompt=system_prompt,
-                    user_prompt=json_dumps(recovery_context),
-                    schema=REASONING_SCHEMA,
-                    timeout_seconds=max(
-                        20, min(self._interactive_timeout_seconds(), 60)
-                    ),
-                    provider_override=provider,
-                )
-                result = self._prepare_reasoning_result(result)
-                result["recovery_mode"] = f"alternate_provider:{provider}"
-                return self._attach_source_feedback_influence(result, recovery_context)
-            except Exception as exc:
-                logger.warning(
-                    "Reasoning recovery on %s failed: %s",
-                    provider,
-                    compact_exception_message(exc),
-                )
-                continue
-        return None
 
     def _attach_source_feedback_influence(
         self, result: dict, packet_context: dict

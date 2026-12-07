@@ -10,6 +10,7 @@ from typing import Any
 from investos.config import settings
 from investos.core.processes import run_process
 from investos.services.media_workspace import MediaIngestionPolicy
+from investos.services.video_tools import downloader_command
 
 
 class LocalTranscriptionError(RuntimeError):
@@ -55,13 +56,13 @@ class LocalYouTubeTranscriber:
         self.config = config or LocalTranscriptionConfig.from_settings()
 
     def readiness(self) -> dict[str, Any]:
-        downloader_path = shutil.which(self.config.downloader_bin)
+        downloader = downloader_command(self.config.downloader_bin)
         transcriber_path = shutil.which(self.config.transcriber_bin)
         ffmpeg_path = shutil.which("ffmpeg")
         missing = [
             label
             for label, path in (
-                (self.config.downloader_bin, downloader_path),
+                (self.config.downloader_bin, downloader),
                 (self.config.transcriber_bin, transcriber_path),
                 ("ffmpeg", ffmpeg_path),
             )
@@ -70,7 +71,7 @@ class LocalYouTubeTranscriber:
         return {
             "enabled": self.config.enabled,
             "available": bool(self.config.enabled and not missing),
-            "downloader_path": downloader_path,
+            "downloader_command": downloader,
             "transcriber_path": transcriber_path,
             "ffmpeg_path": ffmpeg_path,
             "missing": missing,
@@ -98,7 +99,7 @@ class LocalYouTubeTranscriber:
 
         canonical_url = f"https://www.youtube.com/watch?v={video_id}"
         metadata = await self._probe_video(
-            downloader=str(readiness["downloader_path"]),
+            downloader=readiness["downloader_command"],
             url=canonical_url,
         )
         returned_id = str(metadata.get("id") or "")
@@ -109,7 +110,7 @@ class LocalYouTubeTranscriber:
         self._validate_metadata(metadata, media_policy=media_policy)
 
         media_path = await self._download_audio(
-            downloader=str(readiness["downloader_path"]),
+            downloader=readiness["downloader_command"],
             url=canonical_url,
             workspace=workspace,
             max_download_mb=media_policy.max_download_mb,
@@ -144,9 +145,9 @@ class LocalYouTubeTranscriber:
             video_metadata=self._safe_video_metadata(metadata, url=url),
         )
 
-    async def _probe_video(self, *, downloader: str, url: str) -> dict[str, Any]:
+    async def _probe_video(self, *, downloader: list[str], url: str) -> dict[str, Any]:
         stdout = await self._run_process(
-            downloader,
+            *downloader,
             "--ignore-config",
             "--no-playlist",
             "--skip-download",
@@ -193,13 +194,13 @@ class LocalYouTubeTranscriber:
     async def _download_audio(
         self,
         *,
-        downloader: str,
+        downloader: list[str],
         url: str,
         workspace: Path,
         max_download_mb: int,
     ) -> Path:
         stdout = await self._run_process(
-            downloader,
+            *downloader,
             "--ignore-config",
             "--no-playlist",
             "--no-progress",

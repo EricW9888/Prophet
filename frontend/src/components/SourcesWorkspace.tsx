@@ -197,14 +197,14 @@ export default function SourcesWorkspace() {
               setError(null);
               void loadWorkspace();
             } else {
-              setError(job.result?.error || "YouTube ingestion did not produce evidence.");
+              setError(job.result?.error || "Prophet could not read anything from this video.");
             }
           } else if (job.status === "error") {
-            setError(job.error || "YouTube ingestion failed.");
+            setError(job.error || "Adding the video failed.");
           }
         })
         .catch((err) => {
-          setError(err instanceof Error ? err.message : "Unable to refresh video ingestion status.");
+          setError(err instanceof Error ? err.message : "Could not check on the video.");
         });
     }, 1200);
     return () => window.clearInterval(interval);
@@ -272,7 +272,7 @@ export default function SourcesWorkspace() {
       });
       setMediaJob(job);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to start YouTube ingestion.");
+      setError(err instanceof Error ? err.message : "Could not start adding the video.");
     }
   }
 
@@ -308,7 +308,7 @@ export default function SourcesWorkspace() {
       await apiFetch(`/sources/youtube/ingest-jobs/${mediaJob.job_id}/cancel`, { method: "POST" });
       setMediaJob((current) => (current ? { ...current, status: "cancelled" } : current));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to cancel YouTube ingestion.");
+      setError(err instanceof Error ? err.message : "Could not stop adding the video.");
     }
   }
 
@@ -554,7 +554,7 @@ export default function SourcesWorkspace() {
           ) : null}
           <SourceSection
             title="Sources Under Evaluation"
-            subtitle="Sources found through research, email, ingestion, or extraction."
+            subtitle="Sources Prophet found through research and email, and the ones you added."
             sources={discoveredSources}
             empty="No discovered sources yet."
             onToggleTrusted={toggleTrusted}
@@ -718,7 +718,7 @@ function AddDisclosurePanel({
           value={form.sourceItemType}
           onChange={(e) => setForm((current) => ({ ...current, sourceItemType: e.target.value as DisclosureForm["sourceItemType"] }))}
           className={inputClass}
-          title="What kind of disclosure this is. This controls provenance and source-learning treatment, not the conclusion."
+          title="What kind of document this is. It decides how Prophet records where the document came from and learns about its source. It does not decide the view."
         >
           <option value="ownership_disclosure">Ownership</option>
           <option value="insider_disclosure">Insider</option>
@@ -909,7 +909,7 @@ function DiscoveryObservationPanel({ discoveries }: { discoveries: ResearchDisco
           Recent Research Discovery
         </h2>
         <p className="mt-1 max-w-3xl text-sm text-muted">
-          Dated search observations are retained for provenance and pattern review. Snippets remain provisional and cannot corroborate a view until Prophet fetches attributable source content.
+          Prophet keeps each search result with its date. A search snippet cannot support a view until Prophet has read the page it came from.
         </p>
       </div>
       {discoveries.length === 0 ? (
@@ -1294,9 +1294,9 @@ function MediaCapabilityPanel({
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-bold text-muted">Videos</h2>
-            <HintMarker label="Video ingestion">
+            <HintMarker label="How videos are read">
               <p>
-                Prophet tracks channels separately from evidence. It reads captions first, then deepens only when a material gap calls for an available audio or verification pass. Unavailable visual coverage remains explicit.
+                Prophet reads a video’s captions first. It transcribes the audio only when the captions leave out something important, and says when it could not read what was on screen.
               </p>
             </HintMarker>
           </div>
@@ -1361,14 +1361,14 @@ function MediaCapabilityPanel({
                   className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-sky-700 disabled:border-slate-200 disabled:text-slate-400 dark:border-sky-900 dark:text-sky-300 dark:disabled:border-slate-800 dark:disabled:text-slate-600"
                 >
                   {video.already_ingested ? <CheckCircle2 className="h-4 w-4" /> : <Video className="h-4 w-4" />}
-                  {video.already_ingested ? "In knowledge" : "Ingest"}
+                  {video.already_ingested ? "Added" : "Add"}
                 </button>
               </div>
             ))}
           </div>
         ) : (
           <p className="mt-2 text-xs leading-5 text-muted">
-            Review is metadata-only. Prophet does not download or ingest a channel until you choose a video.
+            Prophet lists a channel’s videos without downloading them. It reads a video only when you choose Add.
           </p>
         )}
       </div>
@@ -1412,7 +1412,7 @@ function MediaCapabilityPanel({
             className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-sky-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
           >
             <Video className="h-4 w-4" />
-            {jobActive ? "Processing video..." : "Ingest transcript"}
+            {jobActive ? "Reading the video…" : "Add transcript"}
           </button>
           {jobActive ? (
             <button
@@ -1427,7 +1427,7 @@ function MediaCapabilityPanel({
         {mediaJob ? (
           <div className="flex items-start justify-between gap-3 rounded-lg border border-line bg-white px-3 py-2 text-xs dark:bg-slate-950">
             <div className="min-w-0">
-              <p className="font-medium text-foreground">{latestEvent?.message || "Video ingestion queued."}</p>
+              <p className="font-medium text-foreground">{latestEvent?.message || "Waiting to read the video."}</p>
               {mediaJob.result?.ok ? (
                 <div className="mt-1 space-y-1">
                   <p className="text-emerald-700 dark:text-emerald-300">
