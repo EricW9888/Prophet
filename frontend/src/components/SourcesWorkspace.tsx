@@ -573,9 +573,12 @@ export default function SourcesWorkspace() {
               saving={saving}
               onSubmit={createSource}
             />
-            <WorkspaceRead name="media capture capabilities" state={status.media} retry={retry}>
-              <MediaCapabilityPanel
-                capabilities={mediaCapabilities}
+            <MediaCapabilityPanel
+                readingStatus={
+                  <WorkspaceRead name="video reading status" state={status.media} retry={retry} inline>
+                    <VideoReadingStatus capabilities={mediaCapabilities} />
+                  </WorkspaceRead>
+                }
                 mediaUrl={mediaUrl}
                 mediaTitle={mediaTitle}
                 mediaSourceId={mediaSourceId}
@@ -597,7 +600,6 @@ export default function SourcesWorkspace() {
                 onCancel={() => void cancelMediaIngestion()}
                 onManualTranscript={prefillManualTranscript}
               />
-            </WorkspaceRead>
           </div>
           <div className="space-y-4">
             <AddDisclosurePanel
@@ -1244,7 +1246,6 @@ function AddSourcePanel({
 }
 
 function MediaCapabilityPanel({
-  capabilities,
   mediaUrl,
   mediaTitle,
   mediaSourceId,
@@ -1253,6 +1254,7 @@ function MediaCapabilityPanel({
   channelSourceId,
   channelPreview,
   channelLoading,
+  readingStatus,
   onMediaUrlChange,
   onMediaTitleChange,
   onMediaSourceChange,
@@ -1263,7 +1265,6 @@ function MediaCapabilityPanel({
   onCancel,
   onManualTranscript,
 }: {
-  capabilities: MediaIngestionCapabilityResponse | null;
   mediaUrl: string;
   mediaTitle: string;
   mediaSourceId: string;
@@ -1272,6 +1273,7 @@ function MediaCapabilityPanel({
   channelSourceId: string;
   channelPreview: YouTubeChannelPreview | null;
   channelLoading: boolean;
+  readingStatus: React.ReactNode;
   onMediaUrlChange: (value: string) => void;
   onMediaTitleChange: (value: string) => void;
   onMediaSourceChange: (value: string) => void;
@@ -1282,174 +1284,98 @@ function MediaCapabilityPanel({
   onCancel: () => void;
   onManualTranscript: () => void;
 }) {
-  const capabilityRows = capabilities?.capabilities ?? [];
   const jobActive = Boolean(mediaJob && ["queued", "running"].includes(mediaJob.status));
   const latestEvent = mediaJob?.events[mediaJob.events.length - 1];
   const investigationPasses = mediaJob?.result?.passes ?? [];
   const completedPassCount = investigationPasses.filter((item) => item.status === "completed").length;
   const unresolvedPassCount = investigationPasses.filter((item) => ["blocked", "failed"].includes(item.status)).length;
   return (
-    <section className="rounded-lg border border-line bg-white p-4 dark:bg-slate-950">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold text-muted">Videos</h2>
-            <HintMarker label="How videos are read">
-              <p>
-                Prophet reads a video’s captions first. It transcribes the audio only when the captions leave out something important, and says when it could not read what was on screen.
-              </p>
-            </HintMarker>
-          </div>
-          <p className="mt-1 text-sm text-muted">
-            No-transcript extraction: {capabilities?.can_extract_without_transcript ? "available" : "not configured"}
+    <section className="rounded-lg border border-line bg-panel p-4">
+      <div className="flex items-center gap-2">
+        <Video className="h-4 w-4 text-muted" />
+        <h2 className="text-sm font-bold text-foreground">Videos</h2>
+        <HintMarker label="How videos are read">
+          <p>
+            Prophet reads a video’s captions first. It transcribes the audio only when the captions leave out something important, and says when it could not read what was on screen.
           </p>
-        </div>
-        <div className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line text-muted">
-          <Video className="h-4 w-4" />
-        </div>
+        </HintMarker>
       </div>
-      <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/60">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-          <label className="min-w-0 flex-1 space-y-1 text-xs font-semibold text-muted">
-            Tracked channel
-            <select
-              value={channelSourceId}
-              onChange={(event) => onChannelSourceChange(event.target.value)}
-              className={inputClass}
-              disabled={channelSources.length === 0}
-            >
-              {channelSources.length === 0 ? <option value="">Add a YouTube channel source first</option> : null}
-              {channelSources.map((source) => (
-                <option key={source.id} value={source.id}>{source.name}</option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            onClick={onLoadChannel}
-            disabled={!channelSourceId || channelLoading || jobActive}
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-          >
-            <RotateCcw className={`h-4 w-4 ${channelLoading ? "animate-spin" : ""}`} />
-            {channelLoading ? "Checking..." : "Review recent videos"}
-          </button>
-        </div>
-        {channelPreview ? (
-          <div className="mt-3 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-              <span>{channelPreview.channel_name || channelPreview.source_name}</span>
-              <span>{channelPreview.videos.length} recent uploads</span>
-            </div>
-            {channelPreview.videos.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-slate-200 px-3 py-3 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                No recent public videos were returned for this channel.
-              </p>
-            ) : channelPreview.videos.map((video) => (
-              <div key={video.video_id} className="flex flex-col gap-2 rounded-lg border border-line bg-panel px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="line-clamp-2 text-sm font-medium text-slate-800 dark:text-slate-100">{video.title}</p>
-                  <p className="mt-1 text-xs text-muted">
-                    {video.published_at ? formatDate(video.published_at) : "Publication date unavailable"}
-                    {video.duration_seconds ? ` · ${formatVideoDuration(video.duration_seconds)}` : ""}
-                    {video.view_count !== null && video.view_count !== undefined ? ` · ${video.view_count.toLocaleString()} views` : ""}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onIngestChannelVideo(video)}
-                  disabled={video.already_ingested || jobActive}
-                  className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-sky-700 disabled:border-slate-200 disabled:text-slate-400 dark:border-sky-900 dark:text-sky-300 dark:disabled:border-slate-800 dark:disabled:text-slate-600"
-                >
-                  {video.already_ingested ? <CheckCircle2 className="h-4 w-4" /> : <Video className="h-4 w-4" />}
-                  {video.already_ingested ? "Added" : "Add"}
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="mt-2 text-xs leading-5 text-muted">
-            Prophet lists a channel’s videos without downloading them. It reads a video only when you choose Add.
-          </p>
-        )}
-      </div>
-      <form onSubmit={onSubmit} className="mt-4 space-y-2 rounded-lg border border-line bg-panel-muted p-3">
+      <p className="mt-1 text-sm text-muted">Add a YouTube video, or check a channel you follow for new uploads.</p>
+
+      <form onSubmit={onSubmit} className="mt-4 space-y-2">
         <label className="block text-xs font-semibold text-foreground" htmlFor="youtube-video-url">
-          Individual video
+          YouTube link
         </label>
-        <input
-          id="youtube-video-url"
-          type="url"
-          required
-          value={mediaUrl}
-          onChange={(event) => onMediaUrlChange(event.target.value)}
-          placeholder="https://www.youtube.com/watch?v=..."
-          className={inputClass}
-        />
-        <input
-          value={mediaTitle}
-          onChange={(event) => onMediaTitleChange(event.target.value)}
-          placeholder="Optional research title"
-          aria-label="Optional research title"
-          className={inputClass}
-        />
-        {channelSources.length > 0 ? (
-          <select
-            value={mediaSourceId}
-            onChange={(event) => onMediaSourceChange(event.target.value)}
-            className={inputClass}
-            aria-label="Optional tracked channel attribution"
-            title="Choose a tracked channel only when this video belongs to it."
-          >
-            <option value="">General YouTube research</option>
-            {channelSources.map((source) => (
-              <option key={source.id} value={source.id}>{source.name}</option>
-            ))}
-          </select>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            id="youtube-video-url"
+            type="url"
+            required
+            value={mediaUrl}
+            onChange={(event) => onMediaUrlChange(event.target.value)}
+            placeholder="https://www.youtube.com/watch?v=..."
+            className={`${inputClass} min-w-0 flex-1`}
+          />
           <button
             disabled={!mediaUrl.trim() || jobActive}
-            className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-sky-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+            className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
           >
-            <Video className="h-4 w-4" />
-            {jobActive ? "Reading the video…" : "Add transcript"}
+            {jobActive ? "Reading the video…" : "Add video"}
           </button>
           {jobActive ? (
-            <button
-              type="button"
-              onClick={onCancel}
-              className="min-h-10 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-sky-700 dark:border-sky-900 dark:text-sky-300"
-            >
+            <button type="button" onClick={onCancel} className="workspace-control min-h-10">
               Cancel
             </button>
           ) : null}
         </div>
+        <details className="text-sm">
+          <summary className="cursor-pointer text-xs font-medium text-muted">Options</summary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <input
+              value={mediaTitle}
+              onChange={(event) => onMediaTitleChange(event.target.value)}
+              placeholder="Title (optional)"
+              aria-label="Title (optional)"
+              className={inputClass}
+            />
+            {channelSources.length > 0 ? (
+              <select
+                value={mediaSourceId}
+                onChange={(event) => onMediaSourceChange(event.target.value)}
+                className={inputClass}
+                aria-label="Channel this video belongs to"
+              >
+                <option value="">Not from a followed channel</option>
+                {channelSources.map((source) => (
+                  <option key={source.id} value={source.id}>{source.name}</option>
+                ))}
+              </select>
+            ) : null}
+          </div>
+        </details>
         {mediaJob ? (
-          <div className="flex items-start justify-between gap-3 rounded-lg border border-line bg-white px-3 py-2 text-xs dark:bg-slate-950">
+          <div className="flex items-start justify-between gap-3 rounded-lg border border-line bg-panel-muted px-3 py-2 text-xs" role="status">
             <div className="min-w-0">
               <p className="font-medium text-foreground">{latestEvent?.message || "Waiting to read the video."}</p>
               {mediaJob.result?.ok ? (
                 <div className="mt-1 space-y-1">
-                  <p className="text-emerald-700 dark:text-emerald-300">
+                  <p className="text-positive">
                     {mediaJob.result.already_ingested
-                      ? "This video was already present in the selected source."
-                      : `Saved ${mediaJob.result.transcript_length?.toLocaleString() ?? 0} transcript characters via ${mediaJob.result.ingest_mode?.replaceAll("_", " ")}.`}
+                      ? "This video was already added."
+                      : `Read ${mediaJob.result.transcript_length?.toLocaleString() ?? 0} characters of transcript.`}
                   </p>
                   {investigationPasses.length > 0 ? (
                     <p className="text-muted">
-                      {completedPassCount} investigation {completedPassCount === 1 ? "pass" : "passes"} completed
-                      {unresolvedPassCount > 0 ? `; ${unresolvedPassCount} unavailable or failed` : ""}.
+                      {completedPassCount} extra {completedPassCount === 1 ? "pass" : "passes"} over the video
+                      {unresolvedPassCount > 0 ? `; ${unresolvedPassCount} could not run` : ""}.
                     </p>
                   ) : null}
-                  {mediaJob.result.processing ? (
-                    <p className="text-muted">
-                      Evidence processing: {mediaJob.result.processing.overall_status.replaceAll("_", " ")}.
-                      {mediaJob.result.processing.next_action ? ` ${mediaJob.result.processing.next_action}` : ""}
-                    </p>
+                  {mediaJob.result.processing?.next_action ? (
+                    <p className="text-muted">{mediaJob.result.processing.next_action}</p>
                   ) : null}
                 </div>
               ) : mediaJob.result?.error ? (
-                <p className="mt-1 text-rose-700 dark:text-rose-300">{mediaJob.result.error}</p>
+                <p className="mt-1 text-negative">{mediaJob.result.error}</p>
               ) : null}
             </div>
             <StatusPill tone={mediaJob.result?.ok ? "good" : mediaJob.result?.ok === false || mediaJob.status === "error" ? "bad" : "info"}>
@@ -1458,36 +1384,105 @@ function MediaCapabilityPanel({
           </div>
         ) : null}
       </form>
-      {capabilities ? (
-        <>
-          <div className="mt-4 space-y-2">
-            {capabilityRows.map((item) => (
-              <div key={item.key} className="rounded-lg border border-slate-100 px-3 py-3 text-sm dark:border-slate-800">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">{item.label}</span>
-                  <StatusPill tone={item.status === "available" ? "good" : "neutral"}>{item.status.replaceAll("_", " ")}</StatusPill>
-                </div>
-                <p className="mt-1 text-xs leading-5 text-muted">{item.detail}</p>
-              </div>
-            ))}
-          </div>
-          <p className="mt-3 rounded-lg border border-line bg-panel-muted px-3 py-2 text-xs leading-5 text-foreground">
-            {capabilities.current_best_path}
+
+      <div className="mt-5 border-t border-line pt-4">
+        <h3 className="text-xs font-semibold text-foreground">Channels you follow</h3>
+        {channelSources.length === 0 ? (
+          <p className="mt-1 text-sm text-muted">
+            None yet. Add a YouTube channel as a source above, and Prophet checks it for new uploads.
           </p>
-          <button
-            type="button"
-            onClick={onManualTranscript}
-            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-sky-700 hover:bg-sky-50 dark:border-sky-900 dark:text-sky-300 dark:hover:bg-sky-950/30"
-            title="Prepare a note that stores user-supplied transcript text or detailed notes from a YouTube video."
-          >
-            <FileText className="h-4 w-4" />
-            Add manual transcript
-          </button>
-        </>
-      ) : (
-        <p className="mt-4 text-sm text-muted">Loading video status…</p>
-      )}
+        ) : (
+          <>
+            <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+              <select
+                value={channelSourceId}
+                onChange={(event) => onChannelSourceChange(event.target.value)}
+                className={`${inputClass} min-w-0 flex-1`}
+                aria-label="Channel"
+              >
+                {channelSources.map((source) => (
+                  <option key={source.id} value={source.id}>{source.name}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={onLoadChannel}
+                disabled={!channelSourceId || channelLoading || jobActive}
+                className="workspace-control inline-flex min-h-10 items-center justify-center gap-2"
+              >
+                <RotateCcw className={`h-4 w-4 ${channelLoading ? "animate-spin" : ""}`} />
+                {channelLoading ? "Checking…" : "Show recent videos"}
+              </button>
+            </div>
+            {channelPreview ? (
+              <div className="mt-3 space-y-2">
+                <p className="text-xs text-muted">
+                  {channelPreview.channel_name || channelPreview.source_name} · {channelPreview.videos.length} recent uploads
+                </p>
+                {channelPreview.videos.length === 0 ? (
+                  <p className="text-sm text-muted">No recent public videos were returned for this channel.</p>
+                ) : channelPreview.videos.map((video) => (
+                  <div key={video.video_id} className="flex flex-col gap-2 rounded-lg border border-line px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="line-clamp-2 text-sm font-medium text-foreground">{video.title}</p>
+                      <p className="mt-1 text-xs text-muted">
+                        {video.published_at ? formatDate(video.published_at) : "Publication date unavailable"}
+                        {video.duration_seconds ? ` · ${formatVideoDuration(video.duration_seconds)}` : ""}
+                        {video.view_count !== null && video.view_count !== undefined ? ` · ${video.view_count.toLocaleString()} views` : ""}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onIngestChannelVideo(video)}
+                      disabled={video.already_ingested || jobActive}
+                      className="workspace-control inline-flex min-h-9 shrink-0 items-center justify-center gap-2 disabled:opacity-60"
+                    >
+                      {video.already_ingested ? <CheckCircle2 className="h-4 w-4" /> : null}
+                      {video.already_ingested ? "Added" : "Add"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-muted">Prophet lists a channel’s videos without downloading them, and reads one only when you add it.</p>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+        <details className="min-w-0 flex-1 text-sm">
+          <summary className="cursor-pointer text-xs font-medium text-muted">What Prophet can read from videos</summary>
+          <div className="mt-2">{readingStatus}</div>
+        </details>
+        <button type="button" onClick={onManualTranscript} className="inline-flex items-center gap-1.5 text-xs font-medium text-action hover:underline">
+          <FileText className="h-3.5 w-3.5" />
+          Add a transcript by hand
+        </button>
+      </div>
     </section>
+  );
+}
+
+function VideoReadingStatus({ capabilities }: { capabilities: MediaIngestionCapabilityResponse | null }) {
+  if (!capabilities) return <p className="text-xs text-muted">Loading…</p>;
+  return (
+    <div className="space-y-2">
+      <ul className="divide-y divide-line">
+        {capabilities.capabilities.map((item) => (
+          <li key={item.key} className="py-2">
+            <p className="flex flex-wrap items-center gap-2 text-sm text-foreground">
+              {item.label}
+              <span className={item.status === "available" ? "text-xs text-positive" : "text-xs text-muted"}>
+                {item.status === "available" ? "On" : "Off"}
+              </span>
+            </p>
+            <p className="mt-0.5 text-xs leading-5 text-muted">{item.detail}</p>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs leading-5 text-muted">{capabilities.current_best_path}</p>
+    </div>
   );
 }
 
