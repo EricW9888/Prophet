@@ -965,7 +965,9 @@ async def test_two_tavily_keys_are_tried_in_order_each_with_its_own_budget(
             "estimated_credits": 1,
         }
     ]
-    monkeypatch.setattr(ResearchService, "recent_request_log", lambda limit=0: log)
+    monkeypatch.setattr(
+        ResearchService, "_requests_newest_first", classmethod(lambda cls: iter(log))
+    )
     written = []
     monkeypatch.setattr(ResearchService, "_append_usage_log", written.append)
     keys = []
