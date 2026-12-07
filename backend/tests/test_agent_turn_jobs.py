@@ -414,7 +414,9 @@ async def test_text_analysis_resumes_frozen_stages_after_restart_without_repeati
     assert attempts == (2 if failure_stage == "independent_review" else 1)
     assert answer_attempts == (2 if failure_stage == "answer_coverage" else 0)
     progress = [event.message for event in recovered.events]
-    assert progress.count("Reading your question.") == 1
+    assert [(event.phase, event.message) for event in recovered.events].count(
+        ("routing", "")
+    ) == 1
     assert progress.count("Working out what evidence the question needs.") == (
         2 if failure_stage == "research_planning" else 1
     )

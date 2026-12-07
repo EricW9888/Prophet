@@ -26,9 +26,9 @@ export function briefingResearchHref(story: Pick<BriefingStory, "title" | "evide
   const focus = story.lead_statement?.trim() || (!evidenceId && story.title?.trim());
   const nextCheck = story.next_check?.trim();
   const question = [
-    "What changed, why does it matter, and what should I check next?",
-    focus && `Development: ${focus}`,
-    nextCheck && `Check this lead and explain what it can establish: ${nextCheck}`,
+    "What does this mean for my portfolio, and what should I check next?",
+    focus && `"${focus}"`,
+    nextCheck && `Suggested check: ${nextCheck}`,
   ].filter(Boolean).join("\n\n");
   return researchHref(null, question, evidenceId);
 }

@@ -74,7 +74,7 @@ test("publisher search finds earlier observations and opens the saved evidence i
   await search.press("Enter");
   await observation.getByRole("link", { name: "Research draft" }).click();
   const pinned = page.getByLabel("Referenced evidence", { exact: true });
-  await expect(pinned.getByRole("link")).toHaveText(`Evidence · ${record.title}`);
+  await expect(pinned.getByRole("link")).toHaveText(record.title);
   await expect(pinned.getByRole("link")).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
   expect(mutations).toEqual([]);
 });
@@ -392,7 +392,7 @@ test("Today hands off a saved source through the first question and follow-up", 
   await expect(briefing.getByText("Shipments under the revised license may begin once the license takes effect.")).toBeVisible();
   await briefing.getByRole("link", { name: "Investigate in Chat" }).click();
   const composer = page.getByPlaceholder("Tell Prophet what you think, what changed, or what to analyze next...");
-  const draftPrompt = `What changed, why does it matter, and what should I check next?\n\nDevelopment: ${selectedStatement}\n\nCheck this lead and explain what it can establish: ${nextCheck}`;
+  const draftPrompt = `What does this mean for my portfolio, and what should I check next?\n\n"${selectedStatement}"\n\nSuggested check: ${nextCheck}`;
   await expect(composer).toHaveValue(draftPrompt);
   const pinned = page.getByLabel("Referenced evidence", { exact: true });
   await expect(pinned.getByRole("link")).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
@@ -401,7 +401,7 @@ test("Today hands off a saved source through the first question and follow-up", 
   await send.click();
   await expect(page.getByText("Synthetic answer 1", { exact: true })).toBeVisible();
   await page.goto(`/chat?session_id=${sessionId}`);
-  await expect(pinned.getByRole("link")).toHaveText(`Evidence · ${record.title}`);
+  await expect(pinned.getByRole("link")).toHaveText(record.title);
   await composer.fill("Who is affected?");
   await send.click();
   await expect(page.getByText("Synthetic answer 2", { exact: true })).toBeVisible();
@@ -416,7 +416,7 @@ test("Today hands off a saved source through the first question and follow-up", 
   await page.goto("/chat?evidence_id=33333333-3333-4333-8333-333333333333&q=Why");
   await expect(pinned).toContainText("This evidence record is no longer available.");
   await expect(send).toBeDisabled();
-  await pinned.getByRole("button", { name: "Remove evidence" }).click();
+  await pinned.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(send).toBeEnabled();
 });
 
