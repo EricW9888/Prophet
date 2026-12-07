@@ -59,7 +59,7 @@ const candidateFilters: Array<{ value: CandidateFilter; label: string }> = [
   { value: "all", label: "All" },
   { value: "new", label: "New" },
   { value: "monitoring", label: "Monitoring" },
-  { value: "shadow_tested", label: "Shadow tested" },
+  { value: "shadow_tested", label: "Tested in a paper run" },
   { value: "rejected", label: "Rejected" },
   { value: "expired", label: "Expired" },
 ];
@@ -360,7 +360,7 @@ export default function OpportunitiesPage() {
       setNotice(
         result.imported_count
           ? `${result.imported_count} eligible securities added. Existing priorities and paused states were preserved.`
-          : "No missing eligible securities. Provenance is already current.",
+          : "Every eligible security is already listed, with its source.",
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to import universe source.");

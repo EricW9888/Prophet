@@ -147,15 +147,15 @@ function nodeTypeLabel(nodeType: string) {
   if (nodeType === "theme") return "Theme";
   if (nodeType === "source_item") return "Research note";
   if (nodeType === "source") return "Source";
-  if (nodeType === "conclusion") return "Conclusion";
+  if (nodeType === "conclusion") return "View";
   if (nodeType === "lesson") return "Lesson";
-  if (nodeType === "fundamental_metric") return "Fundamental metric";
-  if (nodeType === "market_setup_signal") return "Market setup";
+  if (nodeType === "fundamental_metric") return "Financial figure";
+  if (nodeType === "market_setup_signal") return "Setup";
   if (nodeType === "review_item") return "Review signal";
-  if (nodeType === "shadow_experiment") return "Shadow run";
+  if (nodeType === "shadow_experiment") return "Paper run";
   if (nodeType === "experiment_result") return "Result";
   if (nodeType === "coverage_map") return "Coverage status";
-  if (nodeType === "raw_evidence") return "Raw evidence";
+  if (nodeType === "raw_evidence") return "Source document";
   return nodeType.replaceAll("_", " ");
 }
 
@@ -1190,7 +1190,7 @@ function GraphWorkspace() {
                     }}
                     className="h-3.5 w-3.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
                   />
-                  <span>Include internal memory</span>
+                  <span>Show Prophet’s notes</span>
                 </label>
                 <span>
                   The research map includes stored subjects beyond your holdings. The holdings lens narrows the starting subjects; neither view limits what Prophet researches.
@@ -1221,7 +1221,7 @@ function GraphWorkspace() {
                   <InventoryMetric label="Evidence" value={graphStats.raw_evidence} />
                   <InventoryMetric label="Source items" value={graphStats.source_items} />
                   <InventoryMetric label="Metrics" value={graphStats.fundamental_metrics} />
-                  <InventoryMetric label="Market setups" value={graphStats.market_setup_signals} />
+                  <InventoryMetric label="Setups" value={graphStats.market_setup_signals} />
                   <InventoryMetric label="Stored links" value={graphStats.total_edges} />
                 </dl>
                 <p className="mt-3 text-xs leading-5 text-muted">
@@ -1236,7 +1236,7 @@ function GraphWorkspace() {
                   <WorkspaceState
                     kind={error ? "error" : loading ? "loading" : "empty"}
                     title={error ? "Knowledge Web unavailable" : loading ? "Loading Knowledge Web" : "No knowledge to map yet"}
-                    description={error ?? (loading ? "Connecting stored subjects and evidence." : "Add a holding, track a research subject, or ingest evidence to start building the map.")}
+                    description={error ?? (loading ? "Connecting stored subjects and evidence." : "Add a holding, follow a research subject, or add a source to start building the map.")}
                     actionLabel={error ? "Retry" : undefined}
                     onAction={error ? () => void loadGraph("portfolio", showSystemNodes) : undefined}
                   />
@@ -1719,7 +1719,7 @@ function GraphWorkspace() {
                   {visibleCitations.length === 0 ? (
                     <div className="rounded-lg border border-slate-200 p-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
                       {systemCitations.length > 0
-                        ? "No external citation is attached yet. Internal operating-memory provenance is available below."
+                        ? "No outside source is attached yet. Prophet's notes on where this came from are below."
                         : "No source citation attached yet."}
                     </div>
                   ) : (
@@ -1765,7 +1765,7 @@ function GraphWorkspace() {
                       <div className="flex items-center justify-between gap-3">
                         <div>
                           <div className="text-xs font-bold text-caution">
-                            Internal provenance
+                            Prophet’s notes on where this came from
                           </div>
                           <div className="mt-0.5 text-xs text-muted">
                             These citations come from Prophet operating memory.
