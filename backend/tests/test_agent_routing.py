@@ -840,18 +840,18 @@ def test_deterministic_attribution_answer_reports_measured_drags_and_boundary():
 
 
 async def test_router_knows_prophet_and_sees_the_turn_before(monkeypatch):
-    """2026-12-07: "any questions for me?" and the follow-up "nothing about my
-    portfolio, decisions?" were routed as small talk, and the router's reply
-    said it was a stateless assistant without access to the portfolio."""
+    """A question to Prophet about the user's own records, and its follow-up,
+    must not be routed as small talk: the router's reply once said it was a
+    stateless assistant without access to the portfolio."""
     service = AgentService(None)
     classify = AsyncMock(return_value={"route": "operate"})
     monkeypatch.setattr("investos.services.agent.call_llm_json", classify)
     previous = [
-        {"role": "user", "content": "any questions for me?"},
+        {"role": "user", "content": "Is there anything you need from me?"},
         {"role": "assistant", "content": "No questions right now."},
     ]
     await service._classify_turn_intent(
-        "nothing about my portfolio, decisions etc.?", previous_turns=previous
+        "Nothing about my holdings or open decisions?", previous_turns=previous
     )
     kwargs = classify.await_args.kwargs
     prompt = kwargs["system_prompt"]

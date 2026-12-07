@@ -12,9 +12,8 @@ interface FloatingSaveBarProps {
 /**
  * Save and discard for unsaved settings. It sits at the end of the page's
  * content and sticks to the bottom of the window while there is more to
- * scroll, so it takes its own space and never covers the last field (the
- * owner, 2026-12-01, on the bar floating over the model settings). Place it
- * as the last child of the page's scrolling content.
+ * scroll, so it takes its own space and never covers the last field. Place
+ * it as the last child of the page's scrolling content.
  */
 export default function FloatingSaveBar({ isDirty, onSave, onDiscard, saving }: FloatingSaveBarProps) {
   if (!isDirty) return null;
