@@ -261,7 +261,8 @@ function SettingsWorkspace() {
 
   function renderJob(job: AutomationJob, compact: boolean) {
     const statusView = automationStatusView(job);
-    const detail = job.detail ? humanizeJobDetail(job.detail) : null;
+    // The job's own sentence, as Activity shows it; the counters are a fallback.
+    const detail = job.summary || (job.detail ? humanizeJobDetail(job.detail) : null);
     return (
       <div key={job.name} className="py-3 first:pt-0 last:pb-0">
         <div className="flex items-start justify-between gap-4">
