@@ -2442,3 +2442,16 @@ async def test_holdings_list_starts_with_the_largest_position(workflow_session):
     ]
     # By size, not by ticker: the ticker order would be AAA, MMM, ZZZ.
     assert order == ["SYNZZZ", "SYNMMM", "SYNAAA"]
+
+
+def test_missing_stored_files_are_counted_off_the_event_loop(tmp_path):
+    from investos.core.storage import LocalStorage
+
+    storage = LocalStorage(str(tmp_path))
+    (tmp_path / "present.txt").write_text("x")
+    assert (
+        asyncio.run(
+            storage.count_missing(["present.txt", "absent.txt", None, "../out"])
+        )
+        == 3
+    )
