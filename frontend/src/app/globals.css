@@ -80,6 +80,23 @@
   padding-inline: var(--workspace-gutter);
 }
 
+/* The one primary action in a view. Everything else uses workspace-control. */
+@utility workspace-primary {
+  display: inline-flex;
+  min-height: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border: 1px solid var(--foreground);
+  padding-inline: 0.75rem;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  &:hover { opacity: 0.85; }
+  &:disabled { opacity: 0.5; }
+}
+
 @utility workspace-chart-plot {
   height: 13rem;
   @variant sm { height: 16rem; }

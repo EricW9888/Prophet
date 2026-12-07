@@ -455,9 +455,9 @@ class RuntimeSettingsStore:
                 ready=runtime.paper_trading.enabled
                 and runtime.paper_trading.provider == "local_simulator",
                 status_message=(
-                    "Deterministic local paper broker is active; it cannot route real orders."
+                    "On. Paper runs place simulated orders here."
                     if runtime.paper_trading.enabled
-                    else "Paper execution is disabled; Shadow remains analysis-only."
+                    else "Off. Paper runs record decisions but place no simulated orders."
                 ),
             ),
             gmail=GmailIntegrationSettings(
