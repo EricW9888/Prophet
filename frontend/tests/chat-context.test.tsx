@@ -174,3 +174,27 @@ test("a saved active job restores its exact session independently of the convers
   assert.equal(container.querySelector("main h1")!.textContent, "Older research");
   assert.match(container.textContent!, /Saved in-flight question/);
 });
+
+test("a file stays on the message it was sent with, and a follow-up keeps actions on", async () => {
+  const file = {id: "44444444-4444-4444-8444-444444444444", name: "statement.pdf", content_type: "application/pdf", size_bytes: 2048, status: "ready", page_count: 1, text_chars: 40, warnings: [], created_at: "2026-01-01T00:00:00Z"};
+  const serve = globalThis.fetch;
+  globalThis.fetch = async (input, init) => String(input).includes("/agent/history?")
+    ? response({session_id: sessionId, subject_type: "portfolio", entries: [
+      {role: "user", content: "What does this show?", created_at: "2026-01-01T00:00:00Z", attachments: [file]},
+      {role: "assistant", content: "Saved file answer", created_at: "2026-01-01T00:00:01Z", attachments: [file]},
+    ]})
+    : serve(input, init);
+  await render(`session_id=${sessionId}`);
+  assert.match(container.textContent!, /Saved file answer/);
+  assert.match(container.textContent!, /statement\.pdf/);
+  // Earlier files stay in the conversation; there is nothing to re-include.
+  assert.doesNotMatch(container.textContent!, /Include files from this chat/);
+  const actions = container.querySelector<HTMLButtonElement>('button[role="switch"]')!;
+  assert.equal(actions.disabled, false);
+  await input("What is the total?");
+  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", {bubbles: true, cancelable: true})));
+  assert.equal(posts[0].session_id, sessionId);
+  assert.deepEqual(posts[0].attachment_ids, []);
+  assert.equal("use_session_attachments" in posts[0], false);
+  assert.equal(posts[0].auto_execute, actions.getAttribute("aria-checked") === "true");
+});

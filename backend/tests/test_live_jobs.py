@@ -128,7 +128,6 @@ def test_failed_file_question_retains_retry_references_after_restart(
         session_id=None,
         request_context={
             "attachments": [attachment],
-            "use_session_attachments": False,
             "subject_id": attachment["id"],
             "subject_type": "entity",
         },
@@ -138,6 +137,5 @@ def test_failed_file_question_retains_retry_references_after_restart(
     assert response.status == "error"
     assert response.request_message == "Compare these files"
     assert response.request_attachments[0].id == UUID(attachment["id"])
-    assert response.use_session_attachments is False
     assert response.request_subject_id == UUID(attachment["id"])
     assert response.request_subject_type == "entity"

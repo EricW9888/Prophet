@@ -2043,7 +2043,6 @@ export type AgentTurnJob = {
   request_evidence_id?: string | null;
   request_review_reference?: AgentReviewReference | null;
   request_attachments?: ChatAttachment[];
-  use_session_attachments?: boolean;
   session_id?: string | null;
   created_at: string;
   updated_at: string;

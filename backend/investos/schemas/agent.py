@@ -22,7 +22,6 @@ class AgentTurnRequest(BaseModel):
     review_item_id: UUID | None = None
     attachments: list[AgentTextAttachment] = Field(default_factory=list, max_length=3)
     attachment_ids: list[UUID] = Field(default_factory=list)
-    use_session_attachments: bool = True
     # The model chosen in Chat: a connection's name, or None for
     # Automatic (the Settings order).
     model_choice: str | None = Field(default=None, max_length=120)
@@ -159,7 +158,6 @@ class AgentTurnJobResponse(BaseModel):
     request_evidence_id: UUID | None = None
     request_review_reference: AgentReviewReference | None = None
     request_attachments: list[ChatAttachmentResponse] = Field(default_factory=list)
-    use_session_attachments: bool = True
     session_id: UUID | None = None
     created_at: datetime
     updated_at: datetime

@@ -691,36 +691,31 @@ async def test_explicit_question_scope_keeps_macro_research_focused(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_attachment_turn_uses_read_only_model_path_without_saving_input_file(
-    monkeypatch,
-):
-    model = AsyncMock(
-        return_value={
-            "answer": "The report says twelve.",
-            "rationale": "Read the attached count.",
-        }
-    )
-    monkeypatch.setattr("investos.services.agent.call_llm_json", model)
+async def test_inline_text_files_are_read_for_this_message_only():
     service = AgentService(None)
-    persist = AsyncMock()
-    monkeypatch.setattr(service, "_persist_conversation_exchange", persist)
-    response = await service.handle_turn(
+    service._message_files = []
+    files = await service._conversation_files(
         AgentTurnRequest(
             message="What is the count?",
             attachments=[
                 {"name": "report.csv", "text": "count,12\nattachment-only secret"}
             ],
-        )
+        ),
+        None,
     )
-    assert response.process_mode == "attached_text"
-    assert response.actions == []
-    assert "attachment-only secret" in model.await_args.kwargs["user_prompt"]
-    assert persist.await_args.kwargs["user_message"].endswith("Files: report.csv")
-    assert "attachment-only secret" not in str(persist.await_args.kwargs)
+    assert files == [
+        {
+            "name": "report.csv",
+            "text": "count,12\nattachment-only secret",
+            "attached_with": "this message",
+        }
+    ]
+    # Inline text is read for the answer; there is no stored file to save.
+    assert service._message_files == []
     with pytest.raises(ValidationError, match="24 KB"):
         AgentTurnRequest(
             message="Too large",
-            attachments=[{"name": "report.txt", "text": "é" * 12_001}],
+            attachments=[{"name": "report.txt", "text": "\u00e9" * 12_001}],
         )
 
 

@@ -96,9 +96,6 @@ def _job_response(tracker: LiveJobTracker, job_id: UUID) -> AgentTurnJobResponse
             .get("value")
         ),
         request_attachments=record.request_context.get("attachments", []),
-        use_session_attachments=record.request_context.get(
-            "use_session_attachments", True
-        ),
         session_id=record.session_id,
         created_at=record.created_at,
         updated_at=record.updated_at,
@@ -199,8 +196,6 @@ async def create_agent_turn_job(
         raise HTTPException(
             status_code=404, detail="The linked evidence record is no longer available."
         )
-    original = payload
-    payload = await agent.resolve_file_context(payload)
     try:
         files = (
             await attachments.resolve(payload.attachment_ids)
@@ -209,14 +204,7 @@ async def create_agent_turn_job(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    has_files = bool(payload.attachments or payload.attachment_ids)
-    payload = payload.model_copy(
-        update={
-            "session_id": payload.session_id or uuid4(),
-            "use_session_attachments": False,
-            **({"auto_execute": False} if has_files else {}),
-        }
-    )
+    payload = payload.model_copy(update={"session_id": payload.session_id or uuid4()})
     record = tracker.create_job(
         request_message=payload.message,
         session_id=payload.session_id,
@@ -226,7 +214,6 @@ async def create_agent_turn_job(
             "attachments": [
                 attachments.response(row).model_dump(mode="json") for row in files
             ],
-            "use_session_attachments": original.use_session_attachments,
             "resume_payload": payload.model_dump(mode="json"),
             "turn_state": turn_state.data,
         },

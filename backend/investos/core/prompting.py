@@ -335,6 +335,19 @@ SECONDARY_READ_THROUGH_KEYS = (
 )
 
 
+USER_SUPPLIED_KEYS = ("referenced_source", "referenced_review", "attached_files")
+
+
+def user_supplied_context(packet_context: dict) -> dict:
+    """What the user put in front of Prophet for this question: a selected
+    source, a selected concern, and files attached in the conversation."""
+    return {
+        key: packet_context[key]
+        for key in USER_SUPPLIED_KEYS
+        if packet_context.get(key)
+    }
+
+
 def compact_packet_context(
     packet_context: dict[str, Any],
     *,
@@ -394,16 +407,7 @@ def compact_packet_context(
         "packet_assembled_at": packet_context.get("packet_assembled_at"),
         "coverage": packet_context.get("coverage") or {},
         "gap_flags": (packet_context.get("gap_flags") or [])[:6],
-        **(
-            {"referenced_source": packet_context["referenced_source"]}
-            if packet_context.get("referenced_source")
-            else {}
-        ),
-        **(
-            {"referenced_review": packet_context["referenced_review"]}
-            if packet_context.get("referenced_review")
-            else {}
-        ),
+        **user_supplied_context(packet_context),
         "portfolio_context": prompt_portfolio,
         "quantity_measurements": (
             (
