@@ -103,3 +103,14 @@ function formatRelativeJobTime(value: string): string {
   if (diffHours < 48) return `${diffHours}h ago`;
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
+
+/** One line that says whether the background work needs the reader. */
+export function jobsSummary(total: number, attention: number, running: number): string {
+  const parts = [
+    attention
+      ? `${attention} of ${total} background ${total === 1 ? "job needs" : "jobs need"} attention.`
+      : `All ${total} background ${total === 1 ? "job is" : "jobs are"} working normally.`,
+  ];
+  if (running) parts.push(`${running} running now.`);
+  return parts.join(" ");
+}

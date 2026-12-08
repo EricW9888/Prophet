@@ -22,11 +22,11 @@ import {
   SetupStatus,
 } from "@/lib/api";
 import { readableMachineText } from "@/lib/formatting";
-import { ArrowRight, Clock, Database, Zap, Search, Shield, SlidersHorizontal, Trash2, CheckCircle2, AlertCircle, Terminal } from "lucide-react";
+import { ArrowRight, Clock, Database, Zap, Search, SlidersHorizontal, CheckCircle2, AlertCircle, Terminal } from "lucide-react";
 import LiveLogConsole from "@/components/LiveLogConsole";
 import ModelConnections from "@/components/ModelConnections";
 import SearchConnections from "@/components/SearchConnections";
-import { automationJobPresentation } from "@/lib/automation";
+import { automationJobPresentation, jobsSummary } from "@/lib/automation";
 
 const settingsTabs = [
   { id: "general", label: "General", Icon: SlidersHorizontal },
@@ -34,7 +34,6 @@ const settingsTabs = [
   { id: "models", label: "Models", Icon: Zap },
   { id: "search", label: "Web search", Icon: Search },
   { id: "status", label: "Status", Icon: CheckCircle2 },
-  { id: "system", label: "System", Icon: Shield },
 ] as const;
 type SettingsTab = typeof settingsTabs[number]["id"];
 type GmailTestResult = {
@@ -56,7 +55,9 @@ export default function SettingsPage() {
 }
 
 function settingsTab(value: string | null): SettingsTab {
-  return value === "research" ? "search" : settingsTabs.find(tab => tab.id === value)?.id ?? "general";
+  if (value === "research") return "search";
+  if (value === "system") return "status";
+  return settingsTabs.find(tab => tab.id === value)?.id ?? "general";
 }
 
 function SettingsWorkspace() {
@@ -66,6 +67,8 @@ function SettingsWorkspace() {
   const [settings, setSettings] = useState<IntegrationSettings | null>(null);
   const [setup, setSetup] = useState<SetupStatus | null>(null);
   const [automation, setAutomation] = useState<AutomationStatus | null>(null);
+  // The job the reader last ran by hand keeps its result open.
+  const [ranJob, setRanJob] = useState<string | null>(null);
   const [runningJob, setRunningJob] = useState<string | null>(null);
 
   const [isDirty, setIsDirty] = useState(false);
@@ -92,12 +95,10 @@ function SettingsWorkspace() {
   const { read, status } = useWorkspaceReads<"settings" | "setup" | "automation">();
   const loadError = status.settings?.error;
   const loading = !status.settings?.ready && !loadError;
-  const unavailablePanels = (activeTab === "system" ? ["setup"] as const : [])
-    .filter(key => status[key]?.error);
 
   const loadState = useCallback(async () => {
     const reads = [read<IntegrationSettings>("settings", "/integrations/settings", data => setSettings(prev => prev && dirtyRef.current ? prev : data))];
-    if (activeTab === "status" || activeTab === "system") reads.push(read<SetupStatus>("setup", "/setup/status", setSetup));
+    if (activeTab === "status") reads.push(read<SetupStatus>("setup", "/setup/status", setSetup));
     if (activeTab === "status") reads.push(read<AutomationStatus>("automation", "/automation/status", setAutomation));
     await Promise.all(reads);
   }, [activeTab, read]);
@@ -124,6 +125,7 @@ function SettingsWorkspace() {
     setError(null);
     setNotice(null);
     setRunningJob(name);
+    setRanJob(name);
     try {
       setAutomation(await apiFetch<AutomationStatus>(`/automation/run/${encodeURIComponent(name)}`, { method: "POST" }));
     } catch (err) {
@@ -256,6 +258,49 @@ function SettingsWorkspace() {
     }
   }
 
+  function renderJob(job: AutomationJob, compact: boolean) {
+    const statusView = automationStatusView(job);
+    const detail = job.detail ? humanizeJobDetail(job.detail) : null;
+    return (
+      <div key={job.name} className="py-3 first:pt-0 last:pb-0">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <span className="text-xs font-bold text-foreground">{formatJobName(job.name)}</span>
+            {compact ? null : (
+              <p className="mt-1 text-xs leading-relaxed text-muted">
+                {automationJobDescription(job.name)} {statusView.meaning}
+              </p>
+            )}
+          </div>
+          <span className={`shrink-0 text-xs font-medium ${statusView.text}`} title={`Raw status: ${job.last_status}`}>
+            {formatStatusText(job.last_status)}
+          </span>
+        </div>
+        {detail && !compact ? (
+          <p className="mt-2 border-l-2 border-line pl-2 text-xs text-muted">{detail}</p>
+        ) : null}
+        {detail && compact ? (
+          <details className="mt-1 text-xs text-muted" open={ranJob === job.name}>
+            <summary className="cursor-pointer">Last result</summary>
+            <p className="mt-1 border-l-2 border-line pl-2">{automationJobDescription(job.name)} {detail}</p>
+          </details>
+        ) : null}
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+          <span className="inline-flex items-center gap-1">
+            <Clock className="h-3 w-3" />
+            {formatInterval(job.interval_seconds)}
+          </span>
+          <span>{formatJobTime(job.last_run_at)}</span>
+          {automation?.automation_enabled && job.enabled ? <button type="button"
+            disabled={runningJob !== null || job.is_running} onClick={() => void runAutomationJob(job.name)}
+            aria-label={`Run ${formatJobName(job.name)} now`} className="workspace-control ml-auto">
+            {runningJob === job.name || job.is_running ? "Running…" : "Run now"}
+          </button> : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <AppNav active="settings" />
@@ -264,11 +309,6 @@ function SettingsWorkspace() {
         {error && <FloatingNotice tone="error" message={error} onDismiss={() => setError(null)} />}
         {notice && <FloatingNotice tone="success" message={notice} onDismiss={() => setNotice(null)} />}
 
-        {settings && unavailablePanels.length > 0 ? (
-          <WorkspaceState compact kind="degraded" title="Some status panels are unavailable"
-            description={`Could not load ${unavailablePanels.join(", ")}.`}
-            actionLabel="Retry" onAction={() => void loadState()} />
-        ) : null}
         {settings && loadError ? (
           <WorkspaceState
             kind="degraded"
@@ -317,102 +357,140 @@ function SettingsWorkspace() {
               <Card title="Background jobs">
                 <WorkspaceRead name="Background jobs" state={status.automation} retry={() => void loadState()}>
                   {automation && !automation.automation_enabled ? <p className="mb-3 text-sm text-muted">Background automation is off.</p> : null}
-                  <div className="divide-y divide-line">
-                    {automation?.jobs.length ? automation.jobs.map(job => {
-                      const statusView = automationStatusView(job);
-                      return (
-                        <div key={job.name} className="py-3 first:pt-0 last:pb-0">
-                          <div className="flex items-start justify-between gap-4">
-                            <div className="min-w-0">
-                              <span className="text-xs font-bold text-foreground">{formatJobName(job.name)}</span>
-                              <p className="mt-1 text-xs leading-relaxed text-muted">
-                                {automationJobDescription(job.name)} {statusView.meaning}
-                              </p>
-                            </div>
-                            <span className={`shrink-0 text-xs font-medium ${statusView.text}`} title={`Raw status: ${job.last_status}`}>
-                              {formatStatusText(job.last_status)}
-                            </span>
-                          </div>
-                          {job.detail ? (
-                            <p className="mt-2 border-l-2 border-slate-200 pl-2 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
-                              {humanizeJobDetail(job.detail)}
-                            </p>
-                          ) : null}
-                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                            <span className="inline-flex items-center gap-1">
-                              <Clock className="h-3 w-3" />
-                              {formatInterval(job.interval_seconds)}
-                            </span>
-                            <span>{formatJobTime(job.last_run_at)}</span>
-                            {automation.automation_enabled && job.enabled ? <button type="button"
-                              disabled={runningJob !== null || job.is_running} onClick={() => void runAutomationJob(job.name)}
-                              aria-label={`Run ${formatJobName(job.name)} now`} className="workspace-control ml-auto">
-                              {runningJob === job.name || job.is_running ? "Running…" : "Run now"}
-                            </button> : null}
-                          </div>
-                        </div>
-                      );
-                    }) : <p className="text-sm text-muted">No background jobs are registered.</p>}
-                  </div>
+                  {automation?.jobs.length ? (() => {
+                    const attention = automation.jobs.filter(job => ["error", "warn"].includes(automationJobPresentation(job).tone));
+                    const running = automation.jobs.filter(job => job.is_running && !attention.includes(job));
+                    return (
+                      <>
+                        <p className="mb-4 text-sm text-foreground">{jobsSummary(automation.jobs.length, attention.length, running.length)}</p>
+                        {attention.length ? <div className="divide-y divide-line">{attention.map(job => renderJob(job, false))}</div> : null}
+                        <details className="mt-4 border-t border-line pt-3">
+                          <summary className="cursor-pointer text-sm font-medium text-foreground">All background jobs ({automation.jobs.length})</summary>
+                          <div className="mt-3 divide-y divide-line">{automation.jobs.map(job => renderJob(job, true))}</div>
+                        </details>
+                      </>
+                    );
+                  })() : <p className="text-sm text-muted">No background jobs are registered.</p>}
                 </WorkspaceRead>
               </Card>
               <aside className="min-w-0 space-y-4">
                 <Card title="Setup checks" icon={<Zap className="h-5 w-5 text-muted" />}>
                   <WorkspaceRead name="Setup checks" state={status.setup} retry={() => void loadState()}>
-                    {setup?.next_recommended_step ? <p className="mb-3 text-sm text-foreground">{setup.next_recommended_step}</p> : setup?.completion_ratio === 1 ? <p className="mb-3 text-sm text-muted">All core setup steps are complete.</p> : null}
-                    <div className="divide-y divide-line">
-                      {setup?.steps.map(step => {
-                        const tone = setupStepTone(step.status);
-                        const targetTab = setupStepTargetTab(step.id);
-                        return (
-                          <div key={step.id} className="p-4">
-                            <div className="flex items-start justify-between gap-4">
-                              <div className="flex items-start gap-3">
-                                {step.status === "complete" ? (
-                                  <CheckCircle2 className={`mt-0.5 h-5 w-5 ${tone.icon}`} />
-                                ) : (
-                                  <AlertCircle className={`mt-0.5 h-5 w-5 ${tone.icon}`} />
-                                )}
-                                <div className="min-w-0">
-                                  <p className="text-sm font-bold">{step.label}</p>
-                                  <p className="mt-1 text-xs leading-relaxed text-muted">{step.description}</p>
+                    {setup?.completion_ratio === 1 ? (
+                      <details>
+                        <summary className="cursor-pointer text-sm text-foreground">All {setup.steps.length} setup steps are complete.</summary>
+                        <div className="divide-y divide-line">
+                          {setup?.steps.map(step => {
+                            const tone = setupStepTone(step.status);
+                            const targetTab = setupStepTargetTab(step.id);
+                            return (
+                              <div key={step.id} className="p-4">
+                                <div className="flex items-start justify-between gap-4">
+                                  <div className="flex items-start gap-3">
+                                    {step.status === "complete" ? (
+                                      <CheckCircle2 className={`mt-0.5 h-5 w-5 ${tone.icon}`} />
+                                    ) : (
+                                      <AlertCircle className={`mt-0.5 h-5 w-5 ${tone.icon}`} />
+                                    )}
+                                    <div className="min-w-0">
+                                      <p className="text-sm font-bold">{step.label}</p>
+                                      <p className="mt-1 text-xs leading-relaxed text-muted">{step.description}</p>
+                                    </div>
+                                  </div>
+                                  <span className={`shrink-0 rounded px-2 py-1 text-xs font-medium ${tone.badge}`} title={`Raw status: ${step.status}`}>
+                                    {step.status_label ?? formatStatusText(step.status)}
+                                  </span>
                                 </div>
+                                {step.detail ? (
+                                  <p className="mt-3 border-l-2 border-slate-200 pl-3 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                                    {step.detail}
+                                  </p>
+                                ) : null}
+                                {step.hint ? (
+                                  <p className="mt-2 text-xs leading-relaxed text-muted">
+                                    {step.hint}
+                                  </p>
+                                ) : null}
+                                {targetTab ? (
+                                  <Link
+                                    href={`/settings?tab=${targetTab}`}
+                                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                                  >
+                                    {step.action_label ?? "Open settings"}
+                                    <ArrowRight className="h-3.5 w-3.5" />
+                                  </Link>
+                                ) : step.href ? (
+                                  <a
+                                    href={step.href}
+                                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                                  >
+                                    {step.action_label ?? "Open"}
+                                    <ArrowRight className="h-3.5 w-3.5" />
+                                  </a>
+                                ) : null}
                               </div>
-                              <span className={`shrink-0 rounded px-2 py-1 text-xs font-medium ${tone.badge}`} title={`Raw status: ${step.status}`}>
-                                {step.status_label ?? formatStatusText(step.status)}
-                              </span>
-                            </div>
-                            {step.detail ? (
-                              <p className="mt-3 border-l-2 border-slate-200 pl-3 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
-                                {step.detail}
-                              </p>
-                            ) : null}
-                            {step.hint ? (
-                              <p className="mt-2 text-xs leading-relaxed text-muted">
-                                {step.hint}
-                              </p>
-                            ) : null}
-                            {targetTab ? (
-                              <Link
-                                href={`/settings?tab=${targetTab}`}
-                                className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
-                              >
-                                {step.action_label ?? "Open settings"}
-                                <ArrowRight className="h-3.5 w-3.5" />
-                              </Link>
-                            ) : step.href ? (
-                              <a
-                                href={step.href}
-                                className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
-                              >
-                                {step.action_label ?? "Open"}
-                                <ArrowRight className="h-3.5 w-3.5" />
-                              </a>
-                            ) : null}
-                          </div>
-                        );
-                      })}
-                    </div>
+                            );
+                          })}
+                        </div>
+                      </details>
+                    ) : (
+                      <>
+                        {setup?.next_recommended_step ? <p className="mb-3 text-sm text-foreground">{setup.next_recommended_step}</p> : null}
+                        <div className="divide-y divide-line">
+                          {setup?.steps.map(step => {
+                            const tone = setupStepTone(step.status);
+                            const targetTab = setupStepTargetTab(step.id);
+                            return (
+                              <div key={step.id} className="p-4">
+                                <div className="flex items-start justify-between gap-4">
+                                  <div className="flex items-start gap-3">
+                                    {step.status === "complete" ? (
+                                      <CheckCircle2 className={`mt-0.5 h-5 w-5 ${tone.icon}`} />
+                                    ) : (
+                                      <AlertCircle className={`mt-0.5 h-5 w-5 ${tone.icon}`} />
+                                    )}
+                                    <div className="min-w-0">
+                                      <p className="text-sm font-bold">{step.label}</p>
+                                      <p className="mt-1 text-xs leading-relaxed text-muted">{step.description}</p>
+                                    </div>
+                                  </div>
+                                  <span className={`shrink-0 rounded px-2 py-1 text-xs font-medium ${tone.badge}`} title={`Raw status: ${step.status}`}>
+                                    {step.status_label ?? formatStatusText(step.status)}
+                                  </span>
+                                </div>
+                                {step.detail ? (
+                                  <p className="mt-3 border-l-2 border-slate-200 pl-3 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                                    {step.detail}
+                                  </p>
+                                ) : null}
+                                {step.hint ? (
+                                  <p className="mt-2 text-xs leading-relaxed text-muted">
+                                    {step.hint}
+                                  </p>
+                                ) : null}
+                                {targetTab ? (
+                                  <Link
+                                    href={`/settings?tab=${targetTab}`}
+                                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                                  >
+                                    {step.action_label ?? "Open settings"}
+                                    <ArrowRight className="h-3.5 w-3.5" />
+                                  </Link>
+                                ) : step.href ? (
+                                  <a
+                                    href={step.href}
+                                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                                  >
+                                    {step.action_label ?? "Open"}
+                                    <ArrowRight className="h-3.5 w-3.5" />
+                                  </a>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
                   </WorkspaceRead>
                 </Card>
                 <RunningBuilds />
@@ -818,22 +896,11 @@ function SettingsWorkspace() {
             </div>
           )}
 
-          {activeTab === "system" && (
-            <div className="max-w-4xl space-y-6">
-              <section className="rounded-lg border border-red-200 bg-white p-6 dark:border-red-900/40 dark:bg-slate-950">
-                <div className="flex items-center gap-3 mb-8">
-                  <div className="rounded-md border border-red-200 p-2 dark:border-red-900/40">
-                    <Trash2 className="w-6 h-6 text-red-600" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-semibold text-red-600">Danger Zone</h2>
-                    <p className="text-sm text-muted">Permanent actions to reset your environment.</p>
-                  </div>
-                </div>
-
-                <div className="space-y-6">
-                  {setup?.development_reset_enabled ? (
-                    <div className="border-t border-red-100 pt-6 dark:border-red-900/30">
+          {activeTab === "status" && setup?.development_reset_enabled ? (
+            <section className="max-w-4xl rounded-lg border border-negative p-6">
+              <h2 className="text-xl font-semibold text-negative">Reset Prophet</h2>
+              <p className="text-sm text-muted">Available only in a local development session.</p>
+              <div className="border-t border-red-100 pt-6 dark:border-red-900/30">
                       <h3 className="font-bold text-red-700 dark:text-red-400">Hard System Reset</h3>
                       <p className="mt-2 text-sm text-muted">
                         This will delete all transaction history, research profiles, and knowledge nodes. This action cannot be undone.
@@ -856,21 +923,8 @@ function SettingsWorkspace() {
                         </button>
                       </div>
                     </div>
-                  ) : (
-                    <div className="flex items-start gap-3 border-t border-line pt-5">
-                      <Shield className="mt-0.5 h-5 w-5 shrink-0 text-muted" />
-                      <div>
-                        <h3 className="font-semibold text-foreground">Development reset disabled</h3>
-                        <p className="mt-1 text-sm text-muted">
-                          Destructive reset is unavailable unless it is explicitly enabled for a local development session.
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </section>
-            </div>
-          )}
+            </section>
+          ) : null}
         </div>
         ) : loading ? (
           <WorkspaceState kind="loading" title="Loading configuration"
