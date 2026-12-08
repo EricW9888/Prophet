@@ -909,6 +909,14 @@ async def test_a_retry_that_keeps_failing_waits_longer_each_time(monkeypatch):
     )
     model = AsyncMock(side_effect=RuntimeError("Synthetic interruption"))
     monkeypatch.setattr("investos.services.agent.AgentService.handle_turn", model)
+    waits = []
+    backoff = agent_turn_jobs.backoff_after_failure
+
+    def recorded_backoff(record):
+        waits.append(backoff(record))
+        return waits[-1]
+
+    monkeypatch.setattr(agent_turn_jobs, "backoff_after_failure", recorded_backoff)
 
     task = agent_turn_jobs.start_agent_turn_job(tracker, record)
     await asyncio.sleep(0.6)
@@ -921,11 +929,8 @@ async def test_a_retry_that_keeps_failing_waits_longer_each_time(monkeypatch):
     assert 3 <= model.await_count <= 6
     deferrals = [event for event in record.events if event.phase == "deferred"]
     assert record.request_context["retry_streak"]["count"] == len(deferrals)
-    gaps = [
-        (later.created_at - earlier.created_at).total_seconds()
-        for earlier, later in zip(deferrals, deferrals[1:])
-    ]
-    assert gaps[-1] > gaps[1] * 2
+    # The scheduled waits, not wall-clock gaps, which vary on a busy runner.
+    assert waits == [0.0] + [0.05 * 2**index for index in range(len(waits) - 1)]
 
 
 def test_a_job_keeps_its_first_and_latest_steps():
