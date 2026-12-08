@@ -84,6 +84,7 @@ CONNECTION_FIELDS = {
     "claude_code": (),
     "ollama": ("base_url", "model"),
     "ollama_cloud": ("model", "api_key"),
+    "zai": ("model", "api_key"),
 }
 
 
@@ -735,8 +736,10 @@ class RuntimeSettingsStore:
                     raise ValueError("Each model connection needs a unique name.")
                 names.add(name)
                 base_url = item.base_url.strip().rstrip("/")
-                if item.provider == "ollama_cloud":
-                    base_url = LLM_PROVIDER_CAPABILITIES[item.provider].default_base_url
+                fixed = LLM_PROVIDER_CAPABILITIES.get(item.provider)
+                if fixed and not fixed.accepts_base_url and fixed.default_base_url:
+                    # A service with one documented address (Ollama Cloud, Z.ai).
+                    base_url = fixed.default_base_url
                 needs = CONNECTION_FIELDS[item.provider]
                 if "base_url" in needs and not base_url.startswith(
                     ("https://", "http://")
