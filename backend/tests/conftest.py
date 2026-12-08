@@ -66,3 +66,18 @@ def no_real_network(monkeypatch):
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", guarded_async)
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", guarded_sync)
+
+
+@pytest.fixture(autouse=True)
+def connection_check_without_database(monkeypatch):
+    """A connection check looks up a stored document through the app's shared
+    database pool. Each test has its own event loop, so a pooled connection
+    opened in one test fails in the next ("Event loop is closed"). Checks in
+    tests send the one-line prompt unless a test supplies a request; the
+    lookup itself is tested against the database in test_connection_check.py."""
+    from investos.core import provider_health
+
+    async def no_document():
+        return None
+
+    monkeypatch.setattr(provider_health, "_connection_check_request", no_document)
