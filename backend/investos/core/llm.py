@@ -957,7 +957,7 @@ async def _with_failover(
         if reserve_for_fallback and len(routes) > 1
         else [None] * len(routes)
     )
-    caller = _calling_function()
+    caller = _requested_by.get() or _calling_function()
     recorded_role = "health_check" if _probe_call.get() else role
     served_by.set(None)
     answered_by.set(None)
@@ -1034,6 +1034,37 @@ async def _with_failover(
                 if token is not None:
                     active_connection.reset(token)
     raise last
+
+
+# The Prophet function that wrote the model call, set by ``_names_its_caller``.
+_requested_by: ContextVar[str | None] = ContextVar(
+    "model_call_requested_by", default=None
+)
+
+
+def _names_its_caller(function):
+    """Name the caller where the call is written, not where it runs.
+
+    ``asyncio.wait_for`` and ``asyncio.gather`` run a call in a new task, and
+    that task's stack ends at the event loop, not at the code that asked. The
+    call expression itself is evaluated in the asking frame, so the name is
+    taken there. A call made inside another model call keeps the outer name.
+    """
+
+    @wraps(function)
+    def start(*args, **kwargs):
+        caller = _calling_function()
+
+        async def run():
+            token = _requested_by.set(_requested_by.get() or caller)
+            try:
+                return await function(*args, **kwargs)
+            finally:
+                _requested_by.reset(token)
+
+        return run()
+
+    return start
 
 
 def _calling_function() -> str | None:
@@ -1153,6 +1184,7 @@ def with_current_date(system_prompt: str) -> str:
     )
 
 
+@_names_its_caller
 async def call_llm_json(
     system_prompt: str,
     user_prompt: str,
@@ -1747,6 +1779,7 @@ async def _call_nvidia_json(
                 raise StructuredGenerationError("schema_mismatch") from repair_exc
 
 
+@_names_its_caller
 async def call_llm_tools(
     system_prompt: str,
     user_prompt: str,
