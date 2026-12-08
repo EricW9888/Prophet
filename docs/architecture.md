@@ -294,8 +294,8 @@ latest eligible observation per URL takes one slot before the read limit.
 Both clocks and the discovery time stay distinct in the candidate manifest.
 When publisher leads are available and a search lane is blocked, chat reports
 partial coverage while retaining the leads and the failed search receipt.
-Sources exposes feed controls, retained observations, fetch state and unsent
-research drafts. The capture backlog counts enabled feeds within the intake
+Sources exposes feed controls, retained observations, fetch state and links
+that open research on an item. The capture backlog counts enabled feeds within the intake
 window, including in-flight fetches and retries. Older and paused observations
 remain in the retained history.
 Prompt compaction retains a bounded candidate manifest and search-coverage
@@ -511,9 +511,9 @@ partial UUIDs and invented labels are rejected rather than guessed.
 `GET /api/reasoning/pattern-reviews` paginates projected summaries; the existing
 run trace endpoint loads the complete capture on demand. Ideas links to Pattern
 reviews, where source attribution, unknown publication times, the proposed
-mechanism, falsifier and next test can be inspected. Draft investigation prepares
-an unsent Research question containing bounded proposal/source excerpts and the
-full receipt link. It does not queue research, promise a later answer, accept a
+mechanism, falsifier and next test can be inspected. Draft investigation opens Chat
+with a suggested question containing bounded proposal/source excerpts and the
+full receipt link; the question is sent only if the user chooses it. It does not queue research, promise a later answer, accept a
 conclusion or alter a position.
 
 Account and calculated amounts also pass through `services/quantity_evidence.py`. A

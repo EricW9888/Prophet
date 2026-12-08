@@ -230,16 +230,20 @@ their recorded transactions remain directly accessible. Attention refresh can
 reconstruct a missing concern from a pending receipt hold, but an existing
 resolved or dismissed concern prevents reconstruction. Ranking and pagination
 never resolve identity or post ledger activity.
-Holdings and tracked names open fresh, unsent research drafts for their positions.
+Holdings and tracked names open a new chat with their position attached. A link
+never types a question into the box: a question it suggests appears above the
+box as "Suggested: …", and choosing it fills the box.
 Profile facts and claims link through their source item to the unchanged receipt;
 nodes without that provenance say so explicitly.
 
-Investigate this concern opens Chat with a short draft and the exact Review
+Investigate this concern opens Chat with an empty box and the exact Review
 record attached. The card reveals why it was raised and the suggested check.
-Sending the draft captures that context and its original evidence link with the
+Sending a question captures that context and its original evidence link with the
 turn, so a saved conversation can still refer to it after the queue moves on.
-Prepare a challenge opens the Review record and selects its subject. Verification
-starts when the user submits the form. A routine refresh preserves the IDs of
+Prepare a challenge opens the Review record and selects its subject. The
+question box starts empty; the concern is sent with the request as context, and
+an empty box re-checks the current view. Verification starts when the user
+submits the form. A routine refresh preserves the IDs of
 unchanged computed concerns. If a linked concern has left the queue, Review
 shows that state and Chat can continue from a concern it already captured.
 

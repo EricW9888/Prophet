@@ -128,6 +128,11 @@ test("a pinned subject remains pinned while older conversations arrive", async (
   const history = deferred<unknown>(); getConversations = () => history.promise;
   await render(`subject_id=${subjectId}&subject_type=entity&subject_name=Synthetic+subject&q=Check+this+subject`);
   await act(async () => history.resolve(list));
+  // A link's question is offered, never typed for the reader.
+  assert.equal(composer().value, "");
+  const suggested = container.querySelector('[aria-label="Suggested question"] button')!;
+  assert.match(suggested.textContent!, /Check this subject/);
+  await act(async () => (suggested as HTMLButtonElement).click());
   assert.equal(composer().value, "Check this subject");
   await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", {bubbles: true, cancelable: true})));
   assert.equal(posts[0].subject_id, subjectId);
