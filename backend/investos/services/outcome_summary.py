@@ -130,7 +130,7 @@ class OutcomeSummaryService:
                         "label": " · ".join(
                             part for part in (item.ticker, item.signal_name) if part
                         )
-                        or "Market setup",
+                        or "Setup",
                         "direction": item.direction,
                         "outcome": item.outcome_status,
                         "notes": item.outcome_notes,

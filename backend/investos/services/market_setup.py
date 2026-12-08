@@ -666,7 +666,7 @@ class MarketSetupSignalService:
             node_type="market_setup_signal",
             node_id=signal.id,
             change_type="outcome_assessed",
-            reason="Later subject-linked evidence was used to calibrate the stored market setup.",
+            reason="Later evidence about this company was used to recalibrate the stored setup.",
             actor="market_setup_outcome_assessor",
             source_type="market_setup_signal",
             source_id=signal.id,

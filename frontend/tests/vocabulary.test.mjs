@@ -28,9 +28,12 @@ function files(dir) {
 }
 
 function visibleText(source) {
+  // Class lists are styling, not text. Remove them but keep the rest of the
+  // line: JSX text often sits on the same line as its element's classes.
   const lines = source
     .split("\n")
-    .filter((line) => !/^\s*(?:import|\/\/|\*|\/\*)/.test(line) && !/className=/.test(line));
+    .filter((line) => !/^\s*(?:import|\/\/|\*|\/\*)/.test(line))
+    .map((line) => line.replace(/className=(?:"[^"]*"|\{`[^`]*`\}|\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\})/g, ""));
   const text = lines.join("\n");
   const found = [];
   for (const match of text.matchAll(JSX_TEXT)) found.push(match[1]);

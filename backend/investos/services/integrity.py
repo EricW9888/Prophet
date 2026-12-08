@@ -590,7 +590,7 @@ class IntegrityService:
                 dup_conclusion_ids,
                 node_type="conclusion",
                 change_type="deleted_duplicate",
-                reason="Integrity repair removed a duplicate canonical conclusion state.",
+                reason="Integrity repair removed a duplicate copy of the current view.",
                 metadata_fields=(
                     "subject_type",
                     "subject_id",
