@@ -115,6 +115,9 @@ PORTFOLIO_SUBJECT_ID = uuid5(NAMESPACE_URL, "investos://portfolio/root")
 # Rows read when matching a model's subject hint; ranked, then six are kept.
 HINT_CANDIDATE_SCAN = 50
 PORTFOLIO_SUBJECT_NAME = "Portfolio"
+# A holding review that got no model answer is tried again after this long,
+# rather than the next day (a full review sends a large prompt each time).
+REVIEW_RETRY_AFTER_NO_MODEL_SECONDS = 60 * 60
 INTENT_CACHE_MAX_SIZE = 256
 OPERATING_INTENT_CACHE_VERSION = "v7"
 OPERATING_RESPONSE_SCHEMA = {
@@ -2493,10 +2496,33 @@ class AgentService:
             review_evidence=True,
             review_trigger=review_item.trigger_reason,
         )
+        run = (
+            await self.session.get(ReasoningRun, response.reasoning_run_id)
+            if response.reasoning_run_id
+            else None
+        )
+        # Fixed fallback text is not a review. The holding stays due, so the
+        # next cycle reviews it once a model answers, instead of a day later.
+        no_model = run is not None and str(run.model_used or "").startswith("fallback")
+        actions = len(response.actions)
+        if no_model:
+            summary = (
+                f"Could not review {security.ticker}: no model answered, "
+                "so it stays due and will be tried again."
+            )
+        else:
+            view = str(response.stance or "no_view").replace("_", " ")
+            summary = f"Reviewed {security.ticker}: the view is {view}" + (
+                f", with {actions} follow-up action{'s' if actions != 1 else ''}."
+                if actions
+                else "; nothing needed doing."
+            )
         return {
-            "status": "ok",
-            "detail": f"{security.ticker} actions={len(response.actions)} stance={response.stance}",
-            "actions": len(response.actions),
+            "status": "deferred" if no_model else "ok",
+            "detail": f"{security.ticker} actions={actions} stance={response.stance}"
+            + (f" model={run.model_used}" if no_model else ""),
+            "summary": summary,
+            "actions": actions,
             "subject_id": str(security.entity_id),
             "subject_type": "entity",
             "subject_name": security.ticker,
@@ -4295,15 +4321,26 @@ class AgentService:
             )
         ).all()
         for position, security, review_item in rows:
-            if AgentActionLogService.has_recent_subject_attempt(
-                str(security.entity_id),
-                subject_type="entity",
-                action_type="agent_reflection",
-                within_seconds=24 * 60 * 60,
-            ):
+            if self._holding_review_is_recent(str(security.entity_id)):
                 continue
             return position, security, review_item
         return None
+
+    @staticmethod
+    def _holding_review_is_recent(subject_id: str) -> bool:
+        """Reviewed by a model today, or tried within the hour without one."""
+        return AgentActionLogService.has_recent_subject_attempt(
+            subject_id,
+            subject_type="entity",
+            action_type="agent_reflection",
+            statuses=("ok",),
+            within_seconds=24 * 60 * 60,
+        ) or AgentActionLogService.has_recent_subject_attempt(
+            subject_id,
+            subject_type="entity",
+            action_type="agent_reflection",
+            within_seconds=REVIEW_RETRY_AFTER_NO_MODEL_SECONDS,
+        )
 
     async def _subject_candidates(
         self, message: str

@@ -99,6 +99,20 @@ class JobTelemetry:
     provider_deferred: bool = False
 
 
+# What a pattern search that proposed nothing found, for Settings.
+PATTERN_DISCOVERY_WORDS = {
+    "insufficient_tracked_universe": (
+        "Fewer than two followed companies, so there is nothing to compare."
+    ),
+    "insufficient_independent_pattern_evidence": (
+        "Recent evidence came from too few independent sources to propose a pattern."
+    ),
+    "duplicate_pattern_hypothesis": (
+        "The pattern found is one Prophet is already testing."
+    ),
+}
+
+
 # What an evidence-processing outcome means, for the Activity page.
 def _counted(count: int, singular: str, plural: str | None = None) -> str:
     """ "1 issue", "3 issues": a job summary reads as a sentence."""
@@ -2313,7 +2327,7 @@ class AutomationCoordinator:
                         job_name="agent_reflection",
                         status=str(result.get("status") or "ok"),
                         summary=str(
-                            result.get("detail") or "Reflection cycle completed."
+                            result.get("summary") or "Reflection cycle completed."
                         ),
                         subject_id=str(result.get("subject_id") or "") or None,
                         subject_type=str(result.get("subject_type") or "") or None,
@@ -2932,6 +2946,10 @@ class AutomationCoordinator:
                 telemetry.last_status = self._result_telemetry_status(result)
                 telemetry.detail = str(
                     result.get("detail") or "pattern_discovery_complete"
+                )
+                telemetry.summary = PATTERN_DISCOVERY_WORDS.get(
+                    telemetry.detail,
+                    "Looked for patterns across followed companies; none new to test.",
                 )
                 if result.get("created"):
                     self._log_job_action(

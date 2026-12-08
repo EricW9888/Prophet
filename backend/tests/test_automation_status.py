@@ -475,3 +475,75 @@ async def test_startup_catchup_waits_for_each_job_before_starting_next():
     await runner()
 
     assert execution_order == ["first", "second"]
+
+
+@pytest.mark.asyncio
+async def test_a_review_without_a_model_answer_stays_due_and_says_so(monkeypatch):
+    from uuid import uuid4
+
+    from investos.services.agent_action_log import AgentActionLogService
+
+    subject_id = uuid4()
+    run_id = uuid4()
+    session = AsyncMock()
+    session.get = AsyncMock(
+        return_value=SimpleNamespace(model_used="fallback:nvidia_nim_timeout")
+    )
+    service = AgentService(session)
+    service._select_autonomous_candidate = AsyncMock(
+        return_value=(
+            None,
+            SimpleNamespace(ticker="SYN", entity_id=subject_id),
+            SimpleNamespace(id=uuid4(), trigger_reason="gap", priority_score=1.0),
+        )
+    )
+    service.handle_turn = AsyncMock(
+        return_value=SimpleNamespace(
+            actions=[], stance="no_view", reasoning_run_id=run_id
+        )
+    )
+
+    result = await service.run_reflection_cycle()
+    assert result["status"] == "deferred"
+    assert result["summary"] == (
+        "Could not review SYN: no model answered, so it stays due and will be "
+        "tried again."
+    )
+
+    session.get = AsyncMock(return_value=SimpleNamespace(model_used="nvidia_nim"))
+    result = await service.run_reflection_cycle()
+    assert result["status"] == "ok"
+    assert (
+        result["summary"] == "Reviewed SYN: the view is no view; nothing needed doing."
+    )
+
+    # A deferred attempt blocks only the next hour; a real review blocks the day.
+    entries = []
+    monkeypatch.setattr(
+        AgentActionLogService,
+        "_entries_since",
+        classmethod(
+            lambda cls, seconds: [entry for entry in entries if entry["age"] <= seconds]
+        ),
+    )
+
+    def reviewed(status, age):
+        entries[:] = [
+            {
+                "action_type": "agent_reflection",
+                "status": status,
+                "subject_id": str(subject_id),
+                "subject_type": "entity",
+                "age": age,
+            }
+        ]
+
+    def blocked():
+        return AgentService._holding_review_is_recent(str(subject_id))
+
+    reviewed("deferred", 30 * 60)
+    assert blocked()
+    reviewed("deferred", 2 * 60 * 60)
+    assert not blocked()
+    reviewed("ok", 20 * 60 * 60)
+    assert blocked()

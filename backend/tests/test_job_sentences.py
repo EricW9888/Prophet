@@ -215,3 +215,26 @@ async def test_insider_buying_names_secs_newest_index_when_nothing_is_new(
         "No new SEC daily filing index to read. "
         "SEC's newest daily index is still Dec 4."
     )
+
+
+async def test_a_pattern_search_that_proposes_nothing_says_why(
+    coordinator, monkeypatch
+):
+    coordinator.telemetry["pattern_discovery"] = JobTelemetry(
+        "pattern_discovery", 21600
+    )
+    monkeypatch.setattr(
+        automation.PatternDiscoveryService,
+        "discover",
+        AsyncMock(
+            return_value={
+                "status": "ok",
+                "detail": "duplicate_pattern_hypothesis",
+                "created": 0,
+            }
+        ),
+    )
+    await coordinator._run_pattern_discovery()
+    assert coordinator.telemetry["pattern_discovery"].summary == (
+        "The pattern found is one Prophet is already testing."
+    )
