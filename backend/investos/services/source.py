@@ -1966,7 +1966,7 @@ class SourceService:
             _bounded_excerpt(getattr(claim, "statement", None), 86) or "claim outcome"
         )
         subject = ticker or "source claim"
-        return f"Source outcome follow-up for {subject}: {statement}"
+        return f"Whether a source's claim about {subject} held: {statement}"
 
     @staticmethod
     def _source_claim_followup_query(record: SourceClaimRecord, claim: Claim) -> str:
