@@ -351,17 +351,29 @@ class SourceService:
             )
         return rows
 
-    async def list_recent_evidence(self, limit: int = 80) -> list[dict]:
+    async def list_recent_evidence(
+        self, limit: int = 80, *, used_only: bool = False
+    ) -> list[dict]:
+        """Newest evidence first. ``used_only`` keeps evidence Prophet read and
+        took knowledge from; most intake is never read, such as feed filings
+        outside the companies Prophet follows."""
+        statement = (
+            select(RawEvidence, Source, EvidenceProcessingState)
+            .join(Source, RawEvidence.source_id == Source.id)
+            .outerjoin(
+                EvidenceProcessingState,
+                EvidenceProcessingState.raw_evidence_id == RawEvidence.id,
+            )
+        )
+        if used_only:
+            statement = statement.where(
+                EvidenceProcessingState.persisted_object_count > 0
+            )
         rows = (
             await self.session.execute(
-                select(RawEvidence, Source, EvidenceProcessingState)
-                .join(Source, RawEvidence.source_id == Source.id)
-                .outerjoin(
-                    EvidenceProcessingState,
-                    EvidenceProcessingState.raw_evidence_id == RawEvidence.id,
+                statement.order_by(desc(RawEvidence.created_at)).limit(
+                    max(1, min(limit, 200))
                 )
-                .order_by(desc(RawEvidence.created_at))
-                .limit(max(1, min(limit, 200)))
             )
         ).all()
         return [

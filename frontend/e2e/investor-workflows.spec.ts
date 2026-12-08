@@ -54,7 +54,7 @@ test("publisher search finds earlier observations and opens the saved evidence i
     };
   });
   await page.goto("/sources");
-  await page.getByRole("button", { name: "News intake", exact: true }).click();
+  await page.getByRole("button", { name: "News feeds", exact: true }).click();
   const search = page.getByRole("searchbox", { name: "Search publisher observations" });
   await search.fill("jobs");
   await search.press("Enter");
@@ -653,7 +653,7 @@ test("Simulate opens active and finished work without mutating saved runs", asyn
   await expect(page.getByRole("link", { name: finished.name })).toHaveCount(0);
   await page.getByRole("link", { name: active.name }).click();
   await expect(page.getByText("Missing validated quote.", { exact: true }).filter({ visible: true })).toBeVisible();
-  await expect(page.getByText(/The model analysis timed out/)).toBeVisible();
+  await expect(page.getByText(/The model ran out of time at the last check/).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Refresh status" })).toHaveCount(0);
   await page.getByRole("link", { name: /Finished runs/ }).click();
   await expect(page.getByRole("link", { name: finished.name })).toBeVisible();
@@ -732,7 +732,7 @@ test("Automation status owns the manual job control and displays its result", as
   await expect(page.getByRole("heading", { name: "Background jobs", exact: true })).toBeVisible();
   await expect(page.getByText("All 1 background job is working normally.")).toBeVisible();
   await page.getByText("All background jobs (1)").click();
-  await page.getByRole("button", { name: "Run Paper portfolio refresh now" }).click();
+  await page.getByRole("button", { name: "Run Paper trading runs now" }).click();
   await expect(page.getByText("Fixture checkpoint recorded.")).toBeVisible();
   expect(mutations).toEqual([path]);
   expect(reads).not.toContain("/api_proxy/risk/summary");

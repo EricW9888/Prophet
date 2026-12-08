@@ -177,3 +177,47 @@ async def test_status_after_a_restart_shows_what_the_last_run_found(
     job = restarted.telemetry["industry_refresh"]
     assert (job.last_status, job.detail) == ("ok", "Checked 500 companies.")
     assert restarted.telemetry["integrity_audit"].last_status == "idle"
+
+
+async def test_status_shows_the_sentence_a_job_logged_for_its_run(
+    monkeypatch, tmp_path
+):
+    from investos.services import automation
+
+    monkeypatch.setattr(automation.AgentActionLogService, "append", Mock())
+    first = _coordinator(monkeypatch, tmp_path)
+    first._register_job("industry_refresh", Mock(), 3600, True)
+
+    async def review():
+        first.telemetry["industry_refresh"].last_status = "ok"
+        first.telemetry["industry_refresh"].detail = "scanned=500 recorded=115"
+        first._log_job_action(
+            job_name="industry_refresh",
+            status="ok",
+            summary="Checked 500 companies and recorded 115 industries.",
+        )
+        first._log_job_action(
+            job_name="industry_refresh",
+            status="ok",
+            summary="internal bookkeeping",
+            visible=False,
+        )
+
+    await first._dispatch_job("industry_refresh", review, trigger="interval")
+    job = first.telemetry["industry_refresh"]
+    assert job.summary == "Checked 500 companies and recorded 115 industries."
+
+    restarted = _coordinator(monkeypatch, tmp_path)
+    restarted._completed_runs = restarted._load_completed_runs()
+    restarted._register_job("industry_refresh", Mock(), 3600, True)
+    assert (
+        restarted.telemetry["industry_refresh"].summary
+        == "Checked 500 companies and recorded 115 industries."
+    )
+
+    async def quiet():
+        restarted.telemetry["industry_refresh"].last_status = "ok"
+
+    await restarted._dispatch_job("industry_refresh", quiet, trigger="manual")
+    # A run that logs nothing does not keep the previous run's sentence.
+    assert restarted.telemetry["industry_refresh"].summary is None

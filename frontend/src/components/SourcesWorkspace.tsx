@@ -156,7 +156,7 @@ export default function SourcesWorkspace() {
       requests.push(read<MediaIngestionCapabilityResponse>("media", "/sources/youtube/capabilities", setMediaCapabilities, replace));
     } else if (activeWorkspace === "feedback") {
       requests.push(
-        read<SourceEvidenceSummary[]>("evidence", "/sources/recent-evidence?limit=80", setRecentEvidence, replace),
+        read<SourceEvidenceSummary[]>("evidence", "/sources/recent-evidence?limit=80&used_only=true", setRecentEvidence, replace),
         read<SourceFeedbackRecord[]>("feedback", "/sources/feedback?limit=80", setFeedback, replace),
         read<SourceEvidenceSummary[]>("notes", "/sources/notes?limit=30", setNotes, replace),
       );
@@ -508,14 +508,14 @@ export default function SourcesWorkspace() {
       <div className="mb-6 flex flex-wrap gap-2 border border-line bg-panel p-1" role="group" aria-label="Sources views">
         <WorkspaceTabButton
           active={activeWorkspace === "review"}
-          label="Source Review"
+          label="Sources"
           count={status.sources?.ready ? sources.length : null}
           onClick={() => setActiveWorkspace("review")}
         />
-        <WorkspaceTabButton active={activeWorkspace === "news"} label="News intake" count={null} onClick={() => setActiveWorkspace("news")} />
+        <WorkspaceTabButton active={activeWorkspace === "news"} label="News feeds" count={null} onClick={() => setActiveWorkspace("news")} />
         <WorkspaceTabButton
           active={activeWorkspace === "capture"}
-          label="Add Evidence"
+          label="Add a source"
           count={null}
           onClick={() => setActiveWorkspace("capture")}
         />
@@ -525,38 +525,41 @@ export default function SourcesWorkspace() {
           count={status.feedback?.ready && status.notes?.ready ? feedback.length + notes.length : null}
           onClick={() => setActiveWorkspace("feedback")}
         />
-        <WorkspaceTabButton
-          active={activeWorkspace === "diagnostics"}
-          label="Diagnostics"
-          count={status.aliases?.ready ? aliases.length : null}
-          onClick={() => setActiveWorkspace("diagnostics")}
-        />
+        {aliases.length > 0 || activeWorkspace === "diagnostics" ? (
+          <WorkspaceTabButton
+            active={activeWorkspace === "diagnostics"}
+            label="Diagnostics"
+            count={status.aliases?.ready ? aliases.length : null}
+            onClick={() => setActiveWorkspace("diagnostics")}
+          />
+        ) : null}
       </div>
 
       {activeWorkspace === "review" ? (
         <section className="space-y-6">
           <WorkspaceRead name="source library" state={status.sources} retry={retry}>
           <SourceSection
-            title="Your Trusted Sources"
-            subtitle="Your explicit trust choice is preserved. Prophet still measures reliability and recommends a review when later evidence disagrees."
+            title="Trusted by you"
+            subtitle="Prophet keeps your choice. It still measures how reliable each source is and suggests a review when later evidence disagrees."
+            pageSize={null}
             sources={operatorTrustedSources}
             empty="No trusted sources yet."
             onToggleTrusted={toggleTrusted}
           />
           {learnedTrustedSources.length > 0 ? (
             <SourceSection
-              title="Agent-Promoted Sources"
-              subtitle="Sources Prophet promoted from observed quality. Unlike your explicit choices, learned trust may change as outcomes accumulate."
+              title="Trusted by Prophet"
+              subtitle="Prophet trusted these because their information held up. It may change this as more outcomes come in; it never changes your own choices."
               sources={learnedTrustedSources}
-              empty="No agent-promoted sources yet."
+              empty="Prophet has not trusted any sources yet."
               onToggleTrusted={toggleTrusted}
             />
           ) : null}
           <SourceSection
-            title="Sources Under Evaluation"
+            title="Not trusted yet"
             subtitle="Sources Prophet found through research and email, and the ones you added."
             sources={discoveredSources}
-            empty="No discovered sources yet."
+            empty="No other sources yet."
             onToggleTrusted={toggleTrusted}
           />
           </WorkspaceRead>
@@ -752,7 +755,8 @@ function AddDisclosurePanel({
   );
 }
 
-const SOURCE_PAGE = 25;
+// Long lists open on their first rows; search and "Show more" reach the rest.
+const SOURCE_PAGE = 10;
 
 /** One line per source; search and "show more" keep every source reachable. */
 function SourceSection({
@@ -761,15 +765,19 @@ function SourceSection({
   sources,
   empty,
   onToggleTrusted,
+  pageSize = SOURCE_PAGE,
 }: {
   title: string;
   subtitle: string;
   sources: SourceRecord[];
   empty: string;
   onToggleTrusted: (source: SourceRecord) => Promise<void>;
+  /** Rows shown before "Show more"; null shows every source. */
+  pageSize?: number | null;
 }) {
+  const page = pageSize ?? Math.max(sources.length, 1);
   const [query, setQuery] = useState("");
-  const [limit, setLimit] = useState(SOURCE_PAGE);
+  const [limit, setLimit] = useState(page);
   const term = query.trim().toLocaleLowerCase();
   const matches = term
     ? sources.filter((source) => `${source.name} ${source.source_type} ${source.url ?? ""}`.toLocaleLowerCase().includes(term))
@@ -782,8 +790,8 @@ function SourceSection({
           <h2 className="text-sm font-semibold">{title} <span className="font-normal text-muted">({sources.length})</span></h2>
           <p className="mt-1 text-sm text-muted">{subtitle}</p>
         </div>
-        {sources.length > SOURCE_PAGE ? (
-          <input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setLimit(SOURCE_PAGE); }}
+        {sources.length > page ? (
+          <input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setLimit(page); }}
             aria-label={`Search ${title.toLocaleLowerCase()}`} placeholder="Search by name or type" className="workspace-control w-full sm:w-64" />
         ) : null}
       </div>
@@ -803,13 +811,13 @@ function SourceSection({
                   <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
                     <span className="truncate font-semibold" title={source.name}>{source.name}</span>
                     <span className="text-xs text-muted first-letter:uppercase">{source.source_type.replaceAll("_", " ")}</span>
-                    <span className="text-xs text-muted">· {source.evidence_count} evidence</span>
-                    <span className="text-xs text-muted">· reliability {reliability ?? "unscored"}</span>
+                    <span className="text-xs text-muted">· {source.evidence_count} {source.evidence_count === 1 ? "document" : "documents"}</span>
+                    <span className="text-xs text-muted">· reliability {reliability ?? "not rated yet"}</span>
                     {source.trust_origin === "learned" ? <span className="text-xs text-muted">· {source.is_trusted ? "trusted by Prophet" : "assessed by Prophet"}</span> : null}
                   </p>
                   {source.trust_review_status === "change_recommended" ? (
                     <p className="mt-1 text-sm text-caution">
-                      Trust review recommended: {source.trust_review_reason || "Prophet's learned assessment now differs from your explicit trust choice."} Your setting was not changed.
+                      Review suggested: {source.trust_review_reason || "Prophet's assessment now differs from your choice."} Your setting was not changed.
                     </p>
                   ) : null}
                 </div>
@@ -824,7 +832,7 @@ function SourceSection({
                 <div className="space-y-2 text-sm">
                   <p className="flex flex-wrap gap-2">
                     <StatusPill tone={source.trust_origin === "operator" ? "info" : "neutral"}>
-                      {source.trust_origin === "operator" ? "operator decision" : source.trust_origin === "learned" ? "learned assessment" : "not assessed"}
+                      {source.trust_origin === "operator" ? "your choice" : source.trust_origin === "learned" ? "Prophet's assessment" : "not assessed"}
                     </StatusPill>
                     <OriginPill kind={origin.origin_kind}>{origin.origin_label}</OriginPill>
                   </p>
@@ -867,7 +875,7 @@ function SourceSection({
                 ) : null}
                 {source.claim_queue.total > 0 ? (
                   <div className="mt-3 border-t border-line pt-3 text-sm text-slate-600 dark:text-slate-300">
-                    <div className="text-xs font-bold text-muted">Claim calibration queue</div>
+                    <div className="text-xs font-bold text-muted">Claims being checked</div>
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
                       <span>{source.claim_queue.total} tracked</span>
                       <span>{source.claim_queue.assessed} assessed</span>
@@ -895,7 +903,7 @@ function SourceSection({
       {matches.length > visibleSources.length ? (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-muted">Showing {visibleSources.length} of {matches.length}</span>
-          <button type="button" className="text-action underline" onClick={() => setLimit((value) => value + SOURCE_PAGE)}>Show {Math.min(SOURCE_PAGE, matches.length - visibleSources.length)} more</button>
+          <button type="button" className="text-action underline" onClick={() => setLimit((value) => value + page)}>Show {Math.min(page, matches.length - visibleSources.length)} more</button>
           <button type="button" className="text-action underline" onClick={() => setLimit(matches.length)}>Show all</button>
         </div>
       ) : null}
@@ -907,16 +915,14 @@ function DiscoveryObservationPanel({ discoveries }: { discoveries: ResearchDisco
   return (
     <section className="space-y-3">
       <div>
-        <h2 className="text-sm font-bold text-muted">
-          Recent Research Discovery
-        </h2>
+        <h2 className="text-sm font-semibold">Found by recent research</h2>
         <p className="mt-1 max-w-3xl text-sm text-muted">
           Prophet keeps each search result with its date. A search snippet cannot support a view until Prophet has read the page it came from.
         </p>
       </div>
       {discoveries.length === 0 ? (
         <div className="rounded-lg border border-dashed border-line bg-panel p-5 text-sm text-muted">
-          No discovery observations recorded yet.
+          Research has not found any pages yet.
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-panel">
@@ -1117,12 +1123,13 @@ function RecentEvidence({
   return (
     <section className="space-y-3">
       <div>
-        <h2 className="text-sm font-bold text-muted">Recent evidence to train on</h2>
+        <h2 className="text-sm font-semibold">Rate what Prophet used</h2>
         <p className="mt-1 text-sm text-muted">
-          Mark what helped and what wasted attention. These flags remain visible here and are attached to the original evidence.
+          Recent documents Prophet took facts or claims from. Mark what helped and what wasted attention; each mark stays with the document and its source.
         </p>
       </div>
       <div className="space-y-2">
+        {evidence.length === 0 ? <p className="text-sm text-muted">Prophet has not taken anything from a new document yet.</p> : null}
         {evidence.slice(0, 12).map((item) => {
           const origin = normalizeSourceOrigin(item);
           return (

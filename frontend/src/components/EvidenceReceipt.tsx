@@ -224,10 +224,10 @@ function ProcessingLifecycle({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="text-sm font-bold text-muted">
-            Evidence processing
+            How Prophet read this source
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-muted">
-            The source transcript remains stored independently from model extraction. A provider failure pauses only the failed stage; it does not download or transcribe the source again.
+            The transcript is kept separately from what the model took from it. If a model fails, only that step waits; the source is not downloaded or transcribed again.
           </p>
         </div>
         {canRetry ? (
