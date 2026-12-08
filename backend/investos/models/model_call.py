@@ -23,6 +23,8 @@ class ModelCall(Base):
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     # The Prophet function that asked, e.g. "services.briefing.refresh_briefing".
     caller: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    # The work it was for: a background job's name, or "chat".
+    job: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     role: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     # A connection's name, or None for the main provider.
     connection: Mapped[Optional[str]] = mapped_column(String, nullable=True)

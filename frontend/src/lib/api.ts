@@ -1285,6 +1285,10 @@ export type ConnectionHealth = {
   last_success_at?: string | null;
   last_probe_success_at?: string | null;
   median_latency_seconds?: number | null;
+  /** Calls at this connection now: the job each serves ("chat" for a Chat question). */
+  working_on?: Array<{ job?: string | null; role?: string | null; started_at: string }>;
+  /** The newest work it answered within a week. */
+  last_work?: { job?: string | null; at: string } | null;
 };
 
 export type ModelAttemptSummary = {

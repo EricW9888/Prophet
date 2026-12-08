@@ -267,3 +267,106 @@ async def test_a_call_run_in_a_new_task_is_recorded_with_the_code_that_wrote_it(
     rows = (await workflow_session.scalars(select(ModelCall))).all()
     [row] = [row for row in rows if row.model == f"synthetic/task-{tag}"]
     assert row.caller.endswith("synthetic_caller_in_a_task")
+
+
+async def test_a_job_names_its_model_calls_and_shows_while_they_run(
+    monkeypatch, isolated_health, workflow_session  # noqa: F811
+):
+    """Settings shows what each connection is working on now, and the record
+    keeps which job each call served."""
+    from investos.core.provider_health import connection_statuses, work_for
+
+    tag = uuid4().hex[:8]
+    connection = isolated_health.llm.connections[0]
+    connection.model = f"synthetic/main-{tag}"
+    seen = {}
+
+    async def answer(**kwargs):
+        [status] = [
+            item
+            for item in connection_statuses(runtime=isolated_health.llm)
+            if item["name"] == connection.name
+        ]
+        seen["working_on"] = status["working_on"]
+        return {"ok": True}
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", answer)
+    token = work_for.set("briefing_refresh")
+    try:
+        assert await synthetic_caller_ok() == {"ok": True}
+    finally:
+        work_for.reset(token)
+    [running] = seen["working_on"]
+    assert running["job"] == "briefing_refresh" and running["role"] == "chat"
+    [after] = [
+        item
+        for item in connection_statuses(runtime=isolated_health.llm)
+        if item["name"] == connection.name
+    ]
+    assert after["working_on"] == []
+    [row] = [
+        row
+        for row in await _rows(workflow_session, "synthetic_caller_ok")
+        if row.model == f"synthetic/main-{tag}"
+    ]
+    assert row.job == "briefing_refresh"
+
+
+async def test_provider_health_names_each_connections_last_answered_work(
+    monkeypatch, isolated_health, workflow_session  # noqa: F811
+):
+    from investos.api.routes.automation import provider_health
+
+    name = isolated_health.llm.connections[0].name
+    monkeypatch.setattr(
+        "investos.api.routes.automation.connection_statuses",
+        lambda: [{"name": name, "working_on": []}],
+    )
+    now = datetime.now(UTC)
+    for job, outcome, role, minutes in (
+        ("news_intake", "ok", "bulk", 30),
+        ("briefing_refresh", "ok", "planning", 5),
+        ("pattern_discovery", "http_429", "planning", 1),
+        (None, "ok", "health_check", 0),
+    ):
+        workflow_session.add(
+            ModelCall(
+                caller="synthetic",
+                job=job,
+                role=role,
+                connection=name,
+                provider="nvidia_nim",
+                model="synthetic",
+                outcome=outcome,
+                duration_ms=1000,
+                started_at=now - timedelta(minutes=minutes),
+            )
+        )
+    await workflow_session.commit()
+    result = await provider_health(session=workflow_session)
+    [entry] = result["connections"]
+    # The newest answered work, not a failure or a health check.
+    assert entry["last_work"]["job"] == "briefing_refresh"
+
+
+async def test_the_job_dispatcher_names_the_work_its_calls_serve(monkeypatch):
+    from unittest.mock import Mock
+
+    from apscheduler.schedulers.base import STATE_RUNNING
+
+    from investos.config import settings
+    from investos.core.provider_health import work_for
+    from investos.services.automation import AutomationCoordinator
+
+    monkeypatch.setattr(settings, "AUTOMATION_ENABLED", True)
+    coordinator = AutomationCoordinator()
+    monkeypatch.setattr(coordinator.scheduler, "state", STATE_RUNNING)
+    monkeypatch.setattr(coordinator, "_log_job_action", Mock())
+    monkeypatch.setattr(coordinator, "_provider_defers", lambda name: False)
+    seen = []
+
+    async def worker():
+        seen.append(work_for.get())
+
+    await coordinator._dispatch_job("news_intake", worker, trigger="manual")
+    assert seen == ["news_intake"] and work_for.get() is None

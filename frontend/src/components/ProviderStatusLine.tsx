@@ -7,6 +7,7 @@ import type { ConnectionHealth, DashboardSummary, ProviderHealth } from "@/lib/a
 import ProviderWorkSummary from "@/components/ProviderWorkSummary";
 import { WorkspaceRead } from "@/components/WorkspaceState";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
+import { jobLabel } from "@/lib/job-copy";
 
 const PROVIDER_NAMES: Record<string, string> = {
   nvidia_nim: "NVIDIA NIM",
@@ -49,6 +50,27 @@ function clock(value?: string | null) {
 }
 
 type StatusTone = "positive" | "negative" | "caution" | "muted";
+
+/** The work a model call served, in the words Settings uses for jobs. */
+export function workLabel(job?: string | null, role?: string | null): string {
+  if (job === "chat") return "a Chat question";
+  if (job) return jobLabel(job);
+  return role === "health_check" ? "a connection check" : "background work";
+}
+
+/** What a connection is working on now, or what it last answered. */
+export function describeModelWork(health: Pick<ConnectionHealth, "working_on" | "last_work">): string | undefined {
+  const running = health.working_on ?? [];
+  if (running.length) {
+    const first = workLabel(running[0].job, running[0].role);
+    return running.length > 1 ? `Working on ${first} and ${running.length - 1} more` : `Working on ${first}`;
+  }
+  const last = health.last_work;
+  if (!last) return undefined;
+  const at = clock(last.at);
+  // Calls recorded before jobs were named say only when.
+  return [last.job ? `Last answered ${workLabel(last.job)}` : "Last answered", at].filter(Boolean).join(" ");
+}
 type ModelHealth = Pick<ConnectionHealth, "state" | "configuration_issue" | "failure_code" | "next_probe_at" | "last_success_at" | "last_probe_success_at"> & { failure_detail?: { kind?: string; message?: string } | null };
 
 export function describeModelHealth(health: ModelHealth): { label: string; tone: StatusTone; detail?: string } {

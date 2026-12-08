@@ -36,8 +36,46 @@ _MODEL_ADMISSION_OUTCOMES = {
 
 
 @router.get("/provider-health")
-async def provider_health():
-    return {**overall_status(), "connections": connection_statuses()}
+async def provider_health(session: AsyncSession = Depends(get_session)):
+    """Each connection's health, the work at it now, and the last work it
+    answered (from the model call record, within a week)."""
+    from datetime import UTC, datetime, timedelta
+
+    from investos.models.model_call import ModelCall
+
+    connections = connection_statuses()
+    latest = (
+        select(
+            ModelCall.connection,
+            ModelCall.job,
+            ModelCall.started_at,
+            func.row_number()
+            .over(
+                partition_by=ModelCall.connection,
+                order_by=ModelCall.started_at.desc(),
+            )
+            .label("rank"),
+        )
+        .where(
+            ModelCall.outcome == "ok",
+            func.coalesce(ModelCall.role, "") != "health_check",
+            ModelCall.started_at >= datetime.now(UTC) - timedelta(days=7),
+        )
+        .subquery()
+    )
+    last_work = {
+        name: {"job": job, "at": at}
+        for name, job, at in (
+            await session.execute(
+                select(latest.c.connection, latest.c.job, latest.c.started_at).where(
+                    latest.c.rank == 1
+                )
+            )
+        ).all()
+    }
+    for connection in connections:
+        connection["last_work"] = last_work.get(connection["name"])
+    return {**overall_status(), "connections": connections}
 
 
 @router.get("/model-calls")

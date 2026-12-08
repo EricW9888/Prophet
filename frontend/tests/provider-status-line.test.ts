@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { describeModelHealth, failureWords, providerStatusSentence } from "../src/components/ProviderStatusLine";
+import { describeModelHealth, describeModelWork, failureWords, providerStatusSentence } from "../src/components/ProviderStatusLine";
 
 test("the model work waits for names its error", () => {
   const line = providerStatusSentence({ provider: "nvidia_nim", state: "open", failure_code: "http_503", last_success_at: null, next_probe_at: null });
@@ -38,4 +38,17 @@ test("every recorded failure code reads as words", () => {
 
 test("a responding provider is not reported as paused", () => {
   assert.equal(providerStatusSentence({ provider: "nvidia_nim", state: "healthy" }).paused, false);
+});
+
+test("a connection says what it is working on, or what it last answered", () => {
+  const at = "2026-12-08T16:00:00Z";
+  assert.equal(describeModelWork({ working_on: [{ job: "briefing_refresh", role: "planning", started_at: at }] }), "Working on What matters now");
+  assert.equal(
+    describeModelWork({ working_on: [{ job: "chat", role: "chat", started_at: at }, { job: "news_intake", started_at: at }] }),
+    "Working on a Chat question and 1 more",
+  );
+  assert.match(describeModelWork({ working_on: [], last_work: { job: "shadow_refresh", at } }) ?? "", /^Last answered Paper trading runs \d/);
+  // Calls recorded before jobs were named say only when.
+  assert.match(describeModelWork({ last_work: { job: null, at } }) ?? "", /^Last answered \d/);
+  assert.equal(describeModelWork({ working_on: [], last_work: null }), undefined);
 });

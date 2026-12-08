@@ -29,12 +29,14 @@ from investos.core.provider_health import (
     current_deadline,
     guarded_provider_call,
     hosted_runtime,
+    model_work,
     observe_local_admission,
     provider_failure_cause,
     provider_retry_seconds,
     retry_after_seconds,
     retryable_provider_failure,
     route_status,
+    work_for,
 )
 from investos.core.providers import (
     StructuredGenerationError,
@@ -997,7 +999,12 @@ async def _with_failover(
                 logging.getLogger(__name__).warning(
                     "Model identity not recorded: %s", type(exc).__name__
                 )
-            result = await call(route, attempt_timeout)
+            with model_work(
+                identity[0] if identity else None,
+                job=work_for.get(),
+                role=recorded_role,
+            ):
+                result = await call(route, attempt_timeout)
             outcome = "ok"
             return result
         except Exception as exc:
@@ -1020,6 +1027,7 @@ async def _with_failover(
                         identity,
                         recorded_role,
                         caller,
+                        work_for.get(),
                         started_at,
                         int((time.monotonic() - started) * 1000),
                         outcome,
@@ -1131,7 +1139,7 @@ def _route_identity(
 
 
 async def _record_model_call(
-    identity, role, caller, started_at, duration_ms, outcome, input_chars, result
+    identity, role, caller, job, started_at, duration_ms, outcome, input_chars, result
 ):
     """Write one ledger row. Best effort: recording never breaks a model call."""
     try:
@@ -1153,6 +1161,7 @@ async def _record_model_call(
                     started_at=started_at,
                     duration_ms=duration_ms,
                     caller=caller,
+                    job=job,
                     role=role,
                     connection=connection,
                     provider=provider,
