@@ -443,6 +443,66 @@ async def test_bounded_neighborhood_shares_slots_across_frontier_branches():
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_showing_prophets_notes_adds_to_the_map_and_removes_nothing():
+    async with async_session_maker() as session:
+        root = Entity(name=f"Synthetic root {uuid4()}", entity_type="company")
+        companies = [
+            Entity(name=f"Synthetic company {uuid4()}", entity_type="company")
+            for _ in range(5)
+        ]
+        notes = [
+            Entity(name=f"Auto research: synthetic {uuid4()}", entity_type="company")
+            for _ in range(5)
+        ]
+        behind_note = Entity(name=f"Synthetic hidden {uuid4()}", entity_type="company")
+        session.add_all([root, *companies, *notes, behind_note])
+        await session.flush()
+        now = datetime.now(UTC)
+
+        def link(source, target, created_at):
+            return Edge(
+                source_type="entity",
+                source_id=source.id,
+                target_type="entity",
+                target_id=target.id,
+                relationship_type="related_to",
+                created_at=created_at,
+            )
+
+        # The notes are the newest links, so a shared budget would take them first.
+        session.add_all(
+            [link(root, company, now) for company in companies]
+            + [
+                link(root, note, now + timedelta(seconds=1 + index))
+                for index, note in enumerate(notes)
+            ]
+            + [link(notes[0], behind_note, now + timedelta(seconds=9))]
+        )
+        await session.flush()
+
+        async def view(include_notes):
+            result = await GraphService(session).get_neighborhood(
+                node_type="entity",
+                node_id=root.id,
+                depth=2,
+                limit=6,
+                include_system_nodes=include_notes,
+            )
+            return {node.key for node in result.nodes}
+
+        without_notes = await view(False)
+        with_notes = await view(True)
+        company_keys = {f"entity:{company.id}" for company in companies}
+        note_keys = {f"entity:{note.id}" for note in notes}
+        assert company_keys <= without_notes
+        assert without_notes <= with_notes
+        assert with_notes - without_notes == note_keys
+        # The walk does not continue through a note.
+        assert f"entity:{behind_note.id}" not in with_notes
+        await session.rollback()
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_graph_batches_node_provenance_and_autonomous_profiles():
     async with async_session_maker() as session:
         source = Source(name="Synthetic graph provenance", source_type="web_research")

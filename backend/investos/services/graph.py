@@ -923,6 +923,10 @@ class GraphService:
             is_autonomous=await reads.is_autonomous(node_type, root),
         )
         edge_map: OrderedDict[UUID, GraphWebEdgeResponse] = OrderedDict()
+        # Prophet's notes annotate nodes already in view. They take no place in
+        # the view's budget and the walk does not continue through them, so
+        # showing them can only add to the map, never push a company out.
+        note_map: OrderedDict[str, GraphWebNodeResponse] = OrderedDict()
         frontier: list[tuple[str, UUID | str]] = [(node_type, node_id)]
         effective_depth = max(1, min(depth, 4))
         for _level in range(effective_depth):
@@ -936,7 +940,7 @@ class GraphService:
                     edges = await reads.edges(current_type, current_id, current)
                     neighbors.extend(edges)
                     branches.append((self._node_key(current_type, current_id), edges))
-            if len(node_map) < limit:
+            if len(node_map) < limit or include_system_nodes:
                 await reads.prefetch_nodes(
                     [
                         key
@@ -968,20 +972,35 @@ class GraphService:
                     except (ValueError, IndexError):
                         continue
                     other_key = self._node_key(other_type, other_id)
-                    if other_key in node_map:
+                    if other_key in node_map or other_key in note_map:
                         continue
-                    if len(node_map) >= limit:
+                    full = len(node_map) >= limit
+                    if full and not include_system_nodes:
                         continue
                     other_node = await reads.node(other_type, other_id)
                     if other_node is None:
                         continue
 
                     layer = await reads.layer(other_type, other_node)
-                    if not include_system_nodes and layer == "system":
-                        continue
-
                     other_label = self._node_label(other_type, other_node)
-                    if not include_system_nodes and _is_artifact_label(other_label):
+                    if layer == "system" or _is_artifact_label(other_label):
+                        if include_system_nodes and len(note_map) < limit:
+                            note_map[other_key] = GraphWebNodeResponse(
+                                key=other_key,
+                                id=other_id,
+                                node_type=other_type,
+                                label=other_label,
+                                layer=layer,
+                                subtitle=self._node_subtitle(other_type, other_node),
+                                tier=getattr(other_node, "tier", None),
+                                created_at=getattr(other_node, "created_at", None),
+                                is_root=False,
+                                is_autonomous=await reads.is_autonomous(
+                                    other_type, other_node
+                                ),
+                            )
+                        continue
+                    if full:
                         continue
 
                     node_map[other_key] = GraphWebNodeResponse(
@@ -1001,6 +1020,7 @@ class GraphService:
             if not frontier or len(node_map) >= limit:
                 break
 
+        node_map.update(note_map)
         node_keys = set(node_map.keys())
         for edge_id, edge in list(edge_map.items()):
             if edge.source_key not in node_keys or edge.target_key not in node_keys:
