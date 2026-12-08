@@ -59,6 +59,14 @@ export function newConnection(existing: ModelConnection[]): ModelConnection {
   return { name: `connection-${n}`, provider: "openai_compatible", base_url: "", model: "", roles: ["chat", "bulk", "planning"], enabled: true, rate_per_minute: 30, max_concurrency: 2, private_context: false };
 }
 
+const CLOUD_TAG = /:(?:[^:]+-)?cloud$/i;
+
+/** An Ollama cloud tag's model ID on Ollama Cloud's API: the tag without its
+ * cloud suffix ("gpt-oss:120b-cloud" -> "gpt-oss:120b", "name:cloud" -> "name"). */
+export function cloudModelId(tag: string): string {
+  return tag.trim().replace(/-cloud$/i, "").replace(/:cloud$/i, "");
+}
+
 /** Whether a connection has what its kind needs, in the words shown beside it. */
 export function connectionStatus(connection: ModelConnection, localAllowed: boolean): { ready: boolean; label: string } {
   const kind = connection.provider ?? "openai_compatible";
@@ -66,7 +74,7 @@ export function connectionStatus(connection: ModelConnection, localAllowed: bool
   if (COMMAND_LINE_KINDS.includes(kind)) return { ready: true, label: "Ready" };
   if (kind === "ollama") {
     if (!localAllowed) return { ready: false, label: "Local models off" };
-    if (/:(?:[^:]+-)?cloud$/i.test(connection.model.trim())) return { ready: false, label: "Cloud tag needs a hosted connection" };
+    if (CLOUD_TAG.test(connection.model.trim())) return { ready: false, label: "Cloud tag needs a hosted connection" };
     return connection.model.trim() ? { ready: true, label: "Ready" } : { ready: false, label: "Needs a model" };
   }
   if (kind !== "ollama_cloud" && !connection.base_url.trim()) return { ready: false, label: "Needs a base URL" };
@@ -75,9 +83,25 @@ export function connectionStatus(connection: ModelConnection, localAllowed: bool
   return { ready: true, label: "Ready" };
 }
 
-function kindLabel(kind: ModelConnectionKind | undefined) {
-  return CONNECTION_KINDS.find((item) => item.kind === (kind ?? "openai_compatible"))?.label ?? "Connection";
+/** A generic API connection is named by its service's host ("api.example.com" -> "example.com"). */
+function serviceHost(baseUrl: string) {
+  try {
+    return new URL(baseUrl.trim()).hostname.replace(/^api\./, "") || SHORT_KIND.openai_compatible;
+  } catch {
+    return SHORT_KIND.openai_compatible;
+  }
 }
+
+// Card titles lead with the model, so the kind is named briefly.
+const SHORT_KIND: Record<ModelConnectionKind, string> = {
+  nvidia_nim: "NVIDIA",
+  gemini: "Gemini",
+  openai_compatible: "API",
+  codex_cli: "Codex",
+  claude_code: "Claude Code",
+  ollama: "Ollama",
+  ollama_cloud: "Ollama Cloud",
+};
 
 /** Model connections, tried top to bottom (#299). Order alone decides which is tried first. */
 export default function ModelConnections({
@@ -190,7 +214,7 @@ export default function ModelConnections({
     const record = health?.connections?.find((item) => item.name === connection.name && item.model === connection.model && (!item.kind || item.kind === kind)) ?? null;
     const hint = CONNECTION_KINDS.find((item) => item.kind === kind)?.hint;
     const groq = kind === "openai_compatible" && /^https:\/\/api\.groq\.com(?:\/|$)/i.test(connection.base_url.trim());
-    const title = [groq ? "Groq" : kindLabel(kind), connection.model || connection.name].join(" · ");
+    const title = [groq ? "Groq" : kind === "openai_compatible" ? serviceHost(connection.base_url) : SHORT_KIND[kind], connection.model || connection.name].join(" · ");
     const cardStatus = statusProps(status, record, connection.name);
     cards.push(
       <ConnectionCard
@@ -243,6 +267,18 @@ export default function ModelConnections({
         </label>
         {hint ? <p className="text-xs text-muted">{groq ? "This connection uses Groq's hosted API." : hint}{groq && <> <a className="text-action underline" href="https://console.groq.com/docs/model-permissions" target="_blank" rel="noreferrer">Check model access</a>.</>}</p> : null}
         {kind === "ollama" ? localSwitch : null}
+        {kind === "ollama" && CLOUD_TAG.test(connection.model.trim()) ? (
+          <div className="space-y-2 border border-line p-3 text-sm">
+            <p>{connection.model.trim()} runs on Ollama&apos;s servers, not on this computer. The Ollama Cloud kind calls it there directly with a key from <a className="text-action underline" href="https://ollama.com/settings/keys" target="_blank" rel="noreferrer">ollama.com/settings/keys</a>, so nothing runs locally.</p>
+            <button
+              type="button"
+              className="workspace-control"
+              onClick={() => update(index, { provider: "ollama_cloud", base_url: "", model: cloudModelId(connection.model), api_key: "", api_key_set: false, model_catalog_available: false, private_context: false })}
+            >
+              Switch to Ollama Cloud
+            </button>
+          </div>
+        ) : null}
         {HTTP_KINDS.includes(kind) ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-xs text-muted sm:col-span-2">API key<input type="password" autoComplete="off" className={inputClass} value={connection.api_key ?? ""} placeholder={connection.api_key_set ? "Saved. Leave blank to keep it" : "Paste the service's API key"} onChange={(e) => update(index, { api_key: e.target.value })} /></label>

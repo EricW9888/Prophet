@@ -27,3 +27,9 @@ test("Ollama Cloud uses its hosted endpoint with local models off", async () => 
   assert.equal(connectionStatus(cloud, false).label, "Needs an API key");
   assert.equal(connectionStatus({ ...cloud, api_key_set: true }, false).ready, true);
 });
+
+test("an Ollama cloud tag maps to its model ID on Ollama Cloud", async () => {
+  const { cloudModelId } = await import("../src/components/ModelConnections");
+  assert.equal(cloudModelId("gpt-oss:120b-cloud"), "gpt-oss:120b");
+  assert.equal(cloudModelId("deepseek-v4.1-flash:cloud"), "deepseek-v4.1-flash");
+});
