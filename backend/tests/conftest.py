@@ -81,3 +81,24 @@ def connection_check_without_database(monkeypatch):
         return None
 
     monkeypatch.setattr(provider_health, "_connection_check_request", no_document)
+
+
+@pytest.fixture(autouse=True)
+def local_models_stay_loaded(monkeypatch):
+    """Releasing a local model talks to Ollama on this machine, which tests
+    may reach. No test unloads a real model: the release finds no server
+    unless a test supplies a fake one (test_local_models.py)."""
+    import httpx
+
+    from investos.core import local_models
+
+    def refuse(request):
+        raise httpx.ConnectError("No Ollama in tests", request=request)
+
+    monkeypatch.setattr(
+        local_models,
+        "_client",
+        lambda server: httpx.AsyncClient(
+            base_url=server, transport=httpx.MockTransport(refuse)
+        ),
+    )

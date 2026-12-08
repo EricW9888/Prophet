@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field
 
 from investos.config import settings
+from investos.core.local_models import release_local_models
 from investos.core.presentation_language import PresentationLanguage
 from investos.core.providers import (
     LLM_PROVIDER_CAPABILITIES,
@@ -620,6 +621,7 @@ class RuntimeSettingsStore:
         cls, payload: IntegrationSettingsUpdate
     ) -> IntegrationSettingsResponse:
         runtime = cls.load()
+        llm_before = runtime.llm.model_copy(deep=True)
         if payload.presentation_language is not None:
             runtime.presentation_language = payload.presentation_language
         if payload.market_data is not None:
@@ -649,6 +651,9 @@ class RuntimeSettingsStore:
             )
         cls._validate(runtime)
         cls.save(runtime)
+        # A local model this change stopped using is unloaded now, not when
+        # Ollama's own timer expires.
+        await release_local_models(llm_before, runtime.llm)
         return await cls.get_public_settings()
 
     @staticmethod
