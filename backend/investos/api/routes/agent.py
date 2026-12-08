@@ -15,6 +15,7 @@ from investos.schemas.agent import (
     AgentConversationSummaryResponse,
     AgentConversationUpdateRequest,
     AgentResolveResponse,
+    AgentReviewReference,
     AgentTurnJobListResponse,
     AgentTurnJobResponse,
     AgentTurnRequest,
@@ -174,6 +175,29 @@ async def model_choices():
     }
 
 
+@router.get("/references", response_model=AgentReviewReference)
+async def read_attached_record(
+    review_item_id: UUID | None = None,
+    pattern_run_id: UUID | None = None,
+    session: AsyncSession = Depends(get_session),
+):
+    """The record a Chat link attaches, as the question will carry it."""
+    try:
+        payload = AgentTurnRequest(
+            message="",
+            review_item_id=review_item_id,
+            pattern_run_id=pattern_run_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not (review_item_id or pattern_run_id):
+        raise HTTPException(status_code=422, detail="Name the record to attach.")
+    try:
+        return await AgentService(session).read_review_reference(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.post("/turn-jobs", response_model=AgentTurnJobResponse)
 async def create_agent_turn_job(
     payload: AgentTurnRequest,
@@ -184,7 +208,7 @@ async def create_agent_turn_job(
     attachments = ChatAttachmentService(session)
     agent = AgentService(session)
     turn_state = ChatTurnState(ChatTurnState.initial(), lambda: None)
-    if payload.review_item_id:
+    if payload.review_item_id or payload.pattern_run_id:
         try:
             review = await turn_state.run(
                 "referenced_review", lambda: agent.read_review_reference(payload)

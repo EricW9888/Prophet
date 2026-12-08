@@ -203,3 +203,21 @@ test("a file stays on the message it was sent with, and a follow-up keeps action
   assert.equal("use_session_attachments" in posts[0], false);
   assert.equal(posts[0].auto_execute, actions.getAttribute("aria-checked") === "true");
 });
+
+test("a pattern proposal is attached as a record and sent with the question", async () => {
+  const proposal = "55555555-5555-4555-8555-555555555555";
+  const reference = {kind: "pattern", id: proposal, title: "Synthetic supply pattern", summary: "Two reports describe the same shortage.", next_action: "Read the dated supplier filing."};
+  const serve = globalThis.fetch;
+  globalThis.fetch = async (input, init) => String(input).includes(`/agent/references?pattern_run_id=${proposal}`)
+    ? response(reference) : serve(input, init);
+  await render(new URLSearchParams({pattern_run_id: proposal, q: "What evidence supports or contradicts this proposal?"}).toString());
+  const attached = container.querySelector('[aria-label="Attached pattern proposal"]')!;
+  assert.match(attached.textContent!, /Pattern proposal · Synthetic supply pattern/);
+  assert.equal(attached.querySelector("a")!.getAttribute("href"), `/opportunities/patterns#${proposal}`);
+  // The link suggests a question; it does not write one.
+  assert.equal(composer().value, "");
+  await input("What would disprove it?");
+  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", {bubbles: true, cancelable: true})));
+  assert.equal(posts[0].pattern_run_id, proposal);
+  assert.equal("review_item_id" in posts[0], false);
+});

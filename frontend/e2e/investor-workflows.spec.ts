@@ -524,6 +524,7 @@ for (const width of [390, 1280]) test(`a Review concern stays attached when Chat
   const mutations = await useFixtureApi(page, (url) => {
     if (url.pathname === "/api_proxy/review/queue/page") return { items: [], total: 0, counts: { investment: 1, portfolio_data: 0 } };
     if (url.pathname === `/api_proxy/review/queue/${itemId}` && queued) return item;
+    if (url.pathname === "/api_proxy/agent/references" && url.searchParams.get("review_item_id") === itemId && queued) return reference;
     if (["/api_proxy/profiles", "/api_proxy/integrations/gmail/identity-reviews/identical"].includes(url.pathname)) return [];
     if (url.pathname === "/api_proxy/agent/conversations") return { conversations: [] };
     if (url.pathname === jobPath) return { jobs: [] };

@@ -42,27 +42,17 @@ test("pattern review separates rejection, source attribution and uncalibrated co
     // Expensive exact packet rendering is deferred until requested.
     assert.equal(container.querySelector("pre"), null);
     const draft = container.querySelector('a[href^="/chat?"]')!;
-    assert.equal(draft.textContent, "Draft investigation");
-    assert.match(container.textContent!, /unsent question/);
+    assert.equal(draft.textContent, "Investigate");
+    assert.match(container.textContent!, /opens Chat with this proposal attached/);
   } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
-test("investigation draft retains disposition, falsifier and cited context within the chat entry limit", () => {
-  const large = structuredClone(trace);
-  const hypothesis = (large.structured_output_json.proposal as {hypothesis: Record<string, unknown>}).hypothesis;
-  for (const field of ["label", "observation", "proposed_mechanism", "why_now", "falsifier", "next_test"]) hypothesis[field] = field.repeat(2000);
-  const href = patternInvestigationHref(large);
-  const params = new URL(href, "http://localhost:3000").searchParams;
-  const raw = params.get("q")!;
-  assert.ok(raw.length < 6000);
+test("Investigate attaches the proposal instead of writing the question", () => {
+  const params = new URL(patternInvestigationHref(trace), "http://localhost:3000").searchParams;
   const entry = readResearchEntry(params);
-  assert.equal(entry.question, raw);
-  assert.equal(entry.sessionId, null);
-  assert.match(raw, /UNVERIFIED model proposal/);
-  assert.match(raw, /pattern_confidence_below_threshold/);
-  assert.ok(raw.includes(id));
-  assert.match(raw, /https:\/\/one.example.test\/report/);
-  assert.match(raw, /publication: unknown/);
-  assert.match(raw, /bounded excerpts only/);
-  assert.ok(!raw.includes("javascript:"));
+  // The proposal travels as a record; the box only gets a short suggestion.
+  assert.equal(entry.patternRunId, id);
+  assert.equal(entry.reviewItemId, null);
+  assert.equal(entry.question, "What evidence supports or contradicts this proposal?");
+  assert.ok(entry.hasEntry);
 });
