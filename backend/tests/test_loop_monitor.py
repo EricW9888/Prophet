@@ -23,10 +23,11 @@ async def test_blocking_code_is_reported_with_its_line(caplog):
     try:
         with caplog.at_level(logging.WARNING, logger="investos.core.loop_monitor"):
             hold_the_loop(0.6)
-            # The watcher reports once the loop answers again; on a busy
-            # machine its thread may take longer than any fixed pause.
+            # The watcher thread counts the stall, then logs it, once the loop
+            # answers again. Wait for the log line itself: the count can be
+            # visible before the line is written.
             for _ in range(250):
-                if monitor.stalls:
+                if "Event loop blocked for" in caplog.text:
                     break
                 await asyncio.sleep(0.02)
     finally:
