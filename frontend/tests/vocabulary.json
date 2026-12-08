@@ -1,0 +1,49 @@
+{
+  "_about": "Words Prophet's code uses internally, and the word a reader sees instead. Checked in visible frontend text (frontend/tests/vocabulary.test.mjs) and in backend text that reaches the screen (backend/tests/test_user_text_vocabulary.py). Patterns are regular expressions valid in both JavaScript and Python.",
+  "terms": [
+    {
+      "pattern": "\\b[Ii]ngest(?:s|ed|ing|ion)?\\b",
+      "use": "add, added, import"
+    },
+    {
+      "pattern": "\\b[Rr]aw evidence\\b",
+      "use": "source document"
+    },
+    {
+      "pattern": "\\bShadow\\b",
+      "use": "paper run, paper trading"
+    },
+    {
+      "pattern": "\\b[Pp]rovenance\\b",
+      "use": "where this came from, its source"
+    },
+    {
+      "pattern": "\\b[Dd]eterministic\\b",
+      "use": "(say what it does)"
+    },
+    {
+      "pattern": "\\b[Oo]perator policy\\b",
+      "use": "(say what it does)"
+    },
+    {
+      "pattern": "\\b[Ee]numeration\\b",
+      "use": "(say what it does)"
+    },
+    {
+      "pattern": "\\bAnswer audit\\b",
+      "use": "sources and confidence"
+    },
+    {
+      "pattern": "\\b[Ss]coped [Ff]older\\b",
+      "use": "Gmail label"
+    },
+    {
+      "pattern": "\\b[Ii]nternal (?:operating-)?memory\\b",
+      "use": "Prophet's notes"
+    },
+    {
+      "pattern": "\\b[Ff]undamental metric\\b",
+      "use": "financial figure"
+    }
+  ]
+}

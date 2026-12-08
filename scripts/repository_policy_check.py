@@ -78,6 +78,17 @@ PERSONAL_PATH_RE = re.compile(
 # turned into the raw character while the file was written.
 CONTROL_CHARACTER_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
+# Public text says what the code does and why, not who asked for it or when.
+# A dated request or decision attributed to the owner belongs in private
+# notes; an Issue number is the public reference.
+OWNER_ATTRIBUTION_RE = re.compile(
+    r"\(\s*(?:the\s+)?owner\s*,\s*\d{4}-\d{2}-\d{2}"
+    r"|owner(?:'s)?\s+(?:decision\s+)?\d{4}-\d{2}-\d{2}"
+    r"|owner(?:'s)?\s+\d{4}-\d{2}-\d{2}\s+decision"
+    r"|\bthe\s+owner\s+(?:asked|said|wanted|complained|requested)\b",
+    re.IGNORECASE,
+)
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -141,6 +152,10 @@ def text_findings(path: str, text: str) -> list[Finding]:
         if CONTROL_CHARACTER_RE.search(line):
             findings.append(
                 Finding(path=path, line=line_number, rule="control_character")
+            )
+        if OWNER_ATTRIBUTION_RE.search(line):
+            findings.append(
+                Finding(path=path, line=line_number, rule="owner_attribution")
             )
     return findings
 

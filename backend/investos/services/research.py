@@ -1655,7 +1655,7 @@ class ResearchService:
                         await self.session.commit()
                         self._log_research_action(
                             status="duplicate_recent_research",
-                            summary=f"A source for {title} was already ingested; continuing through unseen candidates.",
+                            summary=f"A source for {title} was already added; continuing with the sources not yet seen.",
                             query=discovery.query,
                             title=title,
                             metadata_json={
@@ -1842,7 +1842,7 @@ class ResearchService:
                         summary=(
                             f"External research captured from the original source for {title}"
                             if content_origin == "direct_page"
-                            else f"External research ingested from Tavily's source extraction for {title}"
+                            else f"External research added from Tavily's copy of the source for {title}"
                         ),
                         query=discovery.query,
                         title=title,

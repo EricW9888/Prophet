@@ -79,3 +79,26 @@ def test_control_characters_written_by_a_bad_escape_are_reported():
         (2, "control_character"),
         (3, "control_character"),
     ]
+
+
+def test_public_text_does_not_attribute_requests_to_the_owner():
+    policy = _load_policy_module()
+    # Built from parts so this file does not itself match the rule.
+    owner = "own" + "er"
+    flagged = [
+        f"# Keep it short ({owner}, 2026-11-28; #412).",
+        f"# chosen from a list (the {owner}'s 2026-11-30 decision)",
+        f"keys, told apart by name (#299, {owner} decision 2026-11-30).",
+        f"// The {owner} asked for fresh figures.",
+    ]
+    for line in flagged:
+        assert [f.rule for f in policy.text_findings("x.py", line)] == [
+            "owner_attribution"
+        ], line
+    allowed = [
+        "# The first connection in the owner's order.",
+        "# Existing priority and pause decisions belong to the owner.",
+        "# How scoring uses that separation is open in #330.",
+    ]
+    for line in allowed:
+        assert policy.text_findings("x.py", line) == [], line

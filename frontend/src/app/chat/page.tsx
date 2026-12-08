@@ -650,7 +650,11 @@ function ChatWorkspace() {
   const { read: readConversations, status: conversationReads } = useWorkspaceReads<"list">();
   const [autonomousReviews, setAutonomousReviews] = useState<AgentConversationSummary[]>([]);
   const [chatQuery, setChatQuery] = useState("");
-  const [researchView, setResearchView] = useState<(typeof RESEARCH_VIEWS)[number]>("Chats");
+  // A link can open a side view directly, e.g. Today's "Track" opens Watches.
+  const [researchView, setResearchView] = useState<(typeof RESEARCH_VIEWS)[number]>(() => {
+    const view = searchParams.get("view");
+    return RESEARCH_VIEWS.find((item) => item === view) ?? "Chats";
+  });
   const [openReport, setOpenReport] = useState<AgentConversationSummary | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(entry.hasEntry ? entry.sessionId : savedJob?.session_id ?? null);
   // The model chosen for Chat sticks for new chats, as Claude's picker does;

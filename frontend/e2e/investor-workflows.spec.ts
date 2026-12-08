@@ -111,6 +111,34 @@ test("a failed Today refresh keeps the briefing and nearby content in place", as
   await expect(saved).toBeVisible();
 });
 
+test("tracking a story starts a watch and points to it", async ({ page }) => {
+  const question = "Has the issuer confirmed when the license takes effect?";
+  const tracked: unknown[] = [];
+  const mutations = await useFixtureApi(page, (url) => {
+    if (url.pathname === "/api_proxy/briefing") return {
+      basis: "model", generated_at: end, stories: [{
+        key: "evidence:track", title: "Licensing decision", subjects: ["Synthetic issuer"],
+        subject_id: "33333333-3333-4333-8333-333333333333", subject_type: "entity",
+        statements: ["A synthetic licensing decision was reported."], next_check: question,
+      }],
+    };
+    if (url.pathname === "/api_proxy/dashboard/summary") return { total_value: 100 };
+    if (url.pathname === "/api_proxy/portfolio/overview") return { holdings: [] };
+    if (url.pathname === "/api_proxy/review/queue/page") return { items: [], total: 0 };
+    if (url.pathname === "/api_proxy/shadow/experiments") return [];
+  }, (request, url) => {
+    if (url.pathname !== "/api_proxy/briefing/track") return;
+    tracked.push(request.postDataJSON());
+    return { watch_id: "watch-1", shown: 1, investigated: 0, tracked: 1, dismissed: 0, acted_share: 1 };
+  });
+  await page.goto("/today");
+  const briefing = page.getByRole("region", { name: "What matters now" });
+  await briefing.getByRole("button", { name: "Track" }).click();
+  await expect(briefing.getByRole("link", { name: "Tracking · see watch" })).toHaveAttribute("href", "/chat?view=Watches");
+  expect(tracked).toEqual([{ key: "evidence:track" }]);
+  expect(mutations).toEqual(["/api_proxy/briefing/track"]);
+});
+
 test("an opened watch explains its recorded reason, follow-up and source", async ({ page }) => {
   const id = "11111111-1111-4111-8111-111111111111";
   const evidenceId = "22222222-2222-4222-8222-222222222222";

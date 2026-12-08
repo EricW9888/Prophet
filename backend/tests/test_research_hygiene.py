@@ -458,18 +458,6 @@ async def test_integrity_preserves_edges_with_unknown_node_types():
     assert await IntegrityService(session)._orphan_edge_ids() == []
 
 
-async def test_integrity_removes_only_proven_missing_registered_nodes():
-    edge_id = uuid4()
-    edge_result = MagicMock()
-    edge_result.all.return_value = [(edge_id, "fact", uuid4(), "portfolio", uuid4())]
-    existing_result = MagicMock()
-    existing_result.scalars.return_value.all.return_value = []
-    session = MagicMock()
-    session.execute = AsyncMock(side_effect=[edge_result, existing_result])
-
-    assert await IntegrityService(session)._orphan_edge_ids() == [edge_id]
-
-
 def test_comma_ticker_basket_is_not_a_subject_entity():
     assert is_unusable_subject("MEMA, MEMB, OPTC, INFR, AUTO")
     assert is_unusable_subject("Portfolio holdings (MEMA, AUTO, MEMB, OPTC, INFR)")

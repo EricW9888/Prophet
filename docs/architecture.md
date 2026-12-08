@@ -910,6 +910,11 @@ horizon and decision relevance. Linked questions remain eligible outside the
 portfolio through research, assessment and owner renewal. The link identifies
 what earned investigation, and evidence obtained during research is recorded
 separately. Both routes use the existing research budgets.
+A linked question survives a later audit that leaves it out only until it has
+been researched once; after that it competes for the subject's short list like
+any other question. Each audit is shown the subject's open and answered
+questions, most urgent and newest first, so it can reuse one instead of opening
+a paraphrase.
 The assessment worker also checks newly retained, directly fetched source
 documents for open questions about their extracted subjects. This route can
 work during search-provider backoff. Question relevance helps order candidate

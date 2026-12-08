@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from investos.models.entity import Security
 from investos.models.evidence import RawEvidence
 from investos.models.reasoning import EvidencePacket, ReasoningRun
 from investos.models.source import Source
@@ -300,6 +301,8 @@ class WatcherService:
             else:
                 params["threshold"] = threshold
 
+        if entity_id is None and ticker:
+            entity_id = await self._entity_for_ticker(ticker)
         if is_active and status == "pending":
             duplicate = await self._active_duplicate_for(
                 ticker=ticker,
@@ -576,6 +579,18 @@ class WatcherService:
                 "condition_params": watcher.condition_params_json,
             },
         )
+
+    async def _entity_for_ticker(self, ticker: str) -> UUID | None:
+        """The company a ticker belongs to, when exactly one is known."""
+        if not hasattr(self.session, "execute"):
+            return None
+        rows = await self.session.execute(
+            select(Security.entity_id)
+            .where(func.upper(Security.ticker) == ticker.upper())
+            .distinct()
+        )
+        entities = rows.scalars().all()
+        return entities[0] if len(entities) == 1 else None
 
     async def _active_duplicate_for(
         self,

@@ -63,7 +63,7 @@ class SearchConnectionRef:
 
     The owner keeps a list of these and orders it; Prophet tries them in that
     order. The same provider may appear more than once, for example two Tavily
-    keys, told apart by name (#299, owner decision 2026-11-30).
+    keys, told apart by name (#299).
     """
 
     name: str

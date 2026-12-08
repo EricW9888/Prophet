@@ -131,6 +131,8 @@ class TimelineItemResponse(BaseModel):
     contradiction_role: str | None = None
     signal_score: float = 0.0
     subject_name: str | None = None
+    subject_id: UUID | None = None
+    subject_type: str | None = None
     source_name: str | None = None
     source_type: str | None = None
     sources: list[EvidenceSourceReferenceResponse] = Field(default_factory=list)
@@ -366,6 +368,10 @@ class _TimelineContextReads:
         tuple[UUID, ...], list[tuple[EvidenceSourceReferenceResponse, dict]]
     ] = field(default_factory=dict)
     subjects: dict[tuple[UUID, str], str | None] = field(default_factory=dict)
+    # The subject each item was attributed to, by (node type, node id).
+    item_subjects: dict[tuple[str, UUID], tuple[UUID, str]] = field(
+        default_factory=dict
+    )
 
 
 async def _source_context(
@@ -451,6 +457,7 @@ async def _source_context(
                     session
                 ).subject_name(*subject_key)
             subject_name = reads.subjects[subject_key]
+            reads.item_subjects[(node_type, node_id)] = subject_key
         except Exception as exc:
             import logging
 
@@ -870,6 +877,9 @@ async def get_timeline(
             reads=reads,
         )
         source = sources[0] if sources else None
+        subject_id, subject_type = reads.item_subjects.get(
+            (kind, node.id), (None, None)
+        )
         source_name = source.source_name if source else None
         fingerprint = (kind, text.strip().lower(), subject, source_name)
         if fingerprint in seen:
@@ -903,6 +913,8 @@ async def get_timeline(
                 contradiction_role="neutral" if event else node.contradiction_role,
                 signal_score=score,
                 subject_name=subject,
+                subject_id=subject_id,
+                subject_type=subject_type,
                 source_name=source_name,
                 source_type=source.source_type if source else None,
                 sources=sources,

@@ -84,6 +84,18 @@ export default function TodayPage() {
   const stories = briefing?.stories.filter((story) => !dismissed.includes(story.key));
   const feedback = (key: string, action: "dismissed") =>
     apiFetch("/briefing/feedback", { method: "POST", body: JSON.stringify({ key, action }), headers: { "Content-Type": "application/json" } }).catch(() => undefined);
+  // Track opens a watch for the story's follow-up question; the server checks
+  // each new source about the company against it.
+  const [tracking, setTracking] = useState<Record<string, "saving" | "tracked" | string>>({});
+  const track = async (key: string) => {
+    setTracking((state) => ({ ...state, [key]: "saving" }));
+    try {
+      await apiFetch("/briefing/track", { method: "POST", body: JSON.stringify({ key }), headers: { "Content-Type": "application/json" } });
+      setTracking((state) => ({ ...state, [key]: "tracked" }));
+    } catch (error) {
+      setTracking((state) => ({ ...state, [key]: error instanceof Error ? error.message : "Could not start the watch." }));
+    }
+  };
   const day = reads.overview ? dayChangeTotal(reads.overview.holdings ?? []) : null;
   const mine = (reads.experiments ?? []).filter((experiment) => experiment.initiated_by === "user" && !isFinishedPaperRun(experiment));
 
@@ -168,7 +180,17 @@ export default function TodayPage() {
                       ) : null}
                       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
                         <Link href={briefingResearchHref(story)} prefetch={false} className="font-medium text-action hover:underline">{story.next_check ? "Investigate in Chat" : "Ask in Chat"}</Link>
+                        {story.next_check && story.subject_type === "entity" ? (
+                          story.tracked || tracking[story.key] === "tracked" ? (
+                            <Link href="/chat?view=Watches" prefetch={false} className="text-muted hover:text-foreground hover:underline">Tracking · see watch</Link>
+                          ) : (
+                            <button type="button" className="font-medium text-action hover:underline disabled:opacity-60" disabled={tracking[story.key] === "saving"} title="Watch new sources about this company for the answer" onClick={() => void track(story.key)}>
+                              {tracking[story.key] === "saving" ? "Tracking…" : "Track"}
+                            </button>
+                          )
+                        ) : null}
                         <button type="button" className="text-muted hover:text-foreground hover:underline" onClick={() => { setDismissed((keys) => [...keys, story.key]); void feedback(story.key, "dismissed"); }}>Not relevant</button>
+                        {tracking[story.key] && !["saving", "tracked"].includes(tracking[story.key]) ? <span className="text-caution">{tracking[story.key]}</span> : null}
                         {story.evidence_id ? <SourceProvenanceLinks evidenceId={story.evidence_id} sourceName={story.source_name ?? "Source"} url={story.url ?? null} urlKind={story.url ? "evidence_item" : "unavailable"} compact /> : null}
                       </div>
                       {story.impact_basis || related.length ? (

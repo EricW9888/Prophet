@@ -22,9 +22,8 @@ import {
   SetupStatus,
 } from "@/lib/api";
 import { readableMachineText } from "@/lib/formatting";
-import { ArrowRight, Clock, Database, Landmark, Zap, Search, Shield, SlidersHorizontal, CheckCircle2, AlertCircle, Terminal } from "lucide-react";
+import { ArrowRight, Clock, Database, Zap, Search, SlidersHorizontal, CheckCircle2, AlertCircle, Terminal } from "lucide-react";
 import LiveLogConsole from "@/components/LiveLogConsole";
-import MailboxIdentityReviews from "@/components/MailboxIdentityReviews";
 import ModelConnections from "@/components/ModelConnections";
 import SearchConnections from "@/components/SearchConnections";
 import { automationJobPresentation, jobsSummary } from "@/lib/automation";
@@ -504,34 +503,28 @@ function SettingsWorkspace() {
             <div className="max-w-4xl space-y-6">
               <section className="rounded-lg border border-line bg-panel p-6">
                 <div className="flex items-center gap-3 mb-8">
-                  <div className="rounded-md border border-line p-2">
-                    <Database className="h-6 w-6 text-muted" />
-                  </div>
                   <div>
-                    <h2 className="text-xl font-semibold">Gmail Data Ingestion</h2>
-                    <p className="text-sm text-muted">Prophet securely parses broker confirmations from a scoped label.</p>
+                    <h2 className="text-xl font-semibold">Gmail</h2>
+                    <p className="text-sm text-muted">Reads trade confirmations from one Gmail label and adds them to the ledger.</p>
                   </div>
                 </div>
 
                 <div className="mb-8 flex items-center justify-between border-y border-line py-3">
                   <div className="flex items-center gap-3">
-                    <div className={`h-2.5 w-2.5 rounded-full ${settings.gmail.enabled ? "bg-emerald-500" : "bg-slate-400"}`} />
-                    <span className="text-sm font-medium text-muted">Service status: {settings.gmail.enabled ? "Active" : "Disabled"}</span>
+                    <div className={`h-2.5 w-2.5 rounded-full ${settings.gmail.enabled ? "bg-positive" : "bg-muted"}`} />
+                    <span className="text-sm font-medium text-muted">{settings.gmail.enabled ? "Checks for new emails" : "Off"}</span>
                   </div>
                   <button
+                    type="button"
                     onClick={() => updateSettings(c => ({ ...c, gmail: { ...c.gmail, enabled: !c.gmail.enabled }}))}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                      settings.gmail.enabled
-                        ? "bg-red-50 text-red-600 hover:bg-red-100"
-                        : "bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
-                    }`}
+                    className="workspace-control"
                   >
-                    {settings.gmail.enabled ? "Disable Sync" : "Enable Sync"}
+                    {settings.gmail.enabled ? "Turn off" : "Turn on"}
                   </button>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-                  <Field label="Gmail Username">
+                  <Field label="Gmail address">
                     <input
                       value={settings.gmail.username}
                       onChange={e => updateSettings(c => ({ ...c, gmail: { ...c.gmail, username: e.target.value }}))}
@@ -539,7 +532,7 @@ function SettingsWorkspace() {
                       placeholder="you@gmail.com"
                     />
                   </Field>
-                  <Field label={`App Password ${settings.gmail.password_set ? "(set)" : ""}`}>
+                  <Field label={`App password${settings.gmail.password_set ? " (saved)" : ""}`}>
                     <input
                       type="password"
                       value={gmailPassword}
@@ -561,55 +554,48 @@ function SettingsWorkspace() {
                   </Field>
                 </div>
 
-                <div className="flex flex-wrap gap-4 pt-6 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex flex-wrap gap-3 border-t border-line pt-6">
                   <button
-                    onClick={handleGmailTest}
-                    disabled={gmailBusy}
-                    className="rounded-md border border-line-strong bg-white px-4 py-2.5 text-sm font-medium transition-colors hover:bg-slate-50 disabled:opacity-50 dark:bg-slate-900 dark:hover:bg-slate-800"
-                  >
-                    Test Connection
-                  </button>
-                  <button
+                    type="button"
                     onClick={handleGmailSync}
                     disabled={gmailBusy || !settings.gmail.enabled}
-                    className="rounded-md bg-foreground px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-slate-700 disabled:opacity-50 dark:text-slate-950 dark:hover:bg-slate-300"
+                    className="workspace-primary"
                   >
-                    {gmailBusy ? "Syncing..." : "Sync Recent"}
+                    {gmailBusy ? "Checking…" : "Check now"}
                   </button>
-                  <button
-                    onClick={handleGmailBackfill}
-                    disabled={gmailBusy}
-                    className="rounded-md border border-line-strong px-4 py-2.5 text-sm font-medium transition-colors hover:bg-slate-50 disabled:opacity-50 dark:hover:bg-slate-900"
-                  >
-                    Deep Backfill
+                  <button type="button" onClick={handleGmailTest} disabled={gmailBusy} className="workspace-control">
+                    Test connection
+                  </button>
+                  <button type="button" onClick={handleGmailBackfill} disabled={gmailBusy} className="workspace-control">
+                    Import older emails
                   </button>
                 </div>
                 {gmailSyncResult ? (
-                  <div className="mt-5 rounded-md border border-line bg-slate-50 px-4 py-3 text-sm text-slate-700 dark:bg-slate-900/50 dark:text-slate-300">
-                    <div className="font-semibold">Latest Gmail operation</div>
+                  <div className="mt-5 rounded-md border border-line bg-panel-muted px-4 py-3 text-sm text-foreground">
+                    <div className="font-semibold">Last check</div>
                     <div className="mt-1 text-xs text-muted">
                       {gmailSyncResult.status ? `${gmailSyncResult.status} · ` : ""}
-                      processed {gmailSyncResult.processed_messages ?? 0} messages · created{" "}
-                      {gmailSyncResult.transactions_created ?? 0} transactions
+                      read {gmailSyncResult.processed_messages ?? 0} emails · added{" "}
+                      {gmailSyncResult.transactions_created ?? 0} trades
                     </div>
                     {(gmailSyncResult.remaining_messages ?? 0) > 0 ? (
                       <div className="mt-2 text-sm text-caution">
-                        {gmailSyncResult.remaining_messages} receipts still awaiting scan
+                        {gmailSyncResult.remaining_messages} emails not read yet
                       </div>
                     ) : null}
                     {(gmailSyncResult.deferred_messages ?? 0) > 0 ? (
                       <p className="text-sm text-caution">
-                        {gmailSyncResult.deferred_messages} messages await a model retry; not marked imported
+                        {gmailSyncResult.deferred_messages} emails wait for a model and will be read again
                       </p>
                     ) : null}
                     {(gmailSyncResult.failed_messages ?? 0) > 0 ? (
-                      <div className="mt-2 text-sm text-red-700 dark:text-red-300">
-                        {gmailSyncResult.failed_messages} failed receipts; import incomplete
+                      <div className="mt-2 text-sm text-negative">
+                        {gmailSyncResult.failed_messages} emails could not be read
                       </div>
                     ) : null}
                     {(gmailSyncResult.review_messages ?? 0) > 0 ? (
                       <a href="/verification" className="mt-2 block text-sm underline">
-                        {gmailSyncResult.review_messages} receipts need reconciliation
+                        {gmailSyncResult.review_messages} trades need your review
                       </a>
                     ) : null}
                     {gmailSyncResult.detail ? (
@@ -619,18 +605,18 @@ function SettingsWorkspace() {
                     ) : null}
                   </div>
                 ) : null}
-                <MailboxIdentityReviews />
+                <p className="mt-6 border-t border-line pt-4 text-sm text-muted">
+                  Emails that could match an earlier trade are compared in{" "}
+                  <Link href="/verification" className="font-medium text-action hover:underline">Review</Link>.
+                </p>
               </section>
 
               <section className="rounded-lg border border-line bg-panel p-6">
                 <div className="mb-6 flex items-start justify-between gap-4">
                   <div className="flex items-center gap-3">
-                    <div className="rounded-md border border-line p-2">
-                      <Landmark className="h-6 w-6 text-muted" />
-                    </div>
                     <div>
-                      <h2 className="text-xl font-semibold">Paper Broker</h2>
-                      <p className="text-sm text-muted">Deterministic orders and fills for Shadow Lab. This broker cannot route real trades.</p>
+                      <h2 className="text-xl font-semibold">Paper trading</h2>
+                      <p className="text-sm text-muted">Simulated orders and fills for paper runs in Simulate. It cannot place real trades.</p>
                     </div>
                   </div>
                   <label className="flex items-center gap-2 text-sm font-medium">
@@ -649,7 +635,7 @@ function SettingsWorkspace() {
 
                 <p className="mb-5 text-sm text-muted">{settings.paper_trading.status_message}</p>
                 <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-                  <Field label="Execution Provider">
+                  <Field label="Order simulator">
                     <select
                       value={settings.paper_trading.provider}
                       onChange={event => updateSettings(current => ({
@@ -661,7 +647,7 @@ function SettingsWorkspace() {
                       <option value="local_simulator">Built-in simulator</option>
                     </select>
                   </Field>
-                  <Field label="Slippage (bps)">
+                  <Field label="Slippage (basis points)">
                     <input
                       type="number"
                       min="0"
@@ -675,7 +661,7 @@ function SettingsWorkspace() {
                       className={inputClass}
                     />
                   </Field>
-                  <Field label="Fee per Order ($)">
+                  <Field label="Fee per order ($)">
                     <input
                       type="number"
                       min="0"
@@ -688,7 +674,7 @@ function SettingsWorkspace() {
                       className={inputClass}
                     />
                   </Field>
-                  <Field label="Maximum Buy Order (% Equity)">
+                  <Field label="Largest buy order (% of equity)">
                     <input
                       type="number"
                       min="0.1"
@@ -732,20 +718,17 @@ function SettingsWorkspace() {
               <section className="rounded-lg border border-line bg-panel p-6">
                 <div className="mb-6 flex items-start justify-between gap-4">
                   <div className="flex items-center gap-3">
-                    <div className="rounded-md border border-line p-2">
-                      <Landmark className="h-6 w-6 text-muted" />
-                    </div>
                     <div>
-                      <h2 className="text-xl font-semibold">Brokerage Reconciliation</h2>
-                      <p className="text-sm text-muted">Connect through Plaid Investments and compare broker holdings with Prophet&apos;s evidence-built ledger.</p>
+                      <h2 className="text-xl font-semibold">Brokerage account</h2>
+                      <p className="text-sm text-muted">Connects through Plaid Investments and compares the broker&apos;s holdings with the ledger Prophet builds from your records.</p>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => updateSettings(c => ({ ...c, plaid: { ...c.plaid, enabled: !c.plaid.enabled } }))}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium ${settings.plaid.enabled ? "bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-300" : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300"}`}
+                    className="workspace-control"
                   >
-                    {settings.plaid.enabled ? "Disable" : "Enable"}
+                    {settings.plaid.enabled ? "Turn off" : "Turn on"}
                   </button>
                 </div>
 
@@ -757,7 +740,7 @@ function SettingsWorkspace() {
                 </div>
 
                 <div className="grid gap-5 md:grid-cols-3">
-                  <Field label="Plaid Environment">
+                  <Field label="Plaid environment">
                     <select
                       value={settings.plaid.environment}
                       onChange={event => updateSettings(c => ({ ...c, plaid: { ...c.plaid, environment: event.target.value } }))}
@@ -810,24 +793,21 @@ function SettingsWorkspace() {
 
               <section className="rounded-lg border border-line bg-panel p-6">
                 <div className="flex items-center gap-3 mb-8">
-                  <div className="rounded-md border border-line p-2">
-                    <Shield className="h-6 w-6 text-muted" />
-                  </div>
                   <div>
-                    <h2 className="text-xl font-semibold">Portfolio Baseline</h2>
-                    <p className="text-sm text-muted">Define your benchmark and available buying power.</p>
+                    <h2 className="text-xl font-semibold">Benchmark and buying power</h2>
+                    <p className="text-sm text-muted">What returns are compared against, and the cash available to invest.</p>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <Field label="Benchmark Ticker">
+                  <Field label="Benchmark ticker">
                     <input
                       value={settings.portfolio.default_benchmark_ticker}
                       onChange={e => updateSettings(c => ({ ...c, portfolio: { ...c.portfolio, default_benchmark_ticker: e.target.value.toUpperCase() }}))}
                       className={inputClass}
                     />
                   </Field>
-                  <Field label="Remaining Buying Power ($)">
+                  <Field label="Buying power ($)">
                     <input
                       type="number"
                       value={settings.portfolio.remaining_buying_power}
@@ -840,27 +820,24 @@ function SettingsWorkspace() {
 
               <section className="rounded-lg border border-line bg-panel p-6">
                 <div className="flex items-center gap-3 mb-8">
-                  <div className="rounded-md border border-line p-2">
-                    <Zap className="h-6 w-6 text-muted" />
-                  </div>
                   <div>
-                    <h2 className="text-xl font-semibold">Market Data</h2>
-                    <p className="text-sm text-muted">Configure how Prophet retrieves live pricing and ticker info.</p>
+                    <h2 className="text-xl font-semibold">Market data</h2>
+                    <p className="text-sm text-muted">Where Prophet gets prices and ticker details.</p>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <Field label="Data Provider">
+                  <Field label="Price source">
                     <select
                       value={settings.market_data.provider}
                       onChange={e => updateSettings(c => ({ ...c, market_data: { ...c.market_data, provider: e.target.value }}))}
                       className={inputClass}
                     >
                       <option value="yahoo_finance">Yahoo Finance</option>
-                      <option value="polygon">Polygon (API Key Req.)</option>
+                      <option value="polygon">Polygon (needs an API key)</option>
                     </select>
                   </Field>
-                  <Field label="Refresh Interval (Seconds)">
+                  <Field label="Refresh every (seconds)">
                     <input
                       type="number"
                       value={settings.market_data.refresh_interval_seconds}

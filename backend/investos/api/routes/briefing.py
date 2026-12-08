@@ -7,6 +7,7 @@ from investos.services.briefing import (
     Briefing,
     current_briefing,
     record_feedback,
+    track_story,
     usefulness,
 )
 
@@ -45,13 +46,33 @@ class BriefingFeedbackRequest(BaseModel):
 async def post_feedback(payload: BriefingFeedbackRequest) -> dict:
     """Record that the owner investigated a story or dismissed it as not
     relevant; a dismissed story is not offered again."""
+    if payload.action == "tracked":
+        raise HTTPException(status_code=422, detail="Track a story with /track.")
     try:
         return usefulness(record_feedback(payload.key, payload.action))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
 
+class BriefingTrackRequest(BaseModel):
+    key: str
+
+
+@router.post("/track")
+async def post_track(
+    payload: BriefingTrackRequest, session: AsyncSession = Depends(get_session)
+) -> dict:
+    """Watch for the answer to a story's follow-up question."""
+    try:
+        watcher = await track_story(session, payload.key)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {"watch_id": str(watcher.id), **usefulness()}
+
+
 @router.get("/usefulness")
 async def get_usefulness() -> dict:
-    """Stories shown, investigated and dismissed so far."""
+    """Stories shown, investigated, tracked and dismissed so far."""
     return usefulness()
