@@ -11,6 +11,7 @@ LLMConnectionProvider = Literal[
     "claude_code",
     "ollama",
     "ollama_cloud",
+    "zai",
 ]
 
 
@@ -144,6 +145,24 @@ LLM_PROVIDER_CAPABILITIES: dict[str, LLMProviderCapability] = {
         supports_streaming=True,
         structured_output_mode="prompt_json",
         default_base_url="https://ollama.com/v1",
+        connection_only=True,
+    ),
+    # Z.ai's general API follows OpenAI's chat format at this address. Its
+    # reference lists only "text" and "json_object" reply formats, the latter
+    # for GLM-5.x models alone, so the schema goes in the prompt for every
+    # model (docs.z.ai/api-reference/llm/chat-completion, read 2026-12-08).
+    # A GLM Coding Plan key is a separate product with its own address and is
+    # limited to the tools Z.ai supports.
+    "zai": LLMProviderCapability(
+        provider="zai",
+        label="Z.ai (GLM)",
+        is_local=False,
+        requires_api_key=True,
+        accepts_model=True,
+        accepts_base_url=False,
+        supports_streaming=True,
+        structured_output_mode="prompt_json",
+        default_base_url="https://api.z.ai/api/paas/v4",
         connection_only=True,
     ),
 }

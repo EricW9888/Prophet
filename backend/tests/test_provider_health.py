@@ -1942,7 +1942,16 @@ def test_nvidia_keeps_the_json_object_form():
     )
 
 
-def test_ollama_cloud_uses_its_documented_endpoint_and_requires_its_own_key():
+FIXED_ADDRESS_SERVICES = [
+    ("ollama_cloud", "https://ollama.com/v1"),
+    ("zai", "https://api.z.ai/api/paas/v4"),
+]
+
+
+@pytest.mark.parametrize("kind,address", FIXED_ADDRESS_SERVICES)
+def test_a_fixed_address_service_uses_its_documented_endpoint_and_own_key(
+    kind, address
+):
     from investos.schemas.integrations import (
         LLMConnectionUpdate,
         LLMIntegrationSettingsUpdate,
@@ -1952,7 +1961,8 @@ def test_ollama_cloud_uses_its_documented_endpoint_and_requires_its_own_key():
     runtime.llm.connections = [synthetic_connection()]
     cloud = LLMConnectionUpdate(
         name="backup",
-        provider="ollama_cloud",
+        provider=kind,
+        base_url="https://elsewhere.example/v1",
         model="synthetic-cloud-model",
     )
     with pytest.raises(ValueError, match="Enter an API key for the new endpoint"):
@@ -1963,14 +1973,15 @@ def test_ollama_cloud_uses_its_documented_endpoint_and_requires_its_own_key():
     saved = RuntimeSettingsStore._update_llm(
         runtime.llm, LLMIntegrationSettingsUpdate(connections=[cloud])
     )
-    assert saved.connections[0].base_url == "https://ollama.com/v1"
+    assert saved.connections[0].base_url == address
     assert saved.connections[0].api_key == "synthetic-cloud-key"
     assert not saved.connections[0].private_context
 
 
+@pytest.mark.parametrize("kind,address", FIXED_ADDRESS_SERVICES)
 @pytest.mark.parametrize("streaming", [False, True])
-async def test_ollama_cloud_requests_and_validates_prompt_json(
-    monkeypatch, isolated_health, streaming
+async def test_a_fixed_address_service_requests_and_validates_prompt_json(
+    monkeypatch, isolated_health, streaming, kind, address
 ):
     from investos.services.runtime_settings import LLMConnection
 
@@ -1979,8 +1990,8 @@ async def test_ollama_cloud_requests_and_validates_prompt_json(
         [
             LLMConnection(
                 name="cloud",
-                provider="ollama_cloud",
-                base_url="https://ollama.com/v1",
+                provider=kind,
+                base_url=address,
                 model="synthetic-cloud-model",
                 api_key="synthetic-cloud-key",
             )
@@ -1990,7 +2001,7 @@ async def test_ollama_cloud_requests_and_validates_prompt_json(
     sent = []
 
     async def answer(request):
-        assert request.url == "https://ollama.com/v1/chat/completions"
+        assert request.url == f"{address}/chat/completions"
         assert request.headers["Authorization"] == "Bearer synthetic-cloud-key"
         sent.append(json.loads(request.content))
         result = '{"ok": true}'
