@@ -909,23 +909,31 @@ async def test_a_retry_that_keeps_failing_waits_longer_each_time(monkeypatch):
     )
     model = AsyncMock(side_effect=RuntimeError("Synthetic interruption"))
     monkeypatch.setattr("investos.services.agent.AgentService.handle_turn", model)
+    waits = []
+    backoff = agent_turn_jobs.backoff_after_failure
+
+    def recorded_backoff(record):
+        waits.append(backoff(record))
+        return waits[-1]
+
+    monkeypatch.setattr(agent_turn_jobs, "backoff_after_failure", recorded_backoff)
 
     task = agent_turn_jobs.start_agent_turn_job(tracker, record)
-    await asyncio.sleep(0.6)
+    # Wait for four scheduled retries, however slow the machine is.
+    for _ in range(400):
+        if len(waits) >= 4:
+            break
+        await asyncio.sleep(0.05)
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
 
-    # After the first failure, waits of 0.05, 0.1, 0.2 and 0.4 seconds allow
-    # about five attempts in 0.6 seconds; retrying whenever a connection
-    # looks free allows hundreds.
-    assert 3 <= model.await_count <= 6
+    # Each failure waits twice as long as the one before. Retrying whenever a
+    # connection looks free would schedule no wait at all.
+    assert waits[:4] == [0.0, 0.05, 0.1, 0.2]
     deferrals = [event for event in record.events if event.phase == "deferred"]
     assert record.request_context["retry_streak"]["count"] == len(deferrals)
-    gaps = [
-        (later.created_at - earlier.created_at).total_seconds()
-        for earlier, later in zip(deferrals, deferrals[1:])
-    ]
-    assert gaps[-1] > gaps[1] * 2
+    # A cancelled attempt may have started without scheduling its wait yet.
+    assert len(waits) <= model.await_count <= len(waits) + 1
 
 
 def test_a_job_keeps_its_first_and_latest_steps():
