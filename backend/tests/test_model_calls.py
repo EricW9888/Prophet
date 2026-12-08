@@ -1,5 +1,6 @@
 """Model requests retain their route, model, timing, and result."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -44,6 +45,13 @@ async def _rows(session, caller_suffix):
 
 async def synthetic_caller_ok():
     return await call_llm_json("system", "user", {"type": "object"}, role="chat")
+
+
+async def synthetic_caller_in_a_task():
+    # wait_for and gather run the call as the root of a new task.
+    return await asyncio.wait_for(
+        call_llm_json("system", "user", {"type": "object"}, role="chat"), 30
+    )
 
 
 async def synthetic_caller_with_failover():
@@ -243,3 +251,19 @@ async def test_an_image_call_names_the_image_model_that_answered(
         backup.vision_model,
         "ok",
     )
+
+
+async def test_a_call_run_in_a_new_task_is_recorded_with_the_code_that_wrote_it(
+    monkeypatch, isolated_health, workflow_session  # noqa: F811
+):
+    tag = uuid4().hex[:8]
+    isolated_health.llm.connections[0].model = f"synthetic/task-{tag}"
+
+    async def answer(**kwargs):
+        return {"ok": True}
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", answer)
+    assert await synthetic_caller_in_a_task() == {"ok": True}
+    rows = (await workflow_session.scalars(select(ModelCall))).all()
+    [row] = [row for row in rows if row.model == f"synthetic/task-{tag}"]
+    assert row.caller.endswith("synthetic_caller_in_a_task")
