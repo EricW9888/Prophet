@@ -25,6 +25,7 @@ from investos.core.provider_health import (
     ProviderHealthStore,
     probe_llm_provider,
     retry_after_seconds,
+    retryable_provider_failure,
 )
 from investos.core.providers import StructuredGenerationError
 from investos.models.evidence import EvidenceProcessingState, RawEvidence
@@ -2510,3 +2511,43 @@ def test_a_stale_retry_time_is_not_shown_for_a_refusal_that_needs_a_person():
     assert ProviderHealthStore.read().next_probe_at is not None
     status = ProviderHealthStore.public_status()
     assert status["state"] == "open" and status["next_probe_at"] is None
+
+
+def zai_refusal(code: str, message: str) -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", "https://api.z.ai/api/paas/v4/chat/completions")
+    response = httpx.Response(
+        429, json={"error": {"code": code, "message": message}}, request=request
+    )
+    return httpx.HTTPStatusError("synthetic", request=request, response=response)
+
+
+def test_a_refusal_only_a_person_can_fix_waits_for_them_even_under_http_429():
+    key, provider = ProviderHealthStore.configuration()
+    no_balance = zai_refusal(
+        "1113", "Insufficient balance or no resource package. Please recharge."
+    )
+    assert not retryable_provider_failure(no_balance)
+    ProviderHealthStore.failed(key, provider, no_balance)
+    record = ProviderHealthStore.read()
+    assert record.failure_code == "provider_refused"
+    assert record.next_probe_at is None
+    assert record.failure_detail["message"].startswith("Insufficient balance")
+
+
+def test_an_overloaded_service_still_retries_on_its_own():
+    key, provider = ProviderHealthStore.configuration()
+    overloaded = zai_refusal(
+        "1305", "The service may be temporarily overloaded, please try again later"
+    )
+    assert retryable_provider_failure(overloaded)
+    ProviderHealthStore.failed(key, provider, overloaded)
+    record = ProviderHealthStore.read()
+    assert record.failure_code == "http_429"
+    assert record.next_probe_at is not None
+
+
+def test_a_provider_code_counts_only_for_the_provider_that_defined_it():
+    request = httpx.Request("POST", "https://example.test/v1/chat/completions")
+    response = httpx.Response(429, json={"error": {"code": "1113"}}, request=request)
+    other = httpx.HTTPStatusError("synthetic", request=request, response=response)
+    assert retryable_provider_failure(other)

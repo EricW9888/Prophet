@@ -113,9 +113,43 @@ def provider_failure_cause(exc: Exception) -> Exception | None:
     return None
 
 
+def provider_error_code(response) -> str | None:
+    """The provider's own error code from a refused request's body, if any."""
+    try:
+        body = response.json()
+    except ValueError:  # A body that is not JSON carries no code.
+        return None
+    error = body.get("error") if isinstance(body, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    return str(code).strip() or None if code is not None else None
+
+
+def refusal_needs_person(response) -> bool:
+    """A refusal whose provider says a person must act, whatever its HTTP status.
+
+    The provider is the one whose address the request went to."""
+    from investos.core.providers import LLM_PROVIDER_CAPABILITIES
+
+    code = provider_error_code(response)
+    if code is None:
+        return False
+    try:
+        host = response.request.url.host
+    except RuntimeError:  # A response built without its request names no host.
+        return False
+    return any(
+        code in capability.needs_person_error_codes
+        and capability.default_base_url
+        and httpx.URL(capability.default_base_url).host == host
+        for capability in LLM_PROVIDER_CAPABILITIES.values()
+    )
+
+
 def retryable_provider_failure(exc: Exception) -> bool:
     failure = provider_failure_cause(exc)
     if isinstance(failure, httpx.HTTPStatusError):
+        if refusal_needs_person(failure.response):
+            return False
         return (
             failure.response.status_code == 429
             or 500 <= failure.response.status_code < 600
@@ -385,7 +419,9 @@ class ProviderHealthStore:
     # one network refused 118 requests of 118, and a 401 ended only with a new
     # key. A new key starts a new record (the key is part of its identity);
     # Test checks the same one again.
-    NEEDS_PERSON = frozenset({"http_401", "http_402", "http_403"})
+    # "provider_refused": the provider's own error code says a person must
+    # act, though its HTTP status may be 429 (Z.ai: no balance, plan).
+    NEEDS_PERSON = frozenset({"http_401", "http_402", "http_403", "provider_refused"})
 
     @classmethod
     def trial_due(cls, record, now=None):
@@ -494,12 +530,15 @@ class ProviderHealthStore:
                 return
             now = datetime.now(UTC)
             required_delay = 0.0
+            refused = isinstance(exc, httpx.HTTPStatusError) and refusal_needs_person(
+                exc.response
+            )
             if isinstance(exc, httpx.HTTPStatusError):
                 required_delay = provider_retry_seconds(exc.response, now=now) or 0
                 # Rejected credentials will not fix themselves soon. A rate
                 # limit does: without Retry-After, 429s cleared in 20-40 s on
                 # 2026-12-01, so they take the backoff below (60 s, doubling).
-                if exc.response.status_code in {401, 402, 403}:
+                if exc.response.status_code in {401, 402, 403} or refused:
                     required_delay = max(required_delay, 300)
             required_until = now + timedelta(seconds=required_delay)
             if revision is not None and revision != record.revision:
@@ -517,21 +556,25 @@ class ProviderHealthStore:
             record.probe_token = None
             record.lease_until = None
             record.failure_code = (
-                f"http_{exc.response.status_code}"
-                if isinstance(exc, httpx.HTTPStatusError)
+                "provider_refused"
+                if refused
                 else (
-                    "provider_timeout"
-                    if isinstance(exc, (httpx.TimeoutException, TimeoutError))
+                    f"http_{exc.response.status_code}"
+                    if isinstance(exc, httpx.HTTPStatusError)
                     else (
-                        "network_error"
-                        if isinstance(exc, httpx.RequestError)
+                        "provider_timeout"
+                        if isinstance(exc, (httpx.TimeoutException, TimeoutError))
                         else (
-                            "provider_cooldown"
-                            if isinstance(exc, LLMProviderCooldownError)
+                            "network_error"
+                            if isinstance(exc, httpx.RequestError)
                             else (
-                                "invalid_response"
-                                if isinstance(exc, ValueError)
-                                else "provider_error"
+                                "provider_cooldown"
+                                if isinstance(exc, LLMProviderCooldownError)
+                                else (
+                                    "invalid_response"
+                                    if isinstance(exc, ValueError)
+                                    else "provider_error"
+                                )
                             )
                         )
                     )
