@@ -358,6 +358,9 @@ class ProviderHealthStore:
         try:
             record = cls.read(provider, model)
             result = record.model_dump(mode="json", exclude={"revision", "probe_token"})
+            if cls.trial_due(record):
+                result["state"] = "recovering"
+                result["trial_due"] = True
             runtime = hosted_runtime(RuntimeSettingsStore.load().llm)
             if record.provider == "nvidia_nim" and not runtime.api_key:
                 result["state"] = "waiting_for_config"
@@ -367,6 +370,29 @@ class ProviderHealthStore:
                 "state": "storage_unavailable",
                 "failure_code": "health_storage_unavailable",
             }
+
+    # Refusals only a person can fix: a rejected key, or access denied (a
+    # blocked network). Over the 7 days to 2026-12-08 none cleared by itself:
+    # one network refused 118 requests of 118, and a 401 ended only with a new
+    # key. A new key starts a new record (the key is part of its identity);
+    # Test checks the same one again.
+    NEEDS_PERSON = frozenset({"http_401", "http_403"})
+
+    @classmethod
+    def trial_due(cls, record, now=None):
+        """An open connection's wait is over: the next real request is its trial.
+
+        This is the circuit breaker's half-open state. Before #631 a separate
+        check request had to pass first; on free tiers with a daily request
+        quota the checks spent more of it than the work did (97 checks and 48
+        requests on one connection over three days)."""
+        now = now or datetime.now(UTC)
+        return (
+            record.state == "open"
+            and record.failure_code not in cls.NEEDS_PERSON
+            and (record.next_probe_at is None or record.next_probe_at <= now)
+            and not (record.lease_until and record.lease_until > now)
+        )
 
     @staticmethod
     def can_admit_work(health):
@@ -389,7 +415,8 @@ class ProviderHealthStore:
             and record.lease_until > datetime.now(UTC)
             and _recovery_owner.get() != (key, record.revision)
         )
-        if record.state in {"open", "probing"} or trial_busy:
+        closed = record.state in {"open", "probing"} and not cls.trial_due(record)
+        if closed or trial_busy:
             raise LLMProviderCooldownError(
                 f"{record.provider} work deferred ({record.failure_code or record.state}); "
                 f"next shared health probe: {record.next_probe_at.isoformat() if record.next_probe_at else 'pending'}."
@@ -398,14 +425,15 @@ class ProviderHealthStore:
 
     @classmethod
     def claim_work(cls, key, provider, model=None):
-        """After a connectivity probe, admit one real request before reopening."""
+        """Admit one real request as a recovering connection's trial."""
         with cls._lock:
             cls.require_available(provider, model)
             registry = cls._read()
             record = registry.records.setdefault(
                 key, ProviderHealthRecord(provider=provider)
             )
-            if record.state == "recovering":
+            if record.state == "recovering" or cls.trial_due(record):
+                record.state = "recovering"
                 record.revision += 1
                 record.lease_until = datetime.now(UTC) + timedelta(
                     seconds=max(1, settings.LLM_TIMEOUT_SECONDS) + 30
@@ -509,7 +537,11 @@ class ProviderHealthStore:
                     else None
                 )
             )
-            record.next_probe_at = max(next_probe_at, record.next_probe_at or now)
+            record.next_probe_at = (
+                None
+                if record.failure_code in cls.NEEDS_PERSON
+                else max(next_probe_at, record.next_probe_at or now)
+            )
             cls._write(registry)
 
     @classmethod
@@ -567,7 +599,10 @@ class ProviderHealthStore:
             now = datetime.now(UTC)
             if record.lease_until and record.lease_until > now:
                 return None
-            if not manual and record.next_probe_at and record.next_probe_at > now:
+            if not manual and (
+                (record.next_probe_at and record.next_probe_at > now)
+                or (record.state == "open" and record.failure_code in cls.NEEDS_PERSON)
+            ):
                 return None
             if record.state in {"healthy", "recovering"}:
                 return None
@@ -860,6 +895,7 @@ def connection_statuses(*, runtime=None):
                     None if config_issue else status.get("failure_detail")
                 ),
                 "next_probe_at": None if config_issue else status.get("next_probe_at"),
+                "trial_due": not config_issue and bool(status.get("trial_due")),
                 "last_success_at": status.get("last_success_at"),
                 "last_probe_success_at": status.get("last_probe_success_at"),
                 "median_latency_seconds": (
