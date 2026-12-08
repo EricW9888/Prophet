@@ -2442,3 +2442,46 @@ async def test_holdings_list_starts_with_the_largest_position(workflow_session):
     ]
     # By size, not by ticker: the ticker order would be AAA, MMM, ZZZ.
     assert order == ["SYNZZZ", "SYNMMM", "SYNAAA"]
+
+
+def test_missing_stored_files_are_counted_off_the_event_loop(tmp_path):
+    from investos.core.storage import LocalStorage
+
+    storage = LocalStorage(str(tmp_path))
+    (tmp_path / "present.txt").write_text("x")
+    assert (
+        asyncio.run(
+            storage.count_missing(["present.txt", "absent.txt", None, "../out"])
+        )
+        == 3
+    )
+
+
+async def test_a_link_from_a_missing_node_is_an_orphan(workflow_session):
+    session = workflow_session
+    entity = Entity(name="Synthetic linked subject", entity_type="company")
+    session.add(entity)
+    await session.flush()
+    from_missing, kept = uuid4(), uuid4()
+    session.add_all(
+        [
+            Edge(
+                id=from_missing,
+                source_type="fact",
+                source_id=uuid4(),
+                target_type="entity",
+                target_id=entity.id,
+                relationship_type="mentions",
+            ),
+            Edge(
+                id=kept,
+                source_type="entity",
+                source_id=entity.id,
+                target_type="entity",
+                target_id=entity.id,
+                relationship_type="related_to",
+            ),
+        ]
+    )
+    await session.flush()
+    assert set(await IntegrityService(session)._orphan_edge_ids()) == {from_missing}
