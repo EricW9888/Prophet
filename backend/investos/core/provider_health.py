@@ -366,6 +366,9 @@ class ProviderHealthStore:
             if cls.trial_due(record):
                 result["state"] = "recovering"
                 result["trial_due"] = True
+            elif record.state == "open" and record.failure_code in cls.NEEDS_PERSON:
+                # Not retried on a timer; a time stored before that rule is stale.
+                result["next_probe_at"] = None
             runtime = hosted_runtime(RuntimeSettingsStore.load().llm)
             if record.provider == "nvidia_nim" and not runtime.api_key:
                 result["state"] = "waiting_for_config"
@@ -376,12 +379,13 @@ class ProviderHealthStore:
                 "failure_code": "health_storage_unavailable",
             }
 
-    # Refusals only a person can fix: a rejected key, or access denied (a
+    # Refusals only a person can fix: a rejected key, no credit left (402,
+    # as Ollama's cloud models answer without credits), or access denied (a
     # blocked network). Over the 7 days to 2026-12-08 none cleared by itself:
     # one network refused 118 requests of 118, and a 401 ended only with a new
     # key. A new key starts a new record (the key is part of its identity);
     # Test checks the same one again.
-    NEEDS_PERSON = frozenset({"http_401", "http_403"})
+    NEEDS_PERSON = frozenset({"http_401", "http_402", "http_403"})
 
     @classmethod
     def trial_due(cls, record, now=None):
@@ -495,7 +499,7 @@ class ProviderHealthStore:
                 # Rejected credentials will not fix themselves soon. A rate
                 # limit does: without Retry-After, 429s cleared in 20-40 s on
                 # 2026-12-01, so they take the backoff below (60 s, doubling).
-                if exc.response.status_code in {401, 403}:
+                if exc.response.status_code in {401, 402, 403}:
                     required_delay = max(required_delay, 300)
             required_until = now + timedelta(seconds=required_delay)
             if revision is not None and revision != record.revision:

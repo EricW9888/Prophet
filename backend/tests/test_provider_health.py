@@ -2398,7 +2398,7 @@ async def test_only_one_real_request_is_the_trial(monkeypatch):
     assert ProviderHealthStore.read().state == "healthy"
 
 
-@pytest.mark.parametrize("status", [401, 403])
+@pytest.mark.parametrize("status", [401, 402, 403])
 async def test_a_refusal_that_needs_a_person_waits_for_test(monkeypatch, status):
     key, provider = ProviderHealthStore.configuration()
     ProviderHealthStore.failed(
@@ -2479,3 +2479,23 @@ async def test_without_a_stored_document_the_check_says_only_reachable(monkeypat
     assert status["state"] == "recovering"
     assert status["last_probe_kind"] == "reachability"
     assert ProviderHealthStore.read().last_probe_kind == "reachability"
+
+
+def test_a_stale_retry_time_is_not_shown_for_a_refusal_that_needs_a_person():
+    """A record written before the rule kept its timer; it is not shown."""
+    key, provider = ProviderHealthStore.configuration()
+    ProviderHealthStore.failed(
+        key,
+        provider,
+        httpx.HTTPStatusError(
+            "refused",
+            request=httpx.Request("POST", "https://example.test"),
+            response=httpx.Response(
+                403, request=httpx.Request("POST", "https://example.test")
+            ),
+        ),
+    )
+    make_probe_due()  # a stored time, as an older record had
+    assert ProviderHealthStore.read().next_probe_at is not None
+    status = ProviderHealthStore.public_status()
+    assert status["state"] == "open" and status["next_probe_at"] is None
