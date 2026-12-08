@@ -16,6 +16,7 @@ from investos.models.evidence import RawEvidence
 from investos.models.reasoning import EvidencePacket, ReasoningRun
 from investos.models.source import Source
 from investos.models.watcher import ActiveWatcher, WatcherEvidenceEvaluation
+from investos.services.knowledge_audit import KnowledgeAuditService
 from investos.services.watcher import WatcherService
 from investos.services.watcher_evidence import WatcherEvidenceService
 
@@ -174,6 +175,16 @@ async def test_deduplicate_active_watchers_supersedes_semantic_duplicates(monkey
     monkeypatch.setattr(
         "investos.services.watcher.AgentActionLogService.append", lambda **_kwargs: None
     )
+    audited: list[dict] = []
+    record_change = KnowledgeAuditService.record_change
+
+    async def record(self, **kwargs):
+        audited.append(kwargs)
+        return await record_change(self, **kwargs)
+
+    monkeypatch.setattr(
+        "investos.services.watcher.KnowledgeAuditService.record_change", record
+    )
 
     result = await WatcherService(session).deduplicate_active_watchers()
 
@@ -184,7 +195,11 @@ async def test_deduplicate_active_watchers_supersedes_semantic_duplicates(monkey
     assert distinct.is_active is True
     assert older.is_active is False
     assert older.status == "superseded"
-    assert str(newest.id) in older.trigger_detail
+    assert older.trigger_detail == (
+        "Replaced by an identical watch that is still active."
+    )
+    # The link to the watch that was kept lives in the audit record.
+    assert [item["metadata"]["kept_watcher_id"] for item in audited] == [str(newest.id)]
     assert session.committed is True
     assert session.flushed is True
 
@@ -347,6 +362,9 @@ async def test_triggered_watcher_enqueues_owner_notification(monkeypatch):
     assert watcher.status == "triggered"
     assert watcher.is_active is False
     assert enqueued == [watcher]
+    assert watcher.trigger_detail == (
+        "The price reached 300.00, at or above the 250.00 threshold."
+    )
 
 
 async def test_deadline_only_reminder_expires_and_enqueues_notification(monkeypatch):
@@ -390,6 +408,9 @@ async def test_deadline_only_reminder_expires_and_enqueues_notification(monkeypa
     assert watcher.is_active is False
     assert watcher.triggered_at is not None
     assert enqueued == [watcher]
+    assert watcher.trigger_detail == (
+        "Reached its deadline before its condition was met."
+    )
 
 
 async def test_open_ended_watch_is_not_marked_checked_by_price_poll(monkeypatch):
