@@ -6,21 +6,21 @@ const subject = { subject_id: "11111111-1111-4111-8111-111111111111", subject_ty
 const profile = "22222222-2222-4222-8222-222222222222";
 const session = "33333333-3333-4333-8333-333333333333";
 
-test("asking about a briefing carries the exact evidence ID and a short unsent question", () => {
+test("asking about a briefing attaches the exact evidence and writes no question", () => {
   const story = { title: "Test licensing change", evidence_id: profile };
   const url = briefingResearchHref(story);
   const entry = readResearchEntry(new URL(url, "http://localhost").searchParams);
   assert.equal(entry.hasEntry, true);
   assert.equal(entry.subject, null);
   assert.equal(entry.evidenceId, profile);
-  assert.equal(entry.question, "What does this mean for my portfolio, and what should I check next?");
+  assert.equal(entry.question, "");
   assert.equal(url.includes("licensing"), false);
   const fallback = readResearchEntry(new URL(briefingResearchHref({ ...story, evidence_id: null }), "http://localhost").searchParams);
   assert.equal(fallback.evidenceId, null);
   assert.match(fallback.question, /Test licensing change/);
 });
 
-test("a briefing's next check opens Chat with an explicit task, the development and attached evidence", () => {
+test("a briefing's next check is offered with the attached evidence", () => {
   const story = {
     title: "Two developments",
     evidence_id: profile,
@@ -29,12 +29,10 @@ test("a briefing's next check opens Chat with an explicit task, the development 
   };
   const entry = readResearchEntry(new URL(briefingResearchHref(story), "http://localhost").searchParams);
   assert.equal(entry.evidenceId, profile);
-  assert.match(entry.question, /^What does this mean for my portfolio, and what should I check next\?/);
-  assert.match(entry.question, /"Supplier delayed equipment delivery\."/);
-  assert.match(entry.question, /Suggested check: Supplier shipment schedule/);
+  assert.equal(entry.question, "Supplier shipment schedule in its upcoming filing");
   const withoutCheck = readResearchEntry(new URL(briefingResearchHref({ ...story, next_check: null }), "http://localhost").searchParams);
-  assert.match(withoutCheck.question, /Supplier delayed equipment delivery/);
-  assert.doesNotMatch(withoutCheck.question, /Two developments/);
+  assert.equal(withoutCheck.question, "");
+  assert.equal(withoutCheck.evidenceId, profile);
 });
 
 test("a concern travels from its profile into an unsent draft with exact subject identity", () => {
@@ -85,11 +83,10 @@ test("unresolved records keep their concern without guessing a profile or treati
   assert.deepEqual(reviewRecordLink({ experiment_id: profile }), { href: `/shadow#experiment-${profile}`, label: "Inspect paper run" });
 });
 
-test("a prepared research question retains why now and the requested check", () => {
+test("a concern's context retains why now and the requested check", () => {
   const question = reviewResearchQuestion({ item_label: "Synthetic subject", why_now_summary: "Dated evidence contradicts the view", trigger_reason: "older summary", next_action: "Inspect the original filing" });
   assert.match(question, /Dated evidence contradicts the view/);
   assert.match(question, /Inspect the original filing/);
-  assert.match(question, /contrary evidence/);
   assert.doesNotMatch(question, /older summary/);
 });
 
@@ -100,7 +97,7 @@ test("a Review handoff carries a record ID and leaves the saved concern out of t
   const entry = readResearchEntry(url.searchParams);
   assert.equal(entry.reviewItemId, session);
   assert.equal(entry.hasEntry, true);
-  assert.equal(entry.question, "What should I understand or check about this concern?");
+  assert.equal(entry.question, "");
   const challenge = new URL(reviewChallengeHref(item), "http://localhost");
   assert.deepEqual([...challenge.searchParams], [["item_id", session]]);
   assert.equal(challenge.hash, "#manual-challenge");

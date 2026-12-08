@@ -644,7 +644,9 @@ function ChatWorkspace() {
   const [reviewRead, setReviewRead] = useState<{ id: string; reference?: AgentReviewReference; error?: string }>();
   const [reviewRetry, setReviewRetry] = useState(0);
   const [draftMessagesBySession, setDraftMessagesBySession] = useState<Record<string, Message[]>>({});
-  const [input, setInput] = useState(entry.hasEntry ? entry.question : "");
+  const [input, setInput] = useState("");
+  // A link may suggest a question. It is offered, never typed for the reader.
+  const [suggestion, setSuggestion] = useState<string | null>(entry.hasEntry && entry.question ? entry.question : null);
   const [isTyping, setIsTyping] = useState(Boolean(savedJob));
   const [conversations, setConversations] = useState<AgentConversationSummary[]>([]);
   const { read: readConversations, status: conversationReads } = useWorkspaceReads<"list">();
@@ -1950,6 +1952,18 @@ function ChatWorkspace() {
             {linkedReport ? <button type="button" className="workspace-control" onClick={() => setOpenReport(linkedReport)}>Open autonomous review</button> : <form onSubmit={handleSubmit} className="w-full" onPointerDownCapture={() => {conversationChosenRef.current = true;}} onKeyDownCapture={(event) => {if (event.key !== "Tab") conversationChosenRef.current = true;}} onDragOver={(event) => {if (event.dataTransfer.types.includes("Files")) event.preventDefault();}} onDrop={(event) => {if (event.dataTransfer.files.length) {event.preventDefault(); conversationChosenRef.current = true; fileInputs.addFiles(event.dataTransfer.files);}}}>
               {sessionAttachments.length ? <label className="mb-2 flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={useSessionAttachments} disabled={isTyping} onChange={(event) => setUseSessionAttachments(event.target.checked)} /> Include files from this chat: {sessionAttachments.map((file) => file.name).join(", ")}</label> : null}
               <AttachmentDrafts files={fileInputs} />
+              {suggestion && !input.trim() ? (
+                <div aria-label="Suggested question" className="mb-2 flex items-start gap-2 text-xs">
+                  <button type="button" className="workspace-control min-w-0 flex-1 text-left" disabled={isTyping} onClick={() => {
+                    editDraft(suggestion);
+                    setSuggestion(null);
+                    window.requestAnimationFrame(() => { resizeComposer(suggestion); composerRef.current?.focus(); });
+                  }}>
+                    <span className="text-muted">Suggested: </span><span className="line-clamp-2 whitespace-pre-wrap break-words">{suggestion}</span>
+                  </button>
+                  <button type="button" className="workspace-control" aria-label="Dismiss suggestion" onClick={() => setSuggestion(null)}>×</button>
+                </div>
+              ) : null}
               {evidenceId ? (
                 <div aria-label="Referenced evidence" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-line bg-panel px-3 py-2 text-xs">
                   {referenceError ? <span role="alert" className="text-negative">{referenceError}</span>
@@ -1969,7 +1983,7 @@ function ChatWorkspace() {
                     <button type="button" className="text-action underline disabled:opacity-50" disabled={isTyping} onClick={() => {
                       setReviewChoice(null);
                       if (entry.reviewItemId) {
-                        if (input === entry.question) setInput("");
+                        setSuggestion(null);
                         router.replace("/chat", { scroll: false });
                       }
                     }}>Remove concern</button>
@@ -2052,10 +2066,9 @@ function ChatWorkspace() {
           setReferenceChoice(undefined);
           setReviewChoice(undefined);
         }
-        const draft = `Follow up on Prophet’s autonomous review of ${openReport.subject_name ?? "this subject"}. What evidence supports the finding, and what is still uncertain?\n\nFinding to check: ${summary}`;
-        setInput(draft);
+        setSuggestion(`What supports this finding from Prophet’s review of ${openReport.subject_name ?? "this subject"}, and what is still uncertain?\n\n${summary}`);
         setOpenReport(null);
-        window.requestAnimationFrame(() => { resizeComposer(draft); composerRef.current?.focus(); });
+        window.requestAnimationFrame(() => composerRef.current?.focus());
       }} /> : null}
       <dialog ref={answerDialog} onClose={() => setFocusedAnswer(null)} aria-labelledby="focused-answer-title" className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none border-none bg-background p-0 text-foreground backdrop:bg-background">
         {focusedAnswer ? (
