@@ -119,9 +119,9 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
       <main className="workspace-frame py-6 grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 space-y-8">
           <section className="bg-white dark:bg-[#111] border border-line rounded-lg p-6">
-            <h2 className="text-sm font-bold text-muted mb-4">Core conclusion state</h2>
+            <h2 className="text-sm font-bold text-muted mb-4">Current view</h2>
             <p className="text-lg md:text-xl font-medium text-foreground leading-snug">
-              {profile.current_thesis_summary ?? profile.executive_summary ?? "No current conclusion state yet."}
+              {profile.current_thesis_summary ?? profile.executive_summary ?? "No current view yet."}
             </p>
           </section>
 
@@ -182,7 +182,7 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                   <div className="mb-4 flex items-start gap-3">
                     <Activity className="mt-0.5 h-5 w-5 text-caution" aria-hidden="true" />
                     <div>
-                      <h2 className="text-sm font-bold text-muted">Market setup & expectations</h2>
+                      <h2 className="text-sm font-bold text-muted">Setup and expectations</h2>
                       <p className="mt-1 text-sm text-muted">
                         What investors appeared to expect, what occurred, and the evidence still needed to score the signal.
                       </p>

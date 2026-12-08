@@ -16,6 +16,17 @@ function files(dir) {
   });
 }
 
+// Internal terms the design map replaces with investors' words:
+// paper trading, view, setup, where this came from, source document.
+const INTERNAL = /\b(?:Shadow Lab|Shadow experiments?|Shadow account|Provenance details|conclusion state|change (?:your|the) conclusion|Market setup|Raw evidence|Deep backfill|Operator policy)\b/g;
+
+test("visible copy uses investors' words, not internal terms", () => {
+  const found = files(SRC).flatMap((file) =>
+    (fs.readFileSync(file, "utf8").match(INTERNAL) ?? []).map((m) => `${path.relative(SRC, file)}: "${m}"`),
+  );
+  assert.deepEqual(found, [], `Use the investor's word:\n${found.join("\n")}`);
+});
+
 test("no self-narrating or self-defending copy", () => {
   const found = files(SRC).flatMap((file) =>
     (fs.readFileSync(file, "utf8").match(NARRATION) ?? []).map((m) => `${path.relative(SRC, file)}: "${m}"`),

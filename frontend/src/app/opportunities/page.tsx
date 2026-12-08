@@ -629,12 +629,12 @@ export default function OpportunitiesPage() {
                       </div>
                       {selected.shadow_experiment_id ? (
                         <div className="mt-3">
-                          <p className="text-sm text-emerald-700 dark:text-emerald-300">Shadow experiment is active or complete.</p>
-                          <Link href="/shadow" className="mt-2 inline-flex items-center gap-1 text-sm text-blue-600 hover:underline dark:text-blue-400">Open Shadow Lab <ArrowUpRight className="h-3 w-3" /></Link>
+                          <p className="text-sm text-emerald-700 dark:text-emerald-300">A paper trading run for this idea is active or finished.</p>
+                          <Link href="/shadow" className="mt-2 inline-flex items-center gap-1 text-sm text-blue-600 hover:underline dark:text-blue-400">Open paper trading <ArrowUpRight className="h-3 w-3" /></Link>
                         </div>
                       ) : (
                         <>
-                          <div className="mt-3 grid grid-cols-2 gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-700" role="group" aria-label="Shadow account basis">
+                          <div className="mt-3 grid grid-cols-2 gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-700" role="group" aria-label="Paper account starting point">
                             {(["cash_only", "clone_portfolio"] as const).map((basis) => (
                               <button key={basis} type="button" onClick={() => setShadowBasis(basis)} className={`rounded px-2 py-1.5 text-xs font-medium ${shadowBasis === basis ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950" : "text-slate-500"}`}>{basis === "cash_only" ? "Cash only" : "Clone portfolio"}</button>
                             ))}
