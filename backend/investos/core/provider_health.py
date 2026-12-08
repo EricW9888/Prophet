@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import math
 import re
 import threading
@@ -28,6 +29,7 @@ from investos.core.providers import (
 )
 from investos.core.service_errors import service_explanation
 
+logger = logging.getLogger(__name__)
 _call_depth = ContextVar("provider_call_depth", default=0)
 _probe_call = ContextVar("provider_probe_call", default=False)
 _recovery_owner = ContextVar("provider_recovery_owner", default=None)
@@ -233,6 +235,9 @@ class ProviderHealthRecord(BaseModel):
     probe_token: str | None = None
     last_success_at: AwareDatetime | None = None
     last_probe_success_at: AwareDatetime | None = None
+    # "real_work": the check sent the document reader's own request;
+    # "reachability": nothing was stored to send, so a one-line prompt.
+    last_probe_kind: Literal["real_work", "reachability"] | None = None
     caller_timeout_count: int = Field(default=0, ge=0)
     last_caller_timeout_at: AwareDatetime | None = None
     last_caller_timeout_seconds: float | None = None
@@ -609,14 +614,20 @@ class ProviderHealthStore:
             record.state = "probing"
             record.revision += 1
             record.probe_token = uuid4().hex
+            # A check sends the reader's request, under its own time limit.
             record.lease_until = now + timedelta(
-                seconds=max(1, settings.LLM_TIMEOUT_SECONDS) + 30
+                seconds=max(
+                    1,
+                    settings.LLM_TIMEOUT_SECONDS,
+                    settings.EXTRACTION_LLM_TIMEOUT_SECONDS,
+                )
+                + 30
             )
             cls._write(registry)
             return key, provider, record.probe_token
 
     @classmethod
-    def complete_probe(cls, key, token):
+    def complete_probe(cls, key, token, *, kind="reachability"):
         with cls._lock:
             registry = cls._read()
             record = registry.records[key]
@@ -626,6 +637,7 @@ class ProviderHealthStore:
             record.next_probe_at = record.lease_until = None
             record.probe_token = None
             record.last_probe_success_at = datetime.now(UTC)
+            record.last_probe_kind = kind
             cls._write(registry)
             return True
 
@@ -898,6 +910,7 @@ def connection_statuses(*, runtime=None):
                 "trial_due": not config_issue and bool(status.get("trial_due")),
                 "last_success_at": status.get("last_success_at"),
                 "last_probe_success_at": status.get("last_probe_success_at"),
+                "last_probe_kind": status.get("last_probe_kind"),
                 "median_latency_seconds": (
                     latencies[len(latencies) // 2] if latencies else None
                 ),
@@ -923,6 +936,21 @@ async def probe_connection(name, *, manual=False):
     return next((s for s in connection_statuses() if s["name"] == name), None)
 
 
+async def _connection_check_request():
+    """The document reader's request over a recent public document, or None."""
+    from investos.db import async_session_maker
+    from investos.workers.extraction import ExtractionWorker
+
+    try:
+        async with async_session_maker() as session:
+            return await ExtractionWorker(session).connection_check_request()
+    except Exception as exc:
+        # Best effort: without a document the one-line check still says
+        # whether the key and address work, and the card says that is all.
+        logger.warning("Connection check falls back to a one-line prompt: %s", exc)
+        return None
+
+
 async def probe_llm_provider(*, provider=None, model=None, manual=False):
     from investos.core.llm import call_llm_json
 
@@ -933,25 +961,41 @@ async def probe_llm_provider(*, provider=None, model=None, manual=False):
     if claimed is None:
         return ProviderHealthStore.public_status(provider, model)
     key, provider, token = claimed
+    request = await _connection_check_request()
     probe = _probe_call.set(True)
     try:
-        async with request_deadline(max(1, settings.LLM_TIMEOUT_SECONDS)):
-            result = await call_llm_json(
-                system_prompt='This is a connectivity health probe. Return only {"ok":true}.',
-                user_prompt="Confirm structured generation is available.",
-                schema={
-                    "type": "object",
-                    "additionalProperties": False,
-                    "properties": {"ok": {"const": True}},
-                    "required": ["ok"],
-                },
-                timeout_seconds=max(1, settings.LLM_TIMEOUT_SECONDS),
-                provider_override=provider,
-                **({"model": model} if model else {}),
-            )
-        if result != {"ok": True}:
-            raise ValueError("Probe did not satisfy the generation contract")
-        ProviderHealthStore.complete_probe(key, token)
+        if request is not None:
+            # The check is the document reader's own request: its prompt,
+            # schema and time limit over a stored public document. It reaches
+            # only this connection (an explicit provider bypasses failover).
+            async with request_deadline(request["timeout_seconds"]):
+                result = await call_llm_json(
+                    **request,
+                    provider_override=provider,
+                    **({"model": model} if model else {}),
+                )
+            if not isinstance(result, dict) or not result:
+                raise ValueError("The check returned no structured result")
+        else:
+            async with request_deadline(max(1, settings.LLM_TIMEOUT_SECONDS)):
+                result = await call_llm_json(
+                    system_prompt='This is a connectivity health probe. Return only {"ok":true}.',
+                    user_prompt="Confirm structured generation is available.",
+                    schema={
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {"ok": {"const": True}},
+                        "required": ["ok"],
+                    },
+                    timeout_seconds=max(1, settings.LLM_TIMEOUT_SECONDS),
+                    provider_override=provider,
+                    **({"model": model} if model else {}),
+                )
+            if result != {"ok": True}:
+                raise ValueError("Probe did not satisfy the generation contract")
+        ProviderHealthStore.complete_probe(
+            key, token, kind="real_work" if request is not None else "reachability"
+        )
     except asyncio.CancelledError:
         ProviderHealthStore.abandon_probe(key, token)
         raise

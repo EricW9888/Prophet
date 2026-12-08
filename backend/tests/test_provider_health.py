@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from investos.config import settings
+from investos.core import provider_health as provider_health_module
 from investos.core.llm import call_llm_json
 from investos.core.provider_health import (
     BudgetBelowObservedLatency,
@@ -2424,3 +2425,57 @@ async def test_a_refusal_that_needs_a_person_waits_for_test(monkeypatch, status)
     # Pressing Test checks it.
     assert (await probe_llm_provider(manual=True))["state"] == "recovering"
     request.assert_awaited_once()
+
+
+# Testing a connection sends the document reader's real request (see
+# test_connection_check.py for how that request is chosen).
+CHECK_DOCUMENT = "Revenue rose on data-centre demand. " * 400
+
+
+async def test_a_passed_check_that_read_a_document_is_recorded_as_real_work(
+    monkeypatch,
+):
+    request = {
+        "role": "bulk",
+        "public": True,
+        "system_prompt": "reader system prompt",
+        "user_prompt": "Evidence text:\n" + CHECK_DOCUMENT,
+        "schema": {"type": "object"},
+        "timeout_seconds": 300,
+    }
+
+    async def real_request():
+        return request
+
+    sent = []
+
+    async def answer(**kwargs):
+        sent.append(kwargs)
+        return {"primary_subject": "Example Co."}
+
+    monkeypatch.setattr(
+        provider_health_module, "_connection_check_request", real_request
+    )
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", answer)
+    status = await probe_llm_provider(manual=True)
+
+    assert status["state"] == "recovering"
+    assert status["last_probe_kind"] == "real_work"
+    assert sent[0]["user_prompt"] == request["user_prompt"]
+    assert sent[0]["timeout_seconds"] == 300
+
+
+async def test_without_a_stored_document_the_check_says_only_reachable(monkeypatch):
+    async def nothing():
+        return None
+
+    async def answer(**kwargs):
+        return {"ok": True}
+
+    monkeypatch.setattr(provider_health_module, "_connection_check_request", nothing)
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", answer)
+    status = await probe_llm_provider(manual=True)
+
+    assert status["state"] == "recovering"
+    assert status["last_probe_kind"] == "reachability"
+    assert ProviderHealthStore.read().last_probe_kind == "reachability"

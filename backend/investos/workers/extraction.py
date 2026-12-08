@@ -2101,7 +2101,7 @@ class ExtractionWorker:
         ).scalar_one()
         return source_item
 
-    async def _extract_structured_data(
+    def structured_extraction_request(
         self,
         title: str,
         text_content: str,
@@ -2109,6 +2109,9 @@ class ExtractionWorker:
         target_context: dict | None = None,
         public: bool = False,
     ) -> dict:
+        """The reader's model request for one window of a document: the
+        arguments ``call_llm_json`` receives. A connection check sends the same
+        request (``connection_check_request``)."""
         fallback_subject = self._detect_subject(title, text_content)
         fallback_type = self._subject_type(fallback_subject, title)
         system_prompt = self._structured_extraction_system_prompt()
@@ -2139,14 +2142,63 @@ class ExtractionWorker:
             f"Evidence title: {title}\n\n"
             f"Evidence text:\n{text_content}"
         )
-        extracted = await call_llm_json(
-            role="bulk",
+        return {
+            "role": "bulk",
             # Research intent (subject, question) is private research history.
-            public=public and not has_extraction_target(target_context),
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-            schema=EXTRACTION_SCHEMA,
-            timeout_seconds=settings.EXTRACTION_LLM_TIMEOUT_SECONDS,
+            "public": public and not has_extraction_target(target_context),
+            "system_prompt": system_prompt,
+            "user_prompt": user_prompt,
+            "schema": EXTRACTION_SCHEMA,
+            "timeout_seconds": settings.EXTRACTION_LLM_TIMEOUT_SECONDS,
+        }
+
+    async def connection_check_request(self) -> dict | None:
+        """The reader's request over a recent public document, for testing a
+        model connection with real work rather than a one-line prompt.
+
+        Over the 7 days to 2026-12-08 a one-line check passed and the next real
+        request on the same connection failed 189 times of 453: the check was
+        104 characters, real requests a median of about 15,900. Public material
+        only, so any connection may receive it. None when nothing is stored."""
+        document = (
+            await self.session.execute(
+                select(RawEvidence.display_title, SourceItem.extracted_text)
+                .join(SourceItem, SourceItem.raw_evidence_id == RawEvidence.id)
+                .join(Source, Source.id == RawEvidence.source_id)
+                .where(
+                    Source.source_type.in_(PUBLIC_SOURCE_TYPES),
+                    func.length(SourceItem.extracted_text)
+                    >= settings.EVIDENCE_EXTRACTION_WINDOW_CHARS // 2,
+                )
+                .order_by(RawEvidence.created_at.desc())
+                .limit(1)
+            )
+        ).first()
+        if document is None:
+            return None
+        title, text = document
+        return self.structured_extraction_request(
+            title or "Untitled evidence",
+            text[: settings.EVIDENCE_EXTRACTION_WINDOW_CHARS],
+            public=True,
+        )
+
+    async def _extract_structured_data(
+        self,
+        title: str,
+        text_content: str,
+        *,
+        target_context: dict | None = None,
+        public: bool = False,
+    ) -> dict:
+        fallback_subject = self._detect_subject(title, text_content)
+        fallback_type = self._subject_type(fallback_subject, title)
+        target_context = target_context or {}
+        target_subject = compact_text(target_context.get("subject_name"), max_chars=120)
+        extracted = await call_llm_json(
+            **self.structured_extraction_request(
+                title, text_content, target_context=target_context, public=public
+            )
         )
         extracted["primary_subject"] = compact_text(
             extracted.get("primary_subject") or fallback_subject, max_chars=120

@@ -17,8 +17,11 @@ test("the model work waits for names its error", () => {
 
 test("a saved connection, a passing test, and work success are distinct", () => {
   assert.equal(describeModelHealth({ state: "unobserved" }).label, "Not checked yet");
-  assert.equal(describeModelHealth({ state: "recovering", failure_code: "http_503" }).label, "Ready");
-  assert.equal(describeModelHealth({ state: "recovering", failure_code: "http_503" }).tone, "positive");
+  // Only a test that read a real document says Ready; a one-line check says Reachable.
+  assert.equal(describeModelHealth({ state: "recovering", failure_code: "http_503", last_probe_kind: "real_work" }).label, "Ready");
+  assert.equal(describeModelHealth({ state: "recovering", failure_code: "http_503", last_probe_kind: "real_work" }).tone, "positive");
+  assert.equal(describeModelHealth({ state: "recovering", last_probe_kind: "reachability" }).label, "Reachable");
+  assert.equal(describeModelHealth({ state: "recovering" }).tone, "caution");
   assert.match(
     describeModelHealth({ state: "open", failure_code: "http_403", failure_detail: { kind: "provider_message", message: "Access denied. Please check your network settings." } }).detail ?? "",
     /The service says: "Access denied\. Please check your network settings\."/,

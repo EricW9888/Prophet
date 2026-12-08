@@ -1284,6 +1284,8 @@ export type ConnectionHealth = {
   next_probe_at?: string | null;
   /** Its wait is over; the next real request tries it. */
   trial_due?: boolean;
+  /** What the last passed Test sent: the document reader's real request, or a one-line prompt. */
+  last_probe_kind?: "real_work" | "reachability" | null;
   last_success_at?: string | null;
   last_probe_success_at?: string | null;
   median_latency_seconds?: number | null;
@@ -1342,6 +1344,7 @@ export type ProviderHealth = {
   failure_count?: number;
   next_probe_at?: string | null;
   trial_due?: boolean;
+  last_probe_kind?: "real_work" | "reachability" | null;
   lease_until?: string | null;
   last_success_at?: string | null;
   last_probe_success_at?: string | null;

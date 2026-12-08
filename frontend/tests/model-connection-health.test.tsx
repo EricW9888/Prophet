@@ -14,9 +14,9 @@ test("a Settings card shows a pending test and the returned result", async () =>
   globalThis.fetch = (url, init) => new Promise<Response>((finish) => pending.push({ url: String(url), method: init?.method, finish }));
   const connection = { ...newConnection([]), name: "Test provider", base_url: "https://example.test", model: "m", api_key_set: true };
   const finish = (index: number, response: object) => act(async () => pending[index].finish(Response.json(response)));
-  const status = (state: string) => ({
+  const status = (state: string, last_probe_kind?: string) => ({
     state: "healthy",
-    connections: [{ name: connection.name, model: connection.model, state }],
+    connections: [{ name: connection.name, model: connection.model, state, last_probe_kind }],
   });
 
   try {
@@ -31,8 +31,8 @@ test("a Settings card shows a pending test and the returned result", async () =>
     assert.match(pending[1].url, /connections\/Test%20provider\/probe$/);
     assert.match(container.textContent ?? "", /Testing connection/);
     await finish(1, { state: "recovering" });
-    await finish(2, status("recovering"));
-    assert.match(container.textContent ?? "", /Ready.*Test passed.*No work since/);
+    await finish(2, status("recovering", "real_work"));
+    assert.match(container.textContent ?? "", /Ready.*Test read a real document.*No work since/);
     assert.doesNotMatch(container.textContent ?? "", /Testing connection/);
   } finally {
     await act(async () => root.unmount());

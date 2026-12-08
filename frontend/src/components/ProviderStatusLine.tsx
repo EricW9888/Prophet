@@ -71,7 +71,7 @@ export function describeModelWork(health: Pick<ConnectionHealth, "working_on" | 
   // Calls recorded before jobs were named say only when.
   return [last.job ? `Last answered ${workLabel(last.job)}` : "Last answered", at].filter(Boolean).join(" ");
 }
-type ModelHealth = Pick<ConnectionHealth, "state" | "configuration_issue" | "failure_code" | "next_probe_at" | "trial_due" | "last_success_at" | "last_probe_success_at"> & { failure_detail?: { kind?: string; message?: string } | null };
+type ModelHealth = Pick<ConnectionHealth, "state" | "configuration_issue" | "failure_code" | "next_probe_at" | "trial_due" | "last_probe_kind" | "last_success_at" | "last_probe_success_at"> & { failure_detail?: { kind?: string; message?: string } | null };
 
 export function describeModelHealth(health: ModelHealth): { label: string; tone: StatusTone; detail?: string } {
   const answered = clock(health.last_success_at);
@@ -86,9 +86,15 @@ export function describeModelHealth(health: ModelHealth): { label: string; tone:
       if (health.trial_due) {
         return { label: "Trying again", tone: "caution", detail: `Last failed because ${failureWords(health.failure_code)}. The next request tests it.` };
       }
-      // A passed test makes a connection usable. A backup gets work only when
-      // the connections above it cannot answer, so "no work since" is normal.
-      return { label: "Ready", tone: "positive", detail: passed ? `Test passed ${passed}. No work since.` : "Test passed. No work since." };
+      // A test that read a real document makes a connection usable. A one-line
+      // check shows only that the key and address work: after such a check the
+      // next real request failed 189 times in 453 (7 days to 2026-12-08). A
+      // backup gets work only when the connections above it cannot answer, so
+      // "no work since" is normal.
+      if (health.last_probe_kind !== "real_work") {
+        return { label: "Reachable", tone: "caution", detail: "The key and address work. It has not yet done real work." };
+      }
+      return { label: "Ready", tone: "positive", detail: `Test read a real document${passed ? ` at ${passed}` : ""}. No work since.` };
     case "open": {
       const said = health.failure_detail?.kind === "provider_message" ? health.failure_detail.message : null;
       // A refused key or blocked network is not retried on a timer; it waits
