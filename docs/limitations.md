@@ -37,7 +37,8 @@ Browser alerts while Prophet is open do not require a Web Push sender contact.
 They reuse the generic watch-event outbox and a local device opt-in. The browser
 must keep the page running; suspended or closed mobile pages cannot rely on
 this polling path. Background Web Push remains a separate subscription and
-host setup. Neither mode guarantees delivery or replaces Today and Activity.
+host setup. Neither mode guarantees delivery. Every alert stays in Prophet's
+alert list (Activity menu and Activity page) whether or not it was delivered.
 
 ## Knowledge Map
 

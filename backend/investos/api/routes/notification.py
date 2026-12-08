@@ -1,9 +1,13 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.core.url_security import UrlFetchError
 from investos.db import get_session
 from investos.schemas.notification import (
+    AlertInbox,
+    AlertReadRequest,
     ForegroundNotificationPage,
     PushNotificationStatusResponse,
     PushNotificationTestResponse,
@@ -19,6 +23,22 @@ from investos.services.push_notification import (
 )
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
+
+
+@router.get("/inbox", response_model=AlertInbox)
+async def alert_inbox(
+    limit: int = Query(20, ge=1, le=100),
+    before: datetime | None = None,
+    session: AsyncSession = Depends(get_session),
+):
+    return await PushNotificationService(session).inbox(limit=limit, before=before)
+
+
+@router.post("/inbox/read")
+async def mark_alerts_read(
+    payload: AlertReadRequest, session: AsyncSession = Depends(get_session)
+):
+    return {"marked": await PushNotificationService(session).mark_read(payload.ids)}
 
 
 @router.get("/events", response_model=ForegroundNotificationPage)

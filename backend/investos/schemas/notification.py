@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -45,6 +46,29 @@ class ForegroundNotificationEvent(BaseModel):
     body: str
     url: str
     tag: str
+
+
+class InboxAlert(BaseModel):
+    id: UUID
+    created_at: datetime
+    read: bool
+    status: str
+    headline: str
+    ticker: str | None
+    what_happened: str | None
+    plan: str | None
+    happened_at: datetime | None
+    url: str
+
+
+class AlertInbox(BaseModel):
+    items: list[InboxAlert]
+    unread: int
+    has_more: bool
+
+
+class AlertReadRequest(BaseModel):
+    ids: list[UUID] | None = None
 
 
 class ForegroundNotificationPage(BaseModel):

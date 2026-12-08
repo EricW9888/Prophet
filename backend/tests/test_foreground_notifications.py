@@ -58,6 +58,8 @@ async def test_watch_event_survives_without_push_setup_or_subscriptions(
         status="triggered",
         is_active=False,
     )
+    notification_session.add(watcher)
+    await notification_session.flush()
     assert await service.enqueue_watch_transition(watcher) == 0
     assert await service.enqueue_watch_transition(watcher) == 0
     page = await service.foreground_events(cursor=baseline["next_cursor"])

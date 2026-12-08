@@ -1,0 +1,36 @@
+"use client";
+
+import Link from "next/link";
+import type { InboxAlert } from "@/lib/api";
+
+const STATUS_TEXT: Record<string, string> = {
+  triggered: "Condition met",
+  expired: "Reached its deadline",
+};
+
+function when(value: string) {
+  return new Date(value).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+/** Alerts newest first, each with the watch it is about, what happened and the plan. */
+export default function AlertList({ items, onOpen, compact = false }: { items: InboxAlert[]; onOpen?: (alert: InboxAlert) => void; compact?: boolean }) {
+  return (
+    <ul className="divide-y divide-line">
+      {items.map((alert) => (
+        <li key={alert.id}>
+          <Link href={alert.url} onClick={() => onOpen?.(alert)} className="block py-3 hover:text-action-strong">
+            <span className="flex items-baseline gap-2 text-sm">
+              {alert.read ? null : <span aria-label="Unread" className="h-2 w-2 shrink-0 translate-y-[-1px] rounded-full bg-action" />}
+              <span className="min-w-0 font-medium">{alert.ticker ? `${alert.ticker} · ` : ""}{alert.headline}</span>
+            </span>
+            <span className="mt-1 block text-xs text-muted">
+              {STATUS_TEXT[alert.status] ?? "Needs review"} · <time dateTime={alert.created_at}>{when(alert.created_at)}</time>
+            </span>
+            {alert.what_happened ? <span className={`mt-1 block text-sm text-foreground ${compact ? "line-clamp-2" : ""}`}>{alert.what_happened}</span> : null}
+            {alert.plan ? <span className={`mt-1 block text-sm text-muted ${compact ? "line-clamp-2" : ""}`}>Plan: {alert.plan}</span> : null}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}

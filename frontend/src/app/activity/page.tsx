@@ -8,6 +8,7 @@ import ModelAttemptHistory from "@/components/ModelAttemptHistory";
 import PageHeader from "@/components/PageHeader";
 import ProviderStatusLine from "@/components/ProviderStatusLine";
 import WorkspaceState, { WorkspaceSkeleton } from "@/components/WorkspaceState";
+import AlertInbox from "@/components/AlertInbox";
 import { AgentActionLogItem, apiFetch } from "@/lib/api";
 import { activityStatus, activityTrigger, foldSteps, groupRepeats, isStep, stepsLine, type Repeated, type Tone } from "@/lib/activity-feed";
 import { formatUserLabel, readableMachineText } from "@/lib/formatting";
@@ -260,6 +261,7 @@ function ActivityWorkspace() {
             </>
           )}
         />
+        <AlertInbox />
         <ProviderStatusLine />
         <ModelAttemptHistory />
 

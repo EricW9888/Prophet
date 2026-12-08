@@ -1,11 +1,15 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { apiFetch, type AgentTurnJob, type AgentTurnJobList, type AutomationStatus } from "@/lib/api";
+import { apiFetch, type AgentTurnJob, type AgentTurnJobList, type AlertInbox, type AutomationStatus } from "@/lib/api";
 import { isActiveChatJob } from "@/lib/work-status";
 
 type WorkStatus = {
   jobs: AgentTurnJob[]; automation: AutomationStatus | null;
+  // Retained alerts (newest first) and answers finished in the last hours,
+  // so neither disappears once its pop-up or push message is gone.
+  alerts: AlertInbox | null; answered: AgentTurnJob[];
+  markAlertsRead: (ids?: string[]) => Promise<void>;
   jobsReady: boolean; automationReady: boolean;
   jobsError: boolean; automationError: boolean;
   checkedAt: number | null;
@@ -29,6 +33,8 @@ export function useChatWorkStatus() {
 export default function WorkStatusProvider({ children }: { children: React.ReactNode }) {
   const [jobs, setJobs] = useState<AgentTurnJob[]>([]);
   const [automation, setAutomation] = useState<AutomationStatus | null>(null);
+  const [alerts, setAlerts] = useState<AlertInbox | null>(null);
+  const [answered, setAnswered] = useState<AgentTurnJob[]>([]);
   const [jobsReady, setJobsReady] = useState(false);
   const [automationReady, setAutomationReady] = useState(false);
   const [jobsError, setJobsError] = useState(false);
@@ -70,8 +76,12 @@ export default function WorkStatusProvider({ children }: { children: React.React
     const pending = Promise.allSettled([
       apiFetch<AgentTurnJobList>("/agent/turn-jobs?status=active&limit=30", { signal: request.signal }),
       apiFetch<AutomationStatus>("/automation/status", { signal: request.signal }),
-    ]).then(([chat, background]) => {
+      apiFetch<AlertInbox>("/notifications/inbox?limit=5", { signal: request.signal }),
+      apiFetch<AgentTurnJobList>("/agent/turn-jobs?status=completed&limit=3", { signal: request.signal }),
+    ]).then(([chat, background, inbox, finished]) => {
       if (request.signal.aborted) return;
+      if (inbox.status === "fulfilled") setAlerts((previous) => JSON.stringify(previous) === JSON.stringify(inbox.value) ? previous : inbox.value);
+      if (finished.status === "fulfilled") setAnswered((previous) => JSON.stringify(previous) === JSON.stringify(finished.value.jobs) ? previous : finished.value.jobs);
       if (chat.status === "fulfilled") {
         const protectedIds = new Set([...revisions.current].filter(([, value]) => value > startedRevision).map(([id]) => id));
         commitJobs([
@@ -95,6 +105,11 @@ export default function WorkStatusProvider({ children }: { children: React.React
     return pending;
   }, [commitJobs]);
 
+  const markAlertsRead = useCallback(async (ids?: string[]) => {
+    await apiFetch("/notifications/inbox/read", { method: "POST", body: JSON.stringify({ ids: ids ?? null }) });
+    await refresh();
+  }, [refresh]);
+
   useEffect(() => {
     let disposed = false;
     let generation = 0;
@@ -114,7 +129,7 @@ export default function WorkStatusProvider({ children }: { children: React.React
     return () => { disposed = true; clearTimeout(timer); controller.current?.abort(); controller.current = null; inFlight.current = null; document.removeEventListener("visibilitychange", onVisible); };
   }, [refresh]);
 
-  const value = useMemo(() => ({ jobs, automation, jobsReady, automationReady, jobsError, automationError, checkedAt, refreshing, foregroundJobId, observeJob, refresh, updateJob, removeJob }), [jobs, automation, jobsReady, automationReady, jobsError, automationError, checkedAt, refreshing, foregroundJobId, refresh, updateJob, removeJob]);
+  const value = useMemo(() => ({ jobs, automation, alerts, answered, markAlertsRead, jobsReady, automationReady, jobsError, automationError, checkedAt, refreshing, foregroundJobId, observeJob, refresh, updateJob, removeJob }), [jobs, automation, alerts, answered, markAlertsRead, jobsReady, automationReady, jobsError, automationError, checkedAt, refreshing, foregroundJobId, refresh, updateJob, removeJob]);
   const chats = useMemo(() => ({ jobs, refresh, updateJob, removeJob, observeJob }), [jobs, refresh, updateJob, removeJob]);
   return <WorkStatusContext.Provider value={value}><ChatWorkStatusContext.Provider value={chats}>{children}</ChatWorkStatusContext.Provider></WorkStatusContext.Provider>;
 }
