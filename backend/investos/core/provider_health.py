@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import math
+import re
 import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
@@ -168,6 +169,46 @@ def retry_after_seconds(headers, *, now=None) -> float | None:
         return max(0.0, (deadline - now).total_seconds())
     except (TypeError, ValueError, OverflowError):
         return None
+
+
+_PROTOBUF_DURATION = re.compile(r"^\s*(\d+(?:\.\d+)?)s\s*$")
+
+
+def _retry_info_seconds(body) -> float | None:
+    """The wait in a ``google.rpc.RetryInfo`` error detail (Google AIP-193),
+    which Gemini returns in the body instead of a Retry-After header."""
+    if isinstance(body, list):
+        for item in body:
+            found = _retry_info_seconds(item)
+            if found is not None:
+                return found
+        return None
+    if not isinstance(body, dict):
+        return None
+    if str(body.get("@type", "")).endswith("google.rpc.RetryInfo"):
+        match = _PROTOBUF_DURATION.match(str(body.get("retryDelay", "")))
+        return float(match.group(1)) if match else None
+    for value in body.values():
+        if isinstance(value, (dict, list)):
+            found = _retry_info_seconds(value)
+            if found is not None:
+                return found
+    return None
+
+
+def provider_retry_seconds(response, *, now=None) -> float | None:
+    """How long the provider asked us to wait: its Retry-After header, else a
+    RetryInfo delay in the error body. None when it named no wait."""
+    from_header = retry_after_seconds(response.headers, now=now)
+    if from_header is not None:
+        return from_header
+    try:
+        body = response.json()
+    except Exception:
+        # Best effort: an error body that is not JSON names no wait, and the
+        # caller then uses its own backoff.
+        return None
+    return _retry_info_seconds(body)
 
 
 def provider_message(response) -> dict | None:
@@ -417,7 +458,7 @@ class ProviderHealthStore:
             now = datetime.now(UTC)
             required_delay = 0.0
             if isinstance(exc, httpx.HTTPStatusError):
-                required_delay = retry_after_seconds(exc.response.headers, now=now) or 0
+                required_delay = provider_retry_seconds(exc.response, now=now) or 0
                 # Rejected credentials will not fix themselves soon. A rate
                 # limit does: without Retry-After, 429s cleared in 20-40 s on
                 # 2026-12-01, so they take the backoff below (60 s, doubling).

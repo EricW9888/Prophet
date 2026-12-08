@@ -131,6 +131,92 @@ async def test_server_requested_wait_survives_in_the_durable_circuit(
     assert model.await_count == 1
 
 
+# Gemini's free-tier daily quota refusal, trimmed (2026-12-08): no Retry-After
+# header, the wait is a google.rpc.RetryInfo detail in the body.
+GEMINI_DAILY_QUOTA = [
+    {
+        "error": {
+            "code": 429,
+            "status": "RESOURCE_EXHAUSTED",
+            "details": [
+                {
+                    "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                    "violations": [
+                        {
+                            "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+                            "quotaValue": "20",
+                        }
+                    ],
+                },
+                {
+                    "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                    "retryDelay": "57068s",
+                },
+            ],
+        }
+    }
+]
+
+
+def test_provider_retry_reads_retry_info_when_there_is_no_header():
+    from investos.core.provider_health import provider_retry_seconds
+
+    request = httpx.Request("POST", "https://example.test")
+    assert (
+        provider_retry_seconds(
+            httpx.Response(429, json=GEMINI_DAILY_QUOTA, request=request)
+        )
+        == 57068
+    )
+    # The header wins when both are present; no wait named means None.
+    assert (
+        provider_retry_seconds(
+            httpx.Response(
+                429,
+                json=GEMINI_DAILY_QUOTA,
+                headers={"Retry-After": "30"},
+                request=request,
+            )
+        )
+        == 30
+    )
+    assert provider_retry_seconds(httpx.Response(429, text="slow down", request=request)) is None
+    assert (
+        provider_retry_seconds(
+            httpx.Response(
+                429,
+                json={"error": {"details": [{"@type": "x.google.rpc.RetryInfo", "retryDelay": "soon"}]}},
+                request=request,
+            )
+        )
+        is None
+    )
+
+
+async def test_a_daily_quota_refusal_closes_the_connection_until_the_quota_resets(
+    monkeypatch,
+):
+    response = httpx.Response(
+        429,
+        json=GEMINI_DAILY_QUOTA,
+        request=httpx.Request("POST", "https://example.test"),
+    )
+    model = AsyncMock(
+        side_effect=httpx.HTTPStatusError(
+            "Synthetic quota refusal", request=response.request, response=response
+        )
+    )
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", model)
+    before = datetime.now(UTC)
+    with pytest.raises(httpx.HTTPStatusError):
+        await call_llm_json("system", "work", {"type": "object"})
+    record = ProviderHealthStore.read()
+    # Before: the 60 s doubling backoff, so the next minute's calls were refused
+    # again by the same exhausted daily quota.
+    assert record.next_probe_at >= before + timedelta(seconds=57000)
+    assert model.await_count == 1
+
+
 async def test_cancelled_probe_releases_its_lease_without_fabricating_success(
     monkeypatch,
 ):

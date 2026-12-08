@@ -31,6 +31,7 @@ from investos.core.provider_health import (
     hosted_runtime,
     observe_local_admission,
     provider_failure_cause,
+    provider_retry_seconds,
     retry_after_seconds,
     retryable_provider_failure,
     route_status,
@@ -311,10 +312,10 @@ def compact_exception_message(exc: BaseException) -> str:
 
 
 def _retry_after_seconds(exc: Exception) -> float | None:
-    """Parse a Retry-After header from a provider response."""
+    """The wait a provider asked for: Retry-After, or RetryInfo in the body."""
     if not isinstance(exc, httpx.HTTPStatusError):
         return None
-    return _retry_after_seconds_from_headers(exc.response.headers)
+    return provider_retry_seconds(exc.response)
 
 
 def _retry_after_seconds_from_headers(headers: httpx.Headers) -> float | None:
@@ -2011,8 +2012,9 @@ async def _call_nvidia_json_streaming(
                 json=payload,
             ) as response:
                 if response.status_code == 429:
+                    await response.aread()
                     cooldown_seconds = (
-                        _retry_after_seconds_from_headers(response.headers)
+                        provider_retry_seconds(response)
                         or RATE_LIMIT_COOLDOWN_SECONDS
                     )
                     _open_provider_cooldown(
