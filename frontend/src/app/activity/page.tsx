@@ -12,7 +12,7 @@ import AlertInbox from "@/components/AlertInbox";
 import { AgentActionLogItem, apiFetch } from "@/lib/api";
 import { activityStatus, activityTrigger, foldSteps, groupRepeats, isStep, stepsLine, type Repeated, type Tone } from "@/lib/activity-feed";
 import { formatUserLabel, readableMachineText } from "@/lib/formatting";
-import { jobLabel } from "@/lib/job-copy";
+import { actionLabel, jobLabel } from "@/lib/job-copy";
 
 const SOURCES = ["all", "automation", "chat", "research"] as const;
 const STATUSES = ["all", "ok", "processed_with_errors", "deferred", "rejected", "skipped", "no_new_knowledge", "no_new_evidence", "error", "empty_result", "blocked"] as const;
@@ -65,7 +65,7 @@ function actionTitle(item: AgentActionLogItem) {
   if (item.action_type === "research_loop" && typeof item.metadata?.question_id === "string") {
     return "Research loop";
   }
-  return formatUserLabel(item.action_type);
+  return actionLabel(item.action_type, item.source);
 }
 
 function isResearchMiss(item: AgentActionLogItem) {
