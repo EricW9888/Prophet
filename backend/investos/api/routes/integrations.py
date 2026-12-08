@@ -241,7 +241,7 @@ async def backfill_gmail(
         return {
             "ok": True,
             "status": "started",
-            "detail": "Deep backfill scan initiated. Your portfolio will rebuild automatically as transactions are discovered in the background.",
+            "detail": "Importing older emails in the background. Your portfolio updates as trades are found.",
         }
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))

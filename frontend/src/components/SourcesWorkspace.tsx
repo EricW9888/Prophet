@@ -700,7 +700,7 @@ function AddDisclosurePanel({
             <h2 className="text-sm font-bold text-muted">Add disclosure signal</h2>
             <HintMarker label="Disclosure signal">
               <p>
-                A source-dated ownership, insider, political, institutional, or regulatory disclosure that can affect market setup. Prophet stores the filing date and the event date separately so late disclosures do not look timely.
+                A dated ownership, insider, political, institutional or regulatory filing that can move a stock. Prophet keeps the filing date and the event date apart, so a late filing does not look timely.
               </p>
             </HintMarker>
           </div>

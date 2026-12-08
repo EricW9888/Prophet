@@ -423,7 +423,7 @@ function VerificationWorkspace() {
                   <p className="mt-1 text-sm text-muted">{new Date(result.verified_at).toLocaleString()}</p>
                 </div>
                 <span className={`text-xs ${result.conclusion_changed ? "text-amber-500" : "text-emerald-500"}`}>
-                  {labelText(result.conclusion_changed ? "conclusion changed" : "stance held")}
+                  {labelText(result.conclusion_changed ? "view changed" : "stance held")}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-4 text-sm">

@@ -43,7 +43,7 @@ export default function ShadowRunHistory({ experiment, experiments, loadDetails,
         <div key={event.id} className="mt-3 border-t border-slate-100 pt-2 dark:border-slate-800">
           <p>{event.event_type.replaceAll("_", " ")} · {new Date(event.created_at).toLocaleString()}</p>
           {typeof event.detail.reason === "string" ? <p className="mt-1 text-muted">{event.detail.reason}</p> : null}
-          <DeferredDisclosure title="Provenance details" className="mt-1 text-muted"><RecordFields value={event.detail} raw /></DeferredDisclosure>
+          <DeferredDisclosure title="Where this came from" className="mt-1 text-muted"><RecordFields value={event.detail} raw /></DeferredDisclosure>
         </div>
       ))}
       {!experiment.superseded_by_id && experiment.family_id ? (

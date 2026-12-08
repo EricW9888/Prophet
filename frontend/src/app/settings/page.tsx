@@ -219,7 +219,7 @@ function SettingsWorkspace() {
   }
 
   async function handleGmailBackfill() {
-    if (!window.confirm("Perform a deep backfill of the scoped Gmail label? This may take a minute.")) return;
+    if (!window.confirm("Import older emails from the Gmail label? This may take a minute.")) return;
     setGmailBusy(true);
     setError(null);
     try {

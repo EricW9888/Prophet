@@ -1844,7 +1844,7 @@ function ChatWorkspace() {
                           <div className="whitespace-pre-wrap break-words leading-7">{m.content}</div>
                         )}
                         {!linkedReport && m.role === "assistant" && (m.meta?.research_receipt || ["attached_text", "attached_files"].includes(m.meta?.process_mode ?? "")) && !messages.slice(idx + 1).some((entry) => entry.role === "assistant") ? (
-                          <button type="button" className="workspace-control mt-3" onClick={() => draftFollowUp("What evidence would change your conclusion, and how would you check it?")}>Draft follow-up</button>
+                          <button type="button" className="workspace-control mt-3" onClick={() => draftFollowUp("What evidence would change your view, and how would you check it?")}>Draft follow-up</button>
                         ) : null}
                         <AttachmentReceipts attachments={m.meta?.attachments} showReadStatus={m.role === "assistant"} />
                         {(() => {
@@ -2340,7 +2340,7 @@ function ReasoningTraceCard({ trace }: { trace?: ReasoningTrace }) {
           {falsify.length > 0 ? (
             <div>
               <p className="text-xs font-medium text-muted">
-                What would change the conclusion
+                What would change this view
               </p>
               <ul className="mt-2 list-disc space-y-1 pl-5">
                 {falsify.slice(0, 4).map((item) => (

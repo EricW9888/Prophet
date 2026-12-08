@@ -2477,7 +2477,7 @@ class AgentService:
                 f"{review_item.trigger_reason}. Determine whether the supplied evidence can reduce that uncertainty or change "
                 "the accepted view. Take no action when the packet adds no material information. Start research, a watch, or a "
                 "shadow experiment only when it closes a concrete gap or tests a falsifiable decision-relevant claim. "
-                f"Keep the conclusion on {security.ticker}; if holding-specific evidence is thin, identify the missing evidence."
+                f"Keep the view on {security.ticker}; if holding-specific evidence is thin, identify the missing evidence."
             ),
             auto_execute=True,
         )

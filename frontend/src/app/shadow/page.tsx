@@ -549,7 +549,7 @@ export default function ShadowPage() {
                         <p className="mt-3 text-muted">{experiment.result.reasoning}</p>
                       ) : experiment.execution_mode === "manual" ? (
                         <p className="mt-3 text-muted">
-                          This account has no autonomous conclusion. Its durable order and fill ledger is the record of what was actually simulated.
+                          This account makes no decisions of its own. Its orders and fills are the record of what was simulated.
                         </p>
                       ) : isFinishedPaperRun(experiment) ? (
                         <p className="mt-3 text-muted">This run ended without a final comparison.</p>

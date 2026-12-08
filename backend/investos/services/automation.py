@@ -2165,7 +2165,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="market_setup_assessment",
                     error=exc,
-                    summary=f"Market setup assessment failed: {describe_failure(exc)}",
+                    summary=f"The setup check stopped on an error: {describe_failure(exc)}",
                 )
 
     async def _run_fundamental_freshness(self) -> None:
