@@ -99,6 +99,11 @@ class JobTelemetry:
 
 
 # What an evidence-processing outcome means, for the Activity page.
+def _counted(count: int, singular: str, plural: str | None = None) -> str:
+    """ "1 issue", "3 issues": a job summary reads as a sentence."""
+    return f"{count} {singular if count == 1 else (plural or singular + 's')}"
+
+
 EVIDENCE_OUTCOME_WORDS = {
     "deferred": "Evidence is waiting for the AI provider.",
     "knowledge_promoted": "New evidence was added to what Prophet knows.",
@@ -954,7 +959,7 @@ class AutomationCoordinator:
                 self._log_job_action(
                     job_name="listing_directory",
                     status=telemetry.last_status,
-                    summary="Exchange directory metadata refreshed; this is not a completed company investigation.",
+                    summary="Refreshed the list of exchange-listed companies Prophet can look up.",
                     metadata=result,
                 )
                 opportunity = self.telemetry.get("opportunity_discovery")
@@ -1074,9 +1079,9 @@ class AutomationCoordinator:
                     job_name="research_loop",
                     status="ok" if result.started else result.reason,
                     summary=(
-                        f"Research loop worked on {subject_context.get('subject_name')}: {question.question_text}"
+                        f"Researched {subject_context.get('subject_name') or 'a question'}: {question.question_text}"
                         if result.started
-                        else f"Research loop could not complete {subject_context.get('subject_name')}: {question.question_text}: {result.reason}"
+                        else f"Could not finish researching {subject_context.get('subject_name') or 'a question'}: {question.question_text} ({str(result.reason).replace('_', ' ')})"
                     ),
                     subject_id=subject_context.get("subject_id"),
                     subject_type=subject_context.get("subject_type"),
@@ -1645,17 +1650,17 @@ class AutomationCoordinator:
                     job_name="integrity_audit",
                     status="ok" if audit.ok else "warning",
                     summary=(
-                        f"Integrity audit needs review after repairing {repair['total_repaired']} issue(s) "
-                        f"and restoring {graph_repair['edges_created']} investment edge(s): "
+                        f"The data check needs review after fixing {_counted(repair['total_repaired'], 'issue')} "
+                        f"and restoring {_counted(graph_repair['edges_created'], 'link')} between records: "
                         f"{unresolved_summary}."
                         if not audit.ok
                         else (
-                            f"Integrity self-repair healed {repair['total_repaired']} issue(s); "
-                            f"restored {graph_repair['edges_created']} investment edge(s); "
-                            f"recorded the origin of {lineage['enriched']} source(s); everything is now consistent."
+                            f"The data check fixed {_counted(repair['total_repaired'], 'issue')}, "
+                            f"restored {_counted(graph_repair['edges_created'], 'link')} between records "
+                            f"and recorded where {_counted(lineage['enriched'], 'source')} came from. Everything is consistent."
                             if repair["total_repaired"] or graph_repair["edges_created"]
-                            else "Integrity audit passed with no duplicate canonical rows or orphan edges; "
-                            f"recorded the origin of {lineage['enriched']} source(s)."
+                            else "The data check found no duplicate records or broken links, "
+                            f"and recorded where {_counted(lineage['enriched'], 'source')} came from."
                         )
                     ),
                     metadata={
@@ -1688,9 +1693,9 @@ class AutomationCoordinator:
                     job_name="entity_hygiene",
                     status="ok",
                     summary=(
-                        f"Entity hygiene merged {summary.get('duplicate_merge_count', 0)} duplicate entity node(s), "
-                        f"removed {summary['deleted_count']} orphaned junk node(s), "
-                        f"reclassified {summary.get('reclassified_count', 0)} topic node(s), "
+                        f"Company cleanup merged {_counted(summary.get('duplicate_merge_count', 0), 'duplicate company', 'duplicate companies')}, "
+                        f"removed {_counted(summary['deleted_count'], 'empty record')}, "
+                        f"turned {_counted(summary.get('reclassified_count', 0), 'record')} into topics "
                         f"and flagged {summary['flagged_count']} for review."
                     ),
                     metadata={
@@ -1729,9 +1734,9 @@ class AutomationCoordinator:
                     job_name="theme_hygiene",
                     status="ok",
                     summary=(
-                        f"Theme hygiene removed {summary['deleted_count']} placeholder wrapper theme(s) "
-                        f"renamed {summary['renamed_count']} substantive wrapper theme(s), and flagged "
-                        f"{summary['flagged_count']} artifact-like theme(s) for review."
+                        f"Theme cleanup removed {_counted(summary['deleted_count'], 'placeholder theme')}, "
+                        f"renamed {_counted(summary['renamed_count'], 'theme')} and flagged "
+                        f"{_counted(summary['flagged_count'], 'theme')} that look like extraction errors for review."
                     ),
                     metadata={
                         "scanned": summary["scanned"],
@@ -1900,8 +1905,8 @@ class AutomationCoordinator:
                 job_name="media_cleanup",
                 status="ok",
                 summary=(
-                    f"Media cleanup scanned {summary['scanned']} temporary media workspace(s) "
-                    f"and removed {summary['deleted']} stale item(s)."
+                    f"Checked {_counted(summary['scanned'], 'temporary video folder')} "
+                    f"and removed {_counted(summary['deleted'], 'old file')}."
                 ),
                 metadata={
                     "scanned": summary["scanned"],
@@ -1939,10 +1944,10 @@ class AutomationCoordinator:
                     job_name="youtube_channel_review",
                     status=telemetry.last_status,
                     summary=(
-                        "YouTube channel review checked "
-                        f"{result.get('sources_reviewed', 0)} tracked source(s), "
-                        f"observed {result.get('uploads_observed', 0)} new upload(s), "
-                        f"and added {result.get('uploads_ingested', 0)} transcript(s)."
+                        "Checked "
+                        f"{_counted(result.get('sources_reviewed', 0), 'followed channel')}, "
+                        f"found {_counted(result.get('uploads_observed', 0), 'new video')} "
+                        f"and added {_counted(result.get('uploads_ingested', 0), 'transcript')}."
                     ),
                     metadata=result,
                 )
@@ -1993,11 +1998,11 @@ class AutomationCoordinator:
                     job_name="source_claim_assessment",
                     status=telemetry.last_status,
                     summary=(
-                        f"Source claim assessment reviewed {result['proposed']} due claim(s) "
-                        f"and applied {result['applied']} outcome(s); "
-                        f"{failed} failed; "
-                        f"deferred {result.get('deferred', 0)} pending retry; "
-                        f"started {result.get('research_started', 0)} follow-up research pass(es)."
+                        f"Checked {_counted(result['proposed'], 'source claim')} that came due "
+                        f"and recorded {_counted(result['applied'], 'outcome')}; "
+                        f"{failed} failed, "
+                        f"{result.get('deferred', 0)} will be retried, and "
+                        f"{_counted(result.get('research_started', 0), 'follow-up search', 'follow-up searches')} started."
                         + (
                             " Remaining reviews are waiting for model capacity."
                             if telemetry.provider_deferred
@@ -2069,10 +2074,10 @@ class AutomationCoordinator:
                     job_name="market_setup_assessment",
                     status=telemetry.last_status,
                     summary=(
-                        f"Market setup assessment reviewed {result['proposed']} due signal(s) "
-                        f"and applied {result['applied']} evidence-backed outcome(s); "
-                        f"{failed} failed; "
-                        f"started {result.get('research_started', 0)} follow-up research pass(es)."
+                        f"Checked {_counted(result['proposed'], 'market signal')} that came due "
+                        f"and recorded {_counted(result['applied'], 'outcome')} backed by evidence; "
+                        f"{failed} failed, and "
+                        f"{_counted(result.get('research_started', 0), 'follow-up search', 'follow-up searches')} started."
                         + (
                             " Remaining reviews are waiting for model capacity."
                             if telemetry.provider_deferred
@@ -2113,8 +2118,8 @@ class AutomationCoordinator:
                     job_name="fundamental_freshness",
                     status="ok",
                     summary=(
-                        f"Fundamental freshness marked {result['marked_stale']} metric(s) stale "
-                        f"and restored {result['restored_current']} metric(s) to current."
+                        f"Marked {_counted(result['marked_stale'], 'financial figure')} out of date "
+                        f"and {_counted(result['restored_current'], 'financial figure')} current again."
                     ),
                     metadata=result,
                 )
@@ -2147,10 +2152,10 @@ class AutomationCoordinator:
                     job_name="investment_object_backfill",
                     status=telemetry.last_status,
                     summary=(
-                        f"Historical investment-object reindexing created "
-                        f"{result['metrics_created']} metric(s) and "
-                        f"{result['setup_created']} setup signal(s) from "
-                        f"{result['model_calls']} bounded extraction call(s)."
+                        f"Reread older documents and added "
+                        f"{_counted(result['metrics_created'], 'financial figure')} and "
+                        f"{_counted(result['setup_created'], 'market signal')} using "
+                        f"{_counted(result['model_calls'], 'model call')}."
                     ),
                     metadata={
                         key: value for key, value in result.items() if key != "examples"
@@ -2431,7 +2436,7 @@ class AutomationCoordinator:
                 self._log_job_action(
                     job_name=name,
                     status=telemetry.last_status,
-                    summary="Publisher subject analysis "
+                    summary="Analysis of a news subject: "
                     + outcome.replace("_", " ")
                     + ".",
                     metadata={
@@ -2600,7 +2605,7 @@ class AutomationCoordinator:
                 self._log_job_action(
                     job_name="shadow_refresh",
                     status="ok",
-                    summary=f"Paper run {experiment.name} moved to {experiment.run_status}.",
+                    summary=f"Paper run {experiment.name}: {str(experiment.run_status).replace('_', ' ')}.",
                     metadata={
                         "experiment_id": str(experiment.id),
                         "run_status": experiment.run_status,
@@ -2711,8 +2716,8 @@ class AutomationCoordinator:
                 job_name="brokerage_reconcile",
                 status="ok",
                 summary=(
-                    f"Brokerage reconciliation checked {len(snapshot['holdings'])} holding(s) "
-                    f"and found {len(result['differences'])} position difference(s)."
+                    f"Compared {_counted(len(snapshot['holdings']), 'brokerage holding')} with Prophet "
+                    f"and found {_counted(len(result['differences']), 'difference')}."
                 ),
                 metadata={
                     "holding_count": len(snapshot["holdings"]),
@@ -2775,8 +2780,8 @@ class AutomationCoordinator:
                         job_name="pattern_discovery",
                         status=str(result.get("status") or "ok"),
                         summary=(
-                            "Pattern discovery created a provisional hypothesis across "
-                            f"{', '.join(result.get('affected_tickers') or [])}."
+                            "Found a possible pattern across "
+                            f"{', '.join(result.get('affected_tickers') or [])}, to be tested."
                         ),
                         metadata=result,
                     )
@@ -2857,14 +2862,14 @@ class AutomationCoordinator:
                     job_name="opportunity_discovery",
                     status=str(result.get("status") or "ok"),
                     summary=(
-                        "Discovery lease is occupied; the same unfinished run will resume after lease expiry."
+                        "Another opportunity scan is still running; this one resumes when it finishes."
                         if result.get("status") == "busy"
                         else (
-                            "Requested discovery run is no longer pending; no new scan started."
+                            "The requested scan had already run; no new scan started."
                             if result.get("status") == "skipped"
-                            else "Opportunity discovery inspected "
+                            else "Looked for opportunities in "
                             f"{result.get('inspected_count', 0)} of "
-                            f"{result.get('universe_size', 0)} configured subjects."
+                            f"{result.get('universe_size', 0)} companies."
                         )
                     ),
                     metadata=result,
@@ -2893,8 +2898,8 @@ class AutomationCoordinator:
                         job_name="watcher_loop",
                         status="ok",
                         summary=(
-                            f"Watcher loop deduplicated {dedupe['deduplicated_count']} active watch(es) "
-                            f"and triggered {count} active catalyst(s)."
+                            f"Checked open watches: merged {_counted(dedupe['deduplicated_count'], 'duplicate watch', 'duplicate watches')} "
+                            f"and found {_counted(count, 'condition')} met."
                         ),
                         metadata={
                             "deduplicated_count": dedupe["deduplicated_count"],
@@ -2926,12 +2931,10 @@ class AutomationCoordinator:
                         job_name="owner_notifications",
                         status="ok" if not stopped else "warning",
                         summary=(
-                            f"Owner notifications sent {result['sent']} alert(s), "
-                            f"scheduled {result['retrying']} retry/retries, retired "
-                            f"{result['retired']} subscription(s), and stopped "
-                            f"{result['failed']} exhausted and "
-                            f"{result['configuration_failed']} misconfigured "
-                            "delivery/deliveries."
+                            f"Sent {_counted(result['sent'], 'alert')}; "
+                            f"{result['retrying']} will be retried, "
+                            f"{_counted(result['retired'], 'device')} stopped receiving them, and "
+                            f"{result['failed'] + result['configuration_failed']} could not be delivered."
                         ),
                         metadata=result,
                     )

@@ -731,7 +731,7 @@ test("Automation status owns the manual job control and displays its result", as
   await expect(page.getByRole("heading", { name: "Background jobs", exact: true })).toBeVisible();
   await expect(page.getByText("All 1 background job is working normally.")).toBeVisible();
   await page.getByText("All background jobs (1)").click();
-  await page.getByRole("button", { name: "Run Paper portfolio refresh now" }).click();
+  await page.getByRole("button", { name: "Run Paper trading runs now" }).click();
   await expect(page.getByText("Fixture checkpoint recorded.")).toBeVisible();
   expect(mutations).toEqual([path]);
   expect(reads).not.toContain("/api_proxy/risk/summary");
