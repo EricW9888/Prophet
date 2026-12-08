@@ -40,3 +40,52 @@ test("a Settings card shows a pending test and the returned result", async () =>
     globalThis.fetch = originalFetch;
   }
 });
+
+test("a long service message stays on the card's status line and shows in full when opened", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const originalFetch = globalThis.fetch;
+  const said = "You exceeded your current quota, please check your plan and billing details. For more information on this error, read the provider's rate-limit page.";
+  const connection = { ...newConnection([]), name: "Quota provider", base_url: "https://example.test", model: "m", api_key_set: true };
+  globalThis.fetch = async () => Response.json({
+    state: "open",
+    connections: [{ name: connection.name, model: connection.model, state: "open", failure_code: "rate_limited", failure_detail: { kind: "provider_message", message: said } }],
+  });
+  try {
+    await act(async () => root.render(<ModelConnections value={[connection]} onChange={() => {}} settingsSaved localAllowed={false} />));
+    const line = container.querySelector<HTMLElement>('[role="status"]')!;
+    assert.ok(line.classList.contains("truncate"), "the reason is clipped to one line");
+    assert.match(line.getAttribute("title") ?? "", /You exceeded your current quota/);
+    const edit = [...container.querySelectorAll("button")].find((item) => item.textContent === "Edit")!;
+    await act(async () => edit.click());
+    const body = document.getElementById(edit.getAttribute("aria-controls")!)!;
+    assert.match(body.textContent ?? "", /read the provider's rate-limit page/);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("an Ollama cloud tag offers to switch the connection to Ollama Cloud", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ state: "healthy", connections: [] });
+  const connection = { ...newConnection([]), provider: "ollama" as const, base_url: "http://127.0.0.1:11434", model: "gpt-oss:120b-cloud" };
+  const changes: unknown[] = [];
+  try {
+    await act(async () => root.render(<ModelConnections value={[connection]} onChange={(next) => changes.push(next)} settingsSaved localAllowed />));
+    const button = [...container.querySelectorAll("button")].find((item) => item.textContent === "Switch to Ollama Cloud")!;
+    assert.ok(button, "the card opens by itself and offers the switch");
+    await act(async () => button.click());
+    const [next] = changes.at(-1) as Array<{ provider: string; model: string; base_url: string }>;
+    assert.deepEqual([next.provider, next.model, next.base_url], ["ollama_cloud", "gpt-oss:120b", ""]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    globalThis.fetch = originalFetch;
+  }
+});

@@ -79,17 +79,23 @@ export default function ConnectionCard({
   const bodyId = useId();
   return (
     <li className="border border-line bg-panel">
-      <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5${open ? " border-b border-line" : ""}`}>
-        <span className="inline-flex h-6 min-w-6 items-center justify-center border border-line text-xs font-semibold text-muted" aria-label={`Position ${position}`}>
+      {/* One line: the status and the service's reason sit under the title,
+          clipped, so a long message never pushes the controls onto a new row.
+          Opening the card shows the reason in full. */}
+      <div className={`flex items-center gap-3 px-4 py-2.5${open ? " border-b border-line" : ""}`}>
+        <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center border border-line text-xs font-semibold text-muted" aria-label={`Position ${position}`}>
           {position}
         </span>
-        <span className="min-w-[10rem] flex-1 truncate text-sm font-semibold text-foreground">{title}</span>
-        {enabled === false ? null : (
-          <div className="flex flex-col text-xs" role={statusTone ? "status" : undefined}>
-            <span className={`font-medium ${statusClass}`}>{status}</span>
-            {statusDetail ? <span className="text-muted">{statusDetail}</span> : null}
-          </div>
-        )}
+        <div className="min-w-0 flex-1">
+          <span className="line-clamp-2 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{title}</span>
+          {enabled === false ? null : (
+            <span className="block truncate text-xs" role={statusTone ? "status" : undefined} title={statusDetail ? `${status} · ${statusDetail}` : undefined}>
+              <span className={`font-medium ${statusClass}`}>{status}</span>
+              {statusDetail ? <span className="text-muted"> · {statusDetail}</span> : null}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
         {statusAction}
         {onEnabledChange ? (
           <button
@@ -101,16 +107,18 @@ export default function ConnectionCard({
             className="inline-flex items-center gap-2 text-xs font-medium text-muted"
           >
             <SwitchTrack on={Boolean(enabled)} />
-            {enabled ? "On" : "Off"}
+            <span className="hidden sm:inline">{enabled ? "On" : "Off"}</span>
           </button>
         ) : null}
         <button type="button" className="workspace-control" aria-expanded={open} aria-controls={bodyId} aria-label={`${open ? "Close" : "Edit"} ${title}`} onClick={() => onOpenChange(!open)}>
           {open ? "Done" : "Edit"}
         </button>
+        </div>
       </div>
       {open ? (
         <div id={bodyId}>
       <div className="space-y-3 px-4 py-3">
+        {enabled !== false && statusDetail && tone !== "positive" ? <p className="break-words text-xs text-muted"><span className={`font-medium ${statusClass}`}>{status}.</span> {statusDetail}</p> : null}
         {children}
         {advanced ? (
           <details className="text-sm">
