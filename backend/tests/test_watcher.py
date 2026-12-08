@@ -1,6 +1,8 @@
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -925,3 +927,121 @@ async def test_concurrent_evidence_evaluation_creation_converges_on_one_row() ->
             )
             await session.execute(sa.delete(Source).where(Source.id == source_id))
             await session.commit()
+
+
+def _pending_evaluation(watcher):
+    return SimpleNamespace(
+        id=uuid4(),
+        watcher_id=watcher.id,
+        status="pending",
+        evidence_refs_json=[],
+        detail=None,
+        confidence=None,
+        error=None,
+        evaluated_at=None,
+        updated_at=None,
+    )
+
+
+def _long_document(known_at):
+    candidates = _candidate_bundle(known_at=known_at)
+    candidates["objects"] = [
+        {
+            "type": "fact",
+            "id": str(uuid4()),
+            "text": f"Synthetic filing line {index}: " + "x" * 800,
+            "known_at": known_at,
+        }
+        for index in range(120)
+    ]
+    return candidates
+
+
+async def test_a_long_document_is_read_in_parts_and_a_late_trigger_counts(
+    monkeypatch,
+):
+    watcher = _watcher(created_at=datetime(2026, 6, 1, tzinfo=UTC))
+    evaluation = _pending_evaluation(watcher)
+    candidates = _long_document(datetime(2026, 6, 2, tzinfo=UTC))
+    last = candidates["objects"][-1]
+    service = WatcherEvidenceService(_FakeEvalSession())
+    await _prepare_evidence_service(service, watcher, evaluation, candidates)
+    sizes = []
+    read = []
+
+    async def evaluate(*, user_prompt, **_kwargs):
+        sizes.append(len(user_prompt))
+        objects = json.loads(user_prompt)["source_evidence"]["objects"]
+        read.extend(item["id"] for item in objects)
+        found = any(item["id"] == last["id"] for item in objects)
+        return {
+            "evaluations": [
+                {
+                    "watcher_id": str(watcher.id),
+                    "outcome": "triggered" if found else "no_match",
+                    "evidence_refs": (
+                        [{"type": "fact", "id": last["id"]}] if found else []
+                    ),
+                    "confidence": 0.9 if found else 0.99,
+                    "detail": "The last line reports it." if found else "Not here.",
+                }
+            ]
+        }
+
+    monkeypatch.setattr("investos.services.watcher_evidence.call_llm_json", evaluate)
+    monkeypatch.setattr(
+        "investos.services.watcher_evidence.PushNotificationService.enqueue_watch_transition",
+        AsyncMock(return_value=1),
+    )
+    monkeypatch.setattr(
+        "investos.services.watcher_evidence.AgentActionLogService.append",
+        lambda **_kwargs: None,
+    )
+
+    count = await service.evaluate_new_evidence(
+        subject_id=uuid4(), subject_type="entity", raw_evidence_id=uuid4()
+    )
+
+    assert len(sizes) > 1
+    assert max(sizes) < WatcherEvidenceService.OBJECT_CHARS_PER_CALL + 5_000
+    assert read == [item["id"] for item in candidates["objects"]]
+    assert count == 1
+    assert evaluation.status == "triggered"
+    assert evaluation.evidence_refs_json == [{"type": "fact", "id": last["id"]}]
+
+
+async def test_a_part_that_fails_defers_the_whole_document(monkeypatch):
+    watcher = _watcher(last_checked_at=None)
+    evaluation = _pending_evaluation(watcher)
+    candidates = _long_document(datetime(2026, 6, 2, tzinfo=UTC))
+    service = WatcherEvidenceService(_FakeEvalSession())
+    await _prepare_evidence_service(service, watcher, evaluation, candidates)
+    calls = 0
+
+    async def evaluate(**_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("provider unavailable")
+        return {
+            "evaluations": [
+                {
+                    "watcher_id": str(watcher.id),
+                    "outcome": "no_match",
+                    "evidence_refs": [],
+                    "confidence": 0.99,
+                    "detail": "Not here.",
+                }
+            ]
+        }
+
+    monkeypatch.setattr("investos.services.watcher_evidence.call_llm_json", evaluate)
+
+    count = await service.evaluate_new_evidence(
+        subject_id=uuid4(), subject_type="entity", raw_evidence_id=uuid4()
+    )
+
+    # A watch is never cleared on a part of the document it did not read.
+    assert count == 0
+    assert evaluation.status == "deferred"
+    assert watcher.last_checked_at is None
