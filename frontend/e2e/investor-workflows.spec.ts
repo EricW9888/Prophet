@@ -420,8 +420,14 @@ test("Today hands off a saved source through the first question and follow-up", 
   await expect(briefing.getByText("Shipments under the revised license may begin once the license takes effect.")).toBeVisible();
   await briefing.getByRole("link", { name: "Investigate in Chat" }).click();
   const composer = page.getByPlaceholder("Tell Prophet what you think, what changed, or what to analyze next...");
-  const draftPrompt = `What does this mean for my portfolio, and what should I check next?\n\n"${selectedStatement}"\n\nSuggested check: ${nextCheck}`;
-  await expect(composer).toHaveValue(draftPrompt);
+  // The source is attached and the story's next check is offered, not typed.
+  await expect(composer).toHaveValue("");
+  const suggested = page.getByLabel("Suggested question", { exact: true });
+  await expect(suggested).toContainText(nextCheck);
+  await suggested.getByRole("button", { name: new RegExp(`Suggested: ${nextCheck.slice(0, 20)}`) }).click();
+  await expect(composer).toHaveValue(nextCheck);
+  await expect(suggested).toHaveCount(0);
+  const draftPrompt = nextCheck;
   const pinned = page.getByLabel("Referenced evidence", { exact: true });
   await expect(pinned.getByRole("link")).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
   expect(mutations).toEqual([]);
@@ -445,6 +451,9 @@ test("Today hands off a saved source through the first question and follow-up", 
   await expect(pinned).toContainText("This evidence record is no longer available.");
   await expect(send).toBeDisabled();
   await pinned.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(send).toBeDisabled();
+  await page.getByLabel("Suggested question", { exact: true }).getByRole("button", { name: /Suggested: Why/ }).click();
+  await expect(composer).toHaveValue("Why");
   await expect(send).toBeEnabled();
 });
 
@@ -539,7 +548,8 @@ for (const width of [390, 1280]) test(`a Review concern stays attached when Chat
   await concern.getByRole("link", { name: "Investigate this concern" }).click();
   await expect(page).toHaveURL(`/chat?review_item_id=${itemId}`);
   const composer = page.getByPlaceholder("Tell Prophet what you think, what changed, or what to analyze next...");
-  await expect(composer).toHaveValue("What should I understand or check about this concern?");
+  await expect(composer).toHaveValue("");
+  await expect(page.getByLabel("Suggested question", { exact: true })).toHaveCount(0);
   const pinned = page.getByLabel("Referenced review concern", { exact: true });
   await expect(pinned.getByRole("link")).toHaveAttribute("href", reviewPath);
   await pinned.getByText("Why it was raised").click();

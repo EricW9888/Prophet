@@ -17,7 +17,6 @@ import ReviewDomainFilters, { reviewDomain, reviewDomainLabel, reviewPagePath, r
 import { isRecordId, reviewResearchQuestion, reviewSubject, selectReviewContext } from "@/lib/workflows";
 import { API_BASE, apiFetch, ProfileListItem, ReviewDomain, ReviewQueueCounts, ReviewQueueItem, ReviewQueuePage, VerificationResult } from "@/lib/api";
 
-const defaultChallenge = "Are you sure? Re-check contradictions, missing evidence, and whether the current stance should change.";
 
 /** Profiles, the domain's first queue page, and a linked item not on that page. */
 async function readReviewWorkspace(domain: ReturnType<typeof reviewDomain>, requestedId: string | null) {
@@ -66,7 +65,9 @@ function VerificationWorkspace() {
   const [selectedSubjectType, setSelectedSubjectType] = useState("entity");
   const [selectedSubjectName, setSelectedSubjectName] = useState("");
   const [contextNotice, setContextNotice] = useState<string | null>(null);
-  const [challengeText, setChallengeText] = useState(defaultChallenge);
+  const [challengeText, setChallengeText] = useState("");
+  // The concern being checked travels with the request; the reader's box stays theirs.
+  const [concernContext, setConcernContext] = useState<string | null>(null);
   const [result, setResult] = useState<VerificationResult | null>(null);
   // The view the last load settled on; loading means it is not the one asked for.
   const [settledKey, setSettledKey] = useState<string | null>(null);
@@ -107,7 +108,8 @@ function VerificationWorkspace() {
         setSelectedSubjectType(selected?.subject_type ?? subject?.subject_type ?? "entity");
         setSelectedSubjectName(selected?.subject_name ?? subject?.subject_name ?? "");
         setResult(null);
-        setChallengeText(context.question ?? defaultChallenge);
+        setChallengeText(linked.item ? "" : context.question ?? "");
+        setConcernContext(linked.item ? context.question : null);
         setContextNotice(linked.failed ? null : context.notice);
         setError(null);
       }
@@ -204,7 +206,8 @@ function VerificationWorkspace() {
     setSelectedSubjectId(subject.subject_id);
     setSelectedSubjectType(subject.subject_type);
     setSelectedSubjectName(profile?.subject_name ?? item.item_label);
-    setChallengeText(reviewResearchQuestion(item));
+    setChallengeText("");
+    setConcernContext(reviewResearchQuestion(item));
     setResult(null);
     setError(null);
     setContextNotice(null);
@@ -225,7 +228,7 @@ function VerificationWorkspace() {
           subject_id: selectedSubjectId,
           subject_type: selectedSubjectType,
           trigger: "user_challenge",
-          challenge_text: challengeText,
+          challenge_text: [challengeText.trim(), concernContext].filter(Boolean).join("\n\n") || null,
         }),
       });
       if (!response.ok) {
@@ -400,7 +403,7 @@ function VerificationWorkspace() {
                 ))}
               </select>
               <label htmlFor="challenge-text" className="block text-xs text-muted">Question to verify</label>
-              <textarea id="challenge-text" disabled={running} value={challengeText} onChange={(e) => setChallengeText(e.target.value)} rows={8} className={inputClass} />
+              <textarea id="challenge-text" disabled={running} value={challengeText} onChange={(e) => setChallengeText(e.target.value)} rows={4} placeholder={concernContext ? "Optional: anything to check beyond the concern" : "Optional: what to check. Leave empty to re-check the current view."} className={inputClass} />
               <p className="text-xs text-muted">Your model checks the evidence already stored for this subject. Open Chat to look for new sources.</p>
               <button disabled={running || !selectedSubjectId} className="w-full rounded-lg bg-sky-600 px-4 py-3 text-white disabled:opacity-50">
                 {running ? "Verifying..." : "Run verification"}

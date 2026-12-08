@@ -102,8 +102,15 @@ test("changing review purpose keeps the exact concern and unsent challenge draft
   const params = `domain=investment&item_id=${A}`;
   await render(params);
   await click("Prepare a challenge");
-  const draft = container.querySelector<HTMLTextAreaElement>("#challenge-text")!.value;
-  assert.match(draft, /Investment/);
+  const box = container.querySelector<HTMLTextAreaElement>("#challenge-text")!;
+  // The concern travels with the request; the reader's box starts empty.
+  assert.equal(box.value, "");
+  assert.match(box.placeholder, /beyond the concern/);
+  const draft = "Has the licence decision changed since the filing?";
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")!.set!.call(box, draft);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   const filters = container.querySelector('nav[aria-label="Review purpose"]')!;
   assert.match(filters.textContent!, /All · 206/);
   assert.match(filters.textContent!, /Portfolio data · 105/);
