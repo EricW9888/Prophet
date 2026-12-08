@@ -17,13 +17,23 @@ test("the model work waits for names its error", () => {
 
 test("a saved connection, a passing test, and work success are distinct", () => {
   assert.equal(describeModelHealth({ state: "unobserved" }).label, "Not checked yet");
-  assert.equal(describeModelHealth({ state: "recovering", failure_code: "http_503" }).label, "Ready");
-  assert.equal(describeModelHealth({ state: "recovering", failure_code: "http_503" }).tone, "positive");
+  // Only a test that read a real document says Ready; a one-line check says Reachable.
+  assert.equal(describeModelHealth({ state: "recovering", failure_code: "http_503", last_probe_kind: "real_work" }).label, "Ready");
+  assert.equal(describeModelHealth({ state: "recovering", failure_code: "http_503", last_probe_kind: "real_work" }).tone, "positive");
+  assert.equal(describeModelHealth({ state: "recovering", last_probe_kind: "reachability" }).label, "Reachable");
+  assert.equal(describeModelHealth({ state: "recovering" }).tone, "caution");
   assert.match(
     describeModelHealth({ state: "open", failure_code: "http_403", failure_detail: { kind: "provider_message", message: "Access denied. Please check your network settings." } }).detail ?? "",
     /The service says: "Access denied\. Please check your network settings\."/,
   );
   assert.equal(describeModelHealth({ state: "healthy" }).label, "Available");
+  // A wait that has ended is not a passed test: the next request tries it.
+  const due = describeModelHealth({ state: "recovering", trial_due: true, failure_code: "http_429" });
+  assert.equal(due.label, "Trying again");
+  assert.equal(due.tone, "caution");
+  assert.match(due.detail ?? "", /rate-limiting.*next request tests it/);
+  assert.match(describeModelHealth({ state: "open", failure_code: "http_503", next_probe_at: "2026-12-08T17:30:00Z" }).detail ?? "", /^Tries again /);
+  assert.equal(describeModelHealth({ state: "open", failure_code: "http_401", next_probe_at: null }).detail, "Fix it in Settings, then press Test");
   assert.equal(describeModelHealth({ state: "storage_unavailable" }).label, "Health record unavailable");
 });
 

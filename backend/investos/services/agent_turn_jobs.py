@@ -14,7 +14,6 @@ from investos.core.llm import (
 from investos.core.provider_health import (
     ProviderHealthStore,
     _connection_provider,
-    probe_route,
     retryable_provider_failure,
     watched_route,
 )
@@ -118,17 +117,10 @@ async def wait_for_capacity(tracker, record):
                 "The AI provider needs configuration or repair before this question can continue."
             )
         cooldown = _cooldown_for(connection, model)
+        # A connection whose wait is over admits the question itself as its
+        # trial (#631); no separate check is sent.
         if ProviderHealthStore.can_admit_work(health) and not cooldown:
             return
-        next_probe = health.get("next_probe_at")
-        if not cooldown and (
-            not next_probe
-            or datetime.fromisoformat(next_probe.replace("Z", "+00:00"))
-            <= datetime.now(UTC)
-        ):
-            health = await probe_route(connection, model)
-            if ProviderHealthStore.can_admit_work(health):
-                return
         planned = retry_time(health, cooldown)
         record.retry_at = planned
         delay = min(

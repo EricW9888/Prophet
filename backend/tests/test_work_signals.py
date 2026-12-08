@@ -111,22 +111,22 @@ async def test_work_signals_preserve_provider_recovery_and_paid_work_limits(
     coordinator.telemetry["provider_health_probe"] = JobTelemetry(
         "provider_health_probe", 30, last_status="deferred"
     )
-    health = {"state": "open"}
+    # The connection's wait has ended: real work may try it (#631). No check
+    # request is sent; deferred work is woken to be the trial.
+    health = {"state": "recovering"}
     fake_model_health(monkeypatch, health)
     monkeypatch.setattr(
         "investos.core.provider_health.connection_statuses",
         lambda: [{"name": "connection-0", "state": health["state"]}],
     )
-
-    async def probe_answers(_name):
-        health["state"] = "healthy"
-
-    monkeypatch.setattr("investos.core.provider_health.probe_connection", probe_answers)
+    probe = AsyncMock()
+    monkeypatch.setattr("investos.core.provider_health.probe_connection", probe)
     signal = Mock()
     monkeypatch.setattr(coordinator, "signal_ready_work", signal)
     await coordinator._run_provider_health_probe()
+    probe.assert_not_awaited()
     signal.assert_called_once_with("provider_recovered")
-    assert coordinator.telemetry["provider_health_probe"].last_status == "ok"
+    assert coordinator.telemetry["provider_health_probe"].last_status == "warning"
 
     recent = datetime.now(UTC)
     coordinator._pending_signals["research_loop"] = "question_actionable"
