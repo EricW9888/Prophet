@@ -1046,7 +1046,7 @@ class MarketSetupSignalService:
     @classmethod
     def _outcome_followup_title(cls, signal: MarketSetupSignal) -> str:
         subject = cls._outcome_subject_label(signal, limit=70)
-        return f"Market setup outcome follow-up for {subject or 'stored signal'}"
+        return f"Whether the setup for {subject or 'a stored signal'} played out"
 
     @classmethod
     def _outcome_followup_query(cls, signal: MarketSetupSignal) -> str:

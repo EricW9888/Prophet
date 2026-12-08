@@ -12,6 +12,7 @@ import AlertInbox from "@/components/AlertInbox";
 import { AgentActionLogItem, apiFetch } from "@/lib/api";
 import { activityStatus, activityTrigger, foldSteps, groupRepeats, isStep, stepsLine, type Repeated, type Tone } from "@/lib/activity-feed";
 import { formatUserLabel, readableMachineText } from "@/lib/formatting";
+import { jobLabel } from "@/lib/job-copy";
 
 const SOURCES = ["all", "automation", "chat", "research"] as const;
 const STATUSES = ["all", "ok", "processed_with_errors", "deferred", "rejected", "skipped", "no_new_knowledge", "no_new_evidence", "error", "empty_result", "blocked"] as const;
@@ -149,7 +150,7 @@ function partnerIndexes(items: AgentActionLogItem[], index: number, consumed: Se
 function displayed(item: AgentActionLogItem): FeedItem {
   return {
     ...item,
-    displaySource: formatUserLabel(item.source),
+    displaySource: jobLabel(item.source),
     displayTitle: actionTitle(item),
     displayStatus: statusLabel(item),
     displaySummary: readableMachineText(item.summary),
@@ -238,7 +239,7 @@ function ActivityWorkspace() {
             >
               {SOURCES.map((value) => (
                 <option key={value} value={value}>
-                  {value === "all" ? "All sources" : formatUserLabel(value)}
+                  {value === "all" ? "All sources" : jobLabel(value)}
                 </option>
               ))}
             </select>

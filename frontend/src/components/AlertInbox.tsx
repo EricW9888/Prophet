@@ -12,7 +12,7 @@ export default function AlertInbox() {
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
 
   const load = useCallback((before?: string) => {
-    const query = new URLSearchParams({ limit: "20", ...(before ? { before } : {}) });
+    const query = new URLSearchParams({ limit: "5", ...(before ? { before } : {}) });
     return apiFetch<Inbox>(`/notifications/inbox?${query}`).then(
       (page) => {
         setItems((current) => (before ? [...current, ...page.items] : page.items));
