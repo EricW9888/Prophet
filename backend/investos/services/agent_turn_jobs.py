@@ -148,8 +148,7 @@ def start_agent_turn_job(tracker, record, payload=None):
     if request is None:
         raise ValueError("The original question is unavailable.")
     if saved and (
-        request.use_session_attachments
-        or request.session_id is None
+        request.session_id is None
         or record.session_id != request.session_id
         or not ChatTurnState.can_resume(record.request_context)
         or (not record.request_context.get("turn_state") and request.auto_execute)
@@ -169,9 +168,12 @@ def start_agent_turn_job(tracker, record, payload=None):
 
         async def progress(phase, message, detail=None):
             nonlocal role
-            if phase == "reading_files" and (detail or {}).get("model"):
-                role = "reader"
-            elif phase == "analyzing_files":
+            # The question waits on the model of the step it is in: the
+            # image reader while files are read, the analyst after.
+            if phase == "reading_files":
+                if (detail or {}).get("model"):
+                    role = "reader"
+            else:
                 role = "analyst"
             tracker.add_event(record.id, phase=phase, message=message, detail=detail)
 

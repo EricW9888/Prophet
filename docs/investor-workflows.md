@@ -144,11 +144,12 @@ When identities are consolidated, equivalent links keep their canonical
 relationship and audit the retired link; links that would point back to the same
 subject are recorded in the audit instead of creating new graph connections.
 The live work log records observable stages. Native PDF, image, DOCX, XLSX and
-UTF-8 attachments retain private original bytes and file/page receipts. A
-follow-up can explicitly include prior files from that chat. Legacy inline text
-remains a one-turn input. File analysis is read-only and provisional; it cannot
-reconcile portfolio state or establish account identity merely from matching
-amounts. Eligible file questions wait through temporary provider outages and
+UTF-8 attachments retain private original bytes and file/page receipts. Each
+file shows on the message it was sent with and stays available to later
+questions in that chat. A file question uses the portfolio, stored evidence and
+research like any other question. Legacy inline text remains a one-turn input.
+File readings are provisional; they cannot reconcile portfolio state or
+establish account identity merely from matching amounts. Eligible file questions wait through temporary provider outages and
 resume after a single-backend restart without repeating committed messages.
 
 Activity keeps successful routine price, risk and backup refreshes behind

@@ -677,9 +677,6 @@ function ChatWorkspace() {
   const [error, setError] = useState<string | null>(entry.hasEntry && entry.invalid ? "This research link has an invalid subject or conversation. Choose a chat or describe the subject before sending." : null);
   const fileInputs = useChatAttachments();
   const attachments = fileInputs.attachments;
-  const [useSessionAttachments, setUseSessionAttachments] = useState(true);
-  const sessionAttachments = [...messages].reverse().find((message) => message.role === "assistant")?.meta?.attachments ?? [];
-  const usingSessionFiles = useSessionAttachments && sessionAttachments.length > 0;
   const [focusedAnswer, setFocusedAnswer] = useState<Message | null>(null);
   const answerDialog = useRef<HTMLDialogElement>(null);
   const allowActionsPreference = useStoredPreference(ALLOW_ACTIONS_STORAGE_KEY);
@@ -1259,10 +1256,9 @@ function ChatWorkspace() {
           message: userMessage,
           ...(evidenceId ? { evidence_id: evidenceId } : {}),
           ...(reviewId ? { review_item_id: reviewId } : {}),
-          auto_execute: allowActions && !submittedAttachments.length && !usingSessionFiles,
+          auto_execute: allowActions,
           model_choice: modelChoice,
           attachment_ids: submittedAttachments.flatMap((file) => file.receipt ? [file.receipt.id] : []),
-          use_session_attachments: useSessionAttachments,
         }),
       });
       if (!response.ok) {
@@ -1316,7 +1312,6 @@ function ChatWorkspace() {
     setJobConnectionError(null);
     setFailedJob(null);
     if (failedJob) persistActiveJob(null);
-    setUseSessionAttachments(true);
     setResearchView("Chats");
     fileInputs.clear();
     selectionEpochRef.current += 1;
@@ -1420,8 +1415,7 @@ function ChatWorkspace() {
 
   const activeConversation = conversations.find((item) => item.session_id === activeSessionId) ?? null;
   const linkedReport = autonomousReviews.find((item) => item.session_id === activeSessionId) ?? null;
-  const fileContextActive = attachments.length > 0 || usingSessionFiles || Boolean(activeJob?.request_attachments?.length);
-  const executionActive = allowActionsLoaded && !fileContextActive ? allowActions : false;
+  const executionActive = allowActionsLoaded ? allowActions : false;
 
   return (
     <div className="flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden bg-background font-sans text-foreground">
@@ -1699,8 +1693,6 @@ function ChatWorkspace() {
                 <p className="mt-1 text-sm text-muted">
                   {linkedReport
                     ? "Saved background review. Open the report to start a separate follow-up."
-                    : fileContextActive
-                    ? "Analyzing the attached files."
                     : activeConversation
                     ? sentence(`Talking with Prophet about ${activeConversation.subject_name ?? selectedSubjectName}`)
                     : pinnedSubject
@@ -1774,7 +1766,6 @@ function ChatWorkspace() {
                 setReviewChoice(job.request_review_reference?.id ?? null);
                 setInput(job.request_message);
                 fileInputs.restore((job.request_attachments ?? []).map((receipt) => ({key: receipt.id, name: receipt.name, bytes: receipt.size_bytes, state: "ready", receipt})));
-                setUseSessionAttachments(job.use_session_attachments ?? true);
                 setActiveSessionId(job.session_id ?? null);
                 setMessages((current) => !job.session_id || job.session_id !== activeSessionId ? [] : current.at(-1)?.role === "user" && current.at(-1)?.content === job.request_message ? current.slice(0, -1) : current);
                 setFailedJob(null); setError(null); persistActiveJob(null);
@@ -1950,7 +1941,6 @@ function ChatWorkspace() {
 
           <div className="shrink-0 border-t border-line bg-background/90 px-4 py-3 backdrop-blur sm:px-6">
             {linkedReport ? <button type="button" className="workspace-control" onClick={() => setOpenReport(linkedReport)}>Open autonomous review</button> : <form onSubmit={handleSubmit} className="w-full" onPointerDownCapture={() => {conversationChosenRef.current = true;}} onKeyDownCapture={(event) => {if (event.key !== "Tab") conversationChosenRef.current = true;}} onDragOver={(event) => {if (event.dataTransfer.types.includes("Files")) event.preventDefault();}} onDrop={(event) => {if (event.dataTransfer.files.length) {event.preventDefault(); conversationChosenRef.current = true; fileInputs.addFiles(event.dataTransfer.files);}}}>
-              {sessionAttachments.length ? <label className="mb-2 flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={useSessionAttachments} disabled={isTyping} onChange={(event) => setUseSessionAttachments(event.target.checked)} /> Include files from this chat: {sessionAttachments.map((file) => file.name).join(", ")}</label> : null}
               <AttachmentDrafts files={fileInputs} />
               {suggestion && !input.trim() ? (
                 <div aria-label="Suggested question" className="mb-2 flex items-start gap-2 text-xs">
@@ -2025,9 +2015,9 @@ function ChatWorkspace() {
                     type="button"
                     role="switch"
                     aria-checked={executionActive}
-                    disabled={!allowActionsLoaded || fileContextActive}
+                    disabled={!allowActionsLoaded}
                     onClick={() => setAllowActions((current) => !current)}
-                    title={fileContextActive ? "File questions only analyze the attached files." : "Allow Prophet to use enabled research and system actions for new turns"}
+                    title="Allow Prophet to use enabled research and system actions for new turns"
                     className="inline-flex items-center gap-2 rounded px-2 py-1.5 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-foreground disabled:cursor-wait disabled:opacity-60"
                   >
                     <SwitchTrack on={executionActive} />

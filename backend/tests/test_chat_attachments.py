@@ -161,7 +161,6 @@ async def test_attachment_routes_retain_original_bytes_and_serve_private_content
                 json={
                     "message": "Read the attached image",
                     "attachment_ids": [receipt["id"]],
-                    "use_session_attachments": False,
                 },
             )
             assert job.status_code == 200, job.text
@@ -170,7 +169,6 @@ async def test_attachment_routes_retain_original_bytes_and_serve_private_content
             failed = await client.get(f"/api/agent/turn-jobs/{job.json()['job_id']}")
             assert failed.json()["status"] == "error"
             assert failed.json()["request_attachments"][0]["name"] == "clipboard.png"
-            assert failed.json()["use_session_attachments"] is False
             malformed = await client.post(
                 "/api/agent/attachments",
                 files={"file": ("bad.png", b"not-image", "image/png")},
@@ -225,9 +223,11 @@ async def test_pdf_visual_reading_resumes_after_provider_failure_without_repeati
     assert len(row.representation_json["visual_cache"]["pages"]) == 5
 
 
-async def test_chat_files_follow_the_conversation_without_creating_trades_or_watches(
+async def test_a_file_belongs_to_its_message_and_stays_in_the_conversation(
     workflow_session, tmp_path, monkeypatch
 ):
+    from tests.chat_turn_harness import mock_analysis_turn
+
     session = workflow_session
     monkeypatch.setattr(settings, "STORAGE_DIR", str(tmp_path))
     # The LocalStorage default is fixed at import; inject the private test store.
@@ -238,18 +238,8 @@ async def test_chat_files_follow_the_conversation_without_creating_trades_or_wat
     first = await upload(
         ChatAttachmentService(session), "first.csv", b"ticker,shares,price\nEXMPL,2,25"
     )
-    model = AsyncMock(
-        return_value={
-            "answer": "The supplied first.csv contains EXMPL, 2 shares at 25. No broker records changed.",
-            "rationale": "Read the provided rows only.",
-        }
-    )
-    monkeypatch.setattr("investos.services.agent.call_llm_json", model)
+    seen = mock_analysis_turn(monkeypatch)
     agent = AgentService(session)
-    actions = AsyncMock(
-        side_effect=AssertionError("File input must not execute portfolio actions")
-    )
-    monkeypatch.setattr(agent, "_execute_actions", actions)
     counts = [
         await session.scalar(select(func.count(table.id)))
         for table in (Transaction, ActiveWatcher)
@@ -261,22 +251,34 @@ async def test_chat_files_follow_the_conversation_without_creating_trades_or_wat
             auto_execute=True,
         )
     )
-    assert (
-        response.process_mode == "attached_files"
-        and response.attachments[0].id == first.id
-    )
+    # The question takes the normal path: the router is told about the file,
+    # and the analysis reads it beside the rest of the context.
+    assert response.process_mode == "reasoning_analysis"
+    assert seen["router"][0]["attached_files"] == ["first.csv"]
+    [attached] = seen["contexts"][0]["attached_files"]
+    assert attached["attached_with"] == "this message"
+    assert "EXMPL,2,25" in attached["text"]
+    assert [item.id for item in response.attachments] == [first.id]
+
     follow = await agent.handle_turn(
         AgentTurnRequest(message="What is the total?", session_id=response.session_id)
     )
-    assert follow.attachments[0].id == first.id
-    assert json.loads(model.await_args.kwargs["user_prompt"])["conversation_context"]
+    # A follow-up without files still has the earlier file in context, but
+    # the file is not attached to the follow-up.
+    [earlier] = seen["contexts"][1]["attached_files"]
+    assert earlier["attached_with"] == "an earlier message"
+    assert "EXMPL,2,25" in earlier["text"]
+    assert follow.attachments == []
     history = await agent.conversation_history(response.session_id, None, "portfolio")
-    assert history.entries[0].attachments[0].id == first.id
+    asked = [entry for entry in history.entries if entry.role == "user"]
+    assert [[item.id for item in entry.attachments] for entry in asked] == [
+        [first.id],
+        [],
+    ]
     assert [
         await session.scalar(select(func.count(table.id)))
         for table in (Transaction, ActiveWatcher)
     ] == counts
-    actions.assert_not_awaited()
 
 
 async def test_attachment_size_and_missing_ids_fail_before_model_use(
