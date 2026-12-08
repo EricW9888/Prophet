@@ -112,3 +112,26 @@ async def test_peer_links_alone_are_reported_not_called_idle(coordinator, monkey
     assert telemetry.summary == "Linked 3 companies to industry peers."
     logged = coordinator._log_job_action.call_args.kwargs["summary"]
     assert "=" not in logged
+
+
+async def test_a_pattern_search_that_proposes_nothing_says_why(
+    coordinator, monkeypatch
+):
+    coordinator.telemetry["pattern_discovery"] = JobTelemetry(
+        "pattern_discovery", 21600
+    )
+    monkeypatch.setattr(
+        automation.PatternDiscoveryService,
+        "discover",
+        AsyncMock(
+            return_value={
+                "status": "ok",
+                "detail": "duplicate_pattern_hypothesis",
+                "created": 0,
+            }
+        ),
+    )
+    await coordinator._run_pattern_discovery()
+    assert coordinator.telemetry["pattern_discovery"].summary == (
+        "The pattern found is one Prophet is already testing."
+    )
