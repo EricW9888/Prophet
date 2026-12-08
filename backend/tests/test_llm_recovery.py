@@ -130,6 +130,20 @@ def test_nemotron_3_disables_reasoning_only_for_structured_requests():
     assert llm_structured_request_options("nvidia_nim", "nvidia/other-model") == {}
 
 
+@pytest.mark.parametrize(
+    "model", ["glm-4.5-flash", "GLM-4.7-Flash", "glm-4.6", "glm-5.2", "glm-5"]
+)
+def test_zai_models_that_can_skip_thinking_skip_it_for_structured_requests(model):
+    assert llm_structured_request_options("zai", model) == {
+        "thinking": {"type": "disabled"}
+    }
+
+
+@pytest.mark.parametrize("model", ["glm-5.4", "glm-5.3", "GLM-5.3-Flash"])
+def test_zai_models_that_always_think_think_at_low_effort(model):
+    assert llm_structured_request_options("zai", model) == {"reasoning_effort": "low"}
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("repair", [False, True])
 async def test_nvidia_structured_call_sends_documented_reasoning_control(

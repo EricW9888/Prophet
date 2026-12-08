@@ -174,6 +174,23 @@ LLM_MODEL_CAPABILITIES: tuple[LLMModelCapability, ...] = (
         model_prefixes=("qwen3:", "qwen3.5:"),
         structured_request_options=(("think", False),),
     ),
+    # Z.ai's GLM models think before answering unless told not to
+    # (docs.z.ai/guides/capabilities/thinking-mode, read 2026-12-08). On the
+    # document reader's request, glm-4.5-flash answered in 92 s with thinking
+    # off and had not answered after 400 s with it on. GLM-5.4, GLM-5.3 and
+    # GLM-5.3-Flash always think; for them the documented lever is the effort,
+    # whose lowest level they accept is "low". Listed first: "glm-5" would
+    # otherwise match them too.
+    LLMModelCapability(
+        provider="zai",
+        model_prefixes=("glm-5.4", "glm-5.3"),
+        structured_request_options=(("reasoning_effort", "low"),),
+    ),
+    LLMModelCapability(
+        provider="zai",
+        model_prefixes=("glm-4.5", "glm-4.6", "glm-4.7", "glm-5"),
+        structured_request_options=(("thinking", {"type": "disabled"}),),
+    ),
     LLMModelCapability(
         provider="nvidia_nim",
         model_prefixes=("nvidia/nemotron-3-ultra-",),
