@@ -261,7 +261,7 @@ def assess_knowledge_time(
                 else "confirming"
             ),
             referenced_years=years,
-            explanation="The source provides an explicit event date close to its publication or ingestion time.",
+            explanation="The source gives an event date close to when it was published or added.",
         )
 
     past_years = [year for year in years if year < reference_time.year]
@@ -282,7 +282,7 @@ def assess_knowledge_time(
             status="undated",
             novelty="confirming",
             referenced_years=years,
-            explanation="The source publication time is unknown, so ingestion time is not treated as event time.",
+            explanation="The source's publication time is unknown, so the time Prophet added it is not used as the event date.",
         )
 
     publication_age_days = max(0.0, (now - public_time).total_seconds() / 86400)

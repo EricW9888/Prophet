@@ -1,7 +1,7 @@
 // Visible text uses the words investors use, one word per concept.
 // GOV.UK: use "the language that users will be familiar with". Microsoft
 // style: "use one term consistently to represent one concept".
-// Each row: a word Prophet's code uses internally, and what the reader sees.
+// The words are in vocabulary.json, shared with the backend's check.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,23 +10,13 @@ import { fileURLToPath } from "node:url";
 
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src");
 
-export const VOCABULARY = [
-  [/\b[Ii]ngest(?:s|ed|ing|ion)?\b/, "add, added, import"],
-  [/\b[Rr]aw evidence\b/, "source document"],
-  [/\bShadow\b/, "paper run, paper trading"],
-  [/\b[Pp]rovenance\b/, "where this came from, its source"],
-  [/\b[Dd]eterministic\b/, "(say what it does)"],
-  [/\b[Oo]perator policy\b/, "(say what it does)"],
-  [/\b[Ee]numeration\b/, "(say what it does)"],
-  [/\bAnswer audit\b/, "sources and confidence"],
-  [/\b[Ss]coped [Ff]older\b/, "Gmail label"],
-  [/\b[Ii]nternal (?:operating-)?memory\b/, "Prophet's notes"],
-  [/\b[Ff]undamental metric\b/, "financial figure"],
-];
+const TERMS = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "vocabulary.json"), "utf8")).terms;
+export const VOCABULARY = TERMS.map(({ pattern, use }) => [new RegExp(pattern), use]);
 
 // Text a person reads: JSX text, and string literals written as prose
 // (they contain a space). Paths, keys and identifiers have no spaces.
-const JSX_TEXT = />([^<>{}]*[A-Za-z][^<>{}]*)</g;
+// Text may also follow an expression such as {" "} on the same line.
+const JSX_TEXT = /[>}]([^<>{}]*[A-Za-z][^<>{}]*)</g;
 const PROSE_STRING = /"([^"\n]* [^"\n]*)"|'([^'\n]* [^'\n]*)'|`([^`\n]* [^`\n]*)`/g;
 
 function files(dir) {

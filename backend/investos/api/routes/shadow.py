@@ -84,7 +84,7 @@ async def get_shadow_experiment(
     service = ShadowService(session)
     experiment = await service.get_experiment(experiment_id)
     if experiment is None:
-        raise HTTPException(status_code=404, detail="Shadow experiment not found")
+        raise HTTPException(status_code=404, detail="Paper run not found")
     return await service.serialize_experiment(experiment)
 
 
@@ -102,7 +102,7 @@ async def update_shadow_experiment_archive(
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if experiment is None:
-        raise HTTPException(status_code=404, detail="Shadow experiment not found")
+        raise HTTPException(status_code=404, detail="Paper run not found")
     return await service.serialize_experiment(experiment, include_details=False)
 
 

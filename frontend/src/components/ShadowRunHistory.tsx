@@ -34,8 +34,8 @@ export default function ShadowRunHistory({ experiment, experiments, loadDetails,
       <p className="mt-3">Current work: {formatUserLabel(experiment.lifecycle_state)}. Planned end: {new Date(experiment.end_point).toLocaleString()}.</p>
       {experiment.run_details.observation_window?.final_captured_at ? <p className="mt-2 text-muted">
         Valuation captured {new Date(experiment.run_details.observation_window.final_captured_at).toLocaleString()} · {Math.round((experiment.run_details.observation_window.late_by_seconds ?? 0) / 60)} minutes beyond the planned end.
-        {experiment.run_details.observation_window.calibration_allowed === false ? " Excluded from family calibration." : ""}
-        {" "}Valuation basis: current or retained deterministic marks.
+        {experiment.run_details.observation_window.calibration_allowed === false ? " Not used when judging similar runs." : ""}
+        {" "}Valued at current prices, or the last saved price where no current one was available.
       </p> : null}
       {experiment.previous_run_id ? <p className="mt-2">Repeated from <a className="text-action underline" href={`#experiment-${experiment.previous_run_id}`}>{experiments.find(row => row.id === experiment.previous_run_id)?.name ?? "a previous run"}</a>.</p> : null}
       {experiment.superseded_by_id ? <p className="mt-2">Replaced by <a className="text-action underline" href={`#experiment-${experiment.superseded_by_id}`}>{experiments.find(row => row.id === experiment.superseded_by_id)?.name ?? "a newer run"}</a>. {experiment.skip_reason}</p> : null}
