@@ -21,7 +21,7 @@ import {
 } from "@/lib/api";
 import { safeFormatCurrency, safeFormatSignedCurrency } from "@/lib/formatting";
 import { dayChangeTotal } from "@/lib/positions-table";
-import { isFinishedPaperRun, shadowCheckpointActivity, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
+import { isFinishedPaperRun, shadowCheckpointActivity, shadowCheckpointFellBack, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { rankedBy } from "@/lib/briefing-label";
 import { briefingResearchHref, reviewChallengeHref, reviewConcernHref, reviewRecordLink, reviewSubject } from "@/lib/workflows";
@@ -279,9 +279,7 @@ export default function TodayPage() {
                       <li key={experiment.id} className="space-y-1 py-2">
                         <Link href={`/shadow#experiment-${experiment.id}`} className="text-sm font-medium text-action hover:underline">{experiment.name}</Link>
                         {activity ? (
-                          <p className="text-xs text-muted">
-                            {checkpoint?.plan_source === "fallback" ? "Fallback checkpoint · " : "Latest checkpoint · "}{activity}
-                          </p>
+                          <p className={`text-xs ${shadowCheckpointFellBack(checkpoint) ? "text-caution" : "text-muted"}`}>{activity}</p>
                         ) : null}
                         <p className="text-xs text-muted">{shadowCheckpointStatus(experiment)}</p>
                       </li>
