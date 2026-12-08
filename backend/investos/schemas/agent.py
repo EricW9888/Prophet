@@ -149,6 +149,8 @@ class AgentTurnResponse(BaseModel):
     source_feedback_influence: dict | None = None
     historical_analogy_lenses: list[dict] | None = None
     actions: list[AgentActionResponse] = Field(default_factory=list)
+    # Separate analysis-lens findings; only answers saved before
+    # December 2026 have them.
     subagents: dict[str, str] | None = None
     responded_at: datetime
 

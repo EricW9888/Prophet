@@ -58,28 +58,16 @@ def mock_analysis_turn(monkeypatch, *, route="analyze"):
             "supporting_evidence_ids": [],
         }
 
-    async def unchanged(self, payload, resolved, context, result, lenses):
-        return result
-
     async def actions(self, **kwargs):
         return self._fast_path_orchestration(
             kwargs["payload"], kwargs["reasoning_result"]
         )
 
     monkeypatch.setattr(AgentService, "_classify_turn_intent", router)
-    for name in (
-        "_maybe_conversational_handoff",
-        "_dispatch_dynamic_subagents",
-        "_maybe_auto_research_after_gap",
-    ):
-        monkeypatch.setattr(
-            AgentService,
-            name,
-            AsyncMock(return_value={} if "subagents" in name else None),
-        )
+    for name in ("_maybe_conversational_handoff", "_maybe_auto_research_after_gap"):
+        monkeypatch.setattr(AgentService, name, AsyncMock(return_value=None))
     monkeypatch.setattr("investos.services.agent.call_llm_json", models)
     monkeypatch.setattr(ReasoningService, "_reason_with_llm", analyze)
-    monkeypatch.setattr(AgentService, "_synthesize_and_refine", unchanged)
     monkeypatch.setattr(
         "investos.services.reasoning.call_llm_json",
         AsyncMock(return_value=deepcopy(critique)),

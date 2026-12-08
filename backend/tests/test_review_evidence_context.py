@@ -140,21 +140,14 @@ async def test_chat_and_analysis_review_validate_full_evidence_and_duplicate_lin
         "investos.services.agent.call_llm_json", AsyncMock(side_effect=TimeoutError())
     )
     monkeypatch.setattr(
-        AgentService, "_dispatch_dynamic_subagents", AsyncMock(return_value={})
-    )
-    monkeypatch.setattr(
         AgentService, "_maybe_auto_research_after_gap", AsyncMock(return_value=None)
     )
-
-    async def unchanged(self, payload, resolved, context, result, lenses):
-        return result
 
     async def answer_plan(self, **kwargs):
         return self._fast_path_orchestration(
             kwargs["payload"], kwargs["reasoning_result"]
         )
 
-    monkeypatch.setattr(AgentService, "_synthesize_and_refine", unchanged)
     if not planner_timeout:
         monkeypatch.setattr(AgentService, "_plan_agent_actions", answer_plan)
     response = await AgentService(session).handle_turn(
