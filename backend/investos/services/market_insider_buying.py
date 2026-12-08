@@ -154,7 +154,7 @@ class MarketInsiderBuyingService:
                     days.append(day)
         return sorted(set(days))
 
-    async def refresh(self, *, today: date | None = None) -> dict[str, int]:
+    async def refresh(self, *, today: date | None = None) -> dict[str, Any]:
         today = today or datetime.now(UTC).date()
         state = self.maps._read_state(STATE_FILE)
         after = (
@@ -214,6 +214,8 @@ class MarketInsiderBuyingService:
             state["retry"] = retry
             self.maps._write_state(STATE_FILE, state)
         counts["unread"] = len(retry)
+        # The newest SEC daily index read so far, for saying what is current.
+        counts["last_day"] = state.get("last_day")
         for ticker in sorted(bought):
             buying = await self.recent_buying(ticker, today)
             if buying and await self._add_to_ideas(buying):

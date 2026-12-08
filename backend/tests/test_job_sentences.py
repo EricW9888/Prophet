@@ -32,7 +32,8 @@ def _registered_jobs():
 
 def _writes_a_sentence(func: ast.AST) -> bool:
     """A sentence is written outside error handling: telemetry.summary is
-    assigned, or the run is logged with a summary."""
+    assigned, or the run is logged with a summary. Logging the run without
+    one does not count: Settings would show its telemetry instead."""
     in_handlers = {
         id(inner)
         for node in ast.walk(func)
@@ -51,6 +52,14 @@ def _writes_a_sentence(func: ast.AST) -> bool:
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == "_log_job_action"
+            and any(
+                keyword.arg == "summary"
+                and not (
+                    isinstance(keyword.value, ast.Constant)
+                    and keyword.value.value is None
+                )
+                for keyword in node.keywords
+            )
         ):
             return True
     return False
@@ -112,3 +121,97 @@ async def test_peer_links_alone_are_reported_not_called_idle(coordinator, monkey
     assert telemetry.summary == "Linked 3 companies to industry peers."
     logged = coordinator._log_job_action.call_args.kwargs["summary"]
     assert "=" not in logged
+
+
+def test_a_run_activity_hides_still_says_what_it_did(monkeypatch):
+    coordinator = AutomationCoordinator()
+    coordinator.telemetry["agent_reflection"] = JobTelemetry("agent_reflection", 900)
+    monkeypatch.setattr(automation.AgentActionLogService, "append", Mock())
+    coordinator._log_job_action(
+        job_name="agent_reflection",
+        status="idle",
+        summary="Nothing new needed reflection.",
+        visible=False,
+    )
+    assert (
+        coordinator.telemetry["agent_reflection"].summary
+        == "Nothing new needed reflection."
+    )
+
+
+async def test_a_running_job_shows_its_last_sentence_and_a_silent_run_is_logged(
+    monkeypatch, caplog
+):
+    coordinator = AutomationCoordinator()
+    telemetry = JobTelemetry("synthetic_job", 60, last_status="ok")
+    telemetry.summary = "Checked 3 feeds."
+    coordinator.telemetry["synthetic_job"] = telemetry
+    monkeypatch.setattr(coordinator, "_record_completed_run", Mock())
+    monkeypatch.setattr(coordinator, "sync_runtime_jobs", Mock())
+    seen_while_running = []
+
+    async def silent_run():
+        seen_while_running.append(
+            next(item for item in coordinator.status() if item.name == "synthetic_job")
+        )
+        telemetry.last_status = "ok"
+        telemetry.detail = "count=0"
+
+    with caplog.at_level("WARNING", logger=automation.logger.name):
+        await coordinator._dispatch_job("synthetic_job", silent_run, trigger="manual")
+
+    assert seen_while_running[0].is_running
+    assert seen_while_running[0].summary == "Checked 3 feeds."
+    assert telemetry.summary is None
+    assert "synthetic_job finished without a sentence" in caplog.text
+
+
+def test_a_job_failure_is_never_recorded_without_a_sentence():
+    """Inside error handling a job records its failure through
+    _record_job_failure, which writes the sentence, logs the traceback and
+    lists it on Activity. Setting the error status by hand skipped all three."""
+    tree = ast.parse(inspect.getsource(automation))
+    bare = []
+    for handler in ast.walk(tree):
+        if not isinstance(handler, ast.ExceptHandler):
+            continue
+        for node in ast.walk(handler):
+            if (
+                isinstance(node, ast.Assign)
+                and any(
+                    isinstance(target, ast.Attribute) and target.attr == "last_status"
+                    for target in node.targets
+                )
+                and isinstance(node.value, ast.Constant)
+                and node.value.value == "error"
+            ):
+                bare.append(node.lineno)
+    assert bare == []
+
+
+async def test_insider_buying_names_secs_newest_index_when_nothing_is_new(
+    coordinator, monkeypatch
+):
+    coordinator.telemetry["market_insider_buying_refresh"] = JobTelemetry(
+        "market_insider_buying_refresh", 86400
+    )
+    monkeypatch.setattr(
+        automation.MarketInsiderBuyingService,
+        "refresh",
+        AsyncMock(
+            return_value={
+                "days": 0,
+                "filings": 0,
+                "buys": 0,
+                "companies": 0,
+                "unread": 0,
+                "given_up": 0,
+                "last_day": "2026-12-04",
+            }
+        ),
+    )
+    await coordinator._run_market_insider_buying_refresh()
+    assert coordinator.telemetry["market_insider_buying_refresh"].summary == (
+        "No new SEC daily filing index to read. "
+        "SEC's newest daily index is still Dec 4."
+    )

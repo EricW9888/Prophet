@@ -6,7 +6,7 @@ import logging
 import os
 import tempfile
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 from uuid import UUID
@@ -180,6 +180,8 @@ class AutomationCoordinator:
         self._pending_signals: dict[str, str] = {}
         self._discovery_resume_run_id = None
         self._active_jobs: set[str] = set()
+        # The sentence a job's previous run left, shown while it runs again.
+        self._summary_before_run: dict[str, str | None] = {}
         self._last_model_attempt_at: dict[str, datetime] = {}
         self._recent_publisher_turn = False
         # Interval schedules restart from "now" on every process start, so a job
@@ -610,7 +612,17 @@ class AutomationCoordinator:
     def status(self) -> list[JobTelemetry]:
         self.sync_runtime_jobs()
         return [
-            replace(item, is_running=item.name in self._active_jobs)
+            replace(
+                item,
+                is_running=item.name in self._active_jobs,
+                # While a job runs, show what its last run did.
+                summary=item.summary
+                or (
+                    self._summary_before_run.get(item.name)
+                    if item.name in self._active_jobs
+                    else None
+                ),
+            )
             for item in self.telemetry.values()
         ]
 
@@ -725,6 +737,7 @@ class AutomationCoordinator:
             telemetry.last_trigger = (
                 f"signal:{signal}" if signal and trigger != "manual" else trigger
             )
+            self._summary_before_run[name] = telemetry.summary
             telemetry.summary = None
         self._active_jobs.add(name)
         try:
@@ -740,6 +753,14 @@ class AutomationCoordinator:
             finally:
                 work_for.reset(work)
             if telemetry is not None and telemetry.last_status in {"ok", "warning"}:
+                if not telemetry.summary:
+                    # Settings would fall back to the job's telemetry codes.
+                    logger.warning(
+                        "Background job %s finished without a sentence "
+                        "saying what it did (detail: %s)",
+                        name,
+                        telemetry.detail,
+                    )
                 self._record_completed_run(
                     name,
                     datetime.now(UTC),
@@ -938,7 +959,9 @@ class AutomationCoordinator:
             action_metadata.setdefault("automation_trigger", telemetry.last_trigger)
         if not visible:
             action_metadata["internal_state"] = True
-        elif telemetry is not None:
+        if telemetry is not None and (visible or not telemetry.summary):
+            # Activity hides an internal note. It still says what a run did
+            # when the run left no other sentence, but never replaces one.
             telemetry.summary = summary
         AgentActionLogService.append(
             source="automation",
@@ -1578,8 +1601,11 @@ class AutomationCoordinator:
                 telemetry.summary = telemetry.detail
             except Exception as exc:
                 await session.rollback()
-                telemetry.last_status = "error"
-                telemetry.detail = compact_exception_message(exc)
+                self._record_job_failure(
+                    job_name="review_queue_refresh",
+                    error=exc,
+                    summary=f"Refreshing Review failed: {describe_failure(exc)}",
+                )
 
     async def _run_industry_refresh(self) -> None:
         """Record each listed company's industry and sector from the SEC."""
@@ -1596,8 +1622,11 @@ class AutomationCoordinator:
                 telemetry.summary = telemetry.detail
             except Exception as exc:
                 await session.rollback()
-                telemetry.last_status = "error"
-                telemetry.detail = compact_exception_message(exc)
+                self._record_job_failure(
+                    job_name="industry_refresh",
+                    error=exc,
+                    summary=f"Recording industries failed: {describe_failure(exc)}",
+                )
 
     async def _run_integrity_audit(self) -> None:
         telemetry = self.telemetry["integrity_audit"]
@@ -1816,8 +1845,11 @@ class AutomationCoordinator:
                 telemetry.summary = telemetry.detail
             except Exception as exc:
                 await session.rollback()
-                telemetry.last_status = "error"
-                telemetry.detail = compact_exception_message(exc)
+                self._record_job_failure(
+                    job_name="ark_trades_refresh",
+                    error=exc,
+                    summary=f"Reading ARK fund trades failed: {describe_failure(exc)}",
+                )
 
     async def _run_insider_filings_refresh(self) -> None:
         """Record insider trades (SEC Form 4) for held and watched companies."""
@@ -1835,8 +1867,11 @@ class AutomationCoordinator:
                 telemetry.summary = telemetry.detail
             except Exception as exc:
                 await session.rollback()
-                telemetry.last_status = "error"
-                telemetry.detail = compact_exception_message(exc)
+                self._record_job_failure(
+                    job_name="insider_filings_refresh",
+                    error=exc,
+                    summary=f"Reading insider filings failed: {describe_failure(exc)}",
+                )
 
     async def _run_market_insider_buying_refresh(self) -> None:
         """Find open-market insider buying across the market and send it to Ideas."""
@@ -1848,10 +1883,20 @@ class AutomationCoordinator:
                     session, min_value=settings.MARKET_INSIDER_BUYING_MIN_VALUE
                 ).refresh()
                 telemetry.last_status = "ok"
+                newest = ""
+                if not counts["days"] and counts.get("last_day"):
+                    last = date.fromisoformat(str(counts["last_day"]))
+                    newest = f" SEC's newest daily index is still {last:%b} {last.day}."
                 telemetry.detail = (
-                    f"Read {counts['filings']} insider filings from "
-                    f"{counts['days']} days; {counts['buys']} open-market buys; "
-                    f"{counts['companies']} companies sent to Ideas."
+                    (
+                        f"Read {counts['filings']} insider filings from "
+                        f"{_counted(counts['days'], 'day')}; "
+                        f"{counts['buys']} open-market buys; "
+                        f"{counts['companies']} companies sent to Ideas."
+                        if counts["days"]
+                        else "No new SEC daily filing index to read."
+                    )
+                    + newest
                     + (
                         f" {counts['unread']} filings could not be fetched and will be retried."
                         if counts["unread"]
@@ -1866,8 +1911,11 @@ class AutomationCoordinator:
                 telemetry.summary = telemetry.detail
             except Exception as exc:
                 await session.rollback()
-                telemetry.last_status = "error"
-                telemetry.detail = compact_exception_message(exc)
+                self._record_job_failure(
+                    job_name="market_insider_buying_refresh",
+                    error=exc,
+                    summary=f"Looking for insider buying failed: {describe_failure(exc)}",
+                )
 
     async def _run_business_map_refresh(self) -> None:
         """Map companies' revenue drivers from their latest annual reports."""
@@ -1905,8 +1953,11 @@ class AutomationCoordinator:
                 )
             except Exception as exc:
                 await session.rollback()
-                telemetry.last_status = "error"
-                telemetry.detail = compact_exception_message(exc)
+                self._record_job_failure(
+                    job_name="business_map_refresh",
+                    error=exc,
+                    summary=f"Mapping revenue by segment failed: {describe_failure(exc)}",
+                )
 
     async def _run_sec_financials_refresh(self) -> None:
         """Read companies' reported financial statements from SEC data."""
@@ -1940,8 +1991,11 @@ class AutomationCoordinator:
                 )
             except Exception as exc:
                 await session.rollback()
-                telemetry.last_status = "error"
-                telemetry.detail = compact_exception_message(exc)
+                self._record_job_failure(
+                    job_name="sec_financials_refresh",
+                    error=exc,
+                    summary=f"Recording financial statements failed: {describe_failure(exc)}",
+                )
 
     async def _run_company_filings_refresh(self) -> None:
         """Read followed companies' own SEC filing lists into intake."""
@@ -1961,8 +2015,11 @@ class AutomationCoordinator:
                 )
             except Exception as exc:
                 await session.rollback()
-                telemetry.last_status = "error"
-                telemetry.detail = compact_exception_message(exc)
+                self._record_job_failure(
+                    job_name="company_filings_refresh",
+                    error=exc,
+                    summary=f"Checking company filings failed: {describe_failure(exc)}",
+                )
 
     async def _run_media_cleanup(self) -> None:
         telemetry = self.telemetry["media_cleanup"]
@@ -2456,14 +2513,17 @@ class AutomationCoordinator:
                         **({"public_only": True} if public_only else {}),
                     ):
                         self.signal_ready_work("evidence_backlog")
+                outcome_words = EVIDENCE_OUTCOME_WORDS.get(
+                    outcome, f"Evidence work: {outcome.replace('_', ' ')}."
+                )
                 if repeated_defer:
+                    # Already listed on Activity; Settings still says it.
+                    telemetry.summary = outcome_words
                     return
                 self._log_job_action(
                     job_name="evidence_processing",
                     status=telemetry.last_status,
-                    summary=EVIDENCE_OUTCOME_WORDS.get(
-                        outcome, f"Evidence work: {outcome.replace('_', ' ')}."
-                    ),
+                    summary=outcome_words,
                     metadata={
                         "evidence_id": str(evidence.id),
                         "loop_detail": loop_detail,
