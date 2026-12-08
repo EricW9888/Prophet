@@ -319,6 +319,8 @@ async def test_watcher_transition_enqueues_one_generic_delivery(monkeypatch) -> 
                 .select_from(PushSubscription)
                 .where(PushSubscription.is_active.is_(True))
             )
+            session.add(watcher)
+            await session.flush()
             first = await service.enqueue_watch_transition(watcher)
             second = await service.enqueue_watch_transition(watcher)
             await session.commit()
@@ -342,6 +344,11 @@ async def test_watcher_transition_enqueues_one_generic_delivery(monkeypatch) -> 
         assert delivery_count == expected_delivery_count
     finally:
         await clean_push_state()
+        async with async_session_maker() as session:
+            await session.execute(
+                delete(ActiveWatcher).where(ActiveWatcher.id == watcher.id)
+            )
+            await session.commit()
 
 
 @pytest.mark.asyncio(loop_scope="session")

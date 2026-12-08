@@ -2065,6 +2065,25 @@ export type AgentTurnJobList = {
   jobs: AgentTurnJob[];
 };
 
+export type InboxAlert = {
+  id: string;
+  created_at: string;
+  read: boolean;
+  status: string;
+  headline: string;
+  ticker: string | null;
+  what_happened: string | null;
+  plan: string | null;
+  happened_at: string | null;
+  url: string;
+};
+
+export type AlertInbox = {
+  items: InboxAlert[];
+  unread: number;
+  has_more: boolean;
+};
+
 export type AgentResolve = {
   subject_id: string;
   subject_type: string;

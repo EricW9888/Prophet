@@ -178,6 +178,77 @@ class PushNotificationService:
     def _event_cursor(at: datetime, event_id: UUID) -> str:
         return f"{at.isoformat()}|{event_id}"
 
+    async def inbox(self, *, limit: int = 20, before: datetime | None = None):
+        """Retained alerts, newest first, with the watch each one is about.
+
+        This is read inside Prophet, so it can name the watch; push messages
+        stay generic because their text passes through the push service.
+        """
+        query = (
+            select(PushNotificationEvent, ActiveWatcher)
+            .outerjoin(
+                ActiveWatcher, ActiveWatcher.id == PushNotificationEvent.watcher_id
+            )
+            .where(PushNotificationEvent.category != "test")
+            .order_by(
+                PushNotificationEvent.created_at.desc(),
+                PushNotificationEvent.id.desc(),
+            )
+            .limit(limit + 1)
+        )
+        if before is not None:
+            query = query.where(PushNotificationEvent.created_at < before)
+        rows = list((await self.session.execute(query)).all())
+        unread = await self.session.scalar(
+            select(func.count())
+            .select_from(PushNotificationEvent)
+            .where(
+                PushNotificationEvent.category != "test",
+                PushNotificationEvent.read_at.is_(None),
+            )
+        )
+        items = []
+        for event, watcher in rows[:limit]:
+            status = (
+                event.event_key.rsplit(":", 1)[-1]
+                if event.category == "watcher_transition"
+                else event.category
+            )
+            items.append(
+                dict(
+                    id=event.id,
+                    created_at=event.created_at,
+                    read=event.read_at is not None,
+                    status=status,
+                    headline=(watcher.objective if watcher else None) or event.title,
+                    ticker=watcher.ticker if watcher else None,
+                    what_happened=(watcher.trigger_detail if watcher else None)
+                    or event.body,
+                    plan=watcher.adjustment_plan if watcher else None,
+                    happened_at=(
+                        (watcher.triggered_at or watcher.deadline) if watcher else None
+                    ),
+                    url=event.navigate_path,
+                )
+            )
+        return dict(items=items, unread=int(unread or 0), has_more=len(rows) > limit)
+
+    async def mark_read(self, ids: list[UUID] | None = None) -> int:
+        """Mark the given alerts, or every unread alert, as read."""
+        statement = (
+            update(PushNotificationEvent)
+            .where(
+                PushNotificationEvent.category != "test",
+                PushNotificationEvent.read_at.is_(None),
+            )
+            .values(read_at=datetime.now(UTC))
+        )
+        if ids:
+            statement = statement.where(PushNotificationEvent.id.in_(ids))
+        result = await self.session.execute(statement)
+        await self.session.commit()
+        return int(result.rowcount or 0)
+
     async def foreground_events(self, *, cursor: str | None = None, limit: int = 50):
         """Read the existing generic outbox without creating a push subscription.
 
@@ -315,17 +386,11 @@ class PushNotificationService:
         return bool(result.rowcount)
 
     async def enqueue_watch_transition(self, watcher: ActiveWatcher) -> int:
-        if not settings.WEB_PUSH_ENABLED:
-            return 0
-        subscription_ids = list(
-            (
-                await self.session.scalars(
-                    select(PushSubscription.id).where(
-                        PushSubscription.is_active.is_(True)
-                    )
-                )
-            ).all()
-        )
+        """Record the alert, then queue it for each subscribed device.
+
+        The alert is kept whether or not push is set up: the inbox reads it.
+        Returns the number of devices it was queued for.
+        """
         event_key = f"watcher:{watcher.id}:{watcher.status}"
         is_portfolio_risk = watcher.condition_type == "portfolio_loss_budget"
         title, body = {
@@ -354,14 +419,23 @@ class PushNotificationService:
                 navigate_path=(
                     "/risk" if is_portfolio_risk else f"/watch/{watcher.id}"
                 ),
+                watcher_id=watcher.id,
                 created_at=datetime.now(UTC),
             )
             .on_conflict_do_nothing(constraint="uq_push_notification_events_event_key")
             .returning(PushNotificationEvent.id)
         )
-        if event_id is None:
+        if event_id is None or not settings.WEB_PUSH_ENABLED:
             return 0
-
+        subscription_ids = list(
+            (
+                await self.session.scalars(
+                    select(PushSubscription.id).where(
+                        PushSubscription.is_active.is_(True)
+                    )
+                )
+            ).all()
+        )
         if not subscription_ids:
             return 0
 

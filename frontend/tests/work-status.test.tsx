@@ -101,6 +101,14 @@ async function mounted(children: React.ReactNode) {
   return { container, dispose: async () => { await act(async () => root.unmount()); container.remove(); } };
 }
 
+// The provider reads chats, background work, alerts and recent answers.
+function reply(input: RequestInfo | URL, jobs: unknown[], activity: unknown) {
+  const path = String(input);
+  if (path.includes("/notifications/inbox")) return Response.json({ items: [], unread: 0, has_more: false });
+  if (path.includes("turn-jobs?status=completed")) return Response.json({ jobs: [] });
+  return Response.json(path.includes("turn-jobs") ? { jobs } : activity);
+}
+
 test("the activity menu names deferred jobs and only attributes recorded model waits to AI", async () => {
   const originalFetch = globalThis.fetch;
   const activity = automation();
@@ -108,12 +116,12 @@ test("the activity menu names deferred jobs and only attributes recorded model w
     { name: "research_loop", enabled: true, last_status: "deferred", is_running: false, provider_deferred: true },
     { name: "news_intake", enabled: true, last_status: "deferred", is_running: false },
   ];
-  globalThis.fetch = async input => Response.json(String(input).includes("turn-jobs") ? { jobs: [] } : activity);
+  globalThis.fetch = async input => reply(input, [], activity);
   const view = await mounted(<WorkStatusProvider><Observe /></WorkStatusProvider>);
   try {
     const rows = [...view.container.querySelectorAll("li")].map(row => row.textContent);
-    assert.ok(rows.includes("Research LoopWaiting for AI"));
-    assert.ok(rows.includes("News IntakePaused"));
+    assert.ok(rows.includes("Research questionsWaiting for a model"));
+    assert.ok(rows.includes("News feedsPaused"));
   } finally {
     await view.dispose(); globalThis.fetch = originalFetch;
   }
@@ -132,15 +140,17 @@ test("one shared refresh cannot overlap, and late snapshots cannot resurrect a s
   };
   const view = await mounted(<WorkStatusProvider><Observe /></WorkStatusProvider>);
   try {
-    assert.equal(requests, 2, "one chat read and one automation read");
+    assert.equal(requests, 4, "one read each of chats, background work, alerts and recent answers");
     const first = snapshot.refresh();
     const second = snapshot.refresh();
     assert.equal(first, second);
-    assert.equal(requests, 2);
+    assert.equal(requests, 4);
     await act(async () => { snapshot.updateJob(job()); snapshot.removeJob(job().job_id); });
     await act(async () => {
       pending[0](Response.json({ jobs: [job()] }));
       pending[1](Response.json(automation(false)));
+      pending[2](Response.json({ items: [], unread: 0, has_more: false }));
+      pending[3](Response.json({ jobs: [] }));
       await first;
     });
     assert.deepEqual(snapshot.jobs, []);
@@ -155,7 +165,7 @@ test("stale activity stops animating, remains inspectable and recovers after ref
   let unavailable = false;
   globalThis.fetch = async (input) => {
     if (unavailable) throw new Error("Synthetic disconnected service");
-    return Response.json(String(input).includes("turn-jobs") ? { jobs: [job()] } : automation(true));
+    return reply(input, [job()], automation(true));
   };
   const view = await mounted(<WorkStatusProvider><Observe /></WorkStatusProvider>);
   try {
@@ -177,7 +187,7 @@ test("background refreshes do not re-render unchanged chat consumers", async () 
   const originalFetch = globalThis.fetch;
   let renders = 0, running = false;
   function ChatHistory() { useChatWorkStatus(); useEffect(() => { renders += 1; }); return <p>Synthetic unchanged conversation</p>; }
-  globalThis.fetch = async (input) => Response.json(String(input).includes("turn-jobs") ? { jobs: [] } : automation(running));
+  globalThis.fetch = async (input) => reply(input, [], automation(running));
   const view = await mounted(<WorkStatusProvider><Observe /><ChatHistory /></WorkStatusProvider>);
   try {
     const before = renders;
@@ -216,7 +226,7 @@ test("the completion watcher yields to the foreground chat and takes over after 
   globalThis.fetch = async (input) => {
     const path = String(input);
     if (path.endsWith("/synthetic-job")) { details += 1; return Response.json(job("completed")); }
-    return Response.json(path.includes("turn-jobs") ? { jobs: [job()] } : automation(false));
+    return reply(input, [job()], automation(false));
   };
   window.sessionStorage.removeItem(COMPLETED_JOB_NOTICE_KEY);
   window.sessionStorage.setItem(ACTIVE_JOB_STORAGE_KEY, JSON.stringify({ job_id: "synthetic-job" }));
@@ -228,7 +238,7 @@ test("the completion watcher yields to the foreground chat and takes over after 
     await act(async () => snapshot.observeJob(null));
     await act(async () => poll());
     assert.equal(details, 1);
-    assert.match(view.container.textContent!, /Prophet finished the latest analysis/);
+    assert.match(view.container.textContent!, /Prophet answered your question/);
     assert.equal(window.sessionStorage.getItem(ACTIVE_JOB_STORAGE_KEY), null);
   } finally {
     await view.dispose();
@@ -247,4 +257,37 @@ test("completed reads release their upstream abort subscription", async () => {
     parent.abort();
     assert.equal(observed?.aborted, false);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test("the activity menu keeps alerts and recent answers after their pop-ups are gone", async () => {
+  const originalFetch = globalThis.fetch;
+  const posts: unknown[] = [];
+  let unread = 1;
+  globalThis.fetch = async (input, init) => {
+    const path = String(input);
+    if (path.includes("/notifications/inbox/read")) { posts.push(JSON.parse(String(init?.body))); unread = 0; return Response.json({ marked: 1 }); }
+    if (path.includes("/notifications/inbox")) return Response.json({
+      unread, has_more: false,
+      items: [{ id: "synthetic-alert", created_at: clock, read: unread === 0, status: "triggered", headline: "Reassess below $3", ticker: "SYNTH", what_happened: "Closed at $2.91, below $3.", plan: "Read the latest filing before acting.", happened_at: clock, url: "/watch/synthetic" }],
+    });
+    if (path.includes("turn-jobs?status=completed")) return Response.json({ jobs: [job("completed")] });
+    return Response.json(path.includes("turn-jobs") ? { jobs: [] } : automation(false));
+  };
+  const view = await mounted(<WorkStatusProvider><Observe /></WorkStatusProvider>);
+  try {
+    const summary = view.container.querySelector("summary")!;
+    assert.ok(summary.querySelector('[aria-label="1 unread alert"]'));
+    const text = view.container.textContent!;
+    assert.match(text, /SYNTH · Reassess below \$3/);
+    assert.match(text, /Closed at \$2\.91, below \$3\./);
+    assert.match(text, /Plan: Read the latest filing before acting\./);
+    assert.match(text, /Answered ·/);
+    assert.match(text, /Explain the synthetic evidence/);
+    const markAll = [...view.container.querySelectorAll("button")].find((button) => button.textContent === "Mark all read")!;
+    await act(async () => { markAll.click(); });
+    assert.deepEqual(posts, [{ ids: null }]);
+    assert.equal(summary.querySelector('[aria-label="1 unread alert"]'), null);
+  } finally {
+    await view.dispose(); globalThis.fetch = originalFetch;
+  }
 });

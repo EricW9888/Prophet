@@ -10,6 +10,7 @@ import { ACTIVE_JOB_STORAGE_KEY, COMPLETED_JOB_NOTICE_KEY, JOB_NOTICE_CLEARED_EV
 
 type NoticeState = {
   message: string;
+  question?: string | null;
   sessionId?: string | null;
   jobId?: string;
 };
@@ -70,8 +71,9 @@ export default function JobCompletionNoticeHost() {
             const nextNotice: NoticeState = {
               message:
                 job.status === "completed"
-                  ? "Prophet finished the latest analysis."
-                  : "Prophet stopped on an error. Open chat to inspect it.",
+                  ? "Prophet answered your question."
+                  : "Prophet stopped on an error while answering.",
+              question: job.request_message || active.request_message || null,
               // Error recovery reads the retained job reference on the chat root.
               sessionId: job.status === "error" ? null : job.session_id ?? active.session_id ?? null,
               jobId: job.job_id,
@@ -97,7 +99,7 @@ export default function JobCompletionNoticeHost() {
       <div className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-3 border border-line-strong bg-panel px-4 py-3 shadow-xl">
         <div>
           <p role="status" className="text-sm font-medium text-foreground">{notice.message}</p>
-          <p className="mt-1 text-xs text-muted">Open the chat to review the result.</p>
+          {notice.question ? <p className="mt-1 line-clamp-2 break-words text-xs text-muted">{notice.question}</p> : null}
         </div>
         <div className="flex items-center gap-2">
           <Link
