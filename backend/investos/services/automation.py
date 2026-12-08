@@ -91,6 +91,8 @@ class JobTelemetry:
     last_run_at: datetime | None = None
     last_status: str = "idle"
     detail: str | None = None
+    # The sentence the job logged for its latest run, as Activity shows it.
+    summary: str | None = None
     last_trigger: str | None = None
     is_running: bool = False
     provider_deferred: bool = False
@@ -205,7 +207,11 @@ class AutomationCoordinator:
                 continue
             completed[str(name)] = stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)
         self._completed_results = {
-            str(name): {"status": result.get("status"), "detail": result.get("detail")}
+            str(name): {
+                "status": result.get("status"),
+                "detail": result.get("detail"),
+                "summary": result.get("summary"),
+            }
             for name, result in (raw.get("last_results") or {}).items()
             if isinstance(result, dict) and str(name) in completed
         }
@@ -217,10 +223,15 @@ class AutomationCoordinator:
         finished_at: datetime,
         status: str | None = None,
         detail: str | None = None,
+        summary: str | None = None,
     ) -> None:
         self._completed_runs[name] = finished_at
         if status is not None:
-            self._completed_results[name] = {"status": status, "detail": detail}
+            self._completed_results[name] = {
+                "status": status,
+                "detail": detail,
+                "summary": summary,
+            }
         path = self._schedule_state_path()
         payload = {
             "completed_runs": {
@@ -589,6 +600,7 @@ class AutomationCoordinator:
         for telemetry in self.telemetry.values():
             telemetry.last_run_at = None
             telemetry.detail = None
+            telemetry.summary = None
             telemetry.last_trigger = None
             telemetry.last_status = "idle" if telemetry.enabled else "disabled"
             telemetry.provider_deferred = False
@@ -695,6 +707,7 @@ class AutomationCoordinator:
             telemetry.last_trigger = (
                 f"signal:{signal}" if signal and trigger != "manual" else trigger
             )
+            telemetry.summary = None
         self._active_jobs.add(name)
         try:
             if self._provider_defers(name):
@@ -706,7 +719,11 @@ class AutomationCoordinator:
                 await result
             if telemetry is not None and telemetry.last_status in {"ok", "warning"}:
                 self._record_completed_run(
-                    name, datetime.now(UTC), telemetry.last_status, telemetry.detail
+                    name,
+                    datetime.now(UTC),
+                    telemetry.last_status,
+                    telemetry.detail,
+                    telemetry.summary,
                 )
         finally:
             self._active_jobs.discard(name)
@@ -735,6 +752,7 @@ class AutomationCoordinator:
         if enabled and previous and previous.get("status"):
             self.telemetry[name].last_status = str(previous["status"])
             self.telemetry[name].detail = previous.get("detail")
+            self.telemetry[name].summary = previous.get("summary")
         if enabled:
             self._add_interval_job(name, func, interval_seconds)
 
@@ -897,6 +915,8 @@ class AutomationCoordinator:
             action_metadata.setdefault("automation_trigger", telemetry.last_trigger)
         if not visible:
             action_metadata["internal_state"] = True
+        elif telemetry is not None:
+            telemetry.summary = summary
         AgentActionLogService.append(
             source="automation",
             action_type=job_name,

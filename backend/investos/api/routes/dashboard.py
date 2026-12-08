@@ -25,6 +25,7 @@ async def get_dashboard_summary(
                 last_run_at=item.last_run_at,
                 last_status=item.last_status,
                 detail=item.detail,
+                summary=item.summary,
             )
             for item in coordinator.status()
         ]
