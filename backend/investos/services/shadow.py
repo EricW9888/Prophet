@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import re
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -74,6 +75,7 @@ from investos.services.shadow_metrics import (
 
 _EXPERIMENT_RUN_LOCKS: dict[UUID, asyncio.Lock] = {}
 _SHADOW_LEARNING_SCHEMA_VERSION = 3
+logger = logging.getLogger(__name__)
 _FALLBACK_HOLD_RATIONALE = "Fallback checkpoint plan kept the existing exposure."
 
 SHADOW_GUIDANCE_SCHEMA = {
@@ -1916,6 +1918,27 @@ class ShadowService:
             prior_log = list(run_details.get("run_log") or [])
             checkpoint_log = list(run_details.get("checkpoint_log") or [])
             decision_history = list(run_details.get("decision_history") or [])
+            step_number = int(progress.get("step_count") or 0) + 1
+            planned_checkpoint: dict[str, Any] | None = None
+            if not deadline_reached:
+                planned_checkpoint = await self._build_checkpoint_plan(
+                    experiment=experiment,
+                    positions=positions,
+                    guidance=guidance,
+                    checkpoint_log=checkpoint_log,
+                    decision_history=decision_history,
+                    step_number=step_number,
+                )
+                if planned_checkpoint.get("_checkpoint_source") != "provider":
+                    # An unavailable model cannot consume a policy checkpoint:
+                    # nothing is decided or traded, the checkpoint stays due,
+                    # and the next cycle asks again.
+                    await self._defer_checkpoint(
+                        experiment,
+                        current_state,
+                        reason=planned_checkpoint.get("_checkpoint_issue"),
+                    )
+                    return experiment
             initial_state = experiment.initial_portfolio_state_json or {}
             shadow_state = self._coerce_shadow_state(
                 deepcopy(
@@ -1927,7 +1950,6 @@ class ShadowService:
             )
             paper_runtime = RuntimeSettingsStore.load().paper_trading
             paper_broker = self._paper_broker()
-            step_number = int(progress.get("step_count") or 0) + 1
             reserve_target = float(shadow_state.get("cash") or 0.0) * max(
                 0.0, min(1.0, guidance.get("cash_reserve_pct", 0.0))
             )
@@ -1983,15 +2005,8 @@ class ShadowService:
                     "checkpoint_objective": "Close the planned observation window",
                     "decisions": [],
                 }
-                if deadline_reached
-                else await self._build_checkpoint_plan(
-                    experiment=experiment,
-                    positions=positions,
-                    guidance=guidance,
-                    checkpoint_log=checkpoint_log,
-                    decision_history=decision_history,
-                    step_number=step_number,
-                )
+                if deadline_reached or planned_checkpoint is None
+                else planned_checkpoint
             )
             now = datetime.now(UTC)
             if experiment.end_point <= now:
@@ -2815,10 +2830,6 @@ class ShadowService:
         )
         return min(experiment.end_point, now + timedelta(seconds=interval_seconds))
 
-    @staticmethod
-    def _structured_llm_timeout_seconds() -> int:
-        return max(15, int(settings.SHADOW_LLM_TIMEOUT_SECONDS))
-
     def _checkpoint_summary(
         self,
         *,
@@ -2845,6 +2856,27 @@ class ShadowService:
             f"real portfolio {actual_return:+.2%}, alpha {alpha:+.2%}. "
             f"Most material actions this step: {top_actions}."
         )
+
+    async def _defer_checkpoint(
+        self,
+        experiment: ShadowExperiment,
+        current_state: dict[str, Any],
+        *,
+        reason: str | None,
+    ) -> None:
+        now = datetime.now(UTC).isoformat()
+        state = deepcopy(current_state)
+        run_details = dict(state.get("run_details") or {})
+        previous = dict(run_details.get("checkpoint_deferral") or {})
+        run_details["checkpoint_deferral"] = {
+            "since": previous.get("since") or now,
+            "last_attempt_at": now,
+            "attempts": int(previous.get("attempts") or 0) + 1,
+            "reason": reason or "plan_unavailable",
+        }
+        state["run_details"] = run_details
+        experiment.final_portfolio_state_json = state
+        await self.session.commit()
 
     async def _build_checkpoint_plan(
         self,
@@ -2900,92 +2932,54 @@ class ShadowService:
                     ),
                 }
             )
-        fallback = {
-            "_checkpoint_source": "fallback",
-            "checkpoint_objective": self._policy_objective(
-                policy_description=experiment.policy_description,
-                guidance_mode=guidance.get("guidance_mode"),
-                trigger_reason=context.get("trigger_reason"),
-            ),
-            "portfolio_view": "The shadow is monitoring the live portfolio and trying to improve on the user’s actual baseline without knowing future outcomes.",
-            "planned_posture": guidance.get("guidance_summary")
-            or "Maintain the selected policy posture.",
-            "why_now": context.get("trigger_reason") or "manual review",
-            "research_goal": None,
-            "monitoring_focus": [
-                "concentration risk",
-                "thesis drift",
-                "new contradictory evidence",
-            ],
-            "what_would_change_mind": [
-                "fresh official evidence",
-                "benchmark or macro confounders materially changing the thesis",
-            ],
-            "catalyst_tracker": "No LLM checkpoint plan was available; monitor stored active watches, fresh official evidence, and thesis-drift signals before changing the shadow posture.",
-            "contingency_plan": "Keep the shadow close to the live baseline until a specific catalyst or contradiction justifies a measurable deviation.",
-            "decisions": [
-                {
-                    "ticker": item["ticker"],
-                    "entity_name": item["entity_name"],
-                    "observed_signal": item.get("thesis_summary")
-                    or "Live state remains broadly unchanged.",
-                    "thesis_view": item.get("stance") or "no_view",
-                    "action": "hold",
-                    "position_multiplier": 1.0,
-                    "target_weight_pct": item.get("current_weight_pct") or 0.0,
-                    "expected_outcome": "Maintain exposure while waiting for stronger evidence or a clearer edge.",
-                    "risk_guardrail": "Do not oversize uncertainty.",
-                    "exit_or_adjustment_trigger": "Change only if new source-backed evidence, a watcher trigger, or a material price/estimate reaction changes the thesis.",
-                    "active_watcher": None,
-                    "rationale": _FALLBACK_HOLD_RATIONALE,
-                }
-                for item in holdings_payload[:5]
-            ],
+        unavailable: dict[str, Any] = {
+            "_checkpoint_source": "unavailable",
+            "decisions": [],
         }
         try:
-            timeout_seconds = self._structured_llm_timeout_seconds()
-            result = await asyncio.wait_for(
-                call_llm_json(
-                    system_prompt=(
-                        "Analyze the captured paper account and propose the next checkpoint decisions. "
-                        "State what the evidence supports, what should be tested next, and any intended exposure change. "
-                        "Treat this as a real-time decision: you do not know future outcomes. "
-                        "For each decision, provide a target portfolio weight as intent, not shares or dollars. "
-                        "A deterministic paper broker independently derives and validates every order; do not claim that a trade filled. "
-                        "Identify the adaptive catalyst, contingency plan, and specific exit or adjustment triggers."
-                    ),
-                    user_prompt=(
-                        f"Experiment name: {experiment.name}\n"
-                        f"Policy description: {experiment.policy_description}\n"
-                        f"Experiment context: {context}\n"
-                        f"Portfolio snapshot: {snapshot}\n"
-                        f"Guidance: {guidance}\n"
-                        f"Step number: {step_number}\n"
-                        f"Prior checkpoints: {checkpoint_log[-3:]}\n"
-                        f"Prior decision history: {decision_history[-2:]}\n"
-                        f"New evidence events awaiting reassessment: {pending_evidence_events}\n"
-                        f"Current holdings and thesis state: {holdings_payload}\n"
-                    ),
-                    schema=SHADOW_CHECKPOINT_SCHEMA,
-                    timeout_seconds=timeout_seconds,
+            # Background work: the shared limit applies, counted from when the
+            # call reaches the model, not while it waits in Prophet's queue.
+            result = await call_llm_json(
+                system_prompt=(
+                    "Analyze the captured paper account and propose the next checkpoint decisions. "
+                    "State what the evidence supports, what should be tested next, and any intended exposure change. "
+                    "Treat this as a real-time decision: you do not know future outcomes. "
+                    "For each decision, provide a target portfolio weight as intent, not shares or dollars. "
+                    "A deterministic paper broker independently derives and validates every order; do not claim that a trade filled. "
+                    "Identify the adaptive catalyst, contingency plan, and specific exit or adjustment triggers."
                 ),
-                timeout=timeout_seconds,
+                user_prompt=(
+                    f"Experiment name: {experiment.name}\n"
+                    f"Policy description: {experiment.policy_description}\n"
+                    f"Experiment context: {context}\n"
+                    f"Portfolio snapshot: {snapshot}\n"
+                    f"Guidance: {guidance}\n"
+                    f"Step number: {step_number}\n"
+                    f"Prior checkpoints: {checkpoint_log[-3:]}\n"
+                    f"Prior decision history: {decision_history[-2:]}\n"
+                    f"New evidence events awaiting reassessment: {pending_evidence_events}\n"
+                    f"Current holdings and thesis state: {holdings_payload}\n"
+                ),
+                schema=SHADOW_CHECKPOINT_SCHEMA,
             )
             result["_checkpoint_source"] = "provider"
             return result
         except Exception as exc:
-            import logging
-
-            logging.getLogger(__name__).exception("Masked failure caught")
             if waiting_for_provider(exc):
-                fallback["_checkpoint_issue"] = "provider_wait"
+                unavailable["_checkpoint_issue"] = "provider_wait"
             elif isinstance(exc, BudgetBelowObservedLatency):
-                fallback["_checkpoint_issue"] = "request_budget"
+                unavailable["_checkpoint_issue"] = "request_budget"
             elif isinstance(exc, TimeoutError):
-                fallback["_checkpoint_issue"] = "timeout"
+                unavailable["_checkpoint_issue"] = "timeout"
             else:
-                fallback["_checkpoint_issue"] = "plan_unavailable"
-            return fallback
+                unavailable["_checkpoint_issue"] = "plan_unavailable"
+            logger.warning(
+                "Paper checkpoint for %s has no model plan (%s): %s",
+                getattr(experiment, "id", experiment.name),
+                unavailable["_checkpoint_issue"],
+                exc,
+            )
+            return unavailable
 
     async def _maybe_run_shadow_research(
         self,
@@ -4241,6 +4235,8 @@ class ShadowService:
             }
         if activity := self._latest_checkpoint_activity(stored_details):
             run_details["latest_checkpoint"] = activity
+        if deferral := stored_details.get("checkpoint_deferral"):
+            run_details["checkpoint_deferral"] = deferral
         report = deepcopy(current_state.get("report") or {})
         if report.get("expected_outcome"):
             edge = (context.get("discovery_profile") or {}).get("expected_edge")
@@ -5917,23 +5913,18 @@ class ShadowService:
                 "max_position_multiplier": 1.0,
             }
         try:
-            timeout_seconds = self._structured_llm_timeout_seconds()
-            return await asyncio.wait_for(
-                call_llm_json(
-                    system_prompt=(
-                        "You are shaping a shadow portfolio experiment for Prophet. "
-                        "Convert the user's guidance into one bounded operating mode. "
-                        "Prefer conservative interpretation over imaginative interpretation."
-                    ),
-                    user_prompt=(
-                        f"Policy description: {policy_description}\n"
-                        f"Snapshot summary: {snapshot_summary}\n"
-                        f"Operator prompt: {operator_prompt}\n"
-                    ),
-                    schema=SHADOW_GUIDANCE_SCHEMA,
-                    timeout_seconds=timeout_seconds,
+            return await call_llm_json(
+                system_prompt=(
+                    "You are shaping a shadow portfolio experiment for Prophet. "
+                    "Convert the user's guidance into one bounded operating mode. "
+                    "Prefer conservative interpretation over imaginative interpretation."
                 ),
-                timeout=timeout_seconds,
+                user_prompt=(
+                    f"Policy description: {policy_description}\n"
+                    f"Snapshot summary: {snapshot_summary}\n"
+                    f"Operator prompt: {operator_prompt}\n"
+                ),
+                schema=SHADOW_GUIDANCE_SCHEMA,
             )
         except Exception as exc:
             import logging

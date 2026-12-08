@@ -329,7 +329,11 @@ async def test_real_checkpoints_persist_path_metrics_and_learning_provenance(
         service, "_security_name", AsyncMock(return_value="Synthetic security")
     )
     monkeypatch.setattr(service, "_resolve_guidance", AsyncMock(return_value={}))
-    monkeypatch.setattr(service, "_build_checkpoint_plan", AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        service,
+        "_build_checkpoint_plan",
+        AsyncMock(return_value={"_checkpoint_source": "provider", "decisions": []}),
+    )
     monkeypatch.setattr(
         service, "_maybe_run_shadow_research", AsyncMock(return_value={})
     )

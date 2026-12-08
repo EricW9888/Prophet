@@ -1420,7 +1420,6 @@ class OpportunityDiscoveryService:
                 f"Sector: {entity.sector or 'unknown'}\nIndustry: {entity.industry or 'unknown'}"
             ),
             schema=OPPORTUNITY_QUERY_SCHEMA,
-            timeout_seconds=settings.OPPORTUNITY_DISCOVERY_LLM_TIMEOUT_SECONDS,
         )
         query = self._clean_text(result.get("query"), limit=500)
         goal = self._clean_text(result.get("research_goal"), limit=800)
