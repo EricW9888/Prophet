@@ -802,8 +802,8 @@ def connection_configuration_issue(
             local_allowed = local_models_allowed()
         if not local_allowed:
             return "local_models_disabled"
-        if _ollama_cloud_tag(connection.model):
-            return "ollama_cloud_model"
+        # A cloud tag (``name:cloud``) runs on Ollama's servers through this
+        # computer's signed-in Ollama; Ollama itself says when it cannot.
         return None if connection.model else "model_missing"
     if not connection.base_url:
         return "url_missing"
@@ -2167,6 +2167,9 @@ async def _resolve_ollama_model(
         and not _ollama_cloud_tag(str(item["name"]))
         and not (item.get("remote_model") or item.get("remote_host"))
     ]
+    if requested_model and _ollama_cloud_tag(requested_model):
+        # Cloud models are served through local Ollama and need not be listed.
+        return requested_model.strip()
     if requested_model:
         requested = (
             requested_model
@@ -2176,7 +2179,7 @@ async def _resolve_ollama_model(
         if requested in local_candidates:
             return requested
         raise RuntimeError(
-            "The requested local model is not installed. Select its exact installed name; cloud models are not local inference."
+            "The requested local model is not installed. Select its exact installed name."
         )
     if len(local_candidates) == 1:
         return local_candidates[0]

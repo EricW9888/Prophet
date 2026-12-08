@@ -68,7 +68,7 @@ test("a long service message stays on the card's status line and shows in full w
   }
 });
 
-test("an Ollama cloud tag offers to switch the connection to Ollama Cloud", async () => {
+test("an Ollama cloud tag is ready through local Ollama and can switch to Ollama Cloud", async () => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -78,8 +78,11 @@ test("an Ollama cloud tag offers to switch the connection to Ollama Cloud", asyn
   const changes: unknown[] = [];
   try {
     await act(async () => root.render(<ModelConnections value={[connection]} onChange={(next) => changes.push(next)} settingsSaved localAllowed />));
+    assert.ok(!container.textContent?.includes("needs a hosted connection"), "a cloud tag is not refused");
+    const edit = [...container.querySelectorAll("button")].find((item) => item.textContent === "Edit")!;
+    await act(async () => edit.click());
     const button = [...container.querySelectorAll("button")].find((item) => item.textContent === "Switch to Ollama Cloud")!;
-    assert.ok(button, "the card opens by itself and offers the switch");
+    assert.ok(button, "the open card offers the switch");
     await act(async () => button.click());
     const [next] = changes.at(-1) as Array<{ provider: string; model: string; base_url: string }>;
     assert.deepEqual([next.provider, next.model, next.base_url], ["ollama_cloud", "gpt-oss:120b", ""]);

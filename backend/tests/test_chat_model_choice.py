@@ -138,11 +138,11 @@ async def test_unusable_connection_reports_config_instead_of_historical_failure(
 ):
     from investos.api.routes.agent import model_choices
 
-    connection = synthetic_connection(name="cloud-via-local")
+    connection = synthetic_connection(name="local-while-off")
     connection.provider = "ollama"
-    connection.model = "synthetic:cloud"
+    connection.model = "synthetic:9b"
     runtime = isolated_health.llm
-    runtime.allow_local_models = True
+    runtime.allow_local_models = False
     runtime.connections = [connection]
     token = active_connection.set(connection)
     try:
@@ -156,7 +156,7 @@ async def test_unusable_connection_reports_config_instead_of_historical_failure(
         if choice["key"] == connection.name
     )
     assert saved["state"] == "waiting_for_config"
-    assert saved["configuration_issue"] == "ollama_cloud_model"
+    assert saved["configuration_issue"] == "local_models_disabled"
     assert saved["failure_code"] is None and saved["next_probe_at"] is None
     assert not saved["available"]
 
@@ -189,3 +189,28 @@ async def test_automatic_skips_a_recovering_connection_with_a_work_lease(
     assert result["automatic_now"] == main.model
     assert result["choices"][0]["key"] == connection.name
     assert result["choices"][0]["available"] is False
+
+
+async def test_local_ollama_offers_its_cloud_models(isolated_health):
+    """Ollama serves ``name:cloud`` models through a signed-in local Ollama,
+    so a cloud tag is not a configuration problem; Ollama says when it cannot."""
+    import httpx as _httpx
+
+    from investos.core.llm import _resolve_ollama_model, connection_configuration_issue
+
+    connection = synthetic_connection(name="cloud-via-local")
+    connection.provider = "ollama"
+    connection.model = "deepseek-v4.1-flash:cloud"
+    assert connection_configuration_issue(connection, local_allowed=True) is None
+
+    def tags(request):
+        return _httpx.Response(200, json={"models": [{"name": "small:9b"}]})
+
+    async with _httpx.AsyncClient(
+        transport=_httpx.MockTransport(tags), base_url="http://ollama.test"
+    ) as client:
+        assert (
+            await _resolve_ollama_model(client, "deepseek-v4.1-flash:cloud")
+            == "deepseek-v4.1-flash:cloud"
+        )
+        assert await _resolve_ollama_model(client, "small:9b") == "small:9b"

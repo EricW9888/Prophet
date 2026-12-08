@@ -224,9 +224,9 @@ async def test_hosted_response_contract_rejects_empty_or_truncated_content_witho
     ("requested", "names"),
     [
         ("missing:9b", ["other:9b"]),
+        # A cloud model is used only when the connection names it.
         (None, ["remote:cloud"]),
-        ("remote:cloud", ["remote:cloud"]),
-        ("remote:20b-cloud", ["remote:20b-cloud"]),
+        (None, ["remote:20b-cloud"]),
         (None, ["one:9b", "two:9b"]),
     ],
 )

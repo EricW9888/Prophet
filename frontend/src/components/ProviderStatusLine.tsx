@@ -19,7 +19,6 @@ const PROVIDER_NAMES: Record<string, string> = {
 export function modelConfigurationLabel(code?: string | null): string {
   switch (code) {
     case "local_models_disabled": return "Local models off";
-    case "ollama_cloud_model": return "Cloud tag needs a hosted connection";
     case "model_missing": return "Needs a model";
     case "url_missing": return "Needs a base URL";
     case "credential_missing": return "Needs an API key";
