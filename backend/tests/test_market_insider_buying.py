@@ -147,6 +147,7 @@ async def test_open_market_buys_are_recorded_and_put_first_in_line_for_ideas(
         "companies": 1,
         "unread": 0,
         "given_up": 0,
+        "last_day": "2026-11-25",
     }
 
     rows = (
@@ -185,6 +186,7 @@ async def test_open_market_buys_are_recorded_and_put_first_in_line_for_ideas(
         "companies": 0,
         "unread": 0,
         "given_up": 0,
+        "last_day": "2026-11-25",
     }
     assert fetched == [daily + "index.json"]
 
