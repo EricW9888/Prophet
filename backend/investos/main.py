@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from investos.config import settings
+from investos.core.local_models import release_local_models
 from investos.core.loop_monitor import start_loop_monitor
 from investos.core.request_security import api_request_allowed
 from investos.core.tls import shared_ssl_context
@@ -18,6 +19,7 @@ from investos.services.agent_turn_jobs import (
 )
 from investos.services.automation import AutomationCoordinator
 from investos.services.live_jobs import LiveJobTracker
+from investos.services.runtime_settings import RuntimeSettingsStore
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +62,11 @@ async def lifespan(app: FastAPI):
         await automation.shutdown()
     except Exception:
         logger.exception("Failed to shut down automation")
+    # Prophet stopping releases the local models it loaded.
+    try:
+        await release_local_models(RuntimeSettingsStore.load().llm, None)
+    except Exception:
+        logger.exception("Failed to release local models")
 
 
 app = FastAPI(
