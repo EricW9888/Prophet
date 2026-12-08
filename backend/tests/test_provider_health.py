@@ -180,12 +180,21 @@ def test_provider_retry_reads_retry_info_when_there_is_no_header():
         )
         == 30
     )
-    assert provider_retry_seconds(httpx.Response(429, text="slow down", request=request)) is None
+    assert (
+        provider_retry_seconds(httpx.Response(429, text="slow down", request=request))
+        is None
+    )
     assert (
         provider_retry_seconds(
             httpx.Response(
                 429,
-                json={"error": {"details": [{"@type": "x.google.rpc.RetryInfo", "retryDelay": "soon"}]}},
+                json={
+                    "error": {
+                        "details": [
+                            {"@type": "x.google.rpc.RetryInfo", "retryDelay": "soon"}
+                        ]
+                    }
+                },
                 request=request,
             )
         )

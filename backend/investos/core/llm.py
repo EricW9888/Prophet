@@ -2014,8 +2014,7 @@ async def _call_nvidia_json_streaming(
                 if response.status_code == 429:
                     await response.aread()
                     cooldown_seconds = (
-                        provider_retry_seconds(response)
-                        or RATE_LIMIT_COOLDOWN_SECONDS
+                        provider_retry_seconds(response) or RATE_LIMIT_COOLDOWN_SECONDS
                     )
                     _open_provider_cooldown(
                         "nvidia_nim", cooldown_seconds, request_model
