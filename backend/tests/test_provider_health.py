@@ -245,8 +245,11 @@ async def test_cancelled_probe_releases_its_lease_without_fabricating_success(
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+    # Still closed, and due again: the next request may try it.
     health = ProviderHealthStore.public_status()
-    assert health["state"] == "open" and health["lease_until"] is None
+    assert ProviderHealthStore.read().state == "open"
+    assert health["state"] == "recovering" and health["trial_due"] is True
+    assert health["lease_until"] is None
     assert health["last_success_at"] is None and health["failure_count"] == 1
     monkeypatch.setattr(
         "investos.core.llm.call_llm_json", AsyncMock(return_value={"ok": True})
@@ -436,10 +439,9 @@ async def test_vision_model_probe_does_not_clear_an_unrelated_model_outage(monke
     model = "synthetic-vision-model"
     key, provider = ProviderHealthStore.configuration(model=model)
     ProviderHealthStore.failed(key, provider, TimeoutError())
-    make_probe_due()
     request = AsyncMock(return_value={"ok": True})
     monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
-    await probe_llm_provider(model=model)
+    await probe_llm_provider(model=model, manual=True)
     assert request.await_args.kwargs["model"] == model
     assert ProviderHealthStore.public_status(model=model)["state"] == "recovering"
     assert ProviderHealthStore.public_status()["state"] == "open"
@@ -1067,7 +1069,7 @@ async def test_probe_waiting_for_local_capacity_does_not_increase_provider_backo
         probe = await probe_llm_provider()
     finally:
         limiter.release()
-    assert probe["state"] == "open" and probe["failure_count"] == 1
+    assert ProviderHealthStore.read().state == "open" and probe["failure_count"] == 1
     assert probe["admission_timeout_count"] == 1
     assert probe["last_probe_success_at"] is None and probe["lease_until"] is None
     assert ProviderHealthStore.read().next_probe_at <= datetime.now(UTC)
@@ -1134,7 +1136,11 @@ async def test_short_deadline_does_not_hide_real_http_failures_or_retry_after(
     record = ProviderHealthStore.read()
     assert record.state == "open" and record.failure_code == f"http_{status}"
     assert record.caller_timeout_count == 0
-    assert (record.next_probe_at - datetime.now(UTC)).total_seconds() > 899
+    if status == 401:
+        # A rejected key waits for a person, not a time (#631).
+        assert record.next_probe_at is None
+    else:
+        assert (record.next_probe_at - datetime.now(UTC)).total_seconds() > 899
 
 
 async def test_short_connection_timeout_remains_shared_network_failure(monkeypatch):
@@ -1565,7 +1571,7 @@ def test_saving_connections_keeps_a_blank_key_and_refuses_duplicate_names():
         RuntimeSettingsStore._update_llm(current, incomplete)
 
 
-async def test_each_connection_has_its_own_status_and_reopens_through_a_probe(
+async def test_each_connection_has_its_own_status_and_test_checks_it(
     monkeypatch, isolated_health
 ):
     from investos.core.provider_health import (
@@ -1585,8 +1591,9 @@ async def test_each_connection_has_its_own_status_and_reopens_through_a_probe(
     make_probe_due()
 
     status = next(s for s in connection_statuses() if s["name"] == "backup")
-    assert status["state"] == "open"
-    assert ProviderHealthStore.public_status()["state"] != "open"
+    # Its wait is over, so real work may try it; the main record is separate.
+    assert status["state"] == "recovering" and status["available"] is True
+    assert ProviderHealthStore.public_status()["state"] == "unobserved"
 
     models = []
 
@@ -1595,13 +1602,13 @@ async def test_each_connection_has_its_own_status_and_reopens_through_a_probe(
         return {"ok": True}
 
     monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
-    probed = await probe_connection("backup")
+    probed = await probe_connection("backup", manual=True)
     assert models == ["synthetic/backup-model"]
     assert probed["state"] in {"healthy", "recovering"}
     assert await probe_connection("missing") is None
 
 
-async def test_the_scheduled_probe_also_reopens_open_connections(
+async def test_the_scheduled_run_checks_only_connections_never_used(
     monkeypatch, isolated_health
 ):
     from investos.core import provider_health
@@ -1616,7 +1623,10 @@ async def test_the_scheduled_probe_also_reopens_open_connections(
     monkeypatch.setattr(
         provider_health,
         "connection_statuses",
-        lambda: [{"name": "backup", "state": "open"}],
+        lambda: [
+            {"name": "backup", "state": "open"},
+            {"name": "new", "state": "unobserved"},
+        ],
     )
     monkeypatch.setattr(provider_health, "probe_connection", fake_probe_connection)
     coordinator = module.AutomationCoordinator()
@@ -1624,7 +1634,7 @@ async def test_the_scheduled_probe_also_reopens_open_connections(
         "provider_health_probe", coordinator._run_provider_health_probe, 300, True
     )
     await coordinator._run_provider_health_probe()
-    assert probed == ["backup"]
+    assert probed == ["new"]
 
 
 async def test_a_connection_without_private_context_only_takes_public_work(
@@ -1707,11 +1717,10 @@ async def test_tool_calls_fail_over_like_structured_calls(monkeypatch, isolated_
     assert active_connection.get() is None
 
 
-@pytest.mark.parametrize("status,low,high", [(429, 55, 65), (401, 299, 3601)])
-async def test_a_rate_limit_waits_a_minute_and_a_rejected_key_waits_longer(
-    monkeypatch, status, low, high
-):
-    # No Retry-After: a rate limit clears in seconds, rejected credentials do not.
+async def test_a_rate_limit_without_retry_after_waits_about_a_minute(monkeypatch):
+    # No Retry-After: a rate limit clears in seconds. Rejected credentials
+    # wait for a person (test_a_refusal_that_needs_a_person_waits_for_test).
+    status, low, high = 429, 55, 65
     response = httpx.Response(
         status, request=httpx.Request("POST", "https://example.test")
     )
@@ -2328,3 +2337,90 @@ def test_a_refused_request_keeps_the_providers_own_words():
     )
     assert "gsk_" not in provider_message(echoed)["message"]
     assert provider_message(httpx.Response(502, text="", request=request)) is None
+
+
+async def test_an_open_connection_is_tried_by_the_next_real_request(monkeypatch):
+    """Half-open (#631): when the wait ends, real work is the trial; no
+    separate check request is sent."""
+    open_health()
+    request = AsyncMock(return_value={"ok": True})
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
+    with pytest.raises(LLMProviderCooldownError):
+        await call_llm_json("system", "user", {"type": "object"})
+    request.assert_not_awaited()
+
+    make_probe_due()
+    assert ProviderHealthStore.public_status()["state"] == "recovering"
+    assert ProviderHealthStore.public_status()["trial_due"] is True
+    assert await call_llm_json("system", "real work", {"type": "object"}) == {
+        "ok": True
+    }
+    assert [call.kwargs["user_prompt"] for call in request.await_args_list] == [
+        "real work"
+    ]
+    record = ProviderHealthStore.read()
+    assert record.state == "healthy"
+    assert record.last_probe_success_at is None
+
+
+async def test_a_failed_trial_closes_again_with_a_longer_wait(monkeypatch):
+    open_health()
+    make_probe_due()
+    request = AsyncMock(side_effect=httpx.ReadTimeout("synthetic"))
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
+    with pytest.raises(httpx.ReadTimeout):
+        await call_llm_json("system", "real work", {"type": "object"})
+    record = ProviderHealthStore.read()
+    assert record.state == "open"
+    assert record.failure_count == 2
+    assert (record.next_probe_at - datetime.now(UTC)).total_seconds() > 100
+
+
+async def test_only_one_real_request_is_the_trial(monkeypatch):
+    open_health()
+    make_probe_due()
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def request(**kwargs):
+        entered.set()
+        await release.wait()
+        return {"ok": True}
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
+    trial = asyncio.create_task(call_llm_json("system", "first", {"type": "object"}))
+    await asyncio.wait_for(entered.wait(), timeout=2)
+    with pytest.raises(LLMProviderCooldownError):
+        await call_llm_json("system", "second", {"type": "object"})
+    release.set()
+    assert await trial == {"ok": True}
+    assert ProviderHealthStore.read().state == "healthy"
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_a_refusal_that_needs_a_person_waits_for_test(monkeypatch, status):
+    key, provider = ProviderHealthStore.configuration()
+    ProviderHealthStore.failed(
+        key,
+        provider,
+        httpx.HTTPStatusError(
+            "refused",
+            request=httpx.Request("POST", "https://example.test"),
+            response=httpx.Response(
+                status, request=httpx.Request("POST", "https://example.test")
+            ),
+        ),
+    )
+    record = ProviderHealthStore.read()
+    assert record.next_probe_at is None
+    assert ProviderHealthStore.public_status()["state"] == "open"
+    request = AsyncMock(return_value={"ok": True})
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
+    with pytest.raises(LLMProviderCooldownError):
+        await call_llm_json("system", "real work", {"type": "object"})
+    assert (await probe_llm_provider())["state"] == "open"
+    request.assert_not_awaited()
+
+    # Pressing Test checks it.
+    assert (await probe_llm_provider(manual=True))["state"] == "recovering"
+    request.assert_awaited_once()

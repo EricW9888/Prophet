@@ -49,7 +49,7 @@ function clock(value?: string | null) {
 }
 
 type StatusTone = "positive" | "negative" | "caution" | "muted";
-type ModelHealth = Pick<ConnectionHealth, "state" | "configuration_issue" | "failure_code" | "next_probe_at" | "last_success_at" | "last_probe_success_at"> & { failure_detail?: { kind?: string; message?: string } | null };
+type ModelHealth = Pick<ConnectionHealth, "state" | "configuration_issue" | "failure_code" | "next_probe_at" | "trial_due" | "last_success_at" | "last_probe_success_at"> & { failure_detail?: { kind?: string; message?: string } | null };
 
 export function describeModelHealth(health: ModelHealth): { label: string; tone: StatusTone; detail?: string } {
   const answered = clock(health.last_success_at);
@@ -59,12 +59,20 @@ export function describeModelHealth(health: ModelHealth): { label: string; tone:
     case "healthy":
       return { label: "Available", tone: "positive", detail: answered ? `Last answered ${answered}` : undefined };
     case "recovering":
+      // Its wait is over: the next real request is the test, not a separate
+      // check (#631). Nothing has answered yet, so this is not "Ready".
+      if (health.trial_due) {
+        return { label: "Trying again", tone: "caution", detail: `Last failed because ${failureWords(health.failure_code)}. The next request tests it.` };
+      }
       // A passed test makes a connection usable. A backup gets work only when
       // the connections above it cannot answer, so "no work since" is normal.
       return { label: "Ready", tone: "positive", detail: passed ? `Test passed ${passed}. No work since.` : "Test passed. No work since." };
     case "open": {
       const said = health.failure_detail?.kind === "provider_message" ? health.failure_detail.message : null;
-      return { label: `Unavailable (${failureWords(health.failure_code)})`, tone: "negative", detail: [said ? `The service says: "${said}"` : null, retry ? `Next check ${retry}` : null].filter(Boolean).join(" · ") || undefined };
+      // A refused key or blocked network is not retried on a timer; it waits
+      // for a settings change or Test.
+      const next = retry ? `Tries again ${retry}` : "Fix it in Settings, then press Test";
+      return { label: `Unavailable (${failureWords(health.failure_code)})`, tone: "negative", detail: [said ? `The service says: "${said}"` : null, next].filter(Boolean).join(" · ") };
     }
     case "probing":
       return { label: "Checking connection…", tone: "muted" };

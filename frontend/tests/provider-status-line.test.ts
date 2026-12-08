@@ -24,6 +24,13 @@ test("a saved connection, a passing test, and work success are distinct", () => 
     /The service says: "Access denied\. Please check your network settings\."/,
   );
   assert.equal(describeModelHealth({ state: "healthy" }).label, "Available");
+  // A wait that has ended is not a passed test: the next request tries it.
+  const due = describeModelHealth({ state: "recovering", trial_due: true, failure_code: "http_429" });
+  assert.equal(due.label, "Trying again");
+  assert.equal(due.tone, "caution");
+  assert.match(due.detail ?? "", /rate-limiting.*next request tests it/);
+  assert.match(describeModelHealth({ state: "open", failure_code: "http_503", next_probe_at: "2026-12-08T17:30:00Z" }).detail ?? "", /^Tries again /);
+  assert.equal(describeModelHealth({ state: "open", failure_code: "http_401", next_probe_at: null }).detail, "Fix it in Settings, then press Test");
   assert.equal(describeModelHealth({ state: "storage_unavailable" }).label, "Health record unavailable");
 });
 

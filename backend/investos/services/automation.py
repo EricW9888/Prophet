@@ -348,11 +348,13 @@ class AutomationCoordinator:
     async def _run_provider_health_probe(self):
         telemetry = self.telemetry["provider_health_probe"]
         previous_state = overall_status()["state"]
-        # Each connection reopens through its own check (#299).
+        # A connection never used gets one check, so its card can say whether
+        # it works. An open one is not checked: when its wait ends, the next
+        # real request is its trial (#631), and this run wakes deferred work.
         from investos.core.provider_health import connection_statuses, probe_connection
 
         for connection in connection_statuses():
-            if connection["state"] in {"open", "unobserved"}:
+            if connection["state"] == "unobserved":
                 await probe_connection(connection["name"])
         health = overall_status()
         recovered = health["state"] in {"healthy", "recovering"} and (
