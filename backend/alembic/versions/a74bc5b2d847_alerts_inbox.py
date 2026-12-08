@@ -36,7 +36,7 @@ def upgrade() -> None:
         ondelete="SET NULL",
     )
     op.create_index(
-        "ix_push_notification_events_watcher",
+        "ix_push_notification_events_watcher_id",
         "push_notification_events",
         ["watcher_id"],
     )
@@ -54,7 +54,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index(
-        "ix_push_notification_events_watcher", table_name="push_notification_events"
+        "ix_push_notification_events_watcher_id", table_name="push_notification_events"
     )
     op.drop_constraint(
         "fk_push_notification_events_watcher",
