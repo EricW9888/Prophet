@@ -274,12 +274,13 @@ export default function TodayPage() {
                 <ol className="divide-y divide-line border-y border-line">
                   {mine.map((experiment) => {
                     const checkpoint = experiment.run_details.latest_checkpoint;
-                    const activity = shadowCheckpointActivity(checkpoint);
+                    const deferral = experiment.run_details.checkpoint_deferral;
+                    const activity = shadowCheckpointActivity(checkpoint, deferral);
                     return (
                       <li key={experiment.id} className="space-y-1 py-2">
                         <Link href={`/shadow#experiment-${experiment.id}`} className="text-sm font-medium text-action hover:underline">{experiment.name}</Link>
                         {activity ? (
-                          <p className={`text-xs ${shadowCheckpointFellBack(checkpoint) ? "text-caution" : "text-muted"}`}>{activity}</p>
+                          <p className={`text-xs ${shadowCheckpointFellBack(checkpoint, deferral) ? "text-caution" : "text-muted"}`}>{activity}</p>
                         ) : null}
                         <p className="text-xs text-muted">{shadowCheckpointStatus(experiment)}</p>
                       </li>

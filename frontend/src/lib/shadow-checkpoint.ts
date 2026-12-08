@@ -8,6 +8,7 @@ export function isFinishedPaperRun(run: Pick<Run, "run_status">) {
 }
 
 type Checkpoint = Run["run_details"]["latest_checkpoint"];
+type Deferral = Run["run_details"]["checkpoint_deferral"];
 
 // Why a check ran without a model plan, by the backend's plan_issue code.
 const NO_PLAN_REASON: Record<string, string> = {
@@ -16,9 +17,14 @@ const NO_PLAN_REASON: Record<string, string> = {
   request_budget: "The model needed more time than a check allows",
 };
 
-/** True when no model answered at this check, so every position was kept as it was. */
-export function shadowCheckpointFellBack(checkpoint: Checkpoint) {
-  return checkpoint?.plan_source === "fallback";
+/** True when a check is waiting for a model, or an older check ran without one. */
+export function shadowCheckpointFellBack(checkpoint: Checkpoint, deferral?: Deferral) {
+  return Boolean(deferral) || checkpoint?.plan_source === "fallback";
+}
+
+function shortTime(value: string) {
+  const time = new Date(value);
+  return Number.isFinite(time.getTime()) ? time.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
 }
 
 function positions(count: number) {
@@ -26,12 +32,19 @@ function positions(count: number) {
 }
 
 /** What happened at a paper run's latest check, in one line. */
-export function shadowCheckpointActivity(checkpoint: Checkpoint) {
+export function shadowCheckpointActivity(checkpoint: Checkpoint, deferral?: Deferral) {
+  if (deferral) {
+    // A check without a model plan decides nothing; it waits and asks again.
+    const reason = NO_PLAN_REASON[deferral.reason] ?? "No model plan was available";
+    const since = shortTime(deferral.since);
+    const tries = deferral.attempts === 1 ? "1 try" : `${deferral.attempts} tries`;
+    return `Checkpoint waiting for a model${since ? ` since ${since}` : ""} (${tries}). ${reason} at the last try; nothing was traded.`;
+  }
   if (!checkpoint) return "";
   if (shadowCheckpointFellBack(checkpoint)) {
+    // Older checks ran without a model and recorded holds as if decided.
     const reason = NO_PLAN_REASON[checkpoint.plan_issue ?? ""] ?? "No model plan was available";
-    const kept = checkpoint.hold_decisions != null ? `, so all ${positions(checkpoint.hold_decisions)} were kept` : ", so nothing was changed";
-    return `${reason} at the last check${kept}.`;
+    return `${reason} at this check, so no decision was made and nothing was traded.`;
   }
   return [
     checkpoint.hold_decisions != null ? `Kept ${positions(checkpoint.hold_decisions)}` : null,

@@ -778,6 +778,13 @@ export type ShadowExperiment = {
       no_orders_submitted?: boolean;
       research_goal?: string | null;
     } | null;
+    // Set while a due checkpoint waits for a model plan; cleared when one runs.
+    checkpoint_deferral?: {
+      since: string;
+      last_attempt_at: string;
+      attempts: number;
+      reason: string;
+    } | null;
     performance_observations?: Array<{ captured_at?: string | null; equity: number }>;
     performance_invalidated_reason?: string | null;
     manual_equity_marks?: Array<{

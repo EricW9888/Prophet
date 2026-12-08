@@ -686,13 +686,13 @@ async def test_fallback_cannot_extend_budget_or_prevent_deadline_completion(
     )
     await service.run_experiment(row.id)
     assert row.run_status == "running"
-    assert (
-        row.final_portfolio_state_json["run_details"]["progress"]["target_steps"] == 3
-    )
-    assert (
-        len(row.final_portfolio_state_json["run_details"]["pending_evidence_events"])
-        == 1
-    )
+    details = row.final_portfolio_state_json["run_details"]
+    assert details["progress"]["target_steps"] == 3
+    # Without a model plan the checkpoint is deferred, not consumed.
+    assert details["progress"]["step_count"] == 2
+    assert details["checkpoint_deferral"]["attempts"] == 1
+    assert "checkpoint_log" not in details
+    assert len(details["pending_evidence_events"]) == 1
     clock["now"] = row.end_point + timedelta(seconds=30)
     await service.run_experiment(row.id)
     assert row.run_status == "completed"
@@ -962,3 +962,66 @@ async def test_concurrent_service_proposals_converge_to_one_active_run(monkeypat
                 )
                 await database.commit()
         await engine.dispose()
+
+
+async def test_a_checkpoint_without_a_model_plan_waits_and_a_later_plan_runs_it(
+    session, monkeypatch
+):
+    now = datetime.now(UTC)
+    state = snapshot(now - timedelta(days=1))
+    state["run_details"] = {
+        "progress": {
+            "step_count": 1,
+            "target_steps": 3,
+            "started_at": state["captured_at"],
+        },
+    }
+    row = ShadowExperiment(
+        name="Deferred checkpoint",
+        policy_description="Hold",
+        start_point=now - timedelta(days=1),
+        end_point=now + timedelta(days=5),
+        initial_portfolio_state_json=snapshot(now - timedelta(days=1)),
+        final_portfolio_state_json=state,
+        run_status="running",
+    )
+    session.add(row)
+    await session.flush()
+    service = setup_service(session, monkeypatch, snapshot(now))
+    monkeypatch.setattr(service, "_positions_with_stance", AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        service, "_resolve_guidance", AsyncMock(return_value={"guidance_mode": "hold"})
+    )
+    monkeypatch.setattr(
+        service, "_maybe_run_shadow_research", AsyncMock(return_value={})
+    )
+    planner = AsyncMock(
+        side_effect=[
+            {
+                "_checkpoint_source": "unavailable",
+                "_checkpoint_issue": "provider_wait",
+                "decisions": [],
+            },
+            {
+                "_checkpoint_source": "unavailable",
+                "_checkpoint_issue": "timeout",
+                "decisions": [],
+            },
+            {"_checkpoint_source": "provider", "decisions": []},
+        ]
+    )
+    monkeypatch.setattr(service, "_build_checkpoint_plan", planner)
+
+    await service.run_experiment(row.id)
+    await service.run_experiment(row.id)
+    details = row.final_portfolio_state_json["run_details"]
+    assert details["progress"]["step_count"] == 1
+    assert details["checkpoint_deferral"]["attempts"] == 2
+    assert details["checkpoint_deferral"]["reason"] == "timeout"
+    assert "checkpoint_log" not in details
+
+    await service.run_experiment(row.id)
+    details = row.final_portfolio_state_json["run_details"]
+    assert details["progress"]["step_count"] == 2
+    assert "checkpoint_deferral" not in details
+    assert [entry["plan_source"] for entry in details["checkpoint_log"]] == ["provider"]

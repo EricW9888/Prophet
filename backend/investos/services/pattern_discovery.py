@@ -178,7 +178,7 @@ class PatternDiscoveryService:
         generation = {
             "provider": provider,
             "requested_model": model,
-            "timeout_seconds": settings.PATTERN_DISCOVERY_LLM_TIMEOUT_SECONDS,
+            "timeout_seconds": settings.LLM_TIMEOUT_SECONDS,
             "structured_max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS,
             "token_usage_basis": "estimated_from_text_not_provider_billing",
         }

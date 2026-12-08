@@ -653,7 +653,7 @@ test("Simulate opens active and finished work without mutating saved runs", asyn
   await expect(page.getByRole("link", { name: finished.name })).toHaveCount(0);
   await page.getByRole("link", { name: active.name }).click();
   await expect(page.getByText("Missing validated quote.", { exact: true }).filter({ visible: true })).toBeVisible();
-  await expect(page.getByText(/The model ran out of time at the last check/).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText(/The model ran out of time at this check, so no decision was made and nothing was traded/).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Refresh status" })).toHaveCount(0);
   await page.getByRole("link", { name: /Finished runs/ }).click();
   await expect(page.getByRole("link", { name: finished.name })).toBeVisible();
