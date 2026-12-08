@@ -37,6 +37,7 @@ export function failureWords(code?: string | null): string {
   const status = /^http_(\d{3})$/.exec(code)?.[1];
   if (status === "429") return "it is rate-limiting requests";
   if (status === "401") return "the service could not authenticate this connection";
+  if (status === "402") return "the account has no credit left";
   if (status === "403") return "the service denied access (403)";
   if (status === "404") return "the service could not find the model or endpoint";
   if (status && status.startsWith("5")) return `it returns server errors (${status})`;

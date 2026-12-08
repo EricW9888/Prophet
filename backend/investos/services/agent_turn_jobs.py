@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 PERMANENT_CODES = {
     "http_400",
     "http_401",
+    "http_402",
     "http_403",
     "http_404",
     "http_410",
