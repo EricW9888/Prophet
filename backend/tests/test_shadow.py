@@ -619,14 +619,6 @@ def test_shadow_learning_preserves_counterexamples_instead_of_forcing_a_rule():
     assert state["direction"] == "outperformance"
 
 
-def test_shadow_model_timeout_is_configurable(monkeypatch):
-    monkeypatch.setattr(
-        "investos.services.shadow.settings.SHADOW_LLM_TIMEOUT_SECONDS",
-        37,
-    )
-    assert ShadowService._structured_llm_timeout_seconds() == 37
-
-
 @pytest.mark.asyncio
 async def test_shadow_discovery_propagates_provider_failure(monkeypatch):
     service = ShadowService(session=None)
@@ -696,9 +688,12 @@ async def test_shadow_checkpoint_failure_never_invents_fallback_trades(monkeypat
         step_number=1,
     )
 
-    assert plan["decisions"][0]["action"] == "hold"
-    assert plan["decisions"][0]["target_weight_pct"] == 100.0
-    assert plan["_checkpoint_source"] == "fallback"
+    # No model plan: nothing is invented in its place.
+    assert plan == {
+        "_checkpoint_source": "unavailable",
+        "_checkpoint_issue": "timeout",
+        "decisions": [],
+    }
 
 
 @pytest.mark.asyncio

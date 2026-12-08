@@ -40,14 +40,33 @@ def _short_limits():
             if name not in MODEL_CALLS:
                 continue
             for keyword in node.keywords:
+                seconds = _seconds(keyword.value)
                 if (
                     keyword.arg == "timeout_seconds"
-                    and isinstance(keyword.value, ast.Constant)
-                    and isinstance(keyword.value.value, (int, float))
-                    and keyword.value.value < settings.LLM_TIMEOUT_SECONDS
+                    and seconds is not None
+                    and seconds < settings.LLM_TIMEOUT_SECONDS
                 ):
-                    found.append(f"{relative}:{node.lineno} ({keyword.value.value}s)")
+                    found.append(f"{relative}:{node.lineno} ({seconds}s)")
     return found
+
+
+def _seconds(value):
+    """A literal number, or a setting's current value (``settings.NAME``).
+
+    Limits hidden in settings slipped past the literal-only check: paper-run
+    checkpoints, pattern discovery and opportunity questions ran at 45 s.
+    """
+    if isinstance(value, ast.Constant) and isinstance(value.value, (int, float)):
+        return value.value
+    if (
+        isinstance(value, ast.Attribute)
+        and isinstance(value.value, ast.Name)
+        and value.value.id == "settings"
+    ):
+        setting = getattr(settings, value.attr, None)
+        if isinstance(setting, (int, float)) and not isinstance(setting, bool):
+            return setting
+    return None
 
 
 def test_no_background_model_call_sets_a_limit_below_the_shared_one():

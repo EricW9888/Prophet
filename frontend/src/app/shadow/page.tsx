@@ -1242,14 +1242,14 @@ function PaperRunRow({ experiment }: { experiment: ShadowExperiment }) {
   const result = experiment.result;
   const outcome = finished && result
     ? `Paper ${formatPct(result.shadow_return)} · Live ${formatPct(result.actual_return)}`
-    : shadowCheckpointActivity(checkpoint);
+    : shadowCheckpointActivity(checkpoint, experiment.run_details.checkpoint_deferral);
   const date = new Date(experiment.completed_at ?? experiment.created_at);
   return (
     <li>
       <a aria-labelledby={`run-name-${experiment.id}`} href={`#experiment-${experiment.id}`} className="grid gap-y-1 px-2 py-3 hover:bg-panel focus-visible:bg-panel sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-5">
         <span id={`run-name-${experiment.id}`} className="min-w-0 font-medium text-action [overflow-wrap:anywhere]">{experiment.name}</span>
         <span className="text-sm text-muted sm:text-right">{finished ? formatUserLabel(experiment.run_status) : shadowCheckpointStatus(experiment)}</span>
-        <span className={`text-sm ${!finished && shadowCheckpointFellBack(checkpoint) ? "text-caution" : "text-muted"}`}>{outcome || (experiment.execution_mode === "manual" ? "Place and review simulated orders" : finished ? "Open run record" : "No checkpoint recorded yet")}</span>
+        <span className={`text-sm ${!finished && shadowCheckpointFellBack(checkpoint, experiment.run_details.checkpoint_deferral) ? "text-caution" : "text-muted"}`}>{outcome || (experiment.execution_mode === "manual" ? "Place and review simulated orders" : finished ? "Open run record" : "No checkpoint recorded yet")}</span>
         <span className="text-xs text-muted sm:text-right">
           {experiment.initiated_by === "user" ? "Started by you" : "Started by Prophet"}
           {Number.isFinite(date.getTime()) ? ` · ${date.toLocaleDateString(undefined, { dateStyle: "medium" })}` : null}
@@ -1266,7 +1266,8 @@ function ExperimentJourney({ experiment }: { experiment: ShadowExperiment }) {
   const paper = experiment.result?.shadow_return ?? experiment.report?.actual_outcome?.shadow_portfolio_return;
   const final = experiment.run_status === "completed";
   const nextStatus = shadowCheckpointStatus(experiment);
-  const activity = shadowCheckpointActivity(checkpoint);
+  const deferral = experiment.run_details.checkpoint_deferral;
+  const activity = shadowCheckpointActivity(checkpoint, final ? null : deferral);
 
   return (
     <section className="mt-4 space-y-3 border-y border-line py-4 text-sm">
@@ -1280,7 +1281,7 @@ function ExperimentJourney({ experiment }: { experiment: ShadowExperiment }) {
         ) : null}
       </div>
       {checkpoint?.plan_source === "window_closed" ? <p>The planned paper window ended. This checkpoint recorded closing values.</p> : null}
-      {activity ? <p className={shadowCheckpointFellBack(checkpoint) ? "text-caution" : undefined}>{activity}</p> : null}
+      {activity ? <p className={shadowCheckpointFellBack(checkpoint, final ? null : deferral) ? "text-caution" : undefined}>{activity}</p> : null}
       {!checkpoint ? <p className="text-muted">{progress?.step_count ? "Open the stored checkpoints for details." : "No checkpoint recorded yet."}</p> : null}
       {checkpoint?.research_goal ? <p className="text-muted">Research question · {checkpoint.research_goal}</p> : null}
       {paper != null && live != null ? (
