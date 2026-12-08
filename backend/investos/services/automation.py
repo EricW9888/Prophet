@@ -305,6 +305,9 @@ class AutomationCoordinator:
             telemetry.last_status = "deferred"
             telemetry.provider_deferred = True
             telemetry.detail = detail
+            telemetry.summary = (
+                "Waiting for a model connection that can take this work."
+            )
             if changed:
                 self._log_job_action(
                     job_name=name,
@@ -364,6 +367,13 @@ class AutomationCoordinator:
             else "warning" if health["state"] == "recovering" else "deferred"
         )
         telemetry.detail = f"provider_health={health['state']} next_probe={health.get('next_probe_at')}"
+        telemetry.summary = {
+            "healthy": "Model connections are answering.",
+            "recovering": "A model connection is answering again after a failure.",
+        }.get(
+            health["state"],
+            "No model connection is answering right now; Prophet checks again shortly.",
+        )
         ready_deferred_work = any(
             item.enabled
             and item.last_status == "deferred"
@@ -901,6 +911,7 @@ class AutomationCoordinator:
             self.scheduler.remove_job(name)
         telemetry.last_status = "disabled"
         telemetry.detail = "runtime_disabled"
+        telemetry.summary = "Turned off in Settings."
 
     def _log_job_action(
         self,
@@ -989,11 +1000,23 @@ class AutomationCoordinator:
                 telemetry.detail = " ".join(
                     f"{key}={value}" for key, value in result.items() if key != "status"
                 )
+                telemetry.summary = (
+                    f"Checked {_counted(result['feeds_checked'], 'news feed')}: "
+                    f"{_counted(result['new_observations'], 'new headline')}"
+                    + (
+                        f", {result['feeds_failed']} failed"
+                        if result["feeds_failed"]
+                        else ""
+                    )
+                    + "."
+                    if result["feeds_checked"]
+                    else "No news feeds were due to be checked."
+                )
                 if result["feeds_checked"]:
                     self._log_job_action(
                         job_name="news_intake",
                         status=telemetry.last_status,
-                        summary="Publisher feeds checked for new headlines.",
+                        summary=telemetry.summary,
                         metadata=result,
                     )
             except Exception as exc:
@@ -1001,7 +1024,7 @@ class AutomationCoordinator:
                 self._record_job_failure(
                     job_name="news_intake",
                     error=exc,
-                    summary=f"{type(exc).__name__}: {str(exc)[:300]}",
+                    summary=f"Checking news feeds failed: {describe_failure(exc)}",
                     detail=f"{type(exc).__name__}: {str(exc)[:300]}",
                 )
 
@@ -1014,6 +1037,7 @@ class AutomationCoordinator:
                 result = await NewsIntakeService(session).capture_pending()
                 telemetry.last_status = "idle"
                 telemetry.detail = "no_eligible_source_pages"
+                telemetry.summary = "No saved headlines were waiting to be read."
                 if result["articles_selected"]:
                     telemetry.last_status = (
                         "warning" if result["articles_failed"] else "ok"
@@ -1544,6 +1568,7 @@ class AutomationCoordinator:
                 items = await ReviewService(session).refresh_queue()
                 telemetry.last_status = "ok"
                 telemetry.detail = f"{len(items)} items need review."
+                telemetry.summary = telemetry.detail
             except Exception as exc:
                 await session.rollback()
                 telemetry.last_status = "error"
@@ -1561,6 +1586,7 @@ class AutomationCoordinator:
                     f"Checked {counts['checked']} companies; industry recorded for "
                     f"{counts['filled']}; {counts['no_sec_match']} without an SEC match."
                 )
+                telemetry.summary = telemetry.detail
             except Exception as exc:
                 await session.rollback()
                 telemetry.last_status = "error"
@@ -1780,6 +1806,7 @@ class AutomationCoordinator:
                         else ""
                     )
                 )
+                telemetry.summary = telemetry.detail
             except Exception as exc:
                 await session.rollback()
                 telemetry.last_status = "error"
@@ -1798,6 +1825,7 @@ class AutomationCoordinator:
                     f"{counts['filings']} new filings with "
                     f"{counts['transactions']} trades recorded."
                 )
+                telemetry.summary = telemetry.detail
             except Exception as exc:
                 await session.rollback()
                 telemetry.last_status = "error"
@@ -1828,6 +1856,7 @@ class AutomationCoordinator:
                         else ""
                     )
                 )
+                telemetry.summary = telemetry.detail
             except Exception as exc:
                 await session.rollback()
                 telemetry.last_status = "error"
@@ -1848,6 +1877,24 @@ class AutomationCoordinator:
                         f"{key}={value}" for key, value in sorted(outcomes.items())
                     )
                     or "nothing_due"
+                )
+                telemetry.summary = (
+                    f"Mapped revenue by segment for {_counted(outcomes.get('mapped', 0), 'company', 'companies')}"
+                    + "".join(
+                        f"; {outcomes[key]} {label}"
+                        for key, label in (
+                            ("no_annual_report", "without an annual report"),
+                            (
+                                "no_tagged_breakdown",
+                                "without a tagged revenue breakdown",
+                            ),
+                            ("fetch_failed", "could not be fetched"),
+                        )
+                        if outcomes.get(key)
+                    )
+                    + "."
+                    if outcomes
+                    else "No company was due for a revenue map."
                 )
             except Exception as exc:
                 await session.rollback()
@@ -1870,6 +1917,20 @@ class AutomationCoordinator:
                     )
                     or "nothing_due"
                 )
+                telemetry.summary = (
+                    f"Recorded financial statements for {_counted(outcomes.get('recorded', 0), 'company', 'companies')}"
+                    + "".join(
+                        f"; {outcomes[key]} {label}"
+                        for key, label in (
+                            ("no_reported_financials", "without reported financials"),
+                            ("fetch_failed", "could not be fetched"),
+                        )
+                        if outcomes.get(key)
+                    )
+                    + "."
+                    if outcomes
+                    else "No company was due for new financial statements."
+                )
             except Exception as exc:
                 await session.rollback()
                 telemetry.last_status = "error"
@@ -1885,6 +1946,11 @@ class AutomationCoordinator:
                 telemetry.last_status = "warning" if counts.get("failed") else "ok"
                 telemetry.detail = " ".join(
                     f"{key}={value}" for key, value in counts.items()
+                )
+                telemetry.summary = (
+                    f"Checked filing lists for {_counted(counts.get('companies', 0), 'company', 'companies')}: "
+                    f"{_counted(counts.get('new_filings', 0), 'new filing')}, "
+                    f"{counts.get('backfilled', 0)} older added, {counts.get('failed', 0)} failed."
                 )
             except Exception as exc:
                 await session.rollback()
@@ -2213,6 +2279,14 @@ class AutomationCoordinator:
                 result = await refresh_briefing(session)
                 telemetry.last_status = "ok"
                 telemetry.detail = ", ".join(f"{k}={v}" for k, v in result.items())
+                telemetry.summary = {
+                    "ranked": (
+                        f"Ranked {_counted(result.get('stories', 0), 'story', 'stories')} "
+                        f"from {result.get('candidates', 0)} candidates for What matters now."
+                    ),
+                    "unchanged": "No new stories since the last ranking.",
+                    "empty": "No stories to rank yet.",
+                }.get(result.get("status"), "Updated What matters now.")
             except Exception as exc:
                 self._record_job_failure(
                     job_name="briefing_refresh",
@@ -2230,17 +2304,21 @@ class AutomationCoordinator:
                 telemetry.detail = str(
                     result.get("detail") or "relation_review_complete"
                 )
+                telemetry.summary = (
+                    f"Reviewed connections for {result['subject_name']}: "
+                    f"{_counted(int(result.get('links_added') or 0), 'link')} added."
+                    if result.get("subject_name")
+                    else (
+                        f"Linked {_counted(int(result['peer_links_added']), 'company', 'companies')} to industry peers."
+                        if result.get("peer_links_added")
+                        else "No company was due for a connection review."
+                    )
+                )
                 if result.get("subject_id") or result.get("links_added"):
                     self._log_job_action(
                         job_name="relation_review",
                         status=str(result.get("status") or "ok"),
-                        summary=(
-                            f"Relation review revisited {result.get('subject_name')} and added {result.get('links_added', 0)} links."
-                            if result.get("subject_name")
-                            else str(
-                                result.get("detail") or "Relation review completed."
-                            )
-                        ),
+                        summary=telemetry.summary,
                         subject_id=str(result.get("subject_id") or "") or None,
                         subject_type=str(result.get("subject_type") or "") or None,
                         subject_name=str(result.get("subject_name") or "") or None,
@@ -2309,6 +2387,11 @@ class AutomationCoordinator:
                         "no_pending_evidence"
                         if model_available
                         else f"model_extraction_deferred:{health['state']}; sources read without a model are still added"
+                    )
+                    telemetry.summary = (
+                        "No new documents are waiting to be read."
+                        if model_available
+                        else "Waiting for a model to read new documents; sources that need no model are still added."
                     )
                     return
                 loop_detail = await ExtractionWorker(
@@ -2398,6 +2481,7 @@ class AutomationCoordinator:
                 if claim is None:
                     telemetry.last_status = "idle"
                     telemetry.detail = "no_due_subject_refresh"
+                    telemetry.summary = "No company was due for an update from news."
                     return
                 result = None
                 error = None
@@ -2559,10 +2643,17 @@ class AutomationCoordinator:
                         f"evidence_events_attached={evidence_events['attached']} "
                         f"evidence_events_skipped={evidence_events['skipped']}"
                     )
+                    telemetry.summary = (
+                        f"No paper run was due. Revalued {_counted(marked, 'paper position')} "
+                        f"across {_counted(active_count, 'active run')}."
+                        if active_count
+                        else "No paper runs are active."
+                    )
                     return
                 if service.experiment_run_is_active(queued.id):
                     telemetry.last_status = "warning"
                     telemetry.detail = f"already_advancing={queued.id}"
+                    telemetry.summary = "A paper run's check was already in progress."
                     return
                 before_progress = (
                     (queued.final_portfolio_state_json or {})
@@ -2801,11 +2892,16 @@ class AutomationCoordinator:
                 count = await service.discover_and_queue_experiments()
                 telemetry.last_status = "ok"
                 telemetry.detail = f"discovered_count={count}"
+                telemetry.summary = (
+                    f"Queued {_counted(count, 'new paper run')}."
+                    if count
+                    else "No new paper-trading ideas met the bar."
+                )
                 if count:
                     self._log_job_action(
                         job_name="shadow_discovery",
                         status="ok",
-                        summary=f"Paper run discovery queued {count} new runs.",
+                        summary=telemetry.summary,
                         metadata={"discovered_count": count},
                     )
             except Exception as exc:
@@ -2831,6 +2927,24 @@ class AutomationCoordinator:
                 telemetry.last_status = self._result_telemetry_status(result)
                 telemetry.detail = str(
                     result.get("detail") or "opportunity_discovery_complete"
+                )
+                telemetry.summary = {
+                    "opportunity_candidate_evaluated": "Looked at new companies for ideas worth researching.",
+                    "no_due_opportunity_subjects": "No new companies were due to be looked at.",
+                    "listing_directory_pending_or_no_eligible_listings": "Waiting for the list of listed companies.",
+                    "opportunity_universe_empty": "There are no companies to look at.",
+                    "another_discovery_run_is_active": "Another idea search was already running.",
+                    "discovery_run_no_longer_pending": "The paused idea search had already finished.",
+                    "market_data_disabled": "Price data is turned off, so no companies were looked at.",
+                    "unsupported_market_data_provider": "The price data source cannot be used for idea searches.",
+                }.get(telemetry.detail) or (
+                    "Waiting for a model to continue the idea search."
+                    if telemetry.last_status == "deferred"
+                    else (
+                        "The idea search stopped on an error; Activity has the details."
+                        if telemetry.last_status == "error"
+                        else "Finished the idea search."
+                    )
                 )
                 if result.get("status") == "busy" and result.get("retry_at"):
                     run_id = result["id"]
@@ -2893,6 +3007,15 @@ class AutomationCoordinator:
                 count = await service.evaluate_watchers()
                 telemetry.last_status = "ok"
                 telemetry.detail = f"deduplicated={dedupe['deduplicated_count']} triggered_count={count}"
+                telemetry.summary = (
+                    f"Checked open watches: {_counted(count, 'condition')} met"
+                    + (
+                        f", {_counted(dedupe['deduplicated_count'], 'duplicate watch', 'duplicate watches')} merged"
+                        if dedupe["deduplicated_count"]
+                        else ""
+                    )
+                    + "."
+                )
                 if count > 0 or dedupe["deduplicated_count"] > 0:
                     self._log_job_action(
                         job_name="watcher_loop",
@@ -2925,6 +3048,8 @@ class AutomationCoordinator:
                 telemetry.detail = " ".join(
                     f"{key}={value}" for key, value in result.items()
                 )
+                if not result["selected"]:
+                    telemetry.summary = "No alerts were waiting to be sent."
                 if result["selected"]:
                     stopped = result["failed"] + result["configuration_failed"]
                     self._log_job_action(
