@@ -7,7 +7,6 @@ const subjectTypes = new Set(["entity", "position", "theme", "portfolio"]);
 
 export const portfolioReviewHref = "/verification?domain=portfolio_data";
 export const receiptReviewHref = `${portfolioReviewHref}#receipt-identity-review`;
-const reviewDraft = "What should I understand or check about this concern?";
 
 export function researchHref(subject: ResearchSubject | null, question = "", evidenceId?: string | null) {
   const params = new URLSearchParams();
@@ -23,13 +22,10 @@ export function researchHref(subject: ResearchSubject | null, question = "", evi
 
 export function briefingResearchHref(story: Pick<BriefingStory, "title" | "evidence_id" | "lead_statement" | "next_check">) {
   const evidenceId = isRecordId(story.evidence_id) ? story.evidence_id : null;
-  const focus = story.lead_statement?.trim() || (!evidenceId && story.title?.trim());
+  // The source is attached; the story's own next check is offered as a suggestion.
   const nextCheck = story.next_check?.trim();
-  const question = [
-    "What does this mean for my portfolio, and what should I check next?",
-    focus && `"${focus}"`,
-    nextCheck && `Suggested check: ${nextCheck}`,
-  ].filter(Boolean).join("\n\n");
+  const focus = !evidenceId ? story.lead_statement?.trim() || story.title?.trim() : null;
+  const question = nextCheck || (focus ? `What does this mean for my portfolio? "${focus}"` : "");
   return researchHref(null, question, evidenceId);
 }
 
@@ -40,10 +36,10 @@ export function readResearchEntry(params: URLSearchParams) {
   const id = params.get("subject_id");
   const type = params.get("subject_type");
   const name = params.get("subject_name")?.slice(0, 200);
-  const question = params.get("q")?.slice(0, 6000) ?? (reviewItemId ? reviewDraft : "");
+  const question = params.get("q")?.slice(0, 6000) ?? "";
   const invalid = Boolean((session && !isRecordId(session)) || (!session && (id || type) && !(isRecordId(id) && type && subjectTypes.has(type))));
   return {
-    hasEntry: Boolean(session || id || type || question || evidenceId),
+    hasEntry: Boolean(session || id || type || question || evidenceId || reviewItemId),
     invalid,
     sessionId: isRecordId(session) ? session : null,
     subject: !session && !invalid && id && type ? { subject_id: id, subject_type: type, subject_name: name } as ResearchSubject : null,
@@ -75,7 +71,7 @@ export function reviewRecordLink(item: ReviewQueueItem): { href: string; label: 
 }
 
 export function reviewResearchQuestion(item: ReviewQueueItem) {
-  return `Review ${item.item_label}. ${item.why_now_summary || item.trigger_reason}\nNext check: ${item.next_action}\nSeparate original evidence, contrary evidence, and remaining uncertainty.`;
+  return `Concern: ${item.item_label}. ${item.why_now_summary || item.trigger_reason}\nNext check: ${item.next_action}`;
 }
 
 export function reviewResearchHref(item: Pick<ReviewQueueItem, "id">) {
