@@ -34,6 +34,7 @@ export function failureWords(code?: string | null): string {
   if (code === "network_error") return "it cannot be reached";
   if (code === "invalid_response") return "its answers are malformed";
   if (code === "provider_cooldown") return "it asked Prophet to wait";
+  if (code === "provider_refused") return "the service needs something from you";
   const status = /^http_(\d{3})$/.exec(code)?.[1];
   if (status === "429") return "it is rate-limiting requests";
   if (status === "401") return "the service could not authenticate this connection";

@@ -32,6 +32,7 @@ PERMANENT_CODES = {
     "http_404",
     "http_410",
     "http_422",
+    "provider_refused",
 }
 
 

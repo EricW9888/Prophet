@@ -58,6 +58,10 @@ class LLMProviderCapability:
     max_vision_images: int = 4
     supports_images: bool = False
     connection_only: bool = False
+    # The provider's own error codes that only a person can fix (no balance,
+    # a model outside the plan, an expired plan). Some providers send these
+    # with HTTP 429, which otherwise means "retry shortly".
+    needs_person_error_codes: frozenset[str] = frozenset()
 
     def public_dict(self) -> dict[str, object]:
         return {
@@ -164,6 +168,16 @@ LLM_PROVIDER_CAPABILITIES: dict[str, LLMProviderCapability] = {
         structured_output_mode="prompt_json",
         default_base_url="https://api.z.ai/api/paas/v4",
         connection_only=True,
+        # docs.z.ai/api-reference/api-code, read 2026-12-08, all under HTTP
+        # 429: 1113 "Insufficient balance or no resource package. Please
+        # recharge."; 1309 plan expired; 1311 plan does not include the
+        # model; 1313 fair-use restriction, "please submit a request"; 1314
+        # enterprise package expired; 1315 key limited to another product.
+        # Codes that reset at a stated time (1308, 1310, 1316-1321) and 1305
+        # "temporarily overloaded" clear by themselves and keep the backoff.
+        needs_person_error_codes=frozenset(
+            {"1113", "1309", "1311", "1313", "1314", "1315"}
+        ),
     ),
 }
 
