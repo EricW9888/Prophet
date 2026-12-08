@@ -156,7 +156,7 @@ export default function SourcesWorkspace() {
       requests.push(read<MediaIngestionCapabilityResponse>("media", "/sources/youtube/capabilities", setMediaCapabilities, replace));
     } else if (activeWorkspace === "feedback") {
       requests.push(
-        read<SourceEvidenceSummary[]>("evidence", "/sources/recent-evidence?limit=80", setRecentEvidence, replace),
+        read<SourceEvidenceSummary[]>("evidence", "/sources/recent-evidence?limit=80&used_only=true", setRecentEvidence, replace),
         read<SourceFeedbackRecord[]>("feedback", "/sources/feedback?limit=80", setFeedback, replace),
         read<SourceEvidenceSummary[]>("notes", "/sources/notes?limit=30", setNotes, replace),
       );
@@ -525,12 +525,14 @@ export default function SourcesWorkspace() {
           count={status.feedback?.ready && status.notes?.ready ? feedback.length + notes.length : null}
           onClick={() => setActiveWorkspace("feedback")}
         />
-        <WorkspaceTabButton
-          active={activeWorkspace === "diagnostics"}
-          label="Diagnostics"
-          count={status.aliases?.ready ? aliases.length : null}
-          onClick={() => setActiveWorkspace("diagnostics")}
-        />
+        {aliases.length > 0 || activeWorkspace === "diagnostics" ? (
+          <WorkspaceTabButton
+            active={activeWorkspace === "diagnostics"}
+            label="Diagnostics"
+            count={status.aliases?.ready ? aliases.length : null}
+            onClick={() => setActiveWorkspace("diagnostics")}
+          />
+        ) : null}
       </div>
 
       {activeWorkspace === "review" ? (
@@ -1121,12 +1123,13 @@ function RecentEvidence({
   return (
     <section className="space-y-3">
       <div>
-        <h2 className="text-sm font-bold text-muted">Recent evidence to train on</h2>
+        <h2 className="text-sm font-semibold">Rate what Prophet used</h2>
         <p className="mt-1 text-sm text-muted">
-          Mark what helped and what wasted attention. These flags remain visible here and are attached to the original evidence.
+          Recent documents Prophet took facts or claims from. Mark what helped and what wasted attention; each mark stays with the document and its source.
         </p>
       </div>
       <div className="space-y-2">
+        {evidence.length === 0 ? <p className="text-sm text-muted">Prophet has not taken anything from a new document yet.</p> : null}
         {evidence.slice(0, 12).map((item) => {
           const origin = normalizeSourceOrigin(item);
           return (
