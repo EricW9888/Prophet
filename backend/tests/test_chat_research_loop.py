@@ -220,3 +220,43 @@ async def test_chat_uses_the_loop_and_keeps_no_search_out_of_the_answer(
         question_research_plan={"research_mode": "subject"},
     )
     assert (result is not None) == searched
+
+
+async def test_the_model_analyzes_prophets_data_and_sees_what_it_printed(
+    monkeypatch,
+):
+    from investos.services.analysis_sandbox import RunResult
+
+    code = "import pandas as pd\nprint(pd.read_csv('/data/prices.csv.gz').shape)"
+    shown = scripted(
+        monkeypatch,
+        [
+            {
+                "action": "analyze",
+                "code": code,
+                "reason": "The question needs a return computed over two years.",
+            },
+            {"action": "done", "reason": "The computed return answers it."},
+        ],
+    )
+    search, read_page, _, _ = fake_tools()
+    ran = []
+
+    async def analyze(source):
+        ran.append(source)
+        return RunResult(True, "(502, 4)", "Ran.")
+
+    result = await ChatResearchLoop(
+        None, search=search, read_page=read_page, analyze=analyze
+    ).run(
+        question="How did my holdings do over two years?",
+        subject_name="Portfolio",
+        subject_type="portfolio",
+        stored_evidence="",
+    )
+    assert ran == [code]
+    assert result["analyses"][0]["output"] == "(502, 4)"
+    assert result["searched"] is False
+    # The next choice is made knowing the files and what the code printed.
+    assert "/data/prices.csv.gz" in shown[0]
+    assert "(502, 4)" in shown[1]

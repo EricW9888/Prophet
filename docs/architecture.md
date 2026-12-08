@@ -488,6 +488,19 @@ answer is adequate, providers are unavailable, or `CHAT_RESEARCH_GAP_ROUNDS`
 is reached. The revised answer must improve assessed coverage without losing
 coverage of a previously answered part.
 
+Chat's research loop (`services/chat_research_loop.py`) lets the model choose
+each step: search the web, read a result in full, analyze, or stop. Analyze
+runs Python the model writes over a read-only snapshot of Prophet's own data
+(holdings, companies, facts, events, claims, financial metrics, company
+relationships and two years of daily closes for held and watched tickers),
+rebuilt when older than six hours. The code runs in a Docker container
+(`sandbox/Dockerfile`, `services/analysis_sandbox.py`) with no network, a
+read-only root filesystem, no Linux capabilities, no privilege escalation, a
+non-root user, a writable scratch directory only, and memory, CPU, process and
+90-second limits. The model sees what the code printed, and the answer receives
+those outputs beside the web results. Without Docker, the step reports that
+analysis cannot run and the loop continues.
+
 All model calls go through `backend/investos/core/llm.py` and the provider
 capability registry in `core/providers.py`. The default path uses a hosted
 provider. Local providers remain disabled unless explicitly enabled; Prophet

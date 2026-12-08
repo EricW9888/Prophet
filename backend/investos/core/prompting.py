@@ -300,6 +300,18 @@ def compact_fresh_research_context(
         reason=compact_context_text(fresh.get("reason"), max_chars=220),
         query=compact_context_text(fresh.get("query"), max_chars=240),
         checks=(fresh.get("checks") or [])[:10],
+        # Computations the model ran over Prophet's own data, with what they
+        # printed: the answer may rely on these numbers, not on new arithmetic.
+        analyses=[
+            {
+                "reason": compact_context_text(item.get("reason"), max_chars=220),
+                "ok": bool(item.get("ok")),
+                # Line breaks kept: the output is often a small table.
+                "output": str(item.get("output") or "")[:1500],
+            }
+            for item in (fresh.get("analyses") or [])[-3:]
+            if isinstance(item, dict)
+        ],
         omitted_check_count=int(fresh.get("omitted_check_count") or 0)
         + max(0, len(fresh.get("checks") or []) - 10),
         candidate_count=max(int(fresh.get("candidate_count") or 0), len(candidates)),
