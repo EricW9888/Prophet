@@ -511,10 +511,13 @@ partial UUIDs and invented labels are rejected rather than guessed.
 `GET /api/reasoning/pattern-reviews` paginates projected summaries; the existing
 run trace endpoint loads the complete capture on demand. Ideas links to Pattern
 reviews, where source attribution, unknown publication times, the proposed
-mechanism, falsifier and next test can be inspected. Draft investigation opens Chat
-with a suggested question containing bounded proposal/source excerpts and the
-full receipt link; the question is sent only if the user chooses it. It does not queue research, promise a later answer, accept a
-conclusion or alter a position.
+mechanism, falsifier and next test can be inspected. Investigate opens Chat with the proposal attached as a record, the way a
+Review concern is attached: its observation, proposed mechanism, falsifier,
+next test and cited sources, with its first cited source as the referenced
+source. The analysis rules treat it as an unverified proposal whose coherence
+is not support. The link suggests a question but does not write one. It does
+not queue research, promise a later answer, accept a conclusion or alter a
+position.
 
 Account and calculated amounts also pass through `services/quantity_evidence.py`. A
 company's reported statements come from `services/sec_financials.py`: the

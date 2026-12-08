@@ -39,12 +39,11 @@ import {
   FinishedWatches,
   apiFetch,
   ReasoningTrace,
-  ReviewQueueItem,
   SourceEvidenceDetail,
 } from "@/lib/api";
 
 import { formatModelUsedLabel, formatUserLabel, readableMachineText, sentence } from "@/lib/formatting";
-import { isRecordId, readResearchEntry, researchTurnContext, reviewConcernHref, type ResearchSubject } from "@/lib/workflows";
+import { attachedRecordHref, attachedRecordLabel, isRecordId, readResearchEntry, researchTurnContext, type ResearchSubject } from "@/lib/workflows";
 import { ACTIVE_JOB_STORAGE_KEY, COMPLETED_JOB_NOTICE_KEY, clearActiveJobReference, clearCompletedJobNotice } from "@/lib/job-notifications";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { ARCHIVED_GROUP, groupConversations } from "@/lib/chat-sidebar";
@@ -640,7 +639,9 @@ function ChatWorkspace() {
   const [referenceChoice, setReferenceChoice] = useState<string | null | undefined>(entry.evidenceId ?? undefined);
   const [referencePreview, setReferencePreview] = useState<{ id: string; title?: string | null; error?: string }>();
   const [referenceRetry, setReferenceRetry] = useState(0);
-  const [reviewChoice, setReviewChoice] = useState<string | null | undefined>(entry.reviewItemId ?? undefined);
+  const [reviewChoice, setReviewChoice] = useState<string | null | undefined>(entry.reviewItemId ?? entry.patternRunId ?? undefined);
+  // What a chosen record is: a Review concern or a pattern proposal.
+  const [reviewKind, setReviewKind] = useState<"review" | "pattern">(entry.patternRunId ? "pattern" : "review");
   const [reviewRead, setReviewRead] = useState<{ id: string; reference?: AgentReviewReference; error?: string }>();
   const [reviewRetry, setReviewRetry] = useState(0);
   const [draftMessagesBySession, setDraftMessagesBySession] = useState<Record<string, Message[]>>({});
@@ -697,31 +698,30 @@ function ChatWorkspace() {
   const lastAnswer = messages.findLast((message) => message.role === "assistant")?.meta;
   const savedReview = activeJob ? activeJob.request_review_reference : lastAnswer?.review_reference;
   const reviewId = reviewChoice === undefined ? savedReview?.id ?? null : reviewChoice;
+  const attachedKind = reviewChoice === undefined ? savedReview?.kind ?? "review" : reviewKind;
+  const attachedName = attachedKind === "pattern" ? "pattern proposal" : "investment concern";
   const review = savedReview?.id === reviewId ? savedReview : reviewRead?.id === reviewId ? reviewRead?.reference : undefined;
-  const reviewError = reviewId && !isRecordId(reviewId) ? "This review link is invalid."
+  const reviewError = reviewId && !isRecordId(reviewId) ? `This ${attachedName} link is invalid.`
     : !review && reviewRead?.id === reviewId ? reviewRead?.error : undefined;
   const reviewBlocked = Boolean(reviewId && !review);
   useEffect(() => {
     if (!isRecordId(reviewId) || savedReview?.id === reviewId) return;
     const controller = new AbortController();
-    void apiFetch<ReviewQueueItem | null>(`/review/queue/${reviewId}`, { signal: controller.signal })
-      .then((item) => {
-        if (controller.signal.aborted) return;
-        if (!item || item.review_domain !== "investment" || !(item.subject_id || item.evidence_id)) {
-          setReviewRead({ id: reviewId, error: "This investment concern is no longer available." });
-          return;
-        }
-        setReviewRead({ id: reviewId, reference: { id: item.id, title: item.item_label, summary: item.why_now_summary || item.trigger_reason, next_action: item.next_action } });
+    // The server reads the record the same way the question will carry it.
+    const query = new URLSearchParams({ [attachedKind === "pattern" ? "pattern_run_id" : "review_item_id"]: reviewId });
+    void apiFetch<AgentReviewReference>(`/agent/references?${query}`, { signal: controller.signal })
+      .then((reference) => {
+        if (!controller.signal.aborted) setReviewRead({ id: reviewId, reference });
       }, (error: unknown) => {
         if (!controller.signal.aborted) setReviewRead({
           id: reviewId,
           error: error instanceof ApiError && error.status === 404
-            ? "This investment concern is no longer available."
-            : "Could not open the review concern.",
+            ? `This ${attachedName} is no longer available.`
+            : `Could not open the ${attachedName}.`,
         });
       });
     return () => controller.abort();
-  }, [reviewId, savedReview?.id, reviewRetry]);
+  }, [reviewId, attachedKind, attachedName, savedReview?.id, reviewRetry]);
   const previousReference = lastAnswer?.review_reference ? null : lastAnswer?.evidence_reference;
   const evidenceId = referenceChoice === undefined
     ? (activeJob?.request_review_reference ? null : activeJob?.request_evidence_id) ?? previousReference?.id ?? null
@@ -1255,7 +1255,7 @@ function ChatWorkspace() {
           ...researchTurnContext(activeSessionId, pinnedSubject),
           message: userMessage,
           ...(evidenceId ? { evidence_id: evidenceId } : {}),
-          ...(reviewId ? { review_item_id: reviewId } : {}),
+          ...(reviewId ? { [attachedKind === "pattern" ? "pattern_run_id" : "review_item_id"]: reviewId } : {}),
           auto_execute: allowActions,
           model_choice: modelChoice,
           attachment_ids: submittedAttachments.flatMap((file) => file.receipt ? [file.receipt.id] : []),
@@ -1271,7 +1271,7 @@ function ChatWorkspace() {
       setMessages((current) => current.map((message) => message === optimisticUserMessage ? {...message, meta: {...message.meta, job_id: job.job_id, attachments: job.request_attachments}} : message));
       if (job.resumable && job.session_id && !activeSessionId) setActiveSessionId(job.session_id);
       persistActiveJob(job);
-      if (entry.evidenceId || entry.reviewItemId) router.replace("/chat", { scroll: false });
+      if (entry.evidenceId || entry.reviewItemId || entry.patternRunId) router.replace("/chat", { scroll: false });
     } catch (err) {
       if (submissionEpoch !== selectionEpochRef.current) return;
       setError(err instanceof Error ? err.message : "Unable to start this turn.");
@@ -1764,6 +1764,7 @@ function ChatWorkspace() {
                 setPinnedSubject(job.request_subject_id && job.request_subject_type ? {subject_id: job.request_subject_id, subject_type: job.request_subject_type} : null);
                 setReferenceChoice(job.request_review_reference ? null : job.request_evidence_id ?? null);
                 setReviewChoice(job.request_review_reference?.id ?? null);
+                setReviewKind(job.request_review_reference?.kind ?? "review");
                 setInput(job.request_message);
                 fileInputs.restore((job.request_attachments ?? []).map((receipt) => ({key: receipt.id, name: receipt.name, bytes: receipt.size_bytes, state: "ready", receipt})));
                 setActiveSessionId(job.session_id ?? null);
@@ -1859,8 +1860,8 @@ function ChatWorkspace() {
                           ) : null;
                         })()}
                         {m.meta?.review_reference ? (
-                          <Link className="mt-2 block max-w-full break-words text-xs text-action underline" href={reviewConcernHref(m.meta.review_reference.id)}>
-                            Review concern · {m.meta.review_reference.title}
+                          <Link className="mt-2 block max-w-full break-words text-xs text-action underline" href={attachedRecordHref(m.meta.review_reference)}>
+                            {attachedRecordLabel(m.meta.review_reference)}
                           </Link>
                         ) : null}
                         {m.meta?.research_receipt ? <ResearchReceipt receipt={m.meta.research_receipt} /> : null}
@@ -1964,22 +1965,22 @@ function ChatWorkspace() {
                 </div>
               ) : null}
               {reviewId ? (
-                <div aria-label="Referenced review concern" className="mb-2 rounded border border-line bg-panel px-3 py-2 text-xs">
+                <div aria-label={attachedKind === "pattern" ? "Attached pattern proposal" : "Referenced review concern"} className="mb-2 rounded border border-line bg-panel px-3 py-2 text-xs">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     {reviewError ? <span role="alert" className="text-negative">{reviewError}</span>
-                      : review ? <Link className="min-w-0 max-w-full break-words text-action underline" href={reviewConcernHref(review.id)}>Review concern · {review.title}</Link>
-                      : <span role="status" className="text-muted">Opening review concern…</span>}
+                      : review ? <Link className="min-w-0 max-w-full break-words text-action underline" href={attachedRecordHref(review)}>{attachedRecordLabel(review)}</Link>
+                      : <span role="status" className="text-muted">Opening the {attachedName}…</span>}
                     {reviewError && isRecordId(reviewId) ? <button type="button" className="text-action underline" onClick={() => { setReviewRead(undefined); setReviewRetry((attempt) => attempt + 1); }}>Retry</button> : null}
                     <button type="button" className="text-action underline disabled:opacity-50" disabled={isTyping} onClick={() => {
                       setReviewChoice(null);
-                      if (entry.reviewItemId) {
+                      if (entry.reviewItemId || entry.patternRunId) {
                         setSuggestion(null);
                         router.replace("/chat", { scroll: false });
                       }
-                    }}>Remove concern</button>
+                    }}>{attachedKind === "pattern" ? "Remove proposal" : "Remove concern"}</button>
                   </div>
                   {review && <details className="mt-1 text-muted">
-                    <summary className="cursor-pointer">Why it was raised</summary>
+                    <summary className="cursor-pointer">{attachedKind === "pattern" ? "What it proposes" : "Why it was raised"}</summary>
                     <p className="mt-1 break-words">{review.summary}</p>
                     <p className="mt-1 break-words">{review.next_action}</p>
                   </details>}

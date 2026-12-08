@@ -1,4 +1,4 @@
-import type { BriefingStory, ProfileListItem, ReviewQueueItem } from "./api";
+import type { AgentReviewReference, BriefingStory, ProfileListItem, ReviewQueueItem } from "./api";
 
 export type ResearchSubject = { subject_id: string; subject_type: string; subject_name?: string };
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -32,6 +32,7 @@ export function briefingResearchHref(story: Pick<BriefingStory, "title" | "evide
 export function readResearchEntry(params: URLSearchParams) {
   const session = params.get("session_id");
   const reviewItemId = params.get("review_item_id");
+  const patternRunId = reviewItemId ? null : params.get("pattern_run_id");
   const evidenceId = params.get("evidence_id");
   const id = params.get("subject_id");
   const type = params.get("subject_type");
@@ -39,13 +40,14 @@ export function readResearchEntry(params: URLSearchParams) {
   const question = params.get("q")?.slice(0, 6000) ?? "";
   const invalid = Boolean((session && !isRecordId(session)) || (!session && (id || type) && !(isRecordId(id) && type && subjectTypes.has(type))));
   return {
-    hasEntry: Boolean(session || id || type || question || evidenceId || reviewItemId),
+    hasEntry: Boolean(session || id || type || question || evidenceId || reviewItemId || patternRunId),
     invalid,
     sessionId: isRecordId(session) ? session : null,
     subject: !session && !invalid && id && type ? { subject_id: id, subject_type: type, subject_name: name } as ResearchSubject : null,
     question,
     evidenceId,
     reviewItemId,
+    patternRunId,
   };
 }
 
@@ -80,6 +82,15 @@ export function reviewResearchHref(item: Pick<ReviewQueueItem, "id">) {
 
 export function reviewConcernHref(itemId: string) {
   return `/verification?${new URLSearchParams({ item_id: itemId })}`;
+}
+
+/** Where a record attached to a Chat question lives. */
+export function attachedRecordHref(reference: Pick<AgentReviewReference, "kind" | "id">) {
+  return reference.kind === "pattern" ? `/opportunities/patterns#${reference.id}` : reviewConcernHref(reference.id);
+}
+
+export function attachedRecordLabel(reference: Pick<AgentReviewReference, "kind" | "title">) {
+  return `${reference.kind === "pattern" ? "Pattern proposal" : "Review concern"} · ${reference.title}`;
 }
 
 export function reviewChallengeHref(item: ReviewQueueItem) {

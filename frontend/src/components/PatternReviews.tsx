@@ -36,11 +36,11 @@ export function PatternReviewDetail({ trace }: { trace: ReasoningTrace }) {
   return <article className="min-w-0 space-y-5 border border-line bg-panel p-4 sm:p-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0"><p className="text-sm text-muted">{statusLabel(text(review.status))} · {date(trace.created_at)}</p><h2 className="mt-2 break-words text-xl font-semibold">{text(hypothesis.label) || "No hypothesis returned"}</h2></div>
-      {text(hypothesis.label) && text(hypothesis.next_test) ? <Link className={button} href={patternInvestigationHref(trace)}>Draft investigation</Link> : null}
+      {text(hypothesis.label) && text(hypothesis.next_test) ? <Link className={button} href={patternInvestigationHref(trace)}>Investigate</Link> : null}
     </div>
     <p className="break-words text-sm">{formatUserLabel(text(review.detail))}{review.error_type ? ` · ${text(review.error_type)}` : ""}</p>
     {["generating", "validating"].includes(text(review.status)) ? <p className="text-sm text-amber-500">Not finished yet: it may still be running, or it stopped.</p> : null}
-    <p className="text-sm text-muted">This records a model proposal and its admission decision. Its premise, causal mechanism and investment value still need testing. Draft investigation opens an unsent question in Research.</p>
+    <p className="text-sm text-muted">This records a model proposal and its admission decision. Its premise, causal mechanism and investment value still need testing. Investigate opens Chat with this proposal attached.</p>
     <dl className="grid min-w-0 gap-4 md:grid-cols-2">
       {[["Observation", hypothesis.observation], ["Proposed mechanism", hypothesis.proposed_mechanism], ["Why now", hypothesis.why_now], ["What would disprove it", hypothesis.falsifier], ["Next source check", hypothesis.next_test], ["Model's summary", proposal.reasoning_summary]].filter(([, value]) => text(value)).map(([label, value]) => <div key={text(label)} className="min-w-0 border-l border-line pl-3"><dt className="text-sm text-muted">{text(label)}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm leading-6">{text(value)}</dd></div>)}
     </dl>

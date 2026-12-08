@@ -1982,7 +1982,7 @@ export type ChatAttachment = {
 };
 
 export type AgentEvidenceReference = { id: string; title?: string | null };
-export type AgentReviewReference = { id: string; title: string; summary: string; next_action: string };
+export type AgentReviewReference = { kind?: "review" | "pattern"; id: string; title: string; summary: string; next_action: string };
 
 export type AgentTurn = {
   session_id: string;

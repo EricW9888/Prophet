@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
@@ -20,11 +20,18 @@ class AgentTurnRequest(BaseModel):
     auto_execute: bool = True
     evidence_id: UUID | None = None
     review_item_id: UUID | None = None
+    pattern_run_id: UUID | None = None
     attachments: list[AgentTextAttachment] = Field(default_factory=list, max_length=3)
     attachment_ids: list[UUID] = Field(default_factory=list)
     # The model chosen in Chat: a connection's name, or None for
     # Automatic (the Settings order).
     model_choice: str | None = Field(default=None, max_length=120)
+
+    @model_validator(mode="after")
+    def one_attached_record(self):
+        if self.review_item_id and self.pattern_run_id:
+            raise ValueError("Attach either a Review concern or a pattern proposal.")
+        return self
 
     @model_validator(mode="after")
     def validate_attachments(self):
@@ -74,6 +81,10 @@ class AgentEvidenceReference(BaseModel):
 
 
 class AgentReviewReference(BaseModel):
+    """A record the user attached to a question: a Review concern, or a
+    pattern proposal that has not been verified."""
+
+    kind: Literal["review", "pattern"] = "review"
     id: UUID
     title: str
     summary: str
