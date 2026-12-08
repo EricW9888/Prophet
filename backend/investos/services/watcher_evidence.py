@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.core.llm import call_llm_json, compact_exception_message
+from investos.core.prompting import batches_within
 from investos.models.entity import Security
 from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.fundamental import FundamentalMetric
@@ -74,20 +75,7 @@ class WatcherEvidenceService:
             return 0
 
         try:
-            result = await call_llm_json(
-                system_prompt=self._evaluation_system_prompt(),
-                user_prompt=json.dumps(
-                    {
-                        "watchers": [
-                            self._watcher_context(watcher)
-                            for watcher in pending_watchers
-                        ],
-                        "source_evidence": candidates,
-                    },
-                    default=str,
-                ),
-                schema=self._evaluation_schema(len(pending_watchers)),
-            )
+            result = await self._evaluate_in_parts(pending_watchers, candidates)
         except Exception as exc:
             self._defer_evaluations(
                 pending_watchers,
@@ -408,6 +396,54 @@ class WatcherEvidenceService:
             },
             "objects": objects,
         }
+
+    # Objects read per model call. A long filing yields hundreds of objects;
+    # one call over all of them rarely answered in time.
+    OBJECT_CHARS_PER_CALL = 40_000
+
+    async def _evaluate_in_parts(
+        self, watchers: list[ActiveWatcher], candidates: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Evaluate every object, a bounded part per call, as one result.
+
+        A watch triggers when any part triggers it, keeping that part's most
+        confident decision; otherwise its most confident no-match stands. Any
+        part that fails raises, so no watch is cleared on evidence it did not
+        read.
+        """
+        best: dict[str, dict[str, Any]] = {}
+        for objects in batches_within(
+            candidates["objects"], self.OBJECT_CHARS_PER_CALL
+        ):
+            result = await call_llm_json(
+                system_prompt=self._evaluation_system_prompt(),
+                user_prompt=json.dumps(
+                    {
+                        "watchers": [
+                            self._watcher_context(watcher) for watcher in watchers
+                        ],
+                        "source_evidence": {**candidates, "objects": objects},
+                    },
+                    default=str,
+                ),
+                schema=self._evaluation_schema(len(watchers)),
+            )
+            for decision in result.get("evaluations") or []:
+                if not isinstance(decision, dict) or not decision.get("watcher_id"):
+                    continue
+                key = str(decision["watcher_id"])
+                if self._decision_rank(decision) > self._decision_rank(best.get(key)):
+                    best[key] = decision
+        return {"evaluations": list(best.values())}
+
+    @classmethod
+    def _decision_rank(cls, decision: dict[str, Any] | None) -> tuple[int, float]:
+        if decision is None:
+            return (-1, 0.0)
+        return (
+            int(decision.get("outcome") == "triggered"),
+            cls._bounded_confidence(decision.get("confidence")),
+        )
 
     async def _rows(self, statement: Any) -> list[Any]:
         return list((await self.session.execute(statement)).scalars().all())

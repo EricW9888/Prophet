@@ -582,6 +582,8 @@ export type AutomationStatus = {
     last_run_at?: string | null;
     last_status: string;
     detail?: string | null;
+    /** The sentence the job logged for its latest run. */
+    summary?: string | null;
   }>;
 };
 

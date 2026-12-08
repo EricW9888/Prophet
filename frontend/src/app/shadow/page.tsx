@@ -17,7 +17,7 @@ import WorkspaceState, { WorkspaceRead, WorkspaceSkeleton } from "@/components/W
 import { API_BASE, apiFetch, ShadowExperiment, ShadowFamily } from "@/lib/api";
 import { isRecordId } from "@/lib/workflows";
 import { formatUserLabel, readableMachineText, safeFormatCurrency } from "@/lib/formatting";
-import { isFinishedPaperRun, shadowCheckpointActivity, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
+import { isFinishedPaperRun, shadowCheckpointActivity, shadowCheckpointFellBack, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
 
 export default function ShadowPage() {
   const [experiments, setExperiments] = useState<ShadowExperiment[]>([]);
@@ -1249,7 +1249,7 @@ function PaperRunRow({ experiment }: { experiment: ShadowExperiment }) {
       <a aria-labelledby={`run-name-${experiment.id}`} href={`#experiment-${experiment.id}`} className="grid gap-y-1 px-2 py-3 hover:bg-panel focus-visible:bg-panel sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-5">
         <span id={`run-name-${experiment.id}`} className="min-w-0 font-medium text-action [overflow-wrap:anywhere]">{experiment.name}</span>
         <span className="text-sm text-muted sm:text-right">{finished ? formatUserLabel(experiment.run_status) : shadowCheckpointStatus(experiment)}</span>
-        <span className="text-sm text-muted">{outcome || (experiment.execution_mode === "manual" ? "Place and review simulated orders" : finished ? "Open run record" : "No checkpoint recorded yet")}</span>
+        <span className={`text-sm ${!finished && shadowCheckpointFellBack(checkpoint) ? "text-caution" : "text-muted"}`}>{outcome || (experiment.execution_mode === "manual" ? "Place and review simulated orders" : finished ? "Open run record" : "No checkpoint recorded yet")}</span>
         <span className="text-xs text-muted sm:text-right">
           {experiment.initiated_by === "user" ? "Started by you" : "Started by Prophet"}
           {Number.isFinite(date.getTime()) ? ` · ${date.toLocaleDateString(undefined, { dateStyle: "medium" })}` : null}
@@ -1266,12 +1266,6 @@ function ExperimentJourney({ experiment }: { experiment: ShadowExperiment }) {
   const paper = experiment.result?.shadow_return ?? experiment.report?.actual_outcome?.shadow_portfolio_return;
   const final = experiment.run_status === "completed";
   const nextStatus = shadowCheckpointStatus(experiment);
-  const failureLabels: Record<string, string> = {
-    timeout: "The model analysis timed out.",
-    provider_wait: "Prophet was waiting for the model provider.",
-    request_budget: "The request time limit was too short for the available model.",
-  };
-  const failure = failureLabels[checkpoint?.plan_issue ?? ""] ?? "No validated analysis plan was available.";
   const activity = shadowCheckpointActivity(checkpoint);
 
   return (
@@ -1285,9 +1279,8 @@ function ExperimentJourney({ experiment }: { experiment: ShadowExperiment }) {
           </p>
         ) : null}
       </div>
-      {checkpoint?.plan_source === "fallback" ? <p className="text-caution">{failure} New decisions defaulted to hold.</p> : null}
       {checkpoint?.plan_source === "window_closed" ? <p>The planned paper window ended. This checkpoint recorded closing values.</p> : null}
-      {activity ? <p>{activity}</p> : null}
+      {activity ? <p className={shadowCheckpointFellBack(checkpoint) ? "text-caution" : undefined}>{activity}</p> : null}
       {!checkpoint ? <p className="text-muted">{progress?.step_count ? "Open the stored checkpoints for details." : "No checkpoint recorded yet."}</p> : null}
       {checkpoint?.research_goal ? <p className="text-muted">Research question · {checkpoint.research_goal}</p> : null}
       {paper != null && live != null ? (

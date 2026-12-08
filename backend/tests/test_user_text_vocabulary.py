@@ -107,3 +107,17 @@ def test_the_check_finds_shown_text_and_skips_prompts():
         "Deterministic",
         "Shadow",
     ]
+
+
+def test_job_summaries_count_in_words_not_brackets():
+    """Background-job summaries are the sentences Status and Activity show."""
+    from investos.services.automation import _counted
+
+    assert _counted(1, "issue") == "1 issue"
+    assert _counted(3, "issue") == "3 issues"
+    assert _counted(2, "duplicate watch", "duplicate watches") == "2 duplicate watches"
+    source = (ROOT / "backend/investos/services/automation.py").read_text(
+        encoding="utf-8"
+    )
+    brackets = [(re.compile(r"\((?:s|es|ies)\)"), "a counted word")]
+    assert internal_words(source, brackets) == []
