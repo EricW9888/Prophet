@@ -690,90 +690,6 @@ def test_portfolio_lookahead_intent_catches_next_week_attention_prompt():
     )
 
 
-def test_fallback_fresh_context_requirement_is_generic_outage_gate():
-    service = AgentService.__new__(AgentService)
-
-    assert service._fallback_fresh_context_requirement(
-        "anything happen with memory beta lately?"
-    )["required"]
-    assert service._fallback_fresh_context_requirement(
-        "what about the anthropic deal?"
-    )["required"]
-    assert service._fallback_fresh_context_requirement(
-        "memory beta strategic agreement with anthropic"
-    )["required"]
-    assert not service._fallback_fresh_context_requirement(
-        "how does mema look in the long run?"
-    )["required"]
-    assert not service._fallback_fresh_context_requirement(
-        "test NAND supply discipline and normalized margins"
-    )["required"]
-
-    query = service._fresh_research_query(
-        message="what about the anthropic deal?",
-        subject_name="MEMB · Memory Beta Inc.",
-        subject_type="entity",
-    )
-    latest_query = service._fresh_research_query(
-        message="anything happen with memory beta lately?",
-        subject_name="MEMB · Memory Beta Inc.",
-        subject_type="entity",
-    )
-    assert "MEMB · Memory Beta Inc." in query
-    assert "anthropic deal" in query.lower()
-    assert "investor setup" in query.lower()
-    assert "expectation delta" in query.lower()
-    assert "market reaction" in query.lower()
-    assert "portfolio read-through" in query.lower()
-    assert "investor setup" in latest_query.lower()
-    assert "market reaction" in latest_query.lower()
-
-
-@pytest.mark.asyncio
-async def test_fresh_research_query_planner_generates_event_specific_setup_query(
-    monkeypatch,
-):
-    service = AgentService.__new__(AgentService)
-
-    async def fake_call_llm_json(
-        *,
-        system_prompt,
-        user_prompt,
-        schema,
-        timeout_seconds=None,
-        provider_override=None,
-        on_chunk=None,
-        role=None,
-    ):
-        payload = json.loads(user_prompt)
-        assert payload["subject_name"] == "Chip Systems Inc."
-        assert "fixed checklist" in system_prompt
-        return {
-            "query": "Chip Systems earnings AI revenue guidance investor hurdle price reaction estimate revisions",
-            "information_needs": [
-                "pre-event investor hurdle for AI revenue and guidance",
-                "actual result versus expected overperformance",
-                "post-print price and estimate revision reaction",
-            ],
-            "reason": "Chip Systems-style event reads need setup versus actual outcome, not raw beat/miss.",
-        }
-
-    monkeypatch.setattr("investos.services.agent.call_llm_json", fake_call_llm_json)
-
-    plan = await service._fresh_research_query_plan(
-        message="did Chip Systems underperform expected overperformance?",
-        subject_name="Chip Systems Inc.",
-        subject_type="entity",
-        fallback_query="Chip Systems Inc. earnings investor setup versus actual result",
-    )
-
-    assert plan["planner_fallback"] is False
-    assert "Chip Systems Inc." in plan["query"]
-    assert "investor hurdle" in plan["query"]
-    assert "expected overperformance" in " ".join(plan["information_needs"])
-    assert "raw beat/miss" in plan["reason"]
-
-
 @pytest.mark.asyncio
 async def test_question_research_planner_scopes_macro_comparison_before_retrieval(
     monkeypatch,
@@ -951,101 +867,6 @@ def test_inadequate_blind_scope_review_limits_an_off_topic_candidate():
         "historical macro evidence",
         "current AI comparison data",
     ]
-
-
-@pytest.mark.asyncio
-async def test_fresh_research_query_planner_rejects_placeholder_query(monkeypatch):
-    service = AgentService.__new__(AgentService)
-
-    async def fake_call_llm_json(
-        *,
-        system_prompt,
-        user_prompt,
-        schema,
-        timeout_seconds=None,
-        provider_override=None,
-        on_chunk=None,
-    ):
-        return {
-            "query": "query",
-            "information_needs": [],
-            "reason": "Bad placeholder response from provider.",
-        }
-
-    monkeypatch.setattr("investos.services.agent.call_llm_json", fake_call_llm_json)
-
-    plan = await service._fresh_research_query_plan(
-        message="whats been going on lately why did i lose so much money",
-        subject_name="Portfolio",
-        subject_type="portfolio",
-        fallback_query=service._fresh_research_query(
-            message="whats been going on lately why did i lose so much money",
-            subject_name="Portfolio",
-            subject_type="portfolio",
-            packet_context={
-                "portfolio_context": {
-                    "top_holdings": [{"ticker": "MEMA"}, {"ticker": "MEMB"}]
-                }
-            },
-        ),
-        packet_context={
-            "portfolio_context": {
-                "top_holdings": [{"ticker": "MEMA"}, {"ticker": "MEMB"}]
-            }
-        },
-    )
-
-    assert plan["query"] != "query"
-    assert "MEMA" in plan["query"]
-    assert "MEMB" in plan["query"]
-    assert "investor setup" in plan["query"].lower()
-    assert "market reaction" in plan["query"].lower()
-
-
-def test_current_event_query_augmentation_skips_non_event_analysis():
-    service = AgentService.__new__(AgentService)
-
-    long_run = service._fresh_research_query(
-        message="how does mema look in the long run? can it hit 26% cagr?",
-        subject_name="MEMA · Memory Alpha Corp.",
-        subject_type="entity",
-    )
-    earnings = service._fresh_research_query(
-        message="what happened with the earnings report?",
-        subject_name="Chip Systems Inc.",
-        subject_type="entity",
-    )
-
-    assert "consensus expectations" not in long_run.lower()
-    assert "investor setup" in earnings.lower()
-    assert "expectation delta" in earnings.lower()
-    assert "market reaction" in earnings.lower()
-
-
-def test_portfolio_fresh_research_query_uses_actual_holding_terms():
-    service = AgentService.__new__(AgentService)
-
-    query = service._fresh_research_query(
-        message="whats been going on lately why did i lose so much money",
-        subject_name="Portfolio",
-        subject_type="portfolio",
-        packet_context={
-            "portfolio_context": {
-                "top_holdings": [
-                    {"ticker": "AUTO"},
-                    {"ticker": "MEMB"},
-                    {"ticker": "MEMA"},
-                    {"ticker": "OPTC"},
-                ],
-            }
-        },
-    )
-
-    assert "AUTO" in query
-    assert "MEMB" in query
-    assert "MEMA" in query
-    assert "OPTC" in query
-    assert "investor setup" in query.lower()
 
 
 def test_timeout_orchestration_explains_no_actions_created():
@@ -1288,7 +1109,22 @@ async def test_external_question_check_uses_configured_research_router_without_t
 
     monkeypatch.setattr(ResearchService, "search", fake_search)
 
-    context = await service._maybe_fresh_research_context(
+    steps = iter(
+        [
+            {
+                "action": "search",
+                "query": "AI boom dot-com comparison",
+                "reason": "Needs outside data.",
+            },
+            {"action": "done", "reason": "Enough."},
+        ]
+    )
+
+    async def choose(*args, **kwargs):
+        return next(steps)
+
+    monkeypatch.setattr("investos.services.chat_research_loop.call_llm_json", choose)
+    context = await service._research_loop_context(
         message="Compare the current AI boom with dot-com.",
         subject_name="Portfolio",
         subject_type="portfolio",
@@ -2536,3 +2372,37 @@ def test_a_secondary_portfolio_read_keeps_the_position_not_the_whole_book():
     # A question where the book is the evidence keeps all of it.
     packet["research_plan"]["portfolio_context_role"] = "primary_evidence"
     assert set(compact_packet_context(packet)["portfolio_context"]) == set(book)
+
+
+def test_fallback_fresh_context_requirement_is_generic_outage_gate():
+    service = AgentService.__new__(AgentService)
+
+    assert service._fallback_fresh_context_requirement(
+        "anything happen with memory beta lately?"
+    )["required"]
+    assert service._fallback_fresh_context_requirement(
+        "what about the anthropic deal?"
+    )["required"]
+    assert service._fallback_fresh_context_requirement(
+        "memory beta strategic agreement with anthropic"
+    )["required"]
+    assert not service._fallback_fresh_context_requirement(
+        "how does mema look in the long run?"
+    )["required"]
+    assert not service._fallback_fresh_context_requirement(
+        "test NAND supply discipline and normalized margins"
+    )["required"]
+
+
+def test_current_event_query_augmentation_skips_non_event_analysis():
+    long_run = AgentService._augment_event_research_query(
+        "how does mema look in the long run? can it hit 26% cagr?"
+    )
+    earnings = AgentService._augment_event_research_query(
+        "Chip Systems Inc. what happened with the earnings report?"
+    )
+
+    assert "consensus expectations" not in long_run.lower()
+    assert "investor setup" in earnings.lower()
+    assert "expectation delta" in earnings.lower()
+    assert "market reaction" in earnings.lower()

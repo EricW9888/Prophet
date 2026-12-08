@@ -1422,7 +1422,7 @@ class AgentService:
             )
         fresh_research_context = await state.run(
             "fresh_research",
-            lambda: self._maybe_fresh_research_context(
+            lambda: self._research_loop_context(
                 message=grounded_question,
                 subject_name=resolved.subject_name,
                 subject_type=resolved.subject_type,
@@ -1440,6 +1440,7 @@ class AgentService:
                 progress_message = {
                     "ok": "The external source check completed before reasoning.",
                     "partial": "Some source searches were unavailable. Reasoning can use the leads that were returned.",
+                    "no_results": "The searches found nothing usable; the answer uses stored evidence.",
                 }.get(
                     coverage_status,
                     "The external source check returned no usable context.",
@@ -5994,7 +5995,7 @@ class AgentService:
         corroboration["confidence_cap"] = "very_low"
         reasoning_result["state_update_blocked_reason"] = "question_scope_inadequate"
 
-    async def _maybe_fresh_research_context(
+    async def _research_loop_context(
         self,
         *,
         message: str,
@@ -6005,116 +6006,52 @@ class AgentService:
         question_research_plan: dict[str, Any] | None = None,
         progress_callback=None,
     ) -> dict[str, Any] | None:
-        requirement = (
-            {
-                "required": bool(freshness_requirement.get("requires_fresh_research")),
-                "reason": str(
-                    freshness_requirement.get("freshness_reason") or ""
-                ).strip(),
-            }
-            if freshness_requirement is not None
-            else self._fallback_fresh_context_requirement(message)
-        )
-        plan_requires_external = bool(
-            (question_research_plan or {}).get("external_research_required")
-        )
-        if (question_research_plan or {}).get(
-            "research_mode"
-        ) == "opportunity_universe":
+        """Outside research for a question: the model chooses each search and
+        page to read, seeing earlier results, and stops when it has enough
+        (ChatResearchLoop). Broad portfolio and market updates keep their
+        per-holding checks; idea searches use the opportunity scan."""
+        plan = question_research_plan or {}
+        if plan.get("research_mode") == "opportunity_universe":
             return None
         broad_portfolio_update = (
             subject_type == "portfolio"
-            and self._is_broad_portfolio_update(message, question_research_plan)
+            and self._is_broad_portfolio_update(message, plan)
         )
-        market_update = (question_research_plan or {}).get(
-            "coverage_scope"
-        ) == "market_wide"
-        if (
-            not requirement["required"]
-            and not plan_requires_external
-            and not broad_portfolio_update
-            and not market_update
-        ):
-            return None
-        if not requirement["reason"]:
-            requirement["reason"] = str(
-                (question_research_plan or {}).get("reason")
+        if broad_portfolio_update or plan.get("coverage_scope") == "market_wide":
+            reason = (
+                str((freshness_requirement or {}).get("freshness_reason") or "").strip()
+                or str(plan.get("reason") or "").strip()
                 or "The answer requires external evidence matched to the question."
             )
-
-        if broad_portfolio_update or market_update:
             return await self._portfolio_fresh_checks(
                 packet_context if broad_portfolio_update else None,
-                str(requirement["reason"]),
+                reason,
                 progress_callback,
             )
+        from investos.services.chat_research_loop import (
+            ChatResearchLoop,
+            stored_evidence_summary,
+        )
 
-        fallback_query = self._fresh_research_query(
-            message=message,
-            subject_name=subject_name,
+        async def progress(stage, text, detail=None):
+            await self._emit_progress(progress_callback, stage, text, detail)
+
+        # A question asked from the portfolio is about its own topic, not the
+        # portfolio: research that topic, as the question's scope names it.
+        scope = (plan.get("question_scope") or {}).get("search_text")
+        found = await ChatResearchLoop(self.session).run(
+            question=message,
+            subject_name=(
+                str(scope) if subject_type == "portfolio" and scope else subject_name
+            ),
             subject_type=subject_type,
-            packet_context=packet_context,
+            stored_evidence=stored_evidence_summary(packet_context or {}),
+            research_objective=str(plan.get("research_objective") or ""),
+            progress=progress,
         )
-        if question_research_plan and not self._fresh_query_is_low_information(
-            question_research_plan.get("retrieval_query")
-        ):
-            query_plan = {
-                "query": str(
-                    question_research_plan.get("retrieval_query") or fallback_query
-                ),
-                "information_needs": question_research_plan.get("information_needs")
-                or [],
-                "reason": question_research_plan.get("reason"),
-                "planner_fallback": question_research_plan.get("planner_fallback"),
-            }
-        else:
-            query_plan = await self._fresh_research_query_plan(
-                message=message,
-                subject_name=subject_name,
-                subject_type=subject_type,
-                fallback_query=fallback_query,
-                packet_context=packet_context,
-            )
-        query = query_plan["query"]
-
-        result = await ResearchService(self.session).search(
-            query=query,
-            title=f"Fresh check: {self._truncate_research_title(query, limit=96)}",
-            search_depth="advanced",
-            include_raw_content=False,
-            metadata_json={
-                "trigger": "chat_freshness_preflight",
-                "subject_type": subject_type,
-                "subject_name": subject_name,
-                "freshness_reason": requirement["reason"],
-                "fresh_query_plan_reason": query_plan.get("reason"),
-                "information_needs": query_plan.get("information_needs") or [],
-            },
-            timeout_seconds=12.0,
-        )
-        return {
-            "required": True,
-            "reason": requirement["reason"],
-            "searched": result.searched,
-            "status": result.reason,
-            "query": result.query,
-            "query_plan": query_plan,
-            "checked_at": datetime.now(UTC).isoformat(),
-            "results": [
-                {
-                    "title": str(item.get("title") or "").strip(),
-                    "url": str(item.get("url") or "").strip(),
-                    "content": compact_context_text(
-                        str(item.get("content") or ""), max_chars=520
-                    ),
-                    "published_date": item.get("published_date"),
-                    "score": item.get("score"),
-                }
-                for item in (result.results or [])[:5]
-                if isinstance(item, dict)
-            ],
-            "variants_tried": result.variants_tried[:4],
-        }
+        # No outside search means nothing outside to cite, so the answer
+        # stays eligible to update Prophet's views, as before.
+        return found if found["searched"] else None
 
     @staticmethod
     def _is_broad_portfolio_update(message: str, plan: dict | None = None) -> bool:
@@ -6445,139 +6382,6 @@ class AgentService:
             "reason": "The user asked about a current or event-specific development, so stored local context may be stale.",
         }
 
-    def _fresh_research_query(
-        self,
-        *,
-        message: str,
-        subject_name: str,
-        subject_type: str,
-        packet_context: dict[str, Any] | None = None,
-    ) -> str:
-        compact_message = " ".join((message or "").split()).strip(" .?")
-        if not compact_message:
-            compact_message = "latest company news and market implications"
-        subject = " ".join((subject_name or "").split()).strip()
-        if (
-            subject_type == "entity"
-            and subject
-            and subject.lower() not in compact_message.lower()
-        ):
-            return self._augment_event_research_query(f"{subject} {compact_message}")
-        if subject_type == "portfolio":
-            holdings = self._fresh_research_portfolio_terms(packet_context)
-            portfolio_prefix = f"portfolio holdings {holdings}".strip()
-            return self._augment_event_research_query(
-                f"{portfolio_prefix} {compact_message}"
-            )
-        return self._augment_event_research_query(compact_message)
-
-    async def _fresh_research_query_plan(
-        self,
-        *,
-        message: str,
-        subject_name: str,
-        subject_type: str,
-        fallback_query: str,
-        packet_context: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        portfolio_terms = self._fresh_research_portfolio_terms(packet_context)
-        payload = {
-            "message": message,
-            "subject_name": subject_name,
-            "subject_type": subject_type,
-            "fallback_query": fallback_query,
-            "portfolio_terms": portfolio_terms,
-        }
-        try:
-            result = await call_llm_json(
-                system_prompt=self._fresh_research_query_system_prompt(),
-                user_prompt=json.dumps(payload, ensure_ascii=True, default=str),
-                schema=FRESH_RESEARCH_QUERY_SCHEMA,
-                timeout_seconds=5,
-                role="chat",
-            )
-        except Exception:
-            return {
-                "query": fallback_query,
-                "information_needs": [
-                    "fresh external evidence for the current event",
-                    "investor setup versus actual result before treating the event as bullish or bearish",
-                ],
-                "reason": "The search planner was unavailable, so Prophet searched with a shorter query built from the question.",
-                "planner_fallback": True,
-            }
-        return self._normalize_fresh_research_query_plan(
-            result,
-            message=message,
-            subject_name=subject_name,
-            subject_type=subject_type,
-            fallback_query=fallback_query,
-            portfolio_terms=portfolio_terms,
-        )
-
-    @staticmethod
-    def _fresh_research_query_system_prompt() -> str:
-        return (
-            "Plan one web research query for Prophet's current-event preflight. "
-            "Use the user's question and subject to infer what evidence would actually decide the investment read. "
-            "Do not use a fixed checklist or include every possible evidence class. "
-            "For market-moving events, prefer a query that can recover the market setup versus actual outcome: "
-            "what investors likely expected, what happened, how the market reacted, and what changed for the subject or portfolio. "
-            "Examples of useful setup evidence can include consensus, whisper, crowding, positioning, sentiment, flows, options-implied move, "
-            "guidance revisions, peer read-through, or official event terms, but choose only what fits the case. "
-            "Return a concise query and short human-readable information_needs; do not reveal chain of thought."
-        )
-
-    def _normalize_fresh_research_query_plan(
-        self,
-        result: dict[str, Any],
-        *,
-        message: str,
-        subject_name: str,
-        subject_type: str,
-        fallback_query: str,
-        portfolio_terms: str | None = None,
-    ) -> dict[str, Any]:
-        query = " ".join(str(result.get("query") or "").split()).strip()
-        if self._fresh_query_is_low_information(query):
-            query = fallback_query
-        if (
-            subject_type == "entity"
-            and subject_name
-            and subject_name.lower() not in query.lower()
-        ):
-            query = f"{subject_name} {query}"
-        if subject_type == "portfolio" and portfolio_terms:
-            missing_terms = [
-                term
-                for term in portfolio_terms.split()
-                if term
-                and not re.search(rf"\b{re.escape(term)}\b", query, flags=re.IGNORECASE)
-            ][:4]
-            if missing_terms:
-                query = f"{' '.join(missing_terms)} {query}"
-        if len(query) > 260:
-            query = query[:260].rsplit(" ", 1)[0].strip()
-        information_needs = [
-            " ".join(str(item).split())
-            for item in (result.get("information_needs") or [])
-            if str(item).strip()
-        ][:6]
-        if not information_needs:
-            information_needs = [
-                "fresh external evidence for the current event",
-                "investor setup versus actual result before treating the event as bullish or bearish",
-            ]
-        return {
-            "query": query or fallback_query or message.strip(),
-            "information_needs": information_needs,
-            "reason": str(
-                result.get("reason")
-                or "Planner selected an event-specific search query."
-            ),
-            "planner_fallback": False,
-        }
-
     @staticmethod
     def _fresh_query_is_low_information(query: str | None) -> bool:
         compact = " ".join((query or "").split()).strip().lower()
@@ -6590,18 +6394,6 @@ class AgentService:
             token for token in tokens if token not in LOW_INFORMATION_RESEARCH_STOPWORDS
         ]
         return len(useful_tokens) < 2
-
-    @staticmethod
-    def _fresh_research_portfolio_terms(packet_context: dict[str, Any] | None) -> str:
-        portfolio_context = (packet_context or {}).get("portfolio_context") or {}
-        terms: list[str] = []
-        for holding in (portfolio_context.get("top_holdings") or [])[:6]:
-            if not isinstance(holding, dict):
-                continue
-            ticker = str(holding.get("ticker") or "").strip().upper()
-            if ticker and ticker not in terms:
-                terms.append(ticker)
-        return " ".join(terms[:6])
 
     @staticmethod
     def _looks_like_investor_event_question(query: str) -> bool:

@@ -1,0 +1,310 @@
+"""Chat's research loop: the model decides what to look up, sees each result,
+and stops when it has what the question needs.
+
+Before this, Chat chose its outside research with fixed rules plus several
+short model calls (3-12 s limits) that the providers could not answer in time,
+so the rules decided in practice. Here one model call per step chooses the
+next action from the question, what Prophet already stores, and every earlier
+step's real result: search the web, read a page, or stop. The step limit and
+time budget only end the loop; whatever was found still goes to the analysis.
+
+Steps are structured JSON rather than provider tool calls, so every model
+connection can run the loop, including local and command-line models.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from datetime import UTC, datetime
+from typing import Any, Awaitable, Callable
+from urllib.parse import urlsplit
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from investos.core.llm import call_llm_json, compact_exception_message
+from investos.core.prompting import compact_context_text
+
+logger = logging.getLogger(__name__)
+
+MAX_STEPS = 6
+TIME_BUDGET_SECONDS = 300
+RESULTS_KEPT = 8
+SNIPPET_CHARS = 520
+PAGE_CHARS = 2400
+
+STEP_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "action": {"type": "string", "enum": ["search", "read", "done"]},
+        "query": {"type": "string"},
+        "recent_days": {"type": "integer"},
+        "url": {"type": "string"},
+        "reason": {"type": "string"},
+    },
+    "required": ["action", "reason"],
+}
+
+SYSTEM_PROMPT = (
+    "You gather outside evidence for an investor's question before Prophet "
+    "answers it. Each turn, choose one action:\n"
+    '- "search": a web search. Give "query" (specific: company, product, event, '
+    'period) and, for news, "recent_days".\n'
+    '- "read": read one page from earlier search results in full. Give its "url".\n'
+    '- "done": stop, because the stored evidence and what you found are enough '
+    "to answer, or more searching will not help.\n"
+    "Search when the question needs facts Prophet does not store: recent "
+    "events, prices, guidance, announcements, other companies. Read a result "
+    "when its snippet is not enough. Do not repeat a search you already ran. "
+    "Choose done straight away when the stored evidence already answers the "
+    'question. Say why in "reason", in one short sentence the investor can read.'
+)
+
+Progress = Callable[[str, str, dict[str, Any] | None], Awaitable[None]]
+
+
+class ChatResearchLoop:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        search=None,
+        read_page=None,
+        now=time.monotonic,
+    ):
+        self.session = session
+        self._search = search or self._web_search
+        self._read_page = read_page or self._read_url
+        self._now = now
+
+    async def run(
+        self,
+        *,
+        question: str,
+        subject_name: str,
+        subject_type: str,
+        stored_evidence: str,
+        research_objective: str = "",
+        progress: Progress | None = None,
+    ) -> dict[str, Any]:
+        started = self._now()
+        steps: list[dict[str, Any]] = []
+        results: dict[str, dict[str, Any]] = {}
+        queries: list[str] = []
+        stop_reason = "step_limit"
+        for _ in range(MAX_STEPS):
+            if self._now() - started >= TIME_BUDGET_SECONDS:
+                stop_reason = "time_budget"
+                break
+            try:
+                step = await call_llm_json(
+                    SYSTEM_PROMPT,
+                    _step_prompt(
+                        question,
+                        subject_name,
+                        subject_type,
+                        research_objective,
+                        stored_evidence,
+                        steps,
+                        results,
+                    ),
+                    STEP_SCHEMA,
+                    role="chat",
+                )
+            except Exception as exc:
+                # The analysis still answers from what was found so far.
+                logger.warning(
+                    "Research loop stopped: %s", compact_exception_message(exc)
+                )
+                stop_reason = "model_unavailable"
+                steps.append(
+                    {
+                        "action": "stopped",
+                        "reason": "No model could choose the next step.",
+                    }
+                )
+                break
+            action = str(step.get("action") or "done")
+            reason = str(step.get("reason") or "").strip()
+            if action == "search" and str(step.get("query") or "").strip():
+                query = str(step["query"]).strip()
+                if query.lower() in (q.lower() for q in queries):
+                    steps.append(
+                        {
+                            "action": "search",
+                            "query": query,
+                            "reason": reason,
+                            "outcome": "Already searched.",
+                        }
+                    )
+                    continue
+                queries.append(query)
+                days = step.get("recent_days")
+                await _say(
+                    progress, "research", f"Searching: {query}", {"reason": reason}
+                )
+                found, outcome = await self._search(
+                    query, int(days) if isinstance(days, int) and days > 0 else None
+                )
+                for item in found:
+                    results.setdefault(item["url"], item)
+                steps.append(
+                    {
+                        "action": "search",
+                        "query": query,
+                        "reason": reason,
+                        "outcome": outcome,
+                        "result_count": len(found),
+                    }
+                )
+            elif action == "read" and str(step.get("url") or "").strip():
+                url = str(step["url"]).strip()
+                await _say(
+                    progress,
+                    "research",
+                    f"Reading {_site(url)}",
+                    {"reason": reason, "url": url},
+                )
+                page, outcome = await self._read_page(url)
+                if page:
+                    results[url] = {**results.get(url, {}), **page, "read": True}
+                steps.append(
+                    {"action": "read", "url": url, "reason": reason, "outcome": outcome}
+                )
+            else:
+                stop_reason = "enough"
+                steps.append({"action": "done", "reason": reason})
+                break
+        kept = sorted(
+            results.values(),
+            key=lambda item: (not item.get("read"), item.get("rank", 99)),
+        )[:RESULTS_KEPT]
+        searched = bool(queries)
+        return {
+            "required": searched,
+            "reason": next((s["reason"] for s in steps if s.get("reason")), ""),
+            "searched": searched,
+            "status": "ok" if kept else ("no_results" if searched else "not_needed"),
+            "query": "; ".join(queries),
+            "checked_at": datetime.now(UTC).isoformat(),
+            "results": kept,
+            "steps": steps,
+            "stop_reason": stop_reason,
+            "variants_tried": queries[:4],
+        }
+
+    async def _web_search(self, query: str, recent_days: int | None):
+        from investos.services.research import ResearchService
+
+        result = await ResearchService(self.session).search(
+            query=query,
+            title=f"Chat research: {query[:96]}",
+            search_depth="advanced",
+            include_raw_content=False,
+            metadata_json={"trigger": "chat_research_loop"},
+            timeout_seconds=20.0,
+            news_window_hours=recent_days * 24 if recent_days else None,
+        )
+        found = [
+            {
+                "title": str(item.get("title") or "").strip(),
+                "url": str(item.get("url") or "").strip(),
+                "content": compact_context_text(
+                    str(item.get("content") or ""), max_chars=SNIPPET_CHARS
+                ),
+                "published_date": item.get("published_date"),
+                "rank": rank,
+            }
+            for rank, item in enumerate(result.results or [])
+            if isinstance(item, dict) and str(item.get("url") or "").strip()
+        ]
+        if found:
+            return found, f"{len(found)} results."
+        return found, f"No results ({result.reason})."
+
+    async def _read_url(self, url: str):
+        from investos.services.ingestion import IngestionService
+
+        try:
+            document = await IngestionService(self.session).fetch_url_document(url)
+        except Exception as exc:
+            return None, f"Could not read it: {compact_exception_message(exc)}"
+        text = compact_context_text(document.content or "", max_chars=PAGE_CHARS)
+        if not text:
+            return None, "The page had no readable text."
+        return (
+            {
+                "title": (document.title or "").strip(),
+                "url": url,
+                "content": text,
+                "published_date": (
+                    document.public_time.isoformat() if document.public_time else None
+                ),
+            },
+            "Read.",
+        )
+
+
+def _step_prompt(
+    question, subject_name, subject_type, objective, stored, steps, results
+):
+    import json
+
+    return json.dumps(
+        {
+            "question": question,
+            "subject": f"{subject_name} ({subject_type})",
+            "research_objective": objective,
+            "stored_evidence": stored,
+            "steps_so_far": steps,
+            "results_so_far": [
+                {
+                    "title": item.get("title"),
+                    "url": item.get("url"),
+                    "published": item.get("published_date"),
+                    "read": bool(item.get("read")),
+                    "text": item.get("content"),
+                }
+                for item in results.values()
+            ][:12],
+            "steps_left": MAX_STEPS - len(steps),
+        },
+        ensure_ascii=False,
+        default=str,
+    )
+
+
+def _site(url: str) -> str:
+    host = urlsplit(url).hostname or url
+    return host.removeprefix("www.")
+
+
+async def _say(progress, stage, text, detail=None):
+    if progress is None:
+        return
+    result = progress(stage, text, detail)
+    if hasattr(result, "__await__"):
+        await result
+
+
+def stored_evidence_summary(packet_context: dict, *, limit: int = 14) -> str:
+    """What Prophet already stores for the question, one dated line each, so
+    the loop searches only for what is missing."""
+    lines: list[str] = []
+    for key, label in (
+        ("direct_evidence", "direct"),
+        ("contradiction_evidence", "contradicting"),
+        ("connected_evidence", "connected"),
+        ("historical_evidence", "historical"),
+    ):
+        for node in packet_context.get(key) or []:
+            if not isinstance(node, dict) or len(lines) >= limit:
+                continue
+            text = compact_context_text(str(node.get("text") or ""), max_chars=200)
+            if not text:
+                continue
+            when = str(node.get("public_time") or node.get("created_at") or "")[:10]
+            lines.append(f"[{label}{', ' + when if when else ''}] {text}")
+    if not lines:
+        return "Prophet stores no evidence for this question yet."
+    return "\n".join(lines)

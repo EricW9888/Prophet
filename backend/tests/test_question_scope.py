@@ -19,6 +19,20 @@ from investos.services.runtime_settings import RuntimeSettings, RuntimeSettingsS
 from tests.model_settings import nim_connection
 from tests.test_investor_workflows import source_records, workflow_session
 
+REAL_RESEARCH_LOOP_CONTEXT = AgentService._research_loop_context
+
+
+@pytest.fixture(autouse=True)
+def no_outside_research(monkeypatch):
+    """These tests cover other Chat stages; the research loop has its own
+    tests (test_chat_research_loop.py). A test can patch it again."""
+    from investos.services.agent import AgentService
+
+    async def nothing_searched(self, **kwargs):
+        return None
+
+    monkeypatch.setattr(AgentService, "_research_loop_context", nothing_searched)
+
 
 @pytest.mark.parametrize("auto_execute", [False, True])
 async def test_reviewed_core_answer_survives_planning_and_persists_without_future_promises(
@@ -237,8 +251,26 @@ async def test_unmatched_question_keeps_scope_through_real_retrieval_and_followu
         )
 
     monkeypatch.setattr(AgentService, "_plan_agent_actions", answer_plan)
-    search = AsyncMock(return_value=ResearchSearchResult(True, "ok", topic, []))
-    monkeypatch.setattr(ResearchService, "search", search)
+    # Outside research is the research loop's call; here it reports what it
+    # was asked about. The wrapper itself (holdings recap or loop) is real.
+    monkeypatch.setattr(
+        AgentService, "_research_loop_context", REAL_RESEARCH_LOOP_CONTEXT
+    )
+    loop_asked = []
+
+    async def loop_run(self, **kwargs):
+        loop_asked.append(kwargs)
+        return {
+            "searched": fresh,
+            "status": "ok",
+            "query": topic,
+            "results": [],
+            "steps": [],
+        }
+
+    monkeypatch.setattr(
+        "investos.services.chat_research_loop.ChatResearchLoop.run", loop_run
+    )
     portfolio_checks = AsyncMock(
         side_effect=AssertionError("Focused research became a holdings recap")
     )
@@ -261,8 +293,7 @@ async def test_unmatched_question_keeps_scope_through_real_retrieval_and_followu
     assert response.research_receipt.question_scope == hint
     assert response.research_receipt.holdings_count is None
     assert response.research_receipt.holding_search_coverage == []
-    if fresh:
-        assert search.await_args.kwargs["query"] == topic
+    assert [asked["subject_name"] for asked in loop_asked] == [topic]
     assert packets[0]["research_plan"]["coverage_scope"] == "question_specific"
     assert (
         packets[0]["research_plan"]["portfolio_context_role"]
@@ -285,9 +316,8 @@ async def test_unmatched_question_keeps_scope_through_real_retrieval_and_followu
             auto_execute=auto_execute,
         )
     )
-    assert search.await_count == (2 if fresh else 0)
-    if fresh:
-        assert search.await_args.kwargs["query"] == topic
+    # The follow-up keeps the topic as its research subject.
+    assert [asked["subject_name"] for asked in loop_asked] == [topic, topic]
     state_update.assert_not_awaited()
     actions.assert_not_awaited()
     portfolio_checks.assert_not_awaited()

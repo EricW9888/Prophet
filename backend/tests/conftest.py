@@ -35,3 +35,34 @@ def model_calls_are_not_recorded_unless_a_test_asks(request, monkeypatch):
         return None
 
     monkeypatch.setattr("investos.core.llm._record_model_call", not_recorded)
+
+
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver", "test"}
+
+
+@pytest.fixture(autouse=True)
+def no_real_network(monkeypatch):
+    """Tests never send real requests to outside services: a model provider,
+    a search engine or a publisher. A test that needs a response supplies one
+    (MockTransport, a fake, or a patched call). Found 2026-12-08, when a new
+    Chat step reached a real model URL from tests that stubbed the old step."""
+    import httpx
+
+    def refuse(request):
+        host = request.url.host or ""
+        if host not in LOCAL_HOSTS and not host.endswith(".test"):
+            raise RuntimeError(f"Tests may not reach {host}; supply a fake response.")
+
+    real_async = httpx.AsyncHTTPTransport.handle_async_request
+    real_sync = httpx.HTTPTransport.handle_request
+
+    async def guarded_async(self, request):
+        refuse(request)
+        return await real_async(self, request)
+
+    def guarded_sync(self, request):
+        refuse(request)
+        return real_sync(self, request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", guarded_async)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", guarded_sync)
