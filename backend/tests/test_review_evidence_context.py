@@ -22,6 +22,18 @@ from tests.test_investor_workflows import source_records, workflow_session
 from tests.test_question_scope import isolated_scope_runtime
 
 
+@pytest.fixture(autouse=True)
+def no_outside_research(monkeypatch):
+    """These tests cover other Chat stages; the research loop has its own
+    tests (test_chat_research_loop.py). A test can patch it again."""
+    from investos.services.agent import AgentService
+
+    async def nothing_searched(self, **kwargs):
+        return None
+
+    monkeypatch.setattr(AgentService, "_research_loop_context", nothing_searched)
+
+
 def review_payload(assertions=None, summary="The issuer announced collaboration."):
     return {
         "candidate_stance": "neutral",

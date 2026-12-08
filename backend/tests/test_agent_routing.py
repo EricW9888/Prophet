@@ -473,23 +473,6 @@ def test_turn_intent_schema_assigns_freshness_to_the_llm_classifier():
 
 
 @pytest.mark.asyncio
-async def test_classifier_freshness_decision_overrides_fallback_phrase_gate():
-    service = AgentService(None)
-
-    result = await service._maybe_fresh_research_context(
-        message="latest operating margin",
-        subject_name="Example Co.",
-        subject_type="entity",
-        freshness_requirement={
-            "requires_fresh_research": False,
-            "freshness_reason": "",
-        },
-    )
-
-    assert result is None
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("message", "scope"),
     [
@@ -559,7 +542,7 @@ async def test_vague_portfolio_update_checks_market_industry_and_loss_driver(
             "market_value": 20,
         }
     )
-    result = await AgentService(None)._maybe_fresh_research_context(
+    result = await AgentService(None)._research_loop_context(
         message=message,
         subject_name="Portfolio",
         subject_type="portfolio",
@@ -642,7 +625,7 @@ async def test_market_wide_theme_checks_dated_sources_without_holding_search(
         )
     )
     monkeypatch.setattr(ResearchService, "search", search)
-    fresh = await service._maybe_fresh_research_context(
+    fresh = await service._research_loop_context(
         message=message,
         subject_name="Portfolio",
         subject_type="portfolio",
@@ -673,7 +656,22 @@ async def test_explicit_question_scope_keeps_macro_research_focused(monkeypatch)
         )
     )
     monkeypatch.setattr(service, "_portfolio_fresh_checks", portfolio_checks)
-    await service._maybe_fresh_research_context(
+    steps = iter(
+        [
+            {
+                "action": "search",
+                "query": "US investment grade high yield credit spreads recent change",
+                "reason": "Needs outside data.",
+            },
+            {"action": "done", "reason": "Enough."},
+        ]
+    )
+
+    async def choose(*args, **kwargs):
+        return next(steps)
+
+    monkeypatch.setattr("investos.services.chat_research_loop.call_llm_json", choose)
+    await service._research_loop_context(
         message="What changed recently in credit spreads, and how does that affect my portfolio?",
         subject_name="Portfolio",
         subject_type="portfolio",

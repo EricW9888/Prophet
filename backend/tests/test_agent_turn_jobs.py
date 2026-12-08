@@ -40,6 +40,18 @@ from tests.test_investor_workflows import source_records, workflow_session
 
 
 @pytest.fixture(autouse=True)
+def no_outside_research(monkeypatch):
+    """These tests cover other Chat stages; the research loop has its own
+    tests (test_chat_research_loop.py). A test can patch it again."""
+    from investos.services.agent import AgentService
+
+    async def nothing_searched(self, **kwargs):
+        return None
+
+    monkeypatch.setattr(AgentService, "_research_loop_context", nothing_searched)
+
+
+@pytest.fixture(autouse=True)
 def isolated_jobs(tmp_path, monkeypatch):
     runtime = RuntimeSettings()
     runtime.llm.connections = [
@@ -274,7 +286,7 @@ async def test_text_analysis_resumes_frozen_stages_after_restart_without_repeati
         )
     else:
         monkeypatch.setattr(AgentService, "_plan_question_research", plan)
-    monkeypatch.setattr(AgentService, "_maybe_fresh_research_context", fresh)
+    monkeypatch.setattr(AgentService, "_research_loop_context", fresh)
     monkeypatch.setattr(
         ReasoningService, "_reason_with_llm", guarded_provider_call(analysis)
     )
