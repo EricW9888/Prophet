@@ -52,3 +52,9 @@ export function jobLabel(name: string): string {
 export function jobDescription(name: string): string {
   return AUTOMATION_JOB_COPY[name]?.description ?? "A scheduled Prophet job.";
 }
+
+/** The name of a logged action: a job's plain name, or the event it records. */
+export function actionLabel(actionType: string, source?: string): string {
+  if (source === "watcher" && actionType === "trigger") return "Watch alert";
+  return jobLabel(actionType);
+}
