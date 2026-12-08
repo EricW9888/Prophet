@@ -569,20 +569,22 @@ async def test_file_question_resumes_after_restart_without_rereading_or_duplicat
         }
     )
     monkeypatch.setattr("investos.services.chat_attachments.call_llm_json", visual)
+    from tests.chat_turn_harness import mock_analysis_turn
+
+    seen = mock_analysis_turn(monkeypatch)
+    answer = ReasoningService._reason_with_llm
     attempts = 0
 
-    async def generate(**kwargs):
+    async def analysis(self, context, **kwargs):
         nonlocal attempts
         attempts += 1
         if attempts == 1:
             raise quota_error()
-        return {
-            "answer": "synthetic.pdf, pages 1–2: EXMPL has 2 shares at USD 25, or USD 50.",
-            "rationale": "File analysis only.",
-        }
+        return await answer(self, context, **kwargs)
 
-    analyst = AsyncMock(side_effect=guarded_provider_call(generate))
-    monkeypatch.setattr("investos.services.agent.call_llm_json", analyst)
+    monkeypatch.setattr(
+        ReasoningService, "_reason_with_llm", guarded_provider_call(analysis)
+    )
     monkeypatch.setattr(llm, "call_llm_json", AsyncMock(return_value={"ok": True}))
     tracker = LiveJobTracker()
     deferred = asyncio.Event()
@@ -610,7 +612,8 @@ async def test_file_question_resumes_after_restart_without_rereading_or_duplicat
     record = tracker.get(result.job_id)
     assert record.status == "deferred" and record.retry_at > datetime.now(UTC)
     saved = record.request_context["resume_payload"]
-    assert saved["auto_execute"] is False and saved["use_session_attachments"] is False
+    # A file no longer switches off research and actions.
+    assert saved["auto_execute"] is True
     assert saved["attachment_ids"] == [str(row.id)] and saved["session_id"]
     await tracker.shutdown()
 
@@ -627,6 +630,7 @@ async def test_file_question_resumes_after_restart_without_rereading_or_duplicat
     await asyncio.wait_for(task, 5)
     assert recovered.status == "completed", recovered.error
     assert attempts == 2 and visual.await_count == 1
+    assert "Synthetic page 2" in str(seen["contexts"][-1]["attached_files"])
     assert recovered.result["session_id"] == saved["session_id"]
     assert recovered.result["attachments"][0]["visual_pages_read"] == 2
     assert [
@@ -779,13 +783,9 @@ async def test_partial_conversation_commit_does_not_duplicate_the_user_message(
         "synthetic.csv",
         b"ticker,shares,price\nEXMPL,2,25",
     )
-    model = AsyncMock(
-        return_value={
-            "answer": "synthetic.csv: EXMPL has 2 shares at USD 25.",
-            "rationale": "File analysis only.",
-        }
-    )
-    monkeypatch.setattr("investos.services.agent.call_llm_json", model)
+    from tests.chat_turn_harness import mock_analysis_turn
+
+    seen = mock_analysis_turn(monkeypatch)
     agent = AgentService(session)
     original = agent._store_agent_memory
     interrupted = False
@@ -803,14 +803,14 @@ async def test_partial_conversation_commit_does_not_duplicate_the_user_message(
         session_id=session_id,
         message="Read the file",
         attachment_ids=[row.id],
-        use_session_attachments=False,
         auto_execute=False,
     )
     with pytest.raises(asyncio.CancelledError):
         await agent.handle_turn(payload, conversation_request_id=request_id)
     response = await agent.handle_turn(payload, conversation_request_id=request_id)
     history = await agent.conversation_history(session_id, None, "portfolio")
-    assert response.assistant_message and model.await_count == 2
+    assert response.assistant_message and len(seen["contexts"]) == 2
+    assert [item.id for item in history.entries[0].attachments] == [row.id]
     assert len(history.entries) == 2
     assert {entry.job_id for entry in history.entries} == {request_id}
     assert [entry.role for entry in history.entries] == ["user", "assistant"]

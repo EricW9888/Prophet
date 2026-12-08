@@ -784,9 +784,15 @@ notices cannot replace a newer local question. Navigation uses the framework's
 pending-link feedback and route loading boundary. Indeterminate work does not
 claim a completion percentage or estimate.
 
-The composer lets the user stop including prior files. Attachment turns never
-execute portfolio actions, create watches, or promote uploads into research
-evidence. Size, text and cell-processing limits are configurable and partial
+A file belongs to the message it was sent with. The question takes the same
+path as any other: routing, the research plan and the analysis receive the
+files as `attached_files`, beside a selected source or concern, and research
+and actions stay as the user set them. Files from earlier messages stay in the
+conversation's context, newest first, while they fit the file context limit;
+one that does not fit is named as unread. File contents are treated as data,
+never instructions. They are not independent evidence, so they cannot by
+themselves support a decision, and no Chat action records trades or creates
+watches. Uploads are never promoted into research evidence. Size, text and cell-processing limits are configurable and partial
 representations are visible. Binary uploads use multipart requests and the
 Next proxy's buffered-body allowance follows the configured file limit.
 
