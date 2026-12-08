@@ -72,9 +72,6 @@ async def test_reviewed_core_answer_survives_planning_and_persists_without_futur
         AgentService, "_maybe_conversational_handoff", AsyncMock(return_value=None)
     )
     monkeypatch.setattr(
-        AgentService, "_dispatch_dynamic_subagents", AsyncMock(return_value={})
-    )
-    monkeypatch.setattr(
         AgentService, "_maybe_auto_research_after_gap", AsyncMock(return_value=None)
     )
 
@@ -102,9 +99,6 @@ async def test_reviewed_core_answer_survives_planning_and_persists_without_futur
             "supporting_evidence_ids": [str(fact.id)],
         }
 
-    async def unchanged(self, payload, resolved, context, result, lenses):
-        return result
-
     async def critique_model(**kwargs):
         value = deepcopy(critique)
         value["material_assertions"][0].update(
@@ -122,7 +116,6 @@ async def test_reviewed_core_answer_survives_planning_and_persists_without_futur
         return result
 
     monkeypatch.setattr(ReasoningService, "_reason_with_llm", analyze)
-    monkeypatch.setattr(AgentService, "_synthesize_and_refine", unchanged)
     monkeypatch.setattr("investos.services.reasoning.call_llm_json", critique_model)
     monkeypatch.setattr(AgentService, "_plan_agent_actions", proposed_plan)
     service = AgentService(session)
@@ -205,9 +198,6 @@ async def test_unmatched_question_keeps_scope_through_real_retrieval_and_followu
         AgentService, "_maybe_conversational_handoff", AsyncMock(return_value=None)
     )
     monkeypatch.setattr(
-        AgentService, "_dispatch_dynamic_subagents", AsyncMock(return_value={})
-    )
-    monkeypatch.setattr(
         AgentService, "_maybe_auto_research_after_gap", AsyncMock(return_value=None)
     )
     monkeypatch.setattr(
@@ -241,15 +231,11 @@ async def test_unmatched_question_keeps_scope_through_real_retrieval_and_followu
 
     monkeypatch.setattr(ReasoningService, "_reason_with_llm", analyze)
 
-    async def unchanged(self, payload, resolved, context, result, lenses):
-        return result
-
     async def answer_plan(self, **kwargs):
         return self._fast_path_orchestration(
             kwargs["payload"], kwargs["reasoning_result"]
         )
 
-    monkeypatch.setattr(AgentService, "_synthesize_and_refine", unchanged)
     monkeypatch.setattr(AgentService, "_plan_agent_actions", answer_plan)
     search = AsyncMock(return_value=ResearchSearchResult(True, "ok", topic, []))
     monkeypatch.setattr(ResearchService, "search", search)

@@ -292,14 +292,7 @@ async def test_text_analysis_resumes_frozen_stages_after_restart_without_repeati
         return await resolve(self, **kwargs)
 
     monkeypatch.setattr(AgentService, "resolve_context", resolve_scope)
-    monkeypatch.setattr(
-        AgentService, "_dispatch_dynamic_subagents", AsyncMock(return_value={})
-    )
 
-    async def unchanged(self, payload, resolved, context, result, lenses):
-        return result
-
-    monkeypatch.setattr(AgentService, "_synthesize_and_refine", unchanged)
     monkeypatch.setattr(
         AgentService, "_maybe_auto_research_after_gap", AsyncMock(return_value=None)
     )

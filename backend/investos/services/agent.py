@@ -170,14 +170,6 @@ def _bounded_runtime_budget(
     return max(0, min(parsed, upper_bound))
 
 
-def _dynamic_analysis_lens_limit() -> int:
-    return _bounded_runtime_budget(
-        settings.AGENT_DYNAMIC_ANALYSIS_LENS_LIMIT,
-        default=4,
-        upper_bound=8,
-    )
-
-
 def _historical_analogy_context_limit() -> int:
     return _bounded_runtime_budget(
         settings.AGENT_HISTORICAL_ANALOGY_CONTEXT_LIMIT,
@@ -1553,34 +1545,6 @@ class AgentService:
             decode=load_analysis,
         )
         reasoning_result.pop("state_update_blocked_reason", None)
-        subagent_insights: dict[str, str] = {}
-        if not reasoning_result.get("is_fallback"):
-            if not state.has_completed("analysis_lenses"):
-                await self._emit_progress(
-                    progress_callback,
-                    "perspectives",
-                    "Comparing independent views.",
-                )
-            subagent_insights = await state.run(
-                "analysis_lenses",
-                lambda: self._dispatch_dynamic_subagents(
-                    payload, resolved, packet_context, progress_callback
-                ),
-            )
-
-        # Strategic Deliberation & Refinement Phase
-        if not state.has_completed("synthesis"):
-            await self._emit_progress(
-                progress_callback,
-                "synthesis",
-                "Writing the answer.",
-            )
-        reasoning_result = await state.run(
-            "synthesis",
-            lambda: self._synthesize_and_refine(
-                payload, resolved, packet_context, reasoning_result, subagent_insights
-            ),
-        )
         reasoning_result["research_plan"] = question_research_plan
         if opportunity_context is not None:
             reasoning_result["opportunity_context"] = opportunity_context
@@ -1722,7 +1686,6 @@ class AgentService:
                     subject_type=resolved.subject_type,
                     packet_context=packet_context,
                     reasoning_result=reasoning_result,
-                    subagent_insights=subagent_insights,
                 )
                 if payload.auto_execute
                 or not render_answer_coverage(
@@ -2007,7 +1970,6 @@ class AgentService:
                         "source_feedback_influence"
                     ),
                     "historical_analogy_lenses": historical_analogy_lenses,
-                    "subagents": subagent_insights,
                 },
             )
 
@@ -2030,7 +1992,6 @@ class AgentService:
             source_feedback_influence=reasoning_result.get("source_feedback_influence"),
             historical_analogy_lenses=historical_analogy_lenses,
             actions=actions,
-            subagents=subagent_insights,
             responded_at=datetime.now(UTC),
         )
         AgentActionLogService.append(
@@ -2087,252 +2048,6 @@ class AgentService:
 
         await self.session.commit()
         return response
-
-    async def _run_subagent(
-        self,
-        analysis_instruction: str,
-        payload: AgentTurnRequest,
-        resolved: AgentResolveResponse,
-        packet_context: dict,
-        progress_callback: (
-            Callable[[str, str, dict[str, Any] | None], Awaitable[None] | None] | None
-        ) = None,
-    ) -> str | None:
-        """Run one bounded, independent analysis lens."""
-        try:
-            from investos.core.llm import call_llm_json
-
-            result = await call_llm_json(
-                system_prompt=(
-                    "Complete the following bounded analysis task using the supplied query and evidence packet. "
-                    "Do not adopt a persona or invent facts. Separate observations, causal inference, and uncertainty. "
-                    f"Task: {analysis_instruction}"
-                ),
-                user_prompt=json.dumps(
-                    {
-                        "query": payload.message,
-                        "target": resolved.subject_name,
-                        "evidence_packet": compact_packet_context(
-                            packet_context,
-                            max_items_per_layer=4,
-                            max_chars=260,
-                        ),
-                        "portfolio_holdings": (
-                            packet_context.get("portfolio_context") or {}
-                        ).get("top_holdings", []),
-                        "historical_analogy_lenses": (
-                            packet_context.get("historical_analogy_lenses") or []
-                        )[: _historical_analogy_context_limit()],
-                    }
-                ),
-                schema={
-                    "type": "object",
-                    "properties": {"insight": {"type": "string"}},
-                    "required": ["insight"],
-                },
-                timeout_seconds=5,
-                role="chat",
-            )
-            return result.get("insight")
-        except Exception as exc:
-            import logging
-
-            logging.getLogger(__name__).warning(
-                "Subagent skipped after LLM failure: %s",
-                self._compact_exception(exc),
-            )
-            return None
-
-    @staticmethod
-    def _analysis_lens_dispatch_prompt() -> str:
-        lens_limit = _dynamic_analysis_lens_limit()
-        return (
-            f"Return up to {lens_limit} independent analysis lenses that would materially improve this investment question. "
-            "Each lens must be a precise inspection task derived from the query, target, and portfolio context. "
-            "Prefer non-overlapping causal questions, contradiction checks, bottleneck analysis, or portfolio transmission paths. "
-            "Use business-model value capture or material externalities as lenses when the evidence makes them decision-relevant, "
-            "not as mandatory dimensions for every subject. "
-            "When historical_analogy_lenses are supplied, use them to form present-day causal-channel checks rather than treating history as a prediction. "
-            "The lens cap is an execution and latency budget, not a closed ontology of investor dimensions. "
-            "Do not treat examples as complete; add any material missing dimension implied by the evidence, setup, or portfolio exposure. "
-            "If more dimensions matter than fit the budget, choose the most decision-relevant and state the concrete unresolved gap in an instruction. "
-            "Do not create personas, job titles, seniority, or role-play instructions. "
-            "Return a short label and a concrete instruction for each lens."
-        )
-
-    @staticmethod
-    def _analysis_lens_synthesis_prompt() -> str:
-        return (
-            "Combine the initial structured analysis with the independent analysis-lens findings. "
-            "Resolve contradictions explicitly from the supplied evidence; do not average incompatible claims. "
-            "Every material assertion and evidence ID must remain grounded in the supplied evidence_packet. "
-            "Keep unsupported possibilities labeled as assumptions or alternative hypotheses, never facts. "
-            "Do not treat multiple claims from one source or copied reports as independent corroboration. "
-            "Return the same structured reasoning schema with a concise user-safe rationale."
-        )
-
-    async def _dispatch_dynamic_subagents(
-        self,
-        payload: AgentTurnRequest,
-        resolved: AgentResolveResponse,
-        packet_context: dict,
-        progress_callback: (
-            Callable[[str, str, dict[str, Any] | None], Awaitable[None] | None] | None
-        ) = None,
-    ) -> dict[str, str]:
-        """Dynamically dispatch subagents based on the context."""
-        try:
-            from investos.core.llm import call_llm_json
-
-            dispatcher_prompt = self._analysis_lens_dispatch_prompt()
-            lens_limit = _dynamic_analysis_lens_limit()
-            dispatch_schema = {
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {
-                    "analysis_lenses": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "additionalProperties": False,
-                            "properties": {
-                                "label": {"type": "string"},
-                                "instruction": {"type": "string"},
-                            },
-                            "required": ["label", "instruction"],
-                        },
-                        "maxItems": lens_limit,
-                    }
-                },
-                "required": ["analysis_lenses"],
-            }
-            dispatch_result = await call_llm_json(
-                system_prompt=dispatcher_prompt,
-                user_prompt=json.dumps(
-                    {
-                        "query": payload.message,
-                        "target": resolved.subject_name,
-                        "portfolio_holdings": (
-                            packet_context.get("portfolio_context") or {}
-                        ).get("top_holdings", []),
-                        "historical_analogy_lenses": (
-                            packet_context.get("historical_analogy_lenses") or []
-                        )[: _historical_analogy_context_limit()],
-                    }
-                ),
-                schema=dispatch_schema,
-                timeout_seconds=5,
-                role="chat",
-            )
-
-            analysis_lenses = dispatch_result.get("analysis_lenses") or []
-            tasks = []
-            labels = []
-
-            async def wrapped_run(label: str, instruction: str):
-                await self._emit_progress(
-                    progress_callback, "reasoning", f"Analysis lens '{label}' starting."
-                )
-                res = await self._run_subagent(
-                    instruction, payload, resolved, packet_context, progress_callback
-                )
-                if res:
-                    await self._emit_progress(
-                        progress_callback,
-                        "reasoning",
-                        f"Analysis lens '{label}' finished.",
-                        {"analysis_lens": label, "analysis_lens_finding": res},
-                    )
-                return res
-
-            for lens in analysis_lenses[:lens_limit]:
-                label = lens.get("label")
-                instruction = lens.get("instruction")
-                if label and instruction:
-                    labels.append(label)
-                    tasks.append(wrapped_run(label, instruction))
-
-            results = await asyncio.gather(*tasks, return_exceptions=True)
-            insights = {}
-            for label, insight in zip(labels, results):
-                if isinstance(insight, Exception):
-                    import logging
-
-                    logging.getLogger(__name__).warning(
-                        "Analysis lens '%s' failed or timed out: %s",
-                        label,
-                        self._compact_exception(insight),
-                    )
-                    continue
-                if insight:
-                    insights[label] = insight
-            return insights
-        except Exception as exc:
-            import logging
-
-            logging.getLogger(__name__).warning(
-                "Dynamic subagent dispatch skipped after LLM failure: %s",
-                self._compact_exception(exc),
-            )
-            return {}
-
-    async def _synthesize_and_refine(
-        self,
-        payload: AgentTurnRequest,
-        resolved: AgentResolveResponse,
-        packet_context: dict,
-        initial_result: dict,
-        subagent_insights: dict[str, str],
-    ) -> dict:
-        """Synthesize the main analysis with sub-agent insights to produce a superior, refined result."""
-        if initial_result.get("is_fallback") or not subagent_insights:
-            return initial_result
-        try:
-            from investos.core.llm import call_llm_json
-            from investos.services.reasoning import REASONING_SCHEMA
-
-            synthesis_prompt = self._analysis_lens_synthesis_prompt()
-
-            synthesis_input = {
-                "user_query": payload.message,
-                "initial_analysis": initial_result,
-                "analysis_lens_findings": subagent_insights,
-                "evidence_packet": compact_packet_context(
-                    packet_context,
-                    max_items_per_layer=6,
-                    max_chars=320,
-                ),
-                "historical_analogies": packet_context.get("historical_analogies")
-                or [],
-                "historical_analogy_lenses": packet_context.get(
-                    "historical_analogy_lenses"
-                )
-                or [],
-                "portfolio_context": (packet_context.get("portfolio_context") or {}),
-            }
-
-            refined = await call_llm_json(
-                system_prompt=synthesis_prompt
-                + QUANTITY_RULES
-                + presentation_instruction("thesis_summary", "reasoning"),
-                user_prompt=json.dumps(synthesis_input),
-                schema=REASONING_SCHEMA,
-                timeout_seconds=25,
-            )
-            refined = ReasoningService(self.session)._prepare_reasoning_result(refined)
-            if initial_result.get("source_feedback_influence"):
-                refined["source_feedback_influence"] = initial_result[
-                    "source_feedback_influence"
-                ]
-            return refined
-        except Exception as exc:
-            import logging
-
-            logging.getLogger(__name__).warning(
-                "Synthesis skipped after LLM failure: %s",
-                self._compact_exception(exc),
-            )
-            return initial_result
 
     @staticmethod
     def _compact_historical_analogy_lenses(packet_context: dict) -> list[dict] | None:
@@ -3455,7 +3170,6 @@ class AgentService:
         subject_type: str,
         packet_context: dict,
         reasoning_result: dict,
-        subagent_insights: dict[str, str] | None = None,
     ) -> dict:
         if reasoning_result.get("is_fallback"):
             return self._fast_path_orchestration(payload, reasoning_result)
@@ -3474,8 +3188,6 @@ class AgentService:
             "packet_context": compact_packet,
             "reasoning_result": compact_result,
         }
-        if subagent_insights:
-            agent_context["analysis_lens_findings"] = subagent_insights
 
         try:
             return await asyncio.wait_for(

@@ -1944,25 +1944,6 @@ def test_packet_sections_never_repeat_an_item():
     assert historical == ["e", "f"]
 
 
-def test_analysis_lens_prompts_reject_persona_roleplay():
-    dispatch = AgentService._analysis_lens_dispatch_prompt().lower()
-    synthesis = AgentService._analysis_lens_synthesis_prompt().lower()
-
-    assert "do not create personas" in dispatch
-    assert "not a closed ontology" in dispatch
-    assert "do not treat examples as complete" in dispatch
-    assert "job titles" in dispatch
-    assert "role-play" in dispatch
-    assert "historical_analogy_lenses" in dispatch
-    assert "business-model value capture" in dispatch
-    assert "material externalities" in dispatch
-    assert "not as mandatory dimensions" in dispatch
-    assert "causal-channel checks" in dispatch
-    assert "systemic risk quant" not in dispatch
-    assert "strategic synthesizer" not in synthesis
-    assert "resolve contradictions" in synthesis
-
-
 @pytest.mark.asyncio
 async def test_blind_review_persists_only_supported_critique_run_fields(monkeypatch):
     class ReviewSession:
@@ -2011,20 +1992,6 @@ async def test_blind_review_persists_only_supported_critique_run_fields(monkeypa
         session.added[0].critique_text
         == "The packet leaves the causal claim unresolved."
     )
-
-
-def test_analysis_lens_budget_is_runtime_configured(monkeypatch):
-    monkeypatch.setattr(
-        "investos.services.agent.settings.AGENT_DYNAMIC_ANALYSIS_LENS_LIMIT",
-        6,
-    )
-    assert "up to 6" in AgentService._analysis_lens_dispatch_prompt()
-
-    monkeypatch.setattr(
-        "investos.services.agent.settings.AGENT_DYNAMIC_ANALYSIS_LENS_LIMIT",
-        999,
-    )
-    assert "up to 8" in AgentService._analysis_lens_dispatch_prompt()
 
 
 def test_chat_response_schema_exposes_historical_analogy_lenses():
