@@ -19,6 +19,17 @@ from investos.services.market_data import MarketDataService
 from investos.services.push_notification import PushNotificationService
 from investos.services.watcher_evidence import WatcherEvidenceService
 
+# What a watch result says. It is shown in alerts and on the watch itself, and
+# the time it happened is shown beside it, so the sentence does not repeat it.
+WATCH_DEADLINE = "Reached its deadline before its condition was met."
+WATCH_REPLACED = "Replaced by an identical watch that is still active."
+
+
+def price_crossed(price: float, side: str, threshold: float) -> str:
+    return (
+        f"The price reached {price:,.2f}, at or {side} the {threshold:,.2f} threshold."
+    )
+
 
 class WatcherService:
     PRICE_CONDITIONS = {"price_above", "price_below"}
@@ -388,11 +399,7 @@ class WatcherService:
                 watcher.is_active = False
                 watcher.status = "superseded"
                 watcher.last_checked_at = now
-                watcher.trigger_detail = (
-                    f"Superseded by equivalent active watcher {kept.id} created at {kept.created_at.isoformat()}."
-                    if kept.created_at
-                    else f"Superseded by equivalent active watcher {kept.id}."
-                )
+                watcher.trigger_detail = WATCH_REPLACED
                 await KnowledgeAuditService(self.session).record_change(
                     node_type="watcher",
                     node_id=watcher.id,
@@ -472,7 +479,7 @@ class WatcherService:
             if w.deadline and now >= w.deadline:
                 w.status = "expired"
                 w.is_active = False
-                w.trigger_detail = f"Deadline reached: {w.deadline.isoformat()}"
+                w.trigger_detail = WATCH_DEADLINE
                 triggered = True
                 evaluated = True
 
@@ -486,10 +493,10 @@ class WatcherService:
 
                 if w.condition_type == "price_above" and price >= threshold:
                     triggered = True
-                    trigger_detail = f"Price {price} hit threshold >= {threshold}"
+                    trigger_detail = price_crossed(price, "above", threshold)
                 elif w.condition_type == "price_below" and price <= threshold:
                     triggered = True
-                    trigger_detail = f"Price {price} hit threshold <= {threshold}"
+                    trigger_detail = price_crossed(price, "below", threshold)
 
             if triggered:
                 if w.status == "pending":  # Only set if not already expired.
