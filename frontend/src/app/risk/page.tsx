@@ -45,7 +45,7 @@ export default function RiskPage() {
     [readState],
   );
 
-  // The owner asked for fresh figures: recompute, and show progress.
+  // Refresh recomputes the figures rather than rereading them, and shows progress.
   async function refreshState() {
     refreshingRef.current = true;
     setRefreshing(true);

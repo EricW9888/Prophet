@@ -65,6 +65,24 @@ class LocalStorage:
             raise FileNotFoundError(f"Storage object not found: {object_path}")
         return target_path
 
+    async def count_missing(self, object_paths: list[str | None]) -> int:
+        """How many referenced objects are absent, checked in a worker thread:
+        thousands of file checks would otherwise hold the event loop."""
+
+        def missing() -> int:
+            count = 0
+            for object_path in object_paths:
+                try:
+                    present = (
+                        bool(object_path) and self._object_path(object_path).exists()
+                    )
+                except ValueError:
+                    present = False
+                count += not present
+            return count
+
+        return await asyncio.to_thread(missing)
+
     async def object_exists(self, object_path: str | None) -> bool:
         """Checks whether a referenced object currently exists on disk."""
         if not object_path:

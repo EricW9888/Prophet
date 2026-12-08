@@ -133,7 +133,7 @@ def test_youtube_media_capabilities_report_disabled_local_fallback(monkeypatch):
     result = YouTubeService.media_capabilities()
 
     assert result["can_extract_without_transcript"] is False
-    assert "caption-first analysis" in result["current_best_path"]
+    assert "read its captions" in result["current_best_path"]
     statuses = {item["key"]: item["status"] for item in result["capabilities"]}
     assert statuses["caption_transcript"] == "available"
     assert statuses["adaptive_transcript_assessment"] == "available"

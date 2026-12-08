@@ -2957,7 +2957,7 @@ class ShadowService:
 
             result = await ResearchService(self.session).run_ad_hoc_request(
                 query=str(research_goal),
-                title=f"Shadow research: {experiment.name} checkpoint {step_number}",
+                title=f"Paper run research: {experiment.name}, checkpoint {step_number}",
                 metadata_json={
                     "requested_via": "shadow_checkpoint",
                     "experiment_id": str(experiment.id),
@@ -2982,7 +2982,7 @@ class ShadowService:
             return {
                 "started": False,
                 "reason": "shadow_research_failed",
-                "title": f"Shadow research: {experiment.name} checkpoint {step_number}",
+                "title": f"Paper run research: {experiment.name}, checkpoint {step_number}",
                 "query": str(research_goal),
                 "processed": False,
                 "evidence_id": None,
@@ -3418,8 +3418,8 @@ class ShadowService:
                     if event.source_transaction_id not in authoritative_ids:
                         event.status = "superseded"
                         event.detail = (
-                            "Removed from the current paper account by a deterministic "
-                            "timeline rebuild after its source transaction was corrected."
+                            "Removed from the current paper account when its history was rebuilt "
+                            "after the trade it came from was corrected."
                         )
                 rebuilt_at = datetime.now(UTC)
                 for source_id, values in replayed_events.items():
@@ -4437,8 +4437,8 @@ class ShadowService:
         experiment.final_portfolio_state_json = final_state
         if lesson is None:
             lesson = Lesson(
-                title=f"Shadow policy outcome: {experiment.name}",
-                summary="This shadow outcome has not been aggregated yet.",
+                title=f"Paper run outcome: {experiment.name}",
+                summary="This paper run's outcome has not been combined with others yet.",
                 lesson_type="shadow_policy_outcome",
                 originating_experiment_result_id=result.id,
                 experiment_family_id=experiment.family_id,
@@ -4569,7 +4569,7 @@ class ShadowService:
         family_label = (
             family_state.description if family_state is not None else experiment.name
         )
-        lesson.title = f"Shadow policy learning: {family_label}"
+        lesson.title = f"Lesson from paper runs: {family_label}"
         lesson.summary = (
             f"Across {len(alphas)} eligible time-separated run{'s' if len(alphas) != 1 else ''}, "
             f"this policy family averaged {average_alpha:+.2%} alpha versus the real portfolio. "

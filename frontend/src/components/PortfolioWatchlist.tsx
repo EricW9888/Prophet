@@ -9,9 +9,8 @@ import { watchlistRows } from "@/lib/watchlist";
 import { safeFormatCurrency, safeFormatPct } from "@/lib/formatting";
 import { useWorkspacePreference } from "@/lib/workspace-preference";
 
-/** The owner's watchlist: holdings join it automatically and he orders it
- * (2026-11-10, "holdings should automatically be in watchlist js rearrange
- * later"). Each row shows what a broker watchlist shows: price and day change. */
+/** The watchlist: holdings join it automatically and the owner sets its
+ * order. Each row shows what a broker watchlist shows: price and day change. */
 /** The list's name says what is in it: holdings, tracked names, or both. */
 export function listHeading(held: number, total: number): string {
   if (held === total) return "Holdings";

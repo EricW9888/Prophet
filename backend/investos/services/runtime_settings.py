@@ -94,9 +94,9 @@ class LLMConnection(BaseModel):
     """
 
     name: str
-    # What kind of service this is, chosen from a list when it is added (the
-    # owner's 2026-11-30 decision): any OpenAI-compatible API (NVIDIA NIM is
-    # one), the Codex command line, or a local Ollama server.
+    # What kind of service this is, chosen from a list when it is added: any
+    # OpenAI-compatible API (NVIDIA NIM is one), the Codex command line, or a
+    # local Ollama server.
     provider: LLMConnectionProvider = "openai_compatible"
     base_url: str = ""
     model: str = ""
@@ -455,9 +455,9 @@ class RuntimeSettingsStore:
                 ready=runtime.paper_trading.enabled
                 and runtime.paper_trading.provider == "local_simulator",
                 status_message=(
-                    "Deterministic local paper broker is active; it cannot route real orders."
+                    "On. Paper runs place simulated orders here."
                     if runtime.paper_trading.enabled
-                    else "Paper execution is disabled; Shadow remains analysis-only."
+                    else "Off. Paper runs record decisions but place no simulated orders."
                 ),
             ),
             gmail=GmailIntegrationSettings(

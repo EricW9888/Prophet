@@ -5328,7 +5328,7 @@ class AgentService:
         elif tool_name == "watch_youtube_video":
             if not allow_actions:
                 return {
-                    "assistant_message": "I can ingest YouTube caption transcripts, but this turn is in analysis-only mode. Enable state updates first.",
+                    "assistant_message": "I can add a YouTube video's captions, but this conversation can only read right now. Allow Prophet to save changes first.",
                     "query_type": "youtube_start",
                 }
             from investos.services.youtube import YouTubeService
@@ -6117,7 +6117,7 @@ class AgentService:
             "reason": (
                 "The explicit opportunity request was routed to Prophet's existing universe-discovery capability while the planner was unavailable."
                 if opportunity_request
-                else "Deterministic fallback preserved the question scope because the research planner was unavailable."
+                else "The research planner was unavailable, so the question kept its original scope."
             ),
             "planner_fallback": True,
             "original_question": message,
@@ -6307,7 +6307,7 @@ class AgentService:
             question_research_plan.get("research_objective") or "the user's question"
         ).strip()
         # Thin evidence changes how sure the answer is, not whether there is
-        # one (owner, 2026-11-28; #412). Replacing the analysis with a
+        # one (#412). Replacing the analysis with a
         # decline discarded on-topic answers built from real evidence. The
         # answer leads at very low confidence; the review's reason and the
         # missing information follow it, and nothing is promoted.
@@ -6840,7 +6840,7 @@ class AgentService:
                     "fresh external evidence for the current event",
                     "investor setup versus actual result before treating the event as bullish or bearish",
                 ],
-                "reason": "Fresh query planner unavailable; used the compact deterministic fallback query.",
+                "reason": "The search planner was unavailable, so Prophet searched with a shorter query built from the question.",
                 "planner_fallback": True,
             }
         return self._normalize_fresh_research_query_plan(
@@ -7985,10 +7985,10 @@ class AgentService:
                 labels.append(f"{name} ({run_status})")
         return {
             "assistant_message": (
-                f"There are {status.get('count', 0)} recent shadow experiments, with {status.get('queued_count', 0)} queued, {status.get('running_count', 0)} running, {status.get('completed_count', 0)} completed, and {status.get('failed_count', 0)} failed. "
+                f"There are {status.get('count', 0)} recent paper runs, with {status.get('queued_count', 0)} queued, {status.get('running_count', 0)} running, {status.get('completed_count', 0)} completed, and {status.get('failed_count', 0)} failed. "
                 "Recent runs: "
                 + "; ".join(labels)
-                + f". Shadow-derived lessons on hand: {len(status.get('recent_shadow_lessons') or [])}."
+                + f". Lessons from paper runs so far: {len(status.get('recent_shadow_lessons') or [])}."
             )
         }
 
@@ -8145,7 +8145,7 @@ class AgentService:
                 "assistant_message": (
                     f"{subject_name} is currently in your {list_type}. "
                     f"You hold {quantity:g} recorded units; recorded quote {price}, marked value {market_value}. "
-                    "Prophet does not yet have substantive research coverage saved for it, so the next useful step is to ingest filings, earnings material, source claims, or your own thesis notes."
+                    "Prophet does not yet have substantive research coverage saved for it, so the next useful step is to add filings, earnings material, source claims, or your own thesis notes."
                 )
             }
         return {
@@ -8286,7 +8286,7 @@ class AgentService:
                     + (
                         " and processed the resulting evidence into the operating loop."
                         if started.get("processed")
-                        else " and ingested a new evidence item for follow-on extraction."
+                        else " and added a new source to be read next."
                     )
                 )
             }

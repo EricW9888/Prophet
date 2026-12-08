@@ -288,8 +288,8 @@ class IntegrityService:
                 node_id=evidence.id,
                 change_type="provenance_enriched",
                 reason=(
-                    "Deterministic lineage backfill added a versioned near-duplicate "
-                    "signature checkpoint for independent-source corroboration."
+                    "Recorded a fingerprint of this source so later copies of it are not "
+                    "counted as independent confirmation."
                 ),
                 actor="integrity_maintenance",
                 source_type="source",
@@ -334,62 +334,42 @@ class IntegrityService:
         type actually exist with one query per type, then test edges in memory.
         Avoids ~2 queries per edge across tens of thousands of edges.
         """
-        edges = (
+        # The database finds links whose node is gone, one anti-join per node
+        # type; loading every link into Python held the event loop.
+        node_types = (
             await self.session.execute(
-                select(
-                    Edge.id,
-                    Edge.source_type,
-                    Edge.source_id,
-                    Edge.target_type,
-                    Edge.target_id,
-                )
+                select(Edge.source_type).union(select(Edge.target_type))
             )
-        ).all()
-        needed: dict[str, set] = defaultdict(set)
-        for _id, stype, sid, ttype, tid in edges:
-            needed[stype].add(sid)
-            needed[ttype].add(tid)
-
-        existing: dict[str, set | None] = {}
-        for node_type, ids in needed.items():
+        ).scalars()
+        orphans: set = set()
+        for node_type in [str(item) for item in node_types if item]:
             model = self._model_for(node_type)
             if model is None:
                 # Unknown types are reported separately, never presumed absent.
                 # This prevents a new durable graph type from being erased
                 # before the integrity registry learns how to validate it.
-                existing[node_type] = None
                 continue
-            rows = (
-                (
-                    await self.session.execute(
-                        select(model.id).where(_matches_ids(model.id, ids))
+            for type_column, id_column in (
+                (Edge.source_type, Edge.source_id),
+                (Edge.target_type, Edge.target_id),
+            ):
+                rows = await self.session.execute(
+                    select(Edge.id).where(
+                        type_column == node_type,
+                        ~exists().where(model.id == id_column),
                     )
                 )
-                .scalars()
-                .all()
-            )
-            existing[node_type] = set(rows)
-
-        def present(node_type: str, node_id) -> bool:
-            ex = existing.get(node_type)
-            if ex is None:
-                return True
-            return node_id in ex
-
-        return [
-            _id
-            for _id, stype, sid, ttype, tid in edges
-            if not present(stype, sid) or not present(ttype, tid)
-        ]
+                orphans.update(rows.scalars())
+        return list(orphans)
 
     async def _unknown_edge_node_types(self) -> list[str]:
-        rows = (
-            await self.session.execute(select(Edge.source_type, Edge.target_type))
-        ).all()
         node_types = {
             str(node_type)
-            for source_type, target_type in rows
-            for node_type in (source_type, target_type)
+            for node_type in (
+                await self.session.execute(
+                    select(Edge.source_type).union(select(Edge.target_type))
+                )
+            ).scalars()
             if node_type
         }
         return sorted(
@@ -407,11 +387,9 @@ class IntegrityService:
                 )
             )
         ).all()
-        missing = 0
-        for _, raw_content_ref in evidence_rows:
-            if not await self.storage.object_exists(raw_content_ref):
-                missing += 1
-        return missing
+        return await self.storage.count_missing(
+            [raw_content_ref for _, raw_content_ref in evidence_rows]
+        )
 
     @staticmethod
     def _model_for(node_type: str):
@@ -517,12 +495,11 @@ class IntegrityService:
 
         Safe, non-deletes-of-real-data by construction:
           * orphan edges point to nodes that no longer exist (dead links)
-          * duplicate edges/canonical rows keep the surviving copy per group
+          * duplicate canonical rows keep the surviving copy per group
           * corrupt theses are *reset* to an honest no-view, never deleted
         Portfolio/security/thesis rows are never touched.
         """
         orphan_edge_ids = await self._orphan_edge_ids()
-        duplicate_edge_ids = await self._duplicate_edge_ids()
         corrupt_conclusion_ids = await self._corrupt_conclusion_ids()
         artifact_question_ids = await self._artifact_unresolved_question_ids()
         dup_coverage_ids = await self._duplicate_canonical_losers(
@@ -555,7 +532,6 @@ class IntegrityService:
 
         actions = {
             "orphan_edges_removed": len(orphan_edge_ids),
-            "duplicate_edges_removed": len(duplicate_edge_ids),
             "corrupt_theses_reset": len(corrupt_conclusion_ids),
             "artifact_questions_obsoleted": len(artifact_question_ids),
             "duplicate_coverage_maps_removed": len(dup_coverage_ids),
@@ -570,15 +546,6 @@ class IntegrityService:
                 orphan_edge_ids,
                 change_type="deleted_orphan",
                 reason="Integrity repair removed an edge whose source or target node no longer exists.",
-            )
-            orphan_ids = set(orphan_edge_ids)
-            duplicate_only_edge_ids = [
-                edge_id for edge_id in duplicate_edge_ids if edge_id not in orphan_ids
-            ]
-            await self._record_edge_repairs(
-                duplicate_only_edge_ids,
-                change_type="deleted_duplicate",
-                reason="Integrity repair removed a duplicate explicit graph edge.",
             )
             await self._record_repair_rows(
                 ConclusionState,
@@ -644,7 +611,7 @@ class IntegrityService:
                     "list_type",
                 ),
             )
-            stale_edge_ids = list({*orphan_edge_ids, *duplicate_edge_ids})
+            stale_edge_ids = list(set(orphan_edge_ids))
             if stale_edge_ids:
                 await self.session.execute(
                     delete(Edge).where(_matches_ids(Edge.id, stale_edge_ids))
@@ -826,29 +793,6 @@ class IntegrityService:
             row.valid_until = valid_until
             row.novelty = temporal.novelty
         return result
-
-    async def _duplicate_edge_ids(self) -> list:
-        rows = (
-            await self.session.execute(
-                select(
-                    Edge.id,
-                    Edge.source_type,
-                    Edge.source_id,
-                    Edge.target_type,
-                    Edge.target_id,
-                    Edge.relationship_type,
-                )
-            )
-        ).all()
-        groups: dict[tuple, list] = defaultdict(list)
-        for eid, st, sid, tt, tid, rel in rows:
-            groups[(st, str(sid), tt, str(tid), rel)].append(eid)
-        losers: list = []
-        for ids in groups.values():
-            if len(ids) > 1:
-                keep, *rest = sorted(ids, key=str)
-                losers.extend(rest)
-        return losers
 
     async def _corrupt_conclusion_ids(self) -> list:
         rows = (
@@ -1063,7 +1007,7 @@ class IntegrityService:
             a = summary["actions"]
             f.write(
                 f"{summary['ran_at']} dry_run={summary['dry_run']} "
-                f"orphan_edges={a['orphan_edges_removed']} dup_edges={a['duplicate_edges_removed']} "
+                f"orphan_edges={a['orphan_edges_removed']} "
                 f"theses_reset={a['corrupt_theses_reset']} "
                 f"artifact_questions={a['artifact_questions_obsoleted']} "
                 f"dup_coverage={a['duplicate_coverage_maps_removed']} "

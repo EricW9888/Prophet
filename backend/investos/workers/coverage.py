@@ -237,14 +237,22 @@ class CoverageWorker:
             await self.session.commit()
             return c_map
 
+        # The questions the audit can match a paraphrase against: open ones
+        # and answered ones, most urgent and newest first. Archived and
+        # retired rows would crowd these out of the 30 shown.
         existing_questions = list(
             (
                 await self.session.execute(
                     select(UnresolvedQuestion)
-                    .where(UnresolvedQuestion.coverage_map_id == c_map.id)
+                    .where(
+                        UnresolvedQuestion.coverage_map_id == c_map.id,
+                        UnresolvedQuestion.status.in_(
+                            [*ACTIVE_QUESTION_STATUSES, "answered"]
+                        ),
+                    )
                     .order_by(
                         UnresolvedQuestion.urgency.desc(),
-                        UnresolvedQuestion.created_at.asc(),
+                        UnresolvedQuestion.created_at.desc(),
                     )
                     .limit(30)
                 )
@@ -535,7 +543,13 @@ class CoverageWorker:
             if (
                 question.id not in retained
                 and question.status in ACTIVE_QUESTION_STATUSES
-                and question.lead_evidence_id is None
+                # A source-led question is kept until it has been researched
+                # once; after that it competes for the subject's short list
+                # like any other question.
+                and (
+                    question.lead_evidence_id is None
+                    or (question.research_attempt_count or 0) > 0
+                )
             ):
                 lifecycle.transition(
                     question,
