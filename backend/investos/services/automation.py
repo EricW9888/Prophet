@@ -23,6 +23,7 @@ from investos.core.provider_health import (
     overall_status,
     retryable_provider_failure,
     waiting_for_provider,
+    work_for,
 )
 from investos.core.research_providers import configured_research_providers
 from investos.core.work_signals import listen_for_work_signals
@@ -729,9 +730,13 @@ class AutomationCoordinator:
                 return
             if telemetry is not None:
                 telemetry.provider_deferred = False
-            result = func()
-            if hasattr(result, "__await__"):
-                await result
+            work = work_for.set(name)
+            try:
+                result = func()
+                if hasattr(result, "__await__"):
+                    await result
+            finally:
+                work_for.reset(work)
             if telemetry is not None and telemetry.last_status in {"ok", "warning"}:
                 self._record_completed_run(
                     name,

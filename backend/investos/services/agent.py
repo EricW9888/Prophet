@@ -33,6 +33,7 @@ from investos.core.provider_health import (
     LLMProviderCooldownError,
     provider_failure_cause,
     retryable_provider_failure,
+    work_for,
 )
 from investos.core.storage import LocalStorage
 from investos.models.attachment import ChatAttachment
@@ -745,13 +746,18 @@ class AgentService:
         self._message_files: list[dict] = []
 
         async def run():
-            return await self._handle_turn_once(
-                payload,
-                progress_callback,
-                review_evidence=review_evidence,
-                review_trigger=review_trigger,
-                conversation_request_id=conversation_request_id,
-            )
+            # A question asked in Chat, unless a background job is asking.
+            work = work_for.set(work_for.get() or "chat")
+            try:
+                return await self._handle_turn_once(
+                    payload,
+                    progress_callback,
+                    review_evidence=review_evidence,
+                    review_trigger=review_trigger,
+                    conversation_request_id=conversation_request_id,
+                )
+            finally:
+                work_for.reset(work)
 
         response = await state.run(
             "response",

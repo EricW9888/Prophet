@@ -615,6 +615,40 @@ class ProviderHealthStore:
 # admission checks and the request itself all read the endpoint from here.
 active_connection: ContextVar = ContextVar("active_connection", default=None)
 
+# The work a model call is for: a background job's name, or "chat" for a
+# question asked in Chat. Set by whoever starts the work, read by every call
+# made inside it.
+work_for: ContextVar[str | None] = ContextVar("model_work_for", default=None)
+# Calls waiting on or running at each connection, by connection name.
+_in_flight: dict[str, dict[str, dict]] = {}
+
+
+@contextmanager
+def model_work(connection_name, *, job, role):
+    """Mark one model call as in flight at a connection while it runs."""
+    if not connection_name:
+        yield
+        return
+    key = uuid4().hex
+    _in_flight.setdefault(connection_name, {})[key] = {
+        "job": job,
+        "role": role,
+        "started_at": datetime.now(UTC),
+    }
+    try:
+        yield
+    finally:
+        entries = _in_flight.get(connection_name, {})
+        entries.pop(key, None)
+        if not entries:
+            _in_flight.pop(connection_name, None)
+
+
+def work_in_progress(connection_name) -> list[dict]:
+    """The calls at a connection now, oldest first."""
+    entries = list(_in_flight.get(connection_name, {}).values())
+    return sorted(entries, key=lambda entry: entry["started_at"])
+
 
 class HostedEndpoint(NamedTuple):
     provider: str
@@ -831,6 +865,7 @@ def connection_statuses(*, runtime=None):
                 "median_latency_seconds": (
                     latencies[len(latencies) // 2] if latencies else None
                 ),
+                "working_on": work_in_progress(connection.name),
             }
         )
     return statuses
