@@ -12,6 +12,26 @@ def canonical_json(payload: Any) -> str:
     )
 
 
+def batches_within(items: list[Any], max_chars: int) -> list[list[Any]]:
+    """Split items, in order, into batches whose JSON stays within max_chars.
+
+    Every item is kept. An item larger than the budget gets a batch of its own.
+    """
+    batches: list[list[Any]] = []
+    current: list[Any] = []
+    size = 0
+    for item in items:
+        item_size = len(json.dumps(item, default=str)) + 2
+        if current and size + item_size > max_chars:
+            batches.append(current)
+            current, size = [], 0
+        current.append(item)
+        size += item_size
+    if current:
+        batches.append(current)
+    return batches
+
+
 def estimate_tokens_from_text(text: str) -> int:
     compact = " ".join(text.split())
     if not compact:
