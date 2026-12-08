@@ -933,7 +933,9 @@ class ShadowService:
             "Use only information whose evidence_ref is present in this packet."
         )
         payload: dict[str, Any] = {
-            "point_in_time_opportunity_packet": discovery_context,
+            "point_in_time_opportunity_packet": self._packet_for_model(
+                discovery_context
+            ),
         }
         if focus_tickers:
             payload["focus_tickers"] = sorted(
@@ -1469,6 +1471,49 @@ class ShadowService:
             "evidence_title": raw.title,
             "url": raw.url,
         }
+
+    # Bookkeeping the model cannot cite or act on. Its answer names evidence by
+    # evidence_ref, subjects by ticker and families by family_id.
+    _MODEL_OMITS = frozenset(
+        {
+            "id",
+            "metadata",
+            "metadata_json",
+            "position_id",
+            "subject_id",
+            "entity_id",
+            "security_id",
+            "event_id",
+            "raw_evidence_id",
+            "source_item_id",
+            "created_at",
+            "updated_at",
+            "ingest_time",
+        }
+    )
+
+    @classmethod
+    def _packet_for_model(cls, packet: dict[str, Any]) -> dict[str, Any]:
+        """The discovery packet as the model reads it.
+
+        Every registry entry repeats an item already shown under its candidate,
+        so only its refs are sent. The stored packet keeps everything.
+        """
+
+        def content(value: Any) -> Any:
+            if isinstance(value, dict):
+                return {
+                    key: content(item)
+                    for key, item in value.items()
+                    if key not in cls._MODEL_OMITS
+                }
+            if isinstance(value, list):
+                return [content(item) for item in value]
+            return value
+
+        return content(
+            {key: value for key, value in packet.items() if key != "evidence_registry"}
+        )
 
     @staticmethod
     def _with_evidence_ref(item: dict[str, Any], *, prefix: str) -> dict[str, Any]:
