@@ -92,9 +92,12 @@ async def create_source(
 @router.get("/recent-evidence", response_model=list[SourceEvidenceSummary])
 async def list_recent_source_evidence(
     limit: int = 80,
+    used_only: bool = False,
     session: AsyncSession = Depends(get_session),
 ):
-    return await SourceService(session).list_recent_evidence(limit=limit)
+    return await SourceService(session).list_recent_evidence(
+        limit=limit, used_only=used_only
+    )
 
 
 @router.get("/discoveries", response_model=list[ResearchDiscoveryObservationResponse])
