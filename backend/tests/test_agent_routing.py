@@ -868,3 +868,34 @@ async def test_router_without_history_sends_none(monkeypatch):
     kwargs = classify.await_args.kwargs
     assert "previous_turns" not in kwargs["user_prompt"]
     assert "previous_turns are" not in kwargs["system_prompt"]
+
+
+async def test_an_operating_answer_says_whether_it_answered(monkeypatch):
+    service = AgentService(None)
+    payload = {"query_type": "multi_tool", "user_message": "What changed?"}
+    model = AsyncMock(side_effect=TimeoutError)
+    monkeypatch.setattr("investos.services.agent.call_llm_json", model)
+    # A failed call writes no scripted reply; the question goes on to the
+    # normal path, which waits for the model and resumes.
+    failed = await service._llm_operating_answer(payload)
+    assert failed == {"assistant_message": "", "answered": False}
+    assert service._operating_answer_missing(failed)
+
+    model.side_effect = None
+    model.return_value = {
+        "answered": False,
+        "assistant_message": "The context has no dated changes.",
+    }
+    assert service._operating_answer_missing(
+        await service._llm_operating_answer(payload)
+    )
+    model.return_value = {"answered": True, "assistant_message": "Two sources."}
+    assert not service._operating_answer_missing(
+        await service._llm_operating_answer(payload)
+    )
+    # A provider that drops the field has not said it failed.
+    model.return_value = {"assistant_message": "Two sources."}
+    assert not service._operating_answer_missing(
+        await service._llm_operating_answer(payload)
+    )
+    assert "answered" in model.await_args.kwargs["schema"]["required"]

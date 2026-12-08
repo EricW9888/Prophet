@@ -120,9 +120,10 @@ OPERATING_RESPONSE_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
     "properties": {
+        "answered": {"type": "boolean"},
         "assistant_message": {"type": "string"},
     },
-    "required": ["assistant_message"],
+    "required": ["answered", "assistant_message"],
 }
 LOW_INFORMATION_RESEARCH_QUERIES = {
     "query",
@@ -4679,8 +4680,6 @@ class AgentService:
         if not bool(result.get("should_handoff")):
             return None
         handoff = str(result.get("assistant_message") or "").strip()
-        if self._looks_like_failed_operating_answer({"assistant_message": handoff}):
-            return None
         if handoff:
             return handoff
         subject_label = resolved_subject_name or "it"
@@ -4830,7 +4829,7 @@ class AgentService:
         else:
             answer = await self._summarize_operating_tools(message, results)
             query_type = "multi_tool"
-        if self._looks_like_failed_operating_answer(answer):
+        if self._operating_answer_missing(answer):
             return None
         return {
             **answer,
@@ -5047,7 +5046,7 @@ class AgentService:
                     "tool_results": needs_summary,
                 }
             )
-            if not self._looks_like_failed_operating_answer(synthesis):
+            if not self._operating_answer_missing(synthesis):
                 sections.append(synthesis["assistant_message"])
             else:
                 sections.append(
@@ -5055,28 +5054,15 @@ class AgentService:
                 )
         return {"assistant_message": "\n\n".join(sections)}
 
-    def _looks_like_failed_operating_answer(
-        self, result: dict[str, object] | None
-    ) -> bool:
+    @staticmethod
+    def _operating_answer_missing(result: dict[str, object] | None) -> bool:
+        """The model says whether the operating context answered the question;
+        a rule-based answer always has."""
         if not isinstance(result, dict):
             return True
-        message = str(result.get("assistant_message") or "").strip().lower()
-        if not message:
+        if not str(result.get("assistant_message") or "").strip():
             return True
-        failure_markers = {
-            "could not summarize the current operating state clearly",
-            "could not summarize the operating state",
-            "i could not summarize",
-            "unable to summarize the current operating state",
-            "unable to provide a response to this query",
-            "not related to the provided context",
-            "context is not clear",
-            "please provide more information or clarify",
-            "i need to handle this situation carefully",
-            "i should not proceed",
-            "i will explain that i cannot assist",
-        }
-        return any(marker in message for marker in failure_markers)
+        return result.get("answered") is False
 
     def _broad_subject_match_query(self, query: str) -> str | None:
         normalized = " ".join(
@@ -7493,6 +7479,7 @@ class AgentService:
                         "Do not invent facts not present in the payload. "
                         "If source records are present, explicitly name them instead of only reporting counts. "
                         "If shadow or lesson records are present, compare them to the actual portfolio baseline explicitly. "
+                        "Set answered to false when the payload does not contain what the question asks; the question then goes to a full analysis. "
                         "Be concise and directly useful."
                         + presentation_instruction("assistant_message")
                     ),
@@ -7503,8 +7490,11 @@ class AgentService:
                 ),
                 timeout=8,
             )
-            message = str(result["assistant_message"]).strip()
-            return {"assistant_message": message}
+            return {
+                "assistant_message": str(result["assistant_message"]).strip(),
+                # A provider that drops the field has not said it failed.
+                "answered": result.get("answered") is not False,
+            }
         except Exception as exc:
             import logging
 
@@ -7512,15 +7502,9 @@ class AgentService:
                 "Operating answer LLM skipped after failure: %s",
                 self._compact_exception(exc),
             )
-            if query_type in {"conversation", "smalltalk"}:
-                return {
-                    "assistant_message": (
-                        "I’m here. Ask about your portfolio, sources, positions, theses, or what changed."
-                    )
-                }
-            return {
-                "assistant_message": "I could not summarize the current operating state cleanly."
-            }
+            # No scripted reply: the question takes the normal path, which
+            # waits for the model and resumes.
+            return {"assistant_message": "", "answered": False}
 
     _OPERATING_ANSWER_HANDLERS: dict[str, str] = {
         "trusted_sources": "_operating_answer_trusted_sources",
