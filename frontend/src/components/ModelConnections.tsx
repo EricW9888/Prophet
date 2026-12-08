@@ -74,7 +74,6 @@ export function connectionStatus(connection: ModelConnection, localAllowed: bool
   if (COMMAND_LINE_KINDS.includes(kind)) return { ready: true, label: "Ready" };
   if (kind === "ollama") {
     if (!localAllowed) return { ready: false, label: "Local models off" };
-    if (CLOUD_TAG.test(connection.model.trim())) return { ready: false, label: "Cloud tag needs a hosted connection" };
     return connection.model.trim() ? { ready: true, label: "Ready" } : { ready: false, label: "Needs a model" };
   }
   if (kind !== "ollama_cloud" && !connection.base_url.trim()) return { ready: false, label: "Needs a base URL" };
@@ -269,7 +268,7 @@ export default function ModelConnections({
         {kind === "ollama" ? localSwitch : null}
         {kind === "ollama" && CLOUD_TAG.test(connection.model.trim()) ? (
           <div className="space-y-2 border border-line p-3 text-sm">
-            <p>{connection.model.trim()} runs on Ollama&apos;s servers, not on this computer. The Ollama Cloud kind calls it there directly with a key from <a className="text-action underline" href="https://ollama.com/settings/keys" target="_blank" rel="noreferrer">ollama.com/settings/keys</a>, so nothing runs locally.</p>
+            <p>{connection.model.trim()} runs on Ollama&apos;s servers, reached through this computer&apos;s Ollama, which must be signed in to ollama.com. To call it without a local Ollama, use the Ollama Cloud kind with a key from <a className="text-action underline" href="https://ollama.com/settings/keys" target="_blank" rel="noreferrer">ollama.com/settings/keys</a>.</p>
             <button
               type="button"
               className="workspace-control"
