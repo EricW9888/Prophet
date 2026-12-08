@@ -13,6 +13,13 @@ let root: Root;
 let container: HTMLDivElement;
 const originalFetch = globalThis.fetch;
 const originalBounds = window.HTMLElement.prototype.getBoundingClientRect;
+// jsdom has no layout, so the chart container is given the size a browser
+// would report. Recharts has read it through getBoundingClientRect() and,
+// from 3.11.3, through the layout size (clientWidth/Height, offsetWidth/Height).
+const CHART = { width: 1168, height: 256 };
+const LAYOUT_SIZE = ["clientWidth", "clientHeight", "offsetWidth", "offsetHeight"] as const;
+const originalLayout = LAYOUT_SIZE.map((name) => [name, Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, name)] as const);
+const isChartContainer = (element: Element) => element.classList.contains("recharts-responsive-container");
 const originalResizeObserver = globalThis.ResizeObserver;
 const capture = (day: number, value: number | null): CapturedHoldingsValue => ({
   assessment_id: `receipt-${day}`,
@@ -30,8 +37,17 @@ beforeEach(() => {
     disconnect() {}
   };
   window.HTMLElement.prototype.getBoundingClientRect = function () {
-    return this.classList.contains("recharts-responsive-container") ? new window.DOMRect(0, 0, 1168, 256) : originalBounds.call(this);
+    return isChartContainer(this) ? new window.DOMRect(0, 0, CHART.width, CHART.height) : originalBounds.call(this);
   };
+  for (const [name, original] of originalLayout) {
+    const size = name.endsWith("Width") ? CHART.width : CHART.height;
+    Object.defineProperty(window.HTMLElement.prototype, name, {
+      configurable: true,
+      get(this: HTMLElement) {
+        return isChartContainer(this) ? size : (original?.get?.call(this) ?? 0);
+      },
+    });
+  }
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -43,6 +59,10 @@ afterEach(async () => {
   globalThis.fetch = originalFetch;
   globalThis.ResizeObserver = originalResizeObserver;
   window.HTMLElement.prototype.getBoundingClientRect = originalBounds;
+  for (const [name, original] of originalLayout) {
+    if (original) Object.defineProperty(window.HTMLElement.prototype, name, original);
+    else delete (window.HTMLElement.prototype as unknown as Record<string, unknown>)[name];
+  }
 });
 
 function feed(rows: CapturedHoldingsValue[]) {
