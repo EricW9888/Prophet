@@ -78,7 +78,7 @@ class OperatingLoopService:
         previous_state = await self._conclusion_state(subject_id, subject_type)
         packet = await RetrievalService(self.session).retrieve_evidence(
             query=(
-                f"Operating loop refresh for {subject_name}. "
+                f"Refresh Prophet's view of {subject_name}. "
                 f"Trigger: {trigger_reason}. Refresh accepted state, surface contradictions, "
                 "and identify what matters for the actual portfolio."
             ),
@@ -303,7 +303,7 @@ class OperatingLoopService:
         )
         experiment = await shadow_service.create_experiment(
             ShadowExperimentCreate(
-                name=f"Operating loop: {security.ticker}",
+                name=f"Act now or wait: {security.ticker}",
                 policy_description=policy,
                 trigger_type="operating_loop",
                 trigger_reason=run_reason(
