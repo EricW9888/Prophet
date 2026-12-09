@@ -2660,3 +2660,34 @@ async def test_a_connection_that_mostly_times_out_is_tried_after_one_that_answer
     monkeypatch.setattr("investos.core.llm._call_nvidia_json", backup_fails)
     await call_llm_json("system", "user", {"type": "object"}, timeout_seconds=100)
     assert tried == [backup.model, main_model]
+
+
+def test_waiting_reason_describes_the_situation_it_is_in():
+    from datetime import UTC, datetime, timedelta
+
+    from investos.core.provider_health import ProviderHealthRecord, ProviderHealthStore
+
+    now = datetime(2026, 12, 9, 8, 31, tzinfo=UTC)
+
+    def reason(**fields):
+        record = ProviderHealthRecord(provider="ollama", state="open", **fields)
+        return ProviderHealthStore.waiting_reason(record, now=now)
+
+    in_flight = reason(
+        failure_code="provider_timeout",
+        next_probe_at=now - timedelta(minutes=2),
+        lease_until=now + timedelta(minutes=1),
+    )
+    assert "a trial request to it is in progress" in in_flight
+    assert "08:29" not in in_flight
+
+    later = reason(failure_code="http_429", next_probe_at=now + timedelta(minutes=5))
+    assert later.endswith("the next request after 08:36:00 UTC is its trial.")
+
+    due = reason(failure_code="http_503", next_probe_at=now - timedelta(seconds=5))
+    assert due.endswith("its next request is its trial.")
+
+    refused = reason(failure_code="http_403", next_probe_at=now + timedelta(hours=1))
+    assert "not retried on its own" in refused and "Test in Settings" in refused
+    for text in (in_flight, later, due, refused):
+        assert "health probe" not in text and "Error" not in text

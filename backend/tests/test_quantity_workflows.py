@@ -493,3 +493,28 @@ async def test_a_lead_already_researched_is_not_presented_again(
     )
     await AgentService(question_session).run_strategic_planning_cycle()
     assert [item["evidence_id"] for item in recorded.await_args.args[0]] == [lead]
+
+
+async def test_planning_that_waits_for_a_model_says_so_in_words(
+    question_session, monkeypatch
+):
+    import investos.services.agent as module
+    from investos.core.provider_health import LLMProviderCooldownError
+
+    _plain_planning_inputs(monkeypatch)
+    monkeypatch.setattr(
+        module,
+        "call_llm_json",
+        AsyncMock(
+            side_effect=LLMProviderCooldownError(
+                "ollama is not taking work (provider_timeout); "
+                "a trial request to it is in progress."
+            )
+        ),
+    )
+    result = await AgentService(question_session).run_strategic_planning_cycle()
+    assert result["status"] == "deferred"
+    assert result["detail"] == (
+        "Waiting for a model connection that can take this work: ollama is not "
+        "taking work (provider_timeout); a trial request to it is in progress."
+    )

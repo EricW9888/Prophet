@@ -37,7 +37,8 @@ _admission_interrupted = ContextVar("provider_admission_interrupted", default=Fa
 
 
 class LLMProviderCooldownError(RuntimeError):
-    """Provider work is deferred; only the shared health probe can reopen it."""
+    """Work cannot go to this connection yet; the message says why and what
+    happens next (``ProviderHealthStore.waiting_reason``)."""
 
 
 class LocalAdmissionTimeout(TimeoutError):
@@ -519,11 +520,30 @@ class ProviderHealthStore:
         )
         closed = record.state in {"open", "probing"} and not cls.trial_due(record)
         if closed or trial_busy:
-            raise LLMProviderCooldownError(
-                f"{record.provider} work deferred ({record.failure_code or record.state}); "
-                f"next shared health probe: {record.next_probe_at.isoformat() if record.next_probe_at else 'pending'}."
-            )
+            raise LLMProviderCooldownError(cls.waiting_reason(record))
         return record.revision
+
+    @classmethod
+    def waiting_reason(cls, record, now=None) -> str:
+        """Why work cannot go to this connection now, and what happens next.
+        A trial request already in flight and a wait that has not ended are
+        different situations; each is described as it is."""
+        now = now or datetime.now(UTC)
+        cause = record.failure_code or record.state
+        head = f"{record.provider} is not taking work ({cause})"
+        if record.failure_code in cls.NEEDS_PERSON:
+            return (
+                f"{head}; it is not retried on its own. After its key or access "
+                "is fixed, Test in Settings tries it again."
+            )
+        if record.lease_until and record.lease_until > now:
+            return f"{head}; a trial request to it is in progress."
+        if record.next_probe_at and record.next_probe_at > now:
+            return (
+                f"{head}; the next request after "
+                f"{record.next_probe_at.strftime('%H:%M:%S')} UTC is its trial."
+            )
+        return f"{head}; its next request is its trial."
 
     @classmethod
     def claim_work(cls, key, provider, model=None):

@@ -31,8 +31,10 @@ from investos.core.prompting import (
 )
 from investos.core.provider_health import (
     LLMProviderCooldownError,
+    describe_failure,
     provider_failure_cause,
     retryable_provider_failure,
+    waiting_for_provider,
     work_for,
 )
 from investos.core.storage import LocalStorage
@@ -2592,6 +2594,12 @@ class AgentService:
                 schema=STRATEGIC_PLANNING_SCHEMA,
             )
         except Exception as e:
+            if waiting_for_provider(e):
+                return {
+                    "status": "deferred",
+                    "detail": "Waiting for a model connection that can take this "
+                    f"work: {describe_failure(e)}",
+                }
             status = "deferred" if retryable_provider_failure(e) else "error"
             return {
                 "status": status,
