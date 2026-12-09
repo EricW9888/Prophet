@@ -190,6 +190,9 @@ async def test_nvidia_structured_call_sends_documented_reasoning_control(
         assert "top_p" not in payload
         assert payload["response_format"] == {"type": "json_object"}
         assert payload["chat_template_kwargs"] == {"force_nonempty_content": True}
+        # The model's own sampling settings apply; greedy decoding is
+        # discouraged for thinking models by their makers.
+        assert "temperature" not in payload
     assert payload["max_tokens"] > 4096
 
 
@@ -347,7 +350,8 @@ async def test_local_stream_rejects_a_truncated_json_object_and_lets_the_model_t
     assert captured.value.diagnostic["kind"] == "truncated_output"
     # The model thinks as it would by default, and has no output cap.
     assert "think" not in requests[0]
-    assert "num_predict" not in requests[0]["options"]
+    assert "num_predict" not in requests[0].get("options", {})
+    assert "temperature" not in requests[0].get("options", {})
 
 
 @pytest.mark.asyncio
