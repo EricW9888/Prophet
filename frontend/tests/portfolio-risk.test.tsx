@@ -40,9 +40,9 @@ test("risk review shows matching price and volume plus a frozen input receipt", 
   assert.match(container.textContent!, /\$150.00/);
   assert.match(container.textContent!, /5.00%/);
   assert.match(container.textContent!, /3.00×/);
-  assert.match(container.textContent!, /cash excluded/);
+  assert.match(container.textContent!, /cash not included/);
   assert.match(container.querySelector("a")!.getAttribute("href")!, /\/risk\/portfolio\/packets\/synthetic-assessment$/);
-  const arm = [...container.querySelectorAll("button")].find(item => item.textContent === "Save and arm watch")!;
+  const arm = [...container.querySelectorAll("button")].find(item => item.textContent === "Set budget and turn on alert")!;
   assert.equal(arm.disabled, true);
 });
 
@@ -54,10 +54,10 @@ test("missing exposure cannot render a zero-dollar risk or healthy monitoring", 
   data.assessment!.result.excluded = [{ ticker: "SYN-B", reason: "missing quote currency" }];
   handle = () => data;
   await render();
-  assert.match(container.textContent!, /No recent successful risk check/);
-  assert.match(container.textContent!, /can.t be assessed \(listed below\), so the loss budget can.t be checked/);
+  assert.match(container.textContent!, /No recent successful check/);
+  assert.match(container.textContent!, /Can.t tell yet\.1 of 3 holdings can.t be priced over enough days/);
   assert.match(container.textContent!, /SYN-B: missing quote currency/);
-  assert.match(container.textContent!, /Unavailable/);
+  assert.doesNotMatch(container.textContent!, /\$0\.00/);
 });
 
 test("a triggered watch displays delivery separately and requires explicit rearm", async () => {
@@ -65,9 +65,9 @@ test("a triggered watch displays delivery separately and requires explicit rearm
   data.watch = { id: "synthetic-watch", status: "triggered", enabled: false, policy: { loss_budget: 100, currency: "USD", max_age_hours: 96 }, last_checked_at: data.checked_at, triggered_at: data.checked_at, detail: "Synthetic budget breach", assessment: { assessment_id: "older-packet", decision: { state: "breached" } } };
   handle = () => data;
   await render();
-  assert.match(container.textContent!, /Triggered · rearm after review/);
+  assert.match(container.textContent!, /Went off · \$100\.00 budget · rearm after review/);
   assert.match(container.textContent!, /No push delivery recorded/);
-  assert.equal([...container.querySelectorAll("button")].filter(item => item.textContent === "Rearm advisory watch").length, 1);
+  assert.equal([...container.querySelectorAll("button")].filter(item => item.textContent === "Rearm alert").length, 1);
   assert.ok([...container.querySelectorAll("a")].some(item => item.href.endsWith("/older-packet")));
 });
 
@@ -100,4 +100,38 @@ test("a late poll cannot replace a newly refreshed risk assessment", async () =>
   await act(async () => { release(state()); });
   assert.match(container.textContent!, /\$250.00/);
   assert.doesNotMatch(container.textContent!, /\$150.00/);
+});
+
+test("without a budget the answer gives the bad-day cost and asks for a budget", async () => {
+  const data = state(); data.assessment!.result.tail_days = 3;
+  handle = () => data;
+  await render();
+  assert.match(container.textContent!, /A bad day would cost about \$150\.00\. You haven.t set a loss budget\./);
+  assert.match(container.textContent!, /the average of your worst 3 of the last 60 trading days/);
+});
+
+test("with a budget the answer is yes or no from the backend's check", async () => {
+  const data = state();
+  data.watch = { id: "synthetic-watch", status: "pending", enabled: true, policy: { loss_budget: 100, currency: "USD", max_age_hours: 96 }, last_checked_at: null, triggered_at: null, detail: null, assessment: null };
+  data.budget_check = { state: "breached", detail: "Synthetic", loss_budget: 100, uniform_reduction_to_budget_pct: 33.33 };
+  handle = () => data;
+  await render();
+  assert.match(container.textContent!, /Yes\. A bad day would cost about \$150\.00, more than your \$100\.00 budget\./);
+  assert.match(container.textContent!, /Cutting every holding by 33% would bring it within budget; that is arithmetic, not advice/);
+
+  data.budget_check = { state: "within_sample_budget", detail: "Synthetic", loss_budget: 200 };
+  await click("Check portfolio risk");
+  assert.match(container.textContent!, /No\. A bad day would cost about \$150\.00, within your \$200\.00 budget\./);
+});
+
+test("the holdings that drive a bad day are listed largest loss first", async () => {
+  const data = state();
+  data.assessment!.result.positions = [
+    { ticker: "SYN-SMALL", security_id: "a", weight_pct: 20, signal_ref: null, return_1d_pct: 1, volume_ratio: 1, worst_session_impact: -10 },
+    { ticker: "SYN-LARGE", security_id: "b", weight_pct: 80, signal_ref: null, return_1d_pct: 1, volume_ratio: 1, worst_session_impact: -190 },
+  ];
+  handle = () => data;
+  await render();
+  const rows = [...container.querySelectorAll("tbody tr")].map(row => row.querySelector("td")!.textContent);
+  assert.deepEqual(rows, ["SYN-LARGE", "SYN-SMALL"]);
 });

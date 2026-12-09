@@ -18,6 +18,11 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from .base import Base, utcnow
 
+# Watches whose deadline is the event itself: reminders, with no condition.
+DEADLINE_ONLY_CONDITIONS = frozenset({"deadline", "reminder"})
+# Watches a paper run sets on its own simulated positions.
+PAPER_RUN_SOURCE = "shadow_experiment"
+
 
 class ActiveWatcher(Base):
     """

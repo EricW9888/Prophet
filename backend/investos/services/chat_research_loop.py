@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.core.llm import call_llm_json, compact_exception_message
 from investos.core.prompting import compact_context_text
+from investos.core.research_providers import MAX_NEWS_WINDOW_HOURS
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,11 @@ STEP_SCHEMA = {
         "action": {"type": "string", "enum": ["search", "read", "analyze", "done"]},
         "query": {"type": "string"},
         "code": {"type": "string"},
-        "recent_days": {"type": "integer"},
+        "recent_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": MAX_NEWS_WINDOW_HOURS // 24,
+        },
         "url": {"type": "string"},
         "reason": {"type": "string"},
         "still_missing": {"type": ["string", "null"]},
@@ -165,9 +170,21 @@ class ChatResearchLoop:
                 await _say(
                     progress, "research", f"Searching: {query}", {"reason": reason}
                 )
-                found, outcome = await self._search(
-                    query, int(days) if isinstance(days, int) and days > 0 else None
+                window = (
+                    min(days, MAX_NEWS_WINDOW_HOURS // 24)
+                    if isinstance(days, int) and days > 0
+                    else None
                 )
+                try:
+                    found, outcome = await self._search(query, window)
+                except Exception as exc:
+                    # A failed search is the step's result, not the end of the turn.
+                    found, outcome = (
+                        [],
+                        f"Search failed: {compact_exception_message(exc)}",
+                    )
+                if window is not None and window < days:
+                    outcome = f"{outcome} Searched the last {window} days, the longest window available."
                 for item in found:
                     results.setdefault(item["url"], item)
                 steps.append(

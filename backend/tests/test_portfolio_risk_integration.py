@@ -176,6 +176,16 @@ async def test_frozen_assessment_watch_delivery_and_rearm_use_real_stores(monkey
             assert state.watch["assessment"]["assessment_id"] == str(
                 state.assessment.id
             )
+            # The page's answer: the current check against the budget, in words.
+            result = state.assessment.result
+            assert state.budget_check["state"] == "breached"
+            assert state.budget_check["detail"].startswith(
+                "A bad day would cost about $"
+            )
+            assert (
+                f"worst {result['tail_days']} of the last {result['matched_returns']}"
+                in state.budget_check["detail"]
+            )
             retry = await service.capture(packet)
             assert retry.assessment.id == state.assessment.id
             assert len(retry.delivery) == 1
@@ -201,6 +211,9 @@ async def test_frozen_assessment_watch_delivery_and_rearm_use_real_stores(monkey
             state2 = await service.capture(packet)
             assert state2.watch["status"] == "triggered"
             assert len(state2.delivery) == 1
+            # A new budget answers at once, before the next check runs.
+            raised = await service.configure(RiskWatchRequest(loss_budget=1_000_000))
+            assert raised.budget_check["state"] == "within_sample_budget"
             assert (
                 await session.scalar(
                     select(func.count()).select_from(PushNotificationEvent)
@@ -225,6 +238,7 @@ async def test_missing_data_stays_armed_without_alert_and_cannot_be_overridden_b
             result = await service.capture(packet)
             assert result.watch["enabled"] is True
             assert result.watch["assessment"]["decision"]["state"] == "unavailable"
+            assert result.budget_check["state"] == "unavailable"
             assert result.delivery == []
             with pytest.raises(ValueError, match="configured by the owner"):
                 await WatcherService(session).register_watcher(

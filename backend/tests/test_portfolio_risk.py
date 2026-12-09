@@ -90,6 +90,12 @@ def test_concentrated_portfolio_stress_preserves_simultaneous_moves():
     decision = budget_decision(result, RiskWatchPolicy(loss_budget=50))
     assert decision["state"] == "breached"
     assert 0 < decision["uniform_reduction_to_budget_pct"] < 100
+    # A bad day is the mean of the worst 5% of days: 3 of 60.
+    assert result["tail_days"] == 3
+    assert "worst 3 of the last 60 trading days" in decision["detail"]
+    within = budget_decision(result, RiskWatchPolicy(loss_budget=10_000))
+    assert within["state"] == "within_sample_budget"
+    assert "within your $10,000.00 budget" in within["detail"]
 
 
 def test_frozen_risk_packet_never_bridges_a_known_missing_session():

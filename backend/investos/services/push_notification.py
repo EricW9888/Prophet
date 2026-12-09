@@ -26,8 +26,16 @@ from investos.models.notification import (
     PushNotificationEvent,
     PushSubscription,
 )
-from investos.models.watcher import ActiveWatcher
+from investos.models.watcher import (
+    DEADLINE_ONLY_CONDITIONS,
+    PAPER_RUN_SOURCE,
+    ActiveWatcher,
+)
 from investos.services.runtime_settings import RuntimeSettingsStore
+
+# Watch transitions: an alert needs the reader; a record is history only.
+WATCH_ALERT = "watcher_transition"
+WATCH_RECORD = "watcher_record"
 
 
 class PushSubscriptionError(ValueError):
@@ -211,7 +219,7 @@ class PushNotificationService:
         for event, watcher in rows[:limit]:
             status = (
                 event.event_key.rsplit(":", 1)[-1]
-                if event.category == "watcher_transition"
+                if event.category in (WATCH_ALERT, WATCH_RECORD)
                 else event.category
             )
             items.append(
@@ -220,6 +228,8 @@ class PushNotificationService:
                     created_at=event.created_at,
                     read=event.read_at is not None,
                     status=status,
+                    needs_reader=event.category != WATCH_RECORD,
+                    paper_run=bool(watcher and watcher.source == PAPER_RUN_SOURCE),
                     headline=(watcher.objective if watcher else None) or event.title,
                     ticker=watcher.ticker if watcher else None,
                     what_happened=(watcher.trigger_detail if watcher else None)
@@ -267,7 +277,7 @@ class PushNotificationService:
                 raise PushSubscriptionError("Invalid notification cursor.") from exc
         if not settings.WEB_PUSH_ENABLED:
             return dict(enabled=False, items=[], next_cursor=cursor, has_more=False)
-        eligible = PushNotificationEvent.category == "watcher_transition"
+        eligible = PushNotificationEvent.category == WATCH_ALERT
         if after is None:
             latest = await self.session.scalar(
                 select(PushNotificationEvent)
@@ -393,6 +403,17 @@ class PushNotificationService:
         """
         event_key = f"watcher:{watcher.id}:{watcher.status}"
         is_portfolio_risk = watcher.condition_type == "portfolio_loss_budget"
+        # An alert is something that happened and needs the reader. A watch that
+        # ran out without its condition, or a paper run's own watch, is kept as a
+        # record in the same history, already read, and is not pushed. A
+        # reminder's deadline is its event, so a due reminder is an alert.
+        ran_out = (
+            watcher.status == "expired"
+            and watcher.condition_type not in DEADLINE_ONLY_CONDITIONS
+        )
+        needs_reader = is_portfolio_risk or (
+            not ran_out and watcher.source != PAPER_RUN_SOURCE
+        )
         title, body = {
             "triggered": (
                 "A Prophet watch triggered",
@@ -408,24 +429,26 @@ class PushNotificationService:
         )
         if is_portfolio_risk:
             body = "Open Portfolio Risk to review the saved assessment and watch."
+        now = datetime.now(UTC)
         event_id = await self.session.scalar(
             insert(PushNotificationEvent)
             .values(
                 id=uuid4(),
                 event_key=event_key,
-                category="watcher_transition",
+                category=WATCH_ALERT if needs_reader else WATCH_RECORD,
                 title=title,
                 body=body,
                 navigate_path=(
                     "/risk" if is_portfolio_risk else f"/watch/{watcher.id}"
                 ),
                 watcher_id=watcher.id,
-                created_at=datetime.now(UTC),
+                created_at=now,
+                read_at=None if needs_reader else now,
             )
             .on_conflict_do_nothing(constraint="uq_push_notification_events_event_key")
             .returning(PushNotificationEvent.id)
         )
-        if event_id is None or not settings.WEB_PUSH_ENABLED:
+        if event_id is None or not needs_reader or not settings.WEB_PUSH_ENABLED:
             return 0
         subscription_ids = list(
             (

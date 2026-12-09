@@ -12,16 +12,21 @@ from investos.models.entity import Security
 from investos.models.evidence import RawEvidence
 from investos.models.reasoning import EvidencePacket, ReasoningRun
 from investos.models.source import Source
-from investos.models.watcher import ActiveWatcher, WatcherEvidenceEvaluation
+from investos.models.watcher import (
+    DEADLINE_ONLY_CONDITIONS,
+    ActiveWatcher,
+    WatcherEvidenceEvaluation,
+)
 from investos.services.agent_action_log import AgentActionLogService
 from investos.services.knowledge_audit import KnowledgeAuditService
 from investos.services.market_data import MarketDataService
-from investos.services.push_notification import PushNotificationService
+from investos.services.watch_transition import announce_watch_transition
 from investos.services.watcher_evidence import WatcherEvidenceService
 
 # What a watch result says. It is shown in alerts and on the watch itself, and
 # the time it happened is shown beside it, so the sentence does not repeat it.
 WATCH_DEADLINE = "Reached its deadline before its condition was met."
+REMINDER_DUE = "Its reminder time has arrived."
 WATCH_REPLACED = "Replaced by an identical watch that is still active."
 
 
@@ -231,10 +236,10 @@ class WatcherService:
             is_overdue = watcher.status == "pending" and remaining_seconds <= 0
 
         has_deadline = deadline is not None
-        has_condition = bool(watcher.condition_type) and watcher.condition_type not in {
-            "deadline",
-            "reminder",
-        }
+        has_condition = (
+            bool(watcher.condition_type)
+            and watcher.condition_type not in DEADLINE_ONLY_CONDITIONS
+        )
         if has_deadline and has_condition:
             reminder_kind = "deadline_and_condition"
         elif has_deadline:
@@ -479,7 +484,11 @@ class WatcherService:
             if w.deadline and now >= w.deadline:
                 w.status = "expired"
                 w.is_active = False
-                w.trigger_detail = WATCH_DEADLINE
+                w.trigger_detail = (
+                    REMINDER_DUE
+                    if w.condition_type in DEADLINE_ONLY_CONDITIONS
+                    else WATCH_DEADLINE
+                )
                 triggered = True
                 evaluated = True
 
@@ -521,7 +530,7 @@ class WatcherService:
                         "adjustment_plan": w.adjustment_plan,
                     },
                 )
-                await PushNotificationService(self.session).enqueue_watch_transition(w)
+                await announce_watch_transition(self.session, w)
                 triggered_count += 1
 
             if evaluated:
