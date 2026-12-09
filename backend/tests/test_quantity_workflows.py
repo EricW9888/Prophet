@@ -369,3 +369,127 @@ async def test_independent_reviewer_does_not_launder_unbound_amounts(
     assert review["question_answerability"] == "adequate"
     assert not review["quantity_grounding"]["verified"]
     assert "unverified numerical claims" in " ".join(review["issues_found"])
+
+
+def _plain_planning_inputs(monkeypatch):
+    from investos.services.agent_action_log import AgentActionLogService
+
+    for name, value in (
+        ("portfolio_state_payload", {"top_holdings": [{"ticker": "EXMPL"}]}),
+        ("portfolio_monitor_payload", {"priority_review_items": [{"id": "signal"}]}),
+        ("review_queue_payload", {"top_items": [{"id": "review"}]}),
+        ("lessons_payload", {"recent_lessons": []}),
+    ):
+        monkeypatch.setattr(OperatingStateService, name, AsyncMock(return_value=value))
+    monkeypatch.setattr(
+        AgentActionLogService, "has_recent_fingerprint", lambda *args, **kwargs: False
+    )
+
+
+def _goal(name):
+    return {
+        "goal_name": name,
+        "target_ticker": "EXMPL",
+        "action": "research",
+        "portfolio_connection": "direct_holding",
+        "why_now": "A new filing needs review",
+        "rationale": "A new filing changes the outlook.",
+    }
+
+
+async def test_a_goal_researched_recently_does_not_hold_back_the_next(
+    question_session, monkeypatch
+):
+    import investos.services.agent as module
+
+    _plain_planning_inputs(monkeypatch)
+    monkeypatch.setattr(
+        module,
+        "call_llm_json",
+        AsyncMock(
+            return_value={"strategic_goals": [_goal("Repeated"), _goal("Fresh")]}
+        ),
+    )
+    research = AsyncMock(
+        side_effect=[
+            SimpleNamespace(started=False, reason="duplicate_recent_research"),
+            SimpleNamespace(started=True, reason="ok", loop_detail=None),
+        ]
+    )
+    monkeypatch.setattr(ResearchService, "run_ad_hoc_request", research)
+    result = await AgentService(question_session).run_strategic_planning_cycle()
+    assert research.await_count == 2
+    assert "Fresh" in research.await_args.kwargs["query"]
+    assert result["actions_taken"] == 1
+
+
+async def test_research_that_did_not_start_says_why(question_session, monkeypatch):
+    import investos.services.agent as module
+
+    _plain_planning_inputs(monkeypatch)
+    monkeypatch.setattr(
+        module,
+        "call_llm_json",
+        AsyncMock(return_value={"strategic_goals": [_goal("A"), _goal("B")]}),
+    )
+    research = AsyncMock(
+        side_effect=[
+            SimpleNamespace(started=False, reason="duplicate_recent_research"),
+            SimpleNamespace(started=False, reason="research_artifact_query_blocked"),
+        ]
+    )
+    monkeypatch.setattr(ResearchService, "run_ad_hoc_request", research)
+    result = await AgentService(question_session).run_strategic_planning_cycle()
+    assert result["actions_taken"] == 0
+    assert result["detail"] == (
+        "Planned 2 goals. No research started (1 goal: it was already "
+        "researched in the last 12 hours; 1 goal: it asked about Prophet's "
+        "own notes)."
+    )
+
+
+async def test_a_lead_already_researched_is_not_presented_again(
+    question_session, monkeypatch
+):
+    import investos.services.agent as module
+
+    _plain_planning_inputs(monkeypatch)
+    lead = str(uuid4())
+    change = {
+        "evidence_id": lead,
+        "processed_at": datetime.now(UTC).isoformat(),
+        "url": "https://example.com/filing",
+        "assertions": [],
+    }
+    monkeypatch.setattr(
+        OperatingStateService,
+        "portfolio_monitor_payload",
+        AsyncMock(
+            return_value={
+                "priority_review_items": [{"id": "signal"}],
+                "recent_evidence_changes": [change],
+            }
+        ),
+    )
+    recorded = AsyncMock()
+    monkeypatch.setattr(OperatingStateService, "record_planning_inputs", recorded)
+    monkeypatch.setattr(
+        module,
+        "call_llm_json",
+        AsyncMock(
+            return_value={
+                "strategic_goals": [_goal("Repeated") | {"lead_evidence_id": lead}]
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        ResearchService,
+        "run_ad_hoc_request",
+        AsyncMock(
+            return_value=SimpleNamespace(
+                started=False, reason="duplicate_recent_research"
+            )
+        ),
+    )
+    await AgentService(question_session).run_strategic_planning_cycle()
+    assert [item["evidence_id"] for item in recorded.await_args.args[0]] == [lead]

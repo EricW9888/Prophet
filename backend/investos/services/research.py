@@ -109,6 +109,20 @@ SEARCH_BLOCKED_REASONS = frozenset(
     }
 )
 
+# Why a research request did not start when search itself was available, in
+# the words a person reads in a job's sentence.
+NOT_STARTED_WORDS = {
+    "duplicate_recent_research": "it was already researched in the last 12 hours",
+    "research_artifact_query_blocked": "it asked about Prophet's own notes",
+    "empty_research_query": "its search was empty",
+    "research_budget_exhausted": "today's research budget is used up",
+}
+
+
+def not_started_words(reason: str | None) -> str:
+    code = str(reason or "")
+    return NOT_STARTED_WORDS.get(code, code.replace("_", " ") or "it did not start")
+
 
 @dataclass
 class ResearchRunResult:
