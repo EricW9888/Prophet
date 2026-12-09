@@ -42,6 +42,8 @@ from investos.core.provider_health import (
 )
 from investos.core.providers import (
     StructuredGenerationError,
+    connection_is_local,
+    endpoint_needs_key,
     llm_provider_capability,
     llm_structured_request_options,
     normalize_llm_provider,
@@ -802,11 +804,12 @@ def connection_configuration_issue(
     provider = getattr(connection, "provider", "openai_compatible")
     if provider in ("codex_cli", "claude_code"):
         return None
-    if provider == "ollama":
+    if connection_is_local(connection):
         if local_allowed is None:
             local_allowed = local_models_allowed()
         if not local_allowed:
             return "local_models_disabled"
+    if provider == "ollama":
         # A cloud tag (``name:cloud``) runs on Ollama's servers through this
         # computer's signed-in Ollama; Ollama itself says when it cannot.
         return None if connection.model else "model_missing"
@@ -814,7 +817,14 @@ def connection_configuration_issue(
         return "url_missing"
     if not connection.model:
         return "model_missing"
-    return None if connection.api_key else "credential_missing"
+    if connection.api_key or not endpoint_needs_key(connection.base_url):
+        return None
+    return "credential_missing"
+
+
+def _auth_headers(api_key: str | None) -> dict[str, str]:
+    """No key, no Authorization header: a local server may run without one."""
+    return {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
 
 def connection_usable(connection, *, local_allowed: bool | None = None) -> bool:
@@ -1454,7 +1464,7 @@ async def verify_llm_provider_readiness(provider: str) -> tuple[bool, str]:
             from investos.services.runtime_settings import RuntimeSettingsStore
 
             runtime = hosted_runtime(RuntimeSettingsStore.load().llm)
-            if not runtime.api_key:
+            if not runtime.api_key and endpoint_needs_key(runtime.hosted_base_url):
                 return False, "NVIDIA API key is missing."
             base_url = (runtime.hosted_base_url or settings.NVIDIA_BASE_URL).rstrip("/")
             async with httpx.AsyncClient(
@@ -1462,7 +1472,7 @@ async def verify_llm_provider_readiness(provider: str) -> tuple[bool, str]:
             ) as client:
                 response = await client.get(
                     f"{base_url}/models",
-                    headers={"Authorization": f"Bearer {runtime.api_key}"},
+                    headers=_auth_headers(runtime.api_key),
                 )
                 if response.status_code == 200:
                     return (
@@ -1701,7 +1711,7 @@ async def _call_nvidia_json(
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     runtime = hosted_runtime(RuntimeSettingsStore.load().llm)
-    if not runtime.api_key:
+    if not runtime.api_key and endpoint_needs_key(runtime.hosted_base_url):
         raise RuntimeError("NVIDIA NIM API key is not configured.")
 
     request_model = model or runtime.hosted_model or settings.NVIDIA_MODEL
@@ -1897,7 +1907,7 @@ async def _call_nvidia_tools(
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     runtime = hosted_runtime(RuntimeSettingsStore.load().llm)
-    if not runtime.api_key:
+    if not runtime.api_key and endpoint_needs_key(runtime.hosted_base_url):
         raise RuntimeError("NVIDIA NIM API key is not configured for tool calling.")
 
     request_model = model or runtime.hosted_model or settings.NVIDIA_MODEL
@@ -1925,7 +1935,7 @@ async def _call_nvidia_tools(
             response = await client.post(
                 f"{base_url}/chat/completions",
                 headers={
-                    "Authorization": f"Bearer {runtime.api_key}",
+                    **_auth_headers(runtime.api_key),
                     "Content-Type": "application/json",
                 },
                 json=payload,
@@ -1954,7 +1964,7 @@ async def _nvidia_chat_json_text(
         response = await client.post(
             f"{base_url}/chat/completions",
             headers={
-                "Authorization": f"Bearer {api_key}",
+                **_auth_headers(api_key),
                 "Content-Type": "application/json",
             },
             json=payload,
@@ -2045,7 +2055,7 @@ async def _call_nvidia_json_streaming(
             async with client.stream(
                 "POST",
                 f"{base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {runtime.api_key}"},
+                headers=_auth_headers(runtime.api_key),
                 json=payload,
             ) as response:
                 if response.status_code == 429:
