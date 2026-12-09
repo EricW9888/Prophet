@@ -812,6 +812,12 @@ def connection_configuration_issue(
     return "credential_missing"
 
 
+# Requests carry no temperature: each model samples as its makers set it.
+# Qwen's model cards say "DO NOT use greedy decoding" for thinking models
+# ("performance degradation and endless repetitions"); Google says Gemini
+# 3.6 and later ignore temperature and to remove it; Z.ai's default is 1.0.
+
+
 def _output_cap(base_url: str | None) -> dict[str, int]:
     """No output cap for a server on this computer: llama.cpp's and Ollama's
     documented default is to generate until the answer ends ("-1 =
@@ -1675,8 +1681,8 @@ async def _call_ollama_json(
                 **llm_structured_request_options("ollama", request_model),
                 # No num_predict: Ollama's documented default is "-1,
                 # infinite generation", so a thinking model finishes its
-                # answer; the request's time limit still bounds it.
-                "options": {"temperature": 0.1},
+                # answer; the request's time limit still bounds it. No
+                # temperature: the model's own sampling settings apply.
             },
         )
     response.raise_for_status()
@@ -1746,7 +1752,6 @@ async def _call_nvidia_json(
                 ),
             },
         ],
-        "temperature": 0.0,
         **_output_cap(base_url),
         "stream": False,
         **schema_fields,
@@ -1798,7 +1803,6 @@ async def _call_nvidia_json(
                         ),
                     },
                 ],
-                "temperature": 0.0,
                 **_output_cap(base_url),
                 "stream": False,
                 **schema_fields,
@@ -1919,7 +1923,6 @@ async def _call_nvidia_tools(
         ],
         "tools": tools,
         "tool_choice": "auto",
-        "temperature": 0.1,
         **_output_cap(base_url),
         "stream": False,
     }
@@ -2033,7 +2036,6 @@ async def _call_nvidia_json_streaming(
             },
             {"role": "user", "content": user_prompt},
         ],
-        "temperature": 0.0,
         **_output_cap(base_url),
         "stream": True,
         **schema_fields,
@@ -2147,8 +2149,8 @@ async def _call_ollama_json_streaming(
                 "stream": True,
                 # No num_predict: Ollama's documented default is "-1,
                 # infinite generation", so a thinking model finishes its
-                # answer; the request's time limit still bounds it.
-                "options": {"temperature": 0.1},
+                # answer; the request's time limit still bounds it. No
+                # temperature: the model's own sampling settings apply.
                 **llm_structured_request_options("ollama", request_model),
             },
         ) as response:
