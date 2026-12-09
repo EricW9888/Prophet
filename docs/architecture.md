@@ -201,6 +201,12 @@ and exact stored text share a document receipt. An identical entry version
 across subscriptions can share a source fetch. Each entry keeps its own
 discovery and fetch history. Revised content and independent origins retain
 their own evidence.
+A research search captures the first result it can fetch from its top five.
+A site's front page is tried after the search's deeper results, because a
+front page seldom holds the release, filing or figure a question asks about.
+A result counts as already captured only when the same page was captured for
+the same research. A capture judged irrelevant does not stop the question from
+being researched again.
 URL submissions, external research results, and publisher feeds share the
 source reader. It reads PDF text with page boundaries and captures public
 caption tracks for YouTube video links. The receipt identifies the original

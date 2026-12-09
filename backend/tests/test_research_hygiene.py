@@ -892,3 +892,110 @@ def test_a_fund_named_after_a_stock_is_not_merged_into_the_company():
             label, canonical_entries
         )
         assert target is not None and target["ticker"] == "MEMA", label
+
+
+def _captured(
+    url,
+    *,
+    title="Titan Machinery call",
+    query="titan machinery call topics",
+    status=None,
+):
+    metadata = {"normalized_query": query}
+    if status:
+        metadata["relevance_assessment"] = {"status": status}
+    return SimpleNamespace(url=url, title=title, metadata_json=metadata)
+
+
+def test_another_result_of_the_same_search_is_not_a_duplicate():
+    first = _captured("https://example.com/mail", status="irrelevant")
+    keys = {
+        "title_key": ResearchService._comparison_key("Titan Machinery call"),
+        "query_key": ResearchService._comparison_key("titan machinery call topics"),
+    }
+    # Ranks 2 to 5 of the search that captured the first page.
+    assert (
+        ResearchService._recent_duplicate(
+            [first], url_key="https://example.com/transcript", **keys
+        )
+        is None
+    )
+    # The same page again is a duplicate.
+    assert (
+        ResearchService._recent_duplicate(
+            [first], url_key="https://example.com/mail", **keys
+        )
+        is first
+    )
+
+
+def test_a_capture_judged_irrelevant_does_not_stop_the_research_running_again():
+    keys = {
+        "title_key": ResearchService._comparison_key("Titan Machinery call"),
+        "query_key": ResearchService._comparison_key("titan machinery call topics"),
+        "url_key": "",
+    }
+    rejected = _captured("https://example.com/mail", status="irrelevant")
+    assert ResearchService._recent_duplicate([rejected], **keys) is None
+    answered = _captured("https://example.com/transcript", status="relevant")
+    assert ResearchService._recent_duplicate([rejected, answered], **keys) is answered
+
+
+async def test_research_tries_deeper_pages_before_a_site_front_page(monkeypatch):
+    session = MagicMock()
+    session.commit = AsyncMock()
+    service = ResearchService(session)
+    service._find_recent_duplicate_research = AsyncMock(return_value=None)
+    service._update_discovery_outcome = AsyncMock()
+    service._append_usage_log = MagicMock()
+    service._log_research_action = MagicMock()
+    service._discover = AsyncMock(
+        return_value=ResearchSearchResult(
+            searched=True,
+            reason="ok",
+            query="Titan Machinery guidance",
+            results=[
+                {"url": "https://www.example.com/", "title": "Home"},
+                {"url": "https://www.example.com/news/q3-results", "title": "Q3"},
+            ],
+            request_id="test-request",
+            provider="searxng",
+            provider_attempts=[],
+            variants_tried=["Titan Machinery guidance"],
+            observation_ids_by_url={},
+        )
+    )
+    service.ingestion.fetch_url_document = AsyncMock(
+        return_value=FetchedUrlDocument(
+            content="Third-quarter results and guidance.",
+            url="https://www.example.com/news/q3-results",
+            canonical_url="https://www.example.com/news/q3-results",
+            title=None,
+        )
+    )
+    service.ingestion.ingest_text = AsyncMock(return_value=SimpleNamespace(id=uuid4()))
+    service.source_learning.get_or_create_source_for_url = AsyncMock(
+        return_value=SimpleNamespace(
+            source=SimpleNamespace(id=uuid4()), inferred_type="web_research"
+        )
+    )
+    monkeypatch.setattr(
+        "investos.services.research.configured_research_providers",
+        lambda _settings: ["searxng"],
+    )
+
+    result = await service._search_and_ingest(
+        query="Titan Machinery guidance",
+        title="Titan Machinery guidance",
+        source_item_type="web_research",
+        metadata_json={"subject_name": "Titan Machinery", "subject_type": "entity"},
+        process_after_ingest=False,
+    )
+
+    assert result.started is True
+    service.ingestion.fetch_url_document.assert_awaited_once_with(
+        "https://www.example.com/news/q3-results"
+    )
+    # The page keeps its rank in the search, for later measurement.
+    stored = service.ingestion.ingest_text.await_args
+    assert "'discovery_result_rank': 2" in repr(stored)
