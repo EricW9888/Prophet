@@ -1057,7 +1057,7 @@ function SubjectAliasPanel({
                     <StatusPill tone={alias.source === "user_approved" ? "good" : alias.source === "system" || alias.source.startsWith("seed") ? "info" : "neutral"}>
                       {alias.source.replaceAll("_", " ")}
                     </StatusPill>
-                    <StatusPill>{Math.round(alias.confidence * 100)}%</StatusPill>
+                    <StatusPill>{Math.round(alias.confidence * 100)}% sure it means this</StatusPill>
                   </div>
                   <p className="mt-2 text-sm text-foreground">
                     {alias.subject_name}

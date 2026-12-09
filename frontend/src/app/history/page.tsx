@@ -153,7 +153,7 @@ export default function HistoryPage() {
                 </span>
                 <a href="#statement-reconcile" className="inline-flex items-center gap-1.5 border border-line px-2.5 py-1 font-medium text-action hover:border-line-strong">
                   <ClipboardCheck className="h-3 w-3" />
-                  Reconcile with a statement
+                  Compare a broker statement
                 </a>
               </div>
             </div>
@@ -187,7 +187,10 @@ export default function HistoryPage() {
                           <td className="py-2 pr-4 text-right tabular-nums">{formatQuantity(txn.quantity)}</td>
                           <td className="py-2 pr-4 text-right tabular-nums">{formatPrice(txn.price)}</td>
                           <td className="py-2 pr-4 text-xs">
-                            <span>{txn.source_label || "Manual/API"}{txn.source_confidence != null ? ` · ${Math.round(txn.source_confidence * 100)}%` : ""}</span>
+                            <span>{txn.source_label || "Manual/API"}</span>
+                            {txn.source_confidence != null && txn.source_confidence < 0.995 ? (
+                              <span className="ml-1 text-caution" title="The email reader's own certainty about this transaction. Rule-based reads are always certain.">· read with {Math.round(txn.source_confidence * 100)}% certainty</span>
+                            ) : null}
                             {txn.source_evidence_id ? (
                               <Link href={`/sources/evidence/${txn.source_evidence_id}`} className="ml-2 text-action hover:underline">Receipt</Link>
                             ) : txn.source_label === "Broker email" ? (
