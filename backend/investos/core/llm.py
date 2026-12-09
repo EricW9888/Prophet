@@ -856,14 +856,26 @@ _NAMED_LIMIT_PATTERNS = (
 _gemini_output_limits: dict[str, int] = {}
 
 
-def _learn_output_limit(base_url, model, sent, refusal_text) -> None:
+def _learn_output_limit(base_url, model, sent, refusal_text) -> bool:
+    """Keep a lower output limit the service named in its refusal; True when
+    one was learned, so the request can be sent again at once within it."""
     if not sent:
-        return
+        return False
     for pattern in _NAMED_LIMIT_PATTERNS:
         match = pattern.search(refusal_text or "")
         if match and 0 < int(match.group(1)) < int(sent):
-            _named_output_limits[(base_url, model or "")] = int(match.group(1))
-            return
+            _named_output_limits[(base_url or "", model or "")] = int(match.group(1))
+            return True
+    return False
+
+
+def _within_named_limit(base_url, payload: dict[str, Any]) -> dict[str, Any]:
+    """The payload with its output cap lowered to a limit the service named."""
+    named = _named_output_limits.get((base_url or "", payload.get("model") or ""))
+    sent = payload.get("max_tokens")
+    if named and isinstance(sent, int) and sent > named:
+        return {**payload, "max_tokens": named}
+    return payload
 
 
 async def _gemini_output_limit(model: str, api_key: str | None) -> int | None:
@@ -2046,17 +2058,27 @@ async def _call_nvidia_tools(
     async with httpx.AsyncClient(
         verify=shared_ssl_context(), timeout=timeout_seconds
     ) as client:
-        async with _limiter_for_call().admission(
-            check=_nvidia_admission_check(request_model)
-        ):
-            response = await client.post(
-                f"{base_url}/chat/completions",
-                headers={
-                    **_auth_headers(runtime.api_key),
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-            )
+        for attempt in (1, 2):
+            payload = _within_named_limit(base_url, payload)
+            async with _limiter_for_call().admission(
+                check=_nvidia_admission_check(request_model)
+            ):
+                response = await client.post(
+                    f"{base_url}/chat/completions",
+                    headers={
+                        **_auth_headers(runtime.api_key),
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                )
+            if not (
+                attempt == 1
+                and response.status_code == 400
+                and _learn_output_limit(
+                    base_url, request_model, payload.get("max_tokens"), response.text
+                )
+            ):
+                break
         response.raise_for_status()
         body = response.json()
         choices = body.get("choices") or []
@@ -2078,38 +2100,50 @@ async def _nvidia_chat_json_text(
     # Streamed, so each token (reasoning included) shows the model is working;
     # see note_model_progress. A server that answers in one piece instead is
     # read the same way as before.
-    async with _limiter_for_call().admission(
-        check=_nvidia_admission_check(payload.get("model"))
-    ):
-        async with client.stream(
-            "POST",
-            f"{base_url}/chat/completions",
-            headers={
-                **_auth_headers(api_key),
-                "Content-Type": "application/json",
-            },
-            json={**payload, "stream": True},
-        ) as response:
-            if response.status_code >= 400:
-                await response.aread()
-                if response.status_code == 400:
-                    _learn_output_limit(
-                        base_url,
-                        payload.get("model"),
-                        payload.get("max_tokens"),
-                        response.text,
+    # A refusal naming a lower output limit is sent again at once within it
+    # (Z.ai's glm-4.5-flash takes 98,304 where Z.ai documents 128K for all
+    # models), so it neither fails the work nor pauses the connection.
+    for attempt in (1, 2):
+        payload = _within_named_limit(base_url, payload)
+        async with _limiter_for_call().admission(
+            check=_nvidia_admission_check(payload.get("model"))
+        ):
+            async with client.stream(
+                "POST",
+                f"{base_url}/chat/completions",
+                headers={
+                    **_auth_headers(api_key),
+                    "Content-Type": "application/json",
+                },
+                json={**payload, "stream": True},
+            ) as response:
+                if response.status_code >= 400:
+                    await response.aread()
+                    if (
+                        attempt == 1
+                        and response.status_code == 400
+                        and _learn_output_limit(
+                            base_url,
+                            payload.get("model"),
+                            payload.get("max_tokens"),
+                            response.text,
+                        )
+                    ):
+                        continue
+                    response.raise_for_status()
+                if "text/event-stream" in response.headers.get("content-type", ""):
+                    content, finish_reason, usage, facts = await _read_chat_stream(
+                        response
                     )
-                response.raise_for_status()
-            if "text/event-stream" in response.headers.get("content-type", ""):
-                content, finish_reason, usage, facts = await _read_chat_stream(response)
-                return _require_generated_content(
-                    _normalize_llm_text(content),
-                    finish_reason=finish_reason,
-                    usage=usage,
-                    max_tokens=payload.get("max_tokens"),
-                    **facts,
-                )
-            await response.aread()
+                    return _require_generated_content(
+                        _normalize_llm_text(content),
+                        finish_reason=finish_reason,
+                        usage=usage,
+                        max_tokens=payload.get("max_tokens"),
+                        **facts,
+                    )
+                await response.aread()
+        break
     body = response.json()
     if not isinstance(body, dict):
         raise StructuredGenerationError("invalid_envelope")
@@ -2265,6 +2299,7 @@ async def _call_nvidia_json_streaming(
     ) as client:
         await _limiter_for_call().acquire(check=_nvidia_admission_check(request_model))
         try:
+            payload = _within_named_limit(base_url, payload)
             async with client.stream(
                 "POST",
                 f"{base_url}/chat/completions",

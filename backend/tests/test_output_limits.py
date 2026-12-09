@@ -83,3 +83,46 @@ async def test_gemini_uses_the_limit_google_reports_for_the_model(monkeypatch):
     finally:
         active_connection.reset(token)
     assert cap == {"max_tokens": 65_536} and seen == ["g-model"]
+
+
+async def test_a_refusal_naming_a_lower_limit_is_sent_again_within_it(monkeypatch):
+    import json
+
+    import httpx
+
+    from investos.core.llm import AsyncRateLimiter
+
+    monkeypatch.setattr(llm, "_limiter_for_call", lambda: AsyncRateLimiter(0, 1))
+    sent = []
+
+    def transport(request):
+        body = json.loads(request.content)
+        sent.append(body["max_tokens"])
+        if body["max_tokens"] > 98_304:
+            # Z.ai's refusal for glm-4.5-flash, 2026-12-09.
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "code": "1210",
+                        "message": "The max_tokens parameter is illegal.：限制数值范围[1,98304]",
+                    }
+                },
+            )
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": '{"ok": true}'}}]}
+        )
+
+    url = "https://api.z.ai/api/paas/v4"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        for _ in range(2):
+            text = await llm._nvidia_chat_json_text(
+                client=client,
+                base_url=url,
+                api_key="",
+                payload={"model": "glm-4.5-flash", "max_tokens": 131_072},
+            )
+            assert json.loads(text) == {"ok": True}
+    # Refused once, sent again at once within the named limit, then sent
+    # within it from the start.
+    assert sent == [131_072, 98_304, 98_304]
