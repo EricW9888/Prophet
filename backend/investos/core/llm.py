@@ -439,16 +439,6 @@ def retry_with_backoff(
                     )
                     logging.getLogger(__name__).warning(msg)
 
-                    # Also log to backfill_status.log if it exists
-                    try:
-                        log_path = REPO_ROOT / "data" / "backfill_status.log"
-                        if log_path.parent.exists():
-                            with open(log_path, "a") as f:
-                                f.write(f"[{datetime.now().isoformat()}] {msg}\n")
-                    except Exception:
-                        # Best effort: an optional second copy of a warning that is already logged.
-                        pass
-
                     await asyncio.sleep(delay)
             raise last_exc
 

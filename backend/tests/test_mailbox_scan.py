@@ -53,7 +53,7 @@ def test_scan_status_does_not_hide_failures(statuses, failed, expected):
         "backlog",
     ],
 )
-async def test_scan_counts_only_committed_messages(monkeypatch, tmp_path, failure):
+async def test_scan_counts_only_committed_messages(monkeypatch, failure):
     class Mailbox:
         def login(self, *_):
             pass
@@ -112,7 +112,6 @@ async def test_scan_counts_only_committed_messages(monkeypatch, tmp_path, failur
         return Mailbox()
 
     monkeypatch.setattr(module.imaplib, "IMAP4_SSL", connect)
-    monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
     runtime = SimpleNamespace(
         imap_host="imap.gmail.com" if failure == "capability" else "mail.example.test",
         imap_port=993,
