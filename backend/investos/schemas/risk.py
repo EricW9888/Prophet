@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from investos.schemas.benchmark import BenchmarkResponse
 
@@ -12,12 +12,29 @@ class ExposureItemResponse(BaseModel):
     detail: Optional[str] = None
 
 
+# What each band of the 30-day benchmark rule means, for a person reading it.
+# The bands are decided by RiskService.classify_benchmark_return.
+BENCHMARK_TREND_WORDS = {
+    "crisis": "fell 7% or more",
+    "risk_off": "fell more than 2% but less than 7%",
+    "transition": "moved 2% or less either way",
+    "risk_on": "rose more than 2% but less than 8%",
+    "euphoria": "rose 8% or more",
+}
+
+
 class RegimeStateResponse(BaseModel):
     regime_type: str
     confidence: float
     signal_source: str
     start_date: datetime
     end_date: Optional[datetime] = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def in_words(self) -> Optional[str]:
+        """The benchmark's last 30 days, as the rule's band describes them."""
+        return BENCHMARK_TREND_WORDS.get(self.regime_type)
 
 
 class ScenarioSummaryResponse(BaseModel):
