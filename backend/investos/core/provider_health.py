@@ -45,7 +45,7 @@ class LocalAdmissionTimeout(TimeoutError):
 
 
 class BudgetBelowObservedLatency(TimeoutError):
-    """Not sent: even the fastest recent calls took longer than this caller allows.
+    """Not sent: recent calls rarely finished within what this caller allows.
 
     A caller with a short limit (an interactive helper, say) falls back when the
     model is slower than that limit. Starting the request anyway spends a rate
@@ -53,12 +53,66 @@ class BudgetBelowObservedLatency(TimeoutError):
     """
 
 
-# Successful call durations kept per connection, and how many are needed
-# before a short-limit call may be skipped.
+# Recent calls kept per connection, and how many are needed before its
+# chance of finishing in time is judged.
 LATENCY_SAMPLES = 50
 LATENCY_MIN_SAMPLES = 20
-# The fastest tenth: a limit below this almost never succeeds.
-LATENCY_FAST_QUANTILE = 0.1
+# A short-limit call this unlikely to finish in time is not sent.
+UNLIKELY_TO_FINISH = 0.1
+
+
+def finish_probability(attempts, budget) -> float | None:
+    """The chance that a call finishes within ``budget`` seconds.
+
+    ``attempts`` are recent (seconds, finished) pairs. A timeout says only that
+    the call needed longer than it was given, so it is a censored observation,
+    and the estimate is Kaplan-Meier's (Kaplan and Meier, 1958). Counting only
+    calls that finished made a connection look fast when most of its calls
+    timed out: on 2026-12-08 two connections had answered 7 of their last 50
+    requests each, and were never judged, because judging waited for 20
+    successes. None until LATENCY_MIN_SAMPLES attempts are known.
+    """
+    if len(attempts) < LATENCY_MIN_SAMPLES:
+        return None
+    survival = 1.0
+    at_risk = len(attempts)
+    # At equal times a finish counts before a timeout, as Kaplan-Meier does.
+    for seconds, finished in sorted(attempts, key=lambda a: (a[0], not a[1])):
+        if seconds > budget:
+            break
+        if finished:
+            survival *= 1 - 1 / at_risk
+        at_risk -= 1
+    return 1 - survival
+
+
+def typical_seconds(attempts) -> float | None:
+    """The time by which half of recent calls finish (the Kaplan-Meier median),
+    or None when fewer than half are known to finish at all."""
+    survival = 1.0
+    at_risk = len(attempts)
+    for seconds, finished in sorted(attempts, key=lambda a: (a[0], not a[1])):
+        if finished:
+            survival *= 1 - 1 / at_risk
+            if survival <= 0.5:
+                return seconds
+        at_risk -= 1
+    return None
+
+
+def recent_attempts(health) -> list[tuple[float, bool]]:
+    """A health record's recent calls as (seconds, finished), from the record
+    or its public form. Records written before timeouts were kept list only
+    the calls that finished."""
+    if isinstance(health, dict):
+        attempts = health.get("recent_attempts") or []
+        finished = health.get("recent_latency_seconds") or []
+    else:
+        attempts = health.recent_attempts
+        finished = health.recent_latency_seconds
+    if attempts:
+        return [(float(seconds), bool(done)) for seconds, done in attempts]
+    return [(float(seconds), True) for seconds in finished]
 
 
 @contextmanager
@@ -278,15 +332,18 @@ class ProviderHealthRecord(BaseModel):
     admission_timeout_count: int = Field(default=0, ge=0)
     last_admission_timeout_at: AwareDatetime | None = None
     recent_latency_seconds: list[float] = Field(default_factory=list)
+    # Every recent call, in order: (seconds, finished). A timeout is kept as
+    # well as a success, so a slow connection cannot look fast.
+    recent_attempts: list[tuple[float, bool]] = Field(default_factory=list)
     short_limit_skip_count: int = Field(default=0, ge=0)
     last_short_limit_skip_at: AwareDatetime | None = None
 
-    def fast_latency_seconds(self) -> float | None:
-        """How long the fastest tenth of recent successful calls took, once known."""
-        samples = sorted(self.recent_latency_seconds)
-        if len(samples) < LATENCY_MIN_SAMPLES:
-            return None
-        return samples[int(len(samples) * LATENCY_FAST_QUANTILE)]
+    def add_attempt(self, seconds: float, finished: bool) -> None:
+        if math.isfinite(seconds) and seconds >= 0:
+            self.recent_attempts = [
+                *recent_attempts(self),
+                (round(float(seconds), 2), finished),
+            ][-LATENCY_SAMPLES:]
 
     def record_admission_timeout(self, now):
         self.admission_timeout_count += 1
@@ -503,6 +560,7 @@ class ProviderHealthStore:
                 key, ProviderHealthRecord(provider=provider)
             )
             if latency_seconds is not None and math.isfinite(latency_seconds):
+                record.add_attempt(latency_seconds, True)
                 record.recent_latency_seconds = [
                     *record.recent_latency_seconds,
                     round(float(latency_seconds), 2),
@@ -610,20 +668,33 @@ class ProviderHealthStore:
             cls._write(registry)
 
     @classmethod
+    def timed_out_after(cls, key, provider, seconds):
+        """Keep a call that ran out of time among the connection's attempts."""
+        with cls._lock:
+            registry = cls._read()
+            record = registry.records.setdefault(
+                key, ProviderHealthRecord(provider=provider)
+            )
+            record.add_attempt(seconds, False)
+            cls._write(registry)
+
+    @classmethod
     def short_limit_check(cls, key, provider, budget):
         """Raise instead of sending when the caller's limit cannot be met."""
         with cls._lock:
             registry = cls._read()
             record = registry.records.get(key)
-            fast = record.fast_latency_seconds() if record else None
-            if fast is None or budget >= fast:
+            chance = (
+                finish_probability(recent_attempts(record), budget) if record else None
+            )
+            if chance is None or chance >= UNLIKELY_TO_FINISH:
                 return
             record.short_limit_skip_count += 1
             record.last_short_limit_skip_at = datetime.now(UTC)
             cls._write(registry)
         raise BudgetBelowObservedLatency(
-            f"Not sent: the fastest recent {provider} calls took about {fast:.0f}s, "
-            f"longer than this caller's {budget:.0f}s limit."
+            f"Not sent: recent {provider} calls finished within {budget:.0f}s "
+            f"only {chance:.0%} of the time."
         )
 
     @classmethod
@@ -883,6 +954,10 @@ def guarded_provider_call(function):
             ProviderHealthStore.admission_timed_out(key, provider)
             raise
         except Exception as exc:
+            if isinstance(exc, (httpx.TimeoutException, TimeoutError)):
+                ProviderHealthStore.timed_out_after(
+                    key, provider, time.monotonic() - started
+                )
             if (
                 isinstance(exc, (httpx.ReadTimeout, TimeoutError))
                 and math.isfinite(budget)
@@ -937,7 +1012,7 @@ def connection_statuses(*, runtime=None):
         config_issue = connection_configuration_issue(
             connection, local_allowed=runtime.allow_local_models
         )
-        latencies = sorted(status.get("recent_latency_seconds") or [])
+        attempts = recent_attempts(status)
         statuses.append(
             {
                 "name": connection.name,
@@ -958,9 +1033,15 @@ def connection_statuses(*, runtime=None):
                 "last_success_at": status.get("last_success_at"),
                 "last_probe_success_at": status.get("last_probe_success_at"),
                 "last_probe_kind": status.get("last_probe_kind"),
-                "median_latency_seconds": (
-                    latencies[len(latencies) // 2] if latencies else None
-                ),
+                # Timeouts count: a connection that rarely answers has no
+                # typical time, rather than its few quick answers' time.
+                "median_latency_seconds": typical_seconds(attempts),
+                "recent_attempt_count": len(attempts),
+                "recent_answered_count": sum(1 for _, done in attempts if done),
+                # Fewer than half answer however long they are given, so the
+                # model client tries it after the connections that answer.
+                "rarely_answers": len(attempts) >= LATENCY_MIN_SAMPLES
+                and typical_seconds(attempts) is None,
                 "working_on": work_in_progress(connection.name),
             }
         )
