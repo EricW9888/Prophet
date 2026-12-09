@@ -844,10 +844,25 @@ The shared model-call boundary applies the caller's timeout, or the configured
 default, to the complete asynchronous call. Admission waits, transport retries,
 streamed progress, and response repair share that deadline; nested adapters do
 not restart it. Cancellation closes transport contexts and releases admission.
-For non-streamed work, the router can reserve time for a later eligible
-connection when recent successful durations show that both attempts fit. The
-configured order still applies. A streamed reply stays on its existing route
-once output has been shown.
+Each connection keeps its last 50 calls, each with its duration and whether
+it answered. A timeout counts as a call that needed longer than it was given:
+a censored observation, estimated with Kaplan-Meier. Counting only answers
+would make a connection whose calls mostly time out look fast.
+
+From that record, the router does three things:
+
+- It skips a short-limit call when the connection answers within that limit
+  less than a tenth of the time.
+- It tries a connection more likely to time out than to answer within the
+  call's limit after the ones likely to answer. The configured order holds
+  within each group. A moved connection is still tried when time remains,
+  and the model chosen in Chat keeps its place.
+- For non-streamed work, it can reserve time for a later eligible connection
+  when both attempts fit their typical durations.
+
+A streamed reply stays on its existing route once output has been shown. The
+Models settings show a connection that answers fewer than half its requests as
+"Usually times out", with its count.
 Deadlines reached while waiting for a local request slot have a separate
 counter. They preserve provider health and release an in-progress probe or
 recovery lease without adding backoff. Evidence extraction keeps its retry

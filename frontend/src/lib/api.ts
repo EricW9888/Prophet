@@ -1296,6 +1296,11 @@ export type ConnectionHealth = {
   last_success_at?: string | null;
   last_probe_success_at?: string | null;
   median_latency_seconds?: number | null;
+  /** Its recent requests, and how many it answered (timeouts count). */
+  recent_attempt_count?: number;
+  recent_answered_count?: number;
+  /** Fewer than half of its recent requests answered: it is tried after connections that answer. */
+  rarely_answers?: boolean;
   /** Calls at this connection now: the job each serves ("chat" for a Chat question). */
   working_on?: Array<{ job?: string | null; role?: string | null; started_at: string }>;
   /** The newest work it answered within a week. */

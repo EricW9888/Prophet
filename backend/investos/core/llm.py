@@ -13,7 +13,6 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
-from statistics import median
 from typing import Any, Awaitable, Callable, TypeVar
 
 import fastjsonschema
@@ -27,15 +26,18 @@ from investos.core.provider_health import (
     _probe_call,
     active_connection,
     current_deadline,
+    finish_probability,
     guarded_provider_call,
     hosted_runtime,
     model_work,
     observe_local_admission,
     provider_failure_cause,
     provider_retry_seconds,
+    recent_attempts,
     retry_after_seconds,
     retryable_provider_failure,
     route_status,
+    typical_seconds,
     work_for,
 )
 from investos.core.providers import (
@@ -909,15 +911,39 @@ def _worth_failing_over(exc: Exception) -> bool:
 
 
 def _observed_route_seconds(route, role, model, images) -> int | None:
+    """How long this route typically takes to answer, timeouts included; None
+    when unknown or when fewer than half its recent calls answered, so no
+    time is held back for a fallback that probably will not answer."""
     health = route_status(route, (route.vision_model if images else route.model))
     if not ProviderHealthStore.can_admit_work(health):
         return None
-    samples = [
-        seconds
-        for seconds in health.get("recent_latency_seconds") or []
-        if math.isfinite(seconds) and seconds > 0
-    ]
-    return math.ceil(median(samples)) if samples else None
+    typical = typical_seconds(recent_attempts(health))
+    return math.ceil(typical) if typical and math.isfinite(typical) else None
+
+
+def _likely_first(routes, budget: float, images: bool) -> list:
+    """Routes likely to answer within ``budget`` first, in the owner's order;
+    then those more likely to time out than to answer, also in his order.
+
+    Prophet reads its own record here instead of waiting for someone to
+    reorder the list: on 2026-12-08 two connections fourth and fifth in line
+    answered 7 of their last 50 requests each and took the rest of every job
+    that reached them, while a later one answered most of its requests. A
+    moved route is still tried when time remains, which is also how it shows
+    that it has recovered. The model chosen in Chat keeps its place.
+    """
+    if len(routes) < 2:
+        return routes
+    choice = chosen_route.get()
+    likely, unlikely = [], []
+    for route in routes:
+        if route is None or (choice and route.name == choice):
+            likely.append(route)
+            continue
+        health = route_status(route, route.vision_model if images else route.model)
+        chance = finish_probability(recent_attempts(health), budget)
+        (unlikely if chance is not None and chance < 0.5 else likely).append(route)
+    return likely + unlikely
 
 
 async def _with_failover(
@@ -955,6 +981,8 @@ async def _with_failover(
         routes = [route for route in routes if route_eligible(route)]
         if not routes:
             raise RuntimeError("No enabled model can choose tools for this request.")
+    if allowed:
+        routes = _likely_first(routes, budget, images)
     observed = (
         [_observed_route_seconds(route, role, model, images) for route in routes]
         if reserve_for_fallback and len(routes) > 1

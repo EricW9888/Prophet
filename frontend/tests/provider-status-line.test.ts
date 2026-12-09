@@ -63,3 +63,11 @@ test("a connection says what it is working on, or what it last answered", () => 
   assert.match(describeModelWork({ last_work: { job: null, at } }) ?? "", /^Last answered \d/);
   assert.equal(describeModelWork({ working_on: [], last_work: null }), undefined);
 });
+
+test("a reachable connection whose requests mostly time out says so", () => {
+  const slow = describeModelHealth({ state: "healthy", rarely_answers: true, recent_attempt_count: 50, recent_answered_count: 7 });
+  assert.equal(slow.label, "Usually times out");
+  assert.equal(slow.tone, "caution");
+  assert.match(slow.detail ?? "", /Answered 7 of its last 50 requests/);
+  assert.equal(describeModelHealth({ state: "healthy", rarely_answers: false, recent_attempt_count: 50, recent_answered_count: 48 }).label, "Available");
+});
