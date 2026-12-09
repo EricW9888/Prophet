@@ -190,3 +190,33 @@ def test_the_window_starts_after_its_first_session_not_at_its_nominal_start():
     assert result["beginning_value"] == pytest.approx(1.25 * 900.0)
     # Without a timezone from the provider, New York is assumed.
     assert RiskService._session_end(first_bar, None) == session_end
+
+
+@pytest.mark.parametrize(
+    ("month_return", "words"),
+    [
+        (-0.07, "fell 7% or more"),
+        (-0.0701, "fell 7% or more"),
+        (-0.05, "fell more than 2% but less than 7%"),
+        (-0.02, "moved 2% or less either way"),
+        (0.0, "moved 2% or less either way"),
+        (0.02, "moved 2% or less either way"),
+        (0.05, "rose more than 2% but less than 8%"),
+        (0.08, "rose 8% or more"),
+    ],
+)
+def test_each_trend_band_is_described_by_the_rule_that_decides_it(month_return, words):
+    from datetime import UTC, datetime
+
+    from investos.schemas.risk import RegimeStateResponse
+    from investos.services.risk import RiskService
+
+    regime, confidence = RiskService.classify_benchmark_return(month_return)
+    state = RegimeStateResponse(
+        regime_type=regime,
+        confidence=confidence,
+        signal_source="SPY 30d return",
+        start_date=datetime.now(UTC),
+    )
+    assert state.in_words == words
+    assert state.model_dump()["in_words"] == words

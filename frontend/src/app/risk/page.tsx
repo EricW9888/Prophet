@@ -199,8 +199,8 @@ export default function RiskPage() {
               </div>
               <p className="mt-4 text-sm text-muted">
                 {summary.current_regime?.regime_type
-                  ? `Market trend for ${summary.active_benchmark?.ticker ?? "the benchmark"}: ${readableMachineText(summary.current_regime.regime_type)}. It comes from a 30-day price rule and does not predict a fall.`
-                  : "The market trend label appears after the next snapshot."}
+                  ? `Over the last 30 days, ${summary.active_benchmark?.ticker ?? "the benchmark"} ${summary.current_regime.in_words ?? `was labelled ${readableMachineText(summary.current_regime.regime_type)}`}. This comes from a fixed rule and does not predict a fall.`
+                  : "The market's last 30 days appear after the next snapshot."}
               </p>
             </Panel>
           </>

@@ -2321,6 +2321,7 @@ export type RiskSummary = {
   }>;
   current_regime?: {
     regime_type: string;
+    in_words?: string | null;
     confidence: number;
     signal_source: string;
     start_date: string;
