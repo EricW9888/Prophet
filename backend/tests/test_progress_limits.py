@@ -127,3 +127,46 @@ async def test_a_streamed_answer_cut_off_at_its_limit_is_reported_as_truncated(
                 payload={"model": "m", "max_tokens": 10},
             )
     assert captured.value.diagnostic["kind"] == "truncated_output"
+
+
+async def _cut_off_with(monkeypatch, reasoning_pieces):
+    monkeypatch.setattr(llm, "_limiter_for_call", lambda: AsyncRateLimiter(0, 1))
+    chunks = [
+        {"choices": [{"delta": {"reasoning_content": piece}}]}
+        for piece in reasoning_pieces
+    ] + [{"choices": [{"delta": {}, "finish_reason": "length"}]}]
+
+    def transport(request):
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=_event_stream(*chunks),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        with pytest.raises(llm.StructuredGenerationError) as captured:
+            await llm._nvidia_chat_json_text(
+                client=client,
+                base_url="https://example.test",
+                api_key="",
+                payload={"model": "m"},
+            )
+    return captured.value.diagnostic
+
+
+async def test_an_answer_cut_off_in_a_loop_reports_its_repetition(monkeypatch):
+    loop = ["Wait", ",", " let", " me", " check", " the", " date", " again", "."] * 300
+    diagnostic = await _cut_off_with(monkeypatch, loop)
+    assert diagnostic["kind"] == "truncated_output"
+    assert diagnostic["repeated_share"] > 0.9
+    assert diagnostic["streamed_chunks"] == len(loop)
+
+
+async def test_an_answer_cut_off_while_thinking_reports_little_repetition(
+    monkeypatch,
+):
+    thinking = [f" step{i}" for i in range(2700)]
+    diagnostic = await _cut_off_with(monkeypatch, thinking)
+    assert diagnostic["repeated_share"] == 0
+    # A number only: no generated text is kept in the diagnostic.
+    assert "step" not in str(diagnostic)
