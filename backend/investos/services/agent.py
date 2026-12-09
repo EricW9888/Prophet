@@ -2745,7 +2745,13 @@ class AgentService:
             if goal["quantity_verification"]["verified"]
             or goal["source_verification_question"]
         ]
-        for goal in executable_goals[:1]:
+        # One research run per cycle: try the goals in the planner's order until
+        # one starts. A goal researched in the last hours must not hold back
+        # the next one; on 2026-12-09 a repeated first goal stopped four cycles.
+        refused: list[str] = []
+        for goal in executable_goals:
+            if actions_taken or blocked_search:
+                break
             lead_id = goal["lead_evidence_id"]
             verification_only = not goal["quantity_verification"]["verified"]
             question = goal["source_verification_question"]
@@ -2809,6 +2815,12 @@ class AgentService:
                     )
                 elif res.reason in SEARCH_BLOCKED_REASONS:
                     blocked_search = res.reason
+                else:
+                    refused.append(str(res.reason or "not started"))
+                    if res.reason == "duplicate_recent_research":
+                        # The research exists already; presenting its lead
+                        # again would only plan the same goal next cycle.
+                        unresolved_leads.discard(lead_id)
 
         if goals and not blocked_search:
             await state.record_planning_inputs(
@@ -2836,7 +2848,11 @@ class AgentService:
                     else (
                         f"Follow-up search unavailable ({blocked_search})."
                         if blocked_search
-                        else "No qualifying autonomous research was started."
+                        else (
+                            self._strategist_refusal_sentence(refused)
+                            if refused
+                            else "No goal qualified for autonomous research."
+                        )
                     )
                 )
                 + (
@@ -2849,6 +2865,21 @@ class AgentService:
             "actions_taken": len(actions_taken),
             "decision_fingerprint": None if blocked_search else decision_fingerprint,
         }
+
+    @staticmethod
+    def _strategist_refusal_sentence(refused: list[str]) -> str:
+        """Say why the planned research did not start, goal by goal."""
+        from investos.services.research import not_started_words
+
+        counts: dict[str, int] = {}
+        for reason in refused:
+            words = not_started_words(reason)
+            counts[words] = counts.get(words, 0) + 1
+        parts = [
+            f"{count} goal{'s' if count != 1 else ''}: {words}"
+            for words, count in counts.items()
+        ]
+        return "No research started (" + "; ".join(parts) + ")."
 
     @staticmethod
     def _strategic_planning_fingerprint(packet: dict[str, object]) -> str:
