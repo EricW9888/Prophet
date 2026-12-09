@@ -27,6 +27,8 @@ class StructuredGenerationError(ValueError):
         completion_tokens=None,
         reasoning_tokens=None,
         max_tokens=None,
+        streamed_chunks=None,
+        repeated_share=None,
     ):
         self.diagnostic = {"kind": kind}
         if finish_reason in {"stop", "length", "tool_calls", "content_filter"}:
@@ -36,9 +38,14 @@ class StructuredGenerationError(ValueError):
             completion_tokens=completion_tokens,
             reasoning_tokens=reasoning_tokens,
             max_tokens=max_tokens,
+            streamed_chunks=streamed_chunks,
         ).items():
             if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
                 self.diagnostic[name] = value
+        # How much of the stream's end repeats itself: near 0 for reasoning,
+        # near 1 for a model caught in a loop. A number, never the text.
+        if isinstance(repeated_share, float) and 0 <= repeated_share <= 1:
+            self.diagnostic["repeated_share"] = round(repeated_share, 2)
         super().__init__(f"Structured generation failed: {self.diagnostic}")
 
 

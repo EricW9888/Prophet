@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import time
+from collections import deque
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -1782,6 +1783,7 @@ async def _call_ollama_json(
                 await response.aread()
             response.raise_for_status()
             pieces: list[str] = []
+            tail: deque[str] = deque(maxlen=REPETITION_WINDOW)
             payload: dict[str, Any] = {}
             async for line in response.aiter_lines():
                 try:
@@ -1794,6 +1796,10 @@ async def _call_ollama_json(
                 piece = chunk.get("response")
                 if isinstance(piece, str):
                     pieces.append(piece)
+                for key in ("thinking", "response"):
+                    if isinstance(chunk.get(key), str) and chunk[key]:
+                        tail.append(chunk[key])
+                        break
                 if chunk.get("done"):
                     payload = chunk
     raw_text = _normalize_llm_text("".join(pieces))
@@ -1802,6 +1808,7 @@ async def _call_ollama_json(
         finish_reason="length" if payload.get("done_reason") == "length" else "stop",
         usage={"completion_tokens": payload.get("eval_count")},
         max_tokens=None,
+        stream_tail=tail,
     )
     try:
         return _validate_json_response(
@@ -2094,12 +2101,13 @@ async def _nvidia_chat_json_text(
                     )
                 response.raise_for_status()
             if "text/event-stream" in response.headers.get("content-type", ""):
-                content, finish_reason, usage = await _read_chat_stream(response)
+                content, finish_reason, usage, facts = await _read_chat_stream(response)
                 return _require_generated_content(
                     _normalize_llm_text(content),
                     finish_reason=finish_reason,
                     usage=usage,
                     max_tokens=payload.get("max_tokens"),
+                    **facts,
                 )
             await response.aread()
     body = response.json()
@@ -2119,13 +2127,17 @@ async def _nvidia_chat_json_text(
     )
 
 
-async def _read_chat_stream(response) -> tuple[str, str | None, dict | None]:
-    """The answer, finish reason and usage from an OpenAI-style event stream.
+async def _read_chat_stream(response) -> tuple[str, str | None, dict | None, dict]:
+    """The answer, finish reason, usage and stream facts from an OpenAI-style
+    event stream.
 
-    Every chunk that carries a delta, reasoning or answer, counts as progress."""
+    Every chunk that carries a delta, reasoning or answer, counts as progress.
+    The last pieces are kept only to measure repetition if the answer fails."""
     content: list[str] = []
     finish_reason = None
     usage = None
+    tail: deque[str] = deque(maxlen=REPETITION_WINDOW)
+    chunks = 0
     async for line in response.aiter_lines():
         if not line.startswith("data:"):
             continue
@@ -2148,14 +2160,47 @@ async def _read_chat_stream(response) -> tuple[str, str | None, dict | None]:
         delta = choice.get("delta")
         if isinstance(delta, dict) and delta:
             note_model_progress()
+            chunks += 1
             piece = delta.get("content")
             if isinstance(piece, str):
                 content.append(piece)
-    return "".join(content), finish_reason, usage
+            for key in ("reasoning_content", "reasoning", "content"):
+                if isinstance(delta.get(key), str) and delta[key]:
+                    tail.append(delta[key])
+                    break
+    return (
+        "".join(content),
+        finish_reason,
+        usage,
+        {"stream_tail": tail, "streamed_chunks": chunks},
+    )
+
+
+REPETITION_WINDOW = 2000
+REPETITION_RUN = 8
+
+
+def repeated_share(pieces) -> float | None:
+    """The share of runs of REPETITION_RUN consecutive streamed pieces (about
+    a token each) that already occurred earlier in ``pieces``."""
+    pieces = list(pieces)
+    runs = [
+        tuple(pieces[i : i + REPETITION_RUN])
+        for i in range(len(pieces) - REPETITION_RUN + 1)
+    ]
+    if not runs:
+        return None
+    return 1 - len(set(runs)) / len(runs)
 
 
 def _require_generated_content(
-    content, *, finish_reason=None, usage=None, max_tokens=None
+    content,
+    *,
+    finish_reason=None,
+    usage=None,
+    max_tokens=None,
+    stream_tail=None,
+    streamed_chunks=None,
 ):
     if content and finish_reason != "length":
         return content
@@ -2170,6 +2215,8 @@ def _require_generated_content(
             detail.get("reasoning_tokens") if isinstance(detail, dict) else None
         ),
         max_tokens=max_tokens,
+        streamed_chunks=streamed_chunks,
+        repeated_share=repeated_share(stream_tail) if stream_tail else None,
     )
 
 
