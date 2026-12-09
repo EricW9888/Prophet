@@ -62,6 +62,9 @@ class LLMProviderCapability:
     # a model outside the plan, an expired plan). Some providers send these
     # with HTTP 429, which otherwise means "retry shortly".
     needs_person_error_codes: frozenset[str] = frozenset()
+    # The largest output the service accepts for any of its models, from its
+    # documentation or its own refusal of a larger request.
+    max_output_tokens: int | None = None
 
     def public_dict(self) -> dict[str, object]:
         return {
@@ -109,6 +112,10 @@ LLM_PROVIDER_CAPABILITIES: dict[str, LLMProviderCapability] = {
         default_vision_model="nvidia/nemotron-3.5-super-vl-120b-a12b",
         supports_images=True,
         default_base_url="https://integrate.api.nvidia.com/v1",
+        # NVIDIA refuses a larger request with "Max tokens must not exceed
+        # 1048576" and accepted exactly that (2026-12-09). Without a cap its
+        # documented default is 1,024.
+        max_output_tokens=1_048_576,
     ),
     "codex_cli": LLMProviderCapability(
         provider="codex_cli",
@@ -178,6 +185,10 @@ LLM_PROVIDER_CAPABILITIES: dict[str, LLMProviderCapability] = {
         needs_person_error_codes=frozenset(
             {"1113", "1309", "1311", "1313", "1314", "1315"}
         ),
+        # "All models support a maximum output length of 128K"
+        # (docs.z.ai/api-reference/llm/chat-completion); a larger request is
+        # refused with code 1210, range "[1,131072]" (2026-12-09).
+        max_output_tokens=131_072,
     ),
 }
 

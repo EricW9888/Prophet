@@ -143,15 +143,12 @@ def test_nemotron_3_ultra_is_asked_only_to_put_its_answer_in_the_reply():
     ) == {"chat_template_kwargs": {"force_nonempty_content": True}}
 
 
-def test_local_servers_get_no_output_cap_and_hosted_services_keep_one():
-    from investos.config import settings
+async def test_local_servers_get_no_output_cap_and_hosted_services_get_one():
     from investos.core.llm import _output_cap
 
     for url in ("http://127.0.0.1:8080/v1", "http://localhost:11434"):
-        assert _output_cap(url) == {}
-    assert _output_cap("https://integrate.api.nvidia.com/v1") == {
-        "max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS
-    }
+        assert await _output_cap(url) == {}
+    assert "max_tokens" in await _output_cap("https://integrate.api.nvidia.com/v1")
 
 
 @pytest.mark.asyncio

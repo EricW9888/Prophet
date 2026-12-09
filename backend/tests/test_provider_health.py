@@ -1904,6 +1904,9 @@ async def test_a_gemini_connection_is_asked_for_a_json_schema_not_a_json_object(
 ):
     """Google documents JSON-schema output for its OpenAI-compatible endpoint,
     not the object form NVIDIA uses."""
+    monkeypatch.setattr(
+        "investos.core.llm._gemini_output_limit", AsyncMock(return_value=None)
+    )
     from investos.services.runtime_settings import LLMConnection
 
     open_health()
@@ -2306,7 +2309,6 @@ async def test_a_health_check_gets_the_real_work_token_budget(
     """A thinking model spends its reasoning inside max_tokens; a 64-token cap
     failed every health check of a connection that answered real work
     (2026-12-03, finish_reason "length" after 2 tokens of output)."""
-    from investos.config import settings
     from investos.core.provider_health import probe_llm_provider
 
     open_health()
@@ -2319,7 +2321,8 @@ async def test_a_health_check_gets_the_real_work_token_budget(
 
     monkeypatch.setattr("investos.core.llm._nvidia_chat_json_text", capture)
     await probe_llm_provider()
-    assert sent and sent[0]["max_tokens"] == settings.LLM_STRUCTURED_MAX_TOKENS
+    # The service's own maximum, the same as real work gets.
+    assert sent and sent[0]["max_tokens"] == 1_048_576
 
 
 def test_a_refused_request_keeps_the_providers_own_words():
