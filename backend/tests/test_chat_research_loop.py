@@ -260,3 +260,61 @@ async def test_the_model_analyzes_prophets_data_and_sees_what_it_printed(
     # The next choice is made knowing the files and what the code printed.
     assert "/data/prices.csv.gz" in shown[0]
     assert "(502, 4)" in shown[1]
+
+
+async def test_a_failed_search_is_a_step_result_and_the_loop_goes_on(monkeypatch):
+    scripted(
+        monkeypatch,
+        [
+            {"action": "search", "query": "Acme news", "reason": "Need news."},
+            {"action": "search", "query": "Acme filings", "reason": "Try filings."},
+            {"action": "done", "reason": "Enough."},
+        ],
+    )
+    _, read_page, _, _ = fake_tools()
+    calls = []
+
+    async def search(query, recent_days):
+        calls.append(query)
+        if query == "Acme news":
+            raise ValueError("synthetic provider refusal")
+        return (
+            [{"title": "Filing", "url": "https://x.example/1", "content": ""}],
+            "1.",
+        )
+
+    result = await ChatResearchLoop(None, search=search, read_page=read_page).run(
+        question="What happened to Acme?",
+        subject_name="Acme",
+        subject_type="entity",
+        stored_evidence="",
+    )
+    assert calls == ["Acme news", "Acme filings"]
+    assert result["steps"][0]["outcome"] == (
+        "Search failed: ValueError: synthetic provider refusal"
+    )
+    assert len(result["results"]) == 1
+
+
+async def test_a_news_window_past_a_year_searches_the_longest_available(monkeypatch):
+    scripted(
+        monkeypatch,
+        [
+            {
+                "action": "search",
+                "query": "Acme history",
+                "recent_days": 900,
+                "reason": "Long view.",
+            },
+            {"action": "done", "reason": "Enough."},
+        ],
+    )
+    search, read_page, searched, _ = fake_tools()
+    result = await ChatResearchLoop(None, search=search, read_page=read_page).run(
+        question="How has Acme done?",
+        subject_name="Acme",
+        subject_type="entity",
+        stored_evidence="",
+    )
+    assert searched == [("Acme history", 365)]
+    assert "Searched the last 365 days" in result["steps"][0]["outcome"]
