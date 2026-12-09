@@ -522,6 +522,12 @@ non-root user, a writable scratch directory only, and memory, CPU, process and
 those outputs beside the web results. Without Docker, the step reports that
 analysis cannot run and the loop continues.
 
+When the model stops the loop, it also names what is still missing, as one
+search, or nothing. For a low-confidence answer that becomes the background
+follow-up research. When the model named nothing, no follow-up starts. A
+separate research planner decides only when a step limit, the time budget or an
+unavailable model ended the loop.
+
 All model calls go through `backend/investos/core/llm.py` and the provider
 capability registry in `core/providers.py`. The default path uses a hosted
 provider. Local providers remain disabled unless explicitly enabled; Prophet

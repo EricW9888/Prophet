@@ -205,6 +205,7 @@ async def test_chat_uses_the_loop_and_keeps_no_search_out_of_the_answer(
             "status": "ok" if searched else "not_needed",
             "results": [],
             "steps": [],
+            "stop_reason": "enough",
         }
 
     monkeypatch.setattr(
@@ -219,7 +220,9 @@ async def test_chat_uses_the_loop_and_keeps_no_search_out_of_the_answer(
         packet_context={},
         question_research_plan={"research_mode": "subject"},
     )
-    assert (result is not None) == searched
+    context, verdict = AgentService._split_research_loop(result)
+    assert (context is not None) == searched
+    assert verdict == {"model_stopped": True, "still_missing": None}
 
 
 async def test_the_model_analyzes_prophets_data_and_sees_what_it_printed(
@@ -318,3 +321,118 @@ async def test_a_news_window_past_a_year_searches_the_longest_available(monkeypa
     )
     assert searched == [("Acme history", 365)]
     assert "Searched the last 365 days" in result["steps"][0]["outcome"]
+
+
+async def test_the_done_step_names_what_is_still_missing(monkeypatch):
+    scripted(
+        monkeypatch,
+        [
+            {"action": "search", "query": "Acme news", "reason": "Need news."},
+            {
+                "action": "done",
+                "reason": "Enough for now.",
+                "still_missing": "  Acme  2027 capacity plans ",
+            },
+        ],
+    )
+    search, read_page, _, _ = fake_tools()
+    result = await ChatResearchLoop(None, search=search, read_page=read_page).run(
+        question="What happened to Acme?",
+        subject_name="Acme",
+        subject_type="entity",
+        stored_evidence="",
+    )
+    assert result["stop_reason"] == "enough"
+    assert result["still_missing"] == "Acme 2027 capacity plans"
+
+
+async def test_a_loop_ended_by_a_limit_names_nothing_missing(monkeypatch):
+    scripted(
+        monkeypatch,
+        [{"action": "search", "query": "Acme news", "reason": "Need news."}],
+    )
+    search, read_page, _, _ = fake_tools()
+    monkeypatch.setattr("investos.services.chat_research_loop.MAX_STEPS", 1)
+    result = await ChatResearchLoop(None, search=search, read_page=read_page).run(
+        question="What happened to Acme?",
+        subject_name="Acme",
+        subject_type="entity",
+        stored_evidence="",
+    )
+    assert result["stop_reason"] == "step_limit"
+    assert result["still_missing"] is None
+
+
+def _gap_service(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from investos.services.agent import AgentService
+
+    service = AgentService.__new__(AgentService)
+    service.session = None
+    planner = AsyncMock(
+        return_value={
+            "should_research": True,
+            "query": "planner query",
+            "target_label": "Acme",
+            "information_needs": [],
+            "reason": "planner",
+        }
+    )
+    monkeypatch.setattr(service, "_auto_research_plan", planner)
+    started = AsyncMock(
+        return_value=SimpleNamespace(
+            started=True,
+            reason="started",
+            evidence_id=None,
+            processed=False,
+            loop_detail=None,
+        )
+    )
+    monkeypatch.setattr(
+        "investos.services.agent.ResearchService.run_ad_hoc_request", started
+    )
+    return service, planner, started
+
+
+async def _after_gap(service, verdict):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    return await service._maybe_auto_research_after_gap(
+        payload=SimpleNamespace(message="What is Acme's outlook for next year?"),
+        resolved_subject_id=uuid4(),
+        resolved_subject_type="entity",
+        resolved_subject_name="Acme",
+        packet_context={},
+        reasoning_result={"stance": "uncertain", "confidence_band": "low"},
+        research_verdict=verdict,
+    )
+
+
+async def test_follow_up_research_uses_what_the_research_step_named(monkeypatch):
+    service, planner, started = _gap_service(monkeypatch)
+    result = await _after_gap(
+        service, {"model_stopped": True, "still_missing": "Acme 2027 guidance"}
+    )
+    planner.assert_not_awaited()
+    assert started.await_args.kwargs["query"] == "Acme 2027 guidance"
+    assert result["query"] == "Acme 2027 guidance"
+
+
+async def test_nothing_missing_means_no_follow_up_research(monkeypatch):
+    service, planner, started = _gap_service(monkeypatch)
+    assert (
+        await _after_gap(service, {"model_stopped": True, "still_missing": None})
+        is None
+    )
+    planner.assert_not_awaited()
+    started.assert_not_awaited()
+
+
+async def test_without_the_models_verdict_the_planner_still_decides(monkeypatch):
+    service, planner, started = _gap_service(monkeypatch)
+    await _after_gap(service, {"model_stopped": False, "still_missing": None})
+    planner.assert_awaited_once()
+    assert started.await_args.kwargs["query"] == "planner query"
