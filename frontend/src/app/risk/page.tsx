@@ -151,19 +151,12 @@ export default function RiskPage() {
           status.summary?.error ? null : <WorkspaceState compact kind="loading" title="Loading benchmark context" description="Reading stored exposures and benchmark settings." />
         ) : (
           <>
-            <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4">
-              <MetricCard label="Benchmark" value={summary.active_benchmark?.ticker ?? "n/a"} detail={summary.active_benchmark?.name ?? "No benchmark set"} />
-              <MetricCard label="Open Cost-Basis Return" value={formatPct(summary.portfolio_return_pct)} detail="Unrealized return on current holdings" />
-              <MetricCard label="Top Holding" value={summary.top_holding ?? "n/a"} detail={`${summary.top_holding_weight_pct.toFixed(1)}% weight`} />
-              <MetricCard label="Top known sector" value={summary.top_sector ?? "Unavailable"} detail={summary.top_sector ? summary.top_sector_weight_pct.toFixed(1) + "% of invested value" : "Sector classification is missing"} />
-              <MetricCard label="Benchmark trend" value={summary.current_regime?.regime_type ? readableMachineText(summary.current_regime.regime_type) : "pending"} detail="30-day price rule · separate from portfolio risk" />
-            </section>
-
             <PerformanceAttributionPanel
               attribution={attribution}
               loading={attributionLoading}
               error={attributionError}
               windowDays={windowDays}
+              costBasisReturnPct={summary.portfolio_return_pct}
               onWindowDaysChange={setWindowDays}
               onAnalyze={() => {
                 const days = Math.max(1, Math.min(1825, Number(windowDays) || 21));
@@ -172,63 +165,54 @@ export default function RiskPage() {
               }}
             />
 
-            <section className="grid grid-cols-1 xl:grid-cols-[1.05fr_0.95fr] gap-6">
-              <Panel title="Exposure Map" eyebrow="Current concentration">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <ExposureList title="Top positions" items={summary.top_positions} />
-                  <ExposureList title="Sector exposures" items={summary.sector_exposures} />
-                  <ExposureList title="Asset classes" items={summary.asset_class_exposures} />
-                </div>
-                <div className="mt-4 rounded-lg border border-line p-4">
-                  <p className="text-xs text-muted">Concentration stats</p>
-                  <p className="mt-2 text-sm text-foreground">
-                    {summary.top_sector ? "Top known sector " + summary.top_sector + " · " + summary.top_sector_weight_pct.toFixed(1) + "%" : "No classified sector exposure"}
-                  </p>
-                  <p className="mt-1 text-sm text-foreground">
-                    HHI {summary.concentration_hhi.toFixed(0)}
-                  </p>
-                </div>
-              </Panel>
+            <Panel eyebrow="Your holdings today" title="Where is your money concentrated?">
+              <p className="max-w-3xl text-base text-foreground">{concentrationAnswer(summary)}</p>
+              <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+                <ExposureList title="Largest holdings" items={summary.top_positions} />
+                <ExposureList title="Sectors" items={summary.sector_exposures} />
+                <ExposureList title="Kinds of asset" items={summary.asset_class_exposures} />
+              </div>
+              <details className="mt-4 text-sm text-muted">
+                <summary className="cursor-pointer">How this is worked out</summary>
+                <p className="mt-2 max-w-3xl">
+                  Shares are of invested money, without cash. The concentration index (HHI) is {summary.concentration_hhi.toFixed(0)}: the sum of each holding&apos;s squared share. 10,000 divided by it gives the number of equal-sized holdings that would be just as concentrated.
+                </p>
+              </details>
+            </Panel>
 
-              <Panel title="Benchmark trend + scenarios" eyebrow="Price rule and hypothetical shocks">
-                <div className="rounded-lg border border-line p-4">
-                  <p className="text-xs text-muted">Current regime</p>
-                  <p className="mt-2 text-lg font-semibold tracking-tight">
-                    {summary.current_regime?.regime_type ? readableMachineText(summary.current_regime.regime_type) : "Not computed"}
-                  </p>
-                  <p className="mt-1 text-sm text-muted">
-                    {summary.current_regime
-                      ? `${summary.current_regime.signal_source} · This label does not measure crash probability.`
-                      : "Refresh the risk snapshot to infer regime state from the benchmark."}
-                  </p>
-                </div>
-                <div className="mt-4 space-y-3">
-                  {summary.scenarios.map((scenario) => (
-                    <div key={scenario.name} className="rounded-lg border border-line p-4">
-                      <div className="flex items-center justify-between gap-4">
-                        <p className="font-medium">{scenario.name.replace("AUTO: ", "")}</p>
-                        <span className={`text-sm ${scenario.total_portfolio_impact < 0 ? "text-red-500" : "text-emerald-500"}`}>
-                          {formatCurrency(scenario.total_portfolio_impact)}
-                        </span>
-                      </div>
-                      <p className="mt-2 text-sm text-muted">{scenario.scenario_description}</p>
+            <Panel eyebrow="Hypothetical moves" title="What would a market move do?">
+              <div className="space-y-3">
+                {summary.scenarios.map((scenario) => (
+                  <div key={scenario.name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line pb-3 last:border-b-0">
+                    <div>
+                      <p className="font-medium">{scenario.name.replace("AUTO: ", "")}</p>
+                      <p className="text-sm text-muted">{scenario.scenario_description}</p>
                     </div>
-                  ))}
-                </div>
-              </Panel>
-            </section>
+                    <span className={`tabular-nums ${scenario.total_portfolio_impact < 0 ? "text-red-500" : "text-emerald-500"}`}>
+                      {formatCurrency(scenario.total_portfolio_impact)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4">
+                <CapturedHoldingsPanel view="scenario" />
+              </div>
+              <p className="mt-4 text-sm text-muted">
+                {summary.current_regime?.regime_type
+                  ? `Market trend for ${summary.active_benchmark?.ticker ?? "the benchmark"}: ${readableMachineText(summary.current_regime.regime_type)}. It comes from a 30-day price rule and does not predict a fall.`
+                  : "The market trend label appears after the next snapshot."}
+              </p>
+            </Panel>
           </>
         )}
 
-        <CapturedHoldingsPanel view="scenario" />
-        <section className="grid grid-cols-1 xl:grid-cols-[0.9fr_1.1fr] gap-6">
-          <Panel title="Benchmark Catalog" eyebrow="Managed comparison set">
-            <div className="mb-4 flex items-start justify-between gap-4">
-              <p className="text-sm text-muted">
-                Add or reuse the comparison baselines you want the system to reason against.
-              </p>
-            </div>
+        <details className="rounded-lg border border-line bg-panel p-6">
+          <summary className="cursor-pointer font-semibold">
+            Benchmarks{summary?.active_benchmark?.ticker ? ` · comparing with ${summary.active_benchmark.ticker}` : ""}
+          </summary>
+          <div className="mt-4 grid grid-cols-1 gap-6 xl:grid-cols-2">
             <form onSubmit={createBenchmark} className="space-y-4">
+              <p className="text-sm text-muted">Add a benchmark to compare your holdings with. Choose which one is used in <Link href="/settings" className="text-action">Settings</Link>.</p>
               <input value={form.ticker} onChange={(e) => setForm((current) => ({ ...current, ticker: e.target.value.toUpperCase() }))} placeholder="Ticker" className={inputClass} />
               <input value={form.name} onChange={(e) => setForm((current) => ({ ...current, name: e.target.value }))} placeholder="Name" className={inputClass} />
               <select value={form.benchmark_type} onChange={(e) => setForm((current) => ({ ...current, benchmark_type: e.target.value }))} className={inputClass}>
@@ -242,9 +226,6 @@ export default function RiskPage() {
                 {saving ? "Saving..." : "Add benchmark"}
               </button>
             </form>
-          </Panel>
-
-          <Panel title="Known Benchmarks" eyebrow="Reference universe">
             <div className="space-y-3">
               {!status.benchmarks?.ready ? (
                 <p className="text-sm text-muted">{status.benchmarks?.error ? "Benchmark list could not be loaded." : "Loading benchmark list…"}</p>
@@ -258,7 +239,7 @@ export default function RiskPage() {
                       <span className="text-xs text-muted">{labelText(benchmark.benchmark_type)}</span>
                     </div>
                     <p className="mt-1 text-sm text-muted">
-                      {benchmark.ticker ?? "custom"} · {new Date(benchmark.created_at).toLocaleDateString()}
+                      {benchmark.ticker ?? "custom"} · added {new Date(benchmark.created_at).toLocaleDateString()}
                     </p>
                     {benchmark.description ? (
                       <p className="mt-2 text-sm text-foreground">{benchmark.description}</p>
@@ -267,11 +248,8 @@ export default function RiskPage() {
                 ))
               )}
             </div>
-            <p className="mt-4 text-sm text-muted">
-              Select the active benchmark in <Link href="/settings" className="text-action">Settings</Link>.
-            </p>
-          </Panel>
-        </section>
+          </div>
+        </details>
       </main>
     </div>
   );
@@ -282,6 +260,7 @@ function PerformanceAttributionPanel({
   loading,
   error,
   windowDays,
+  costBasisReturnPct,
   onWindowDaysChange,
   onAnalyze,
 }: {
@@ -289,6 +268,7 @@ function PerformanceAttributionPanel({
   loading: boolean;
   error: string | null;
   windowDays: string;
+  costBasisReturnPct?: number | null;
   onWindowDaysChange: (value: string) => void;
   onAnalyze: () => void;
 }) {
@@ -300,15 +280,18 @@ function PerformanceAttributionPanel({
     <section className="border-y border-line py-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div>
-          <p className="text-sm font-medium text-muted">Measured performance</p>
-          <h2 className="mt-1 text-xl font-semibold">What moved the invested book</h2>
-          <p className="mt-1 max-w-3xl text-sm text-muted">
-            Dated price changes reconciled with settled buys, sells, dividends, and splits. This is separate from the open-position cost-basis figure above.
-          </p>
+          <p className="text-sm font-medium text-muted">Your holdings, recent period</p>
+          <h2 className="mt-1 text-xl font-semibold">How did your holdings do?</h2>
+          {attribution ? <p className="mt-2 max-w-3xl text-base text-foreground">{performanceAnswer(attribution)}</p> : null}
+          {costBasisReturnPct != null ? (
+            <p className="mt-1 max-w-3xl text-sm text-muted">
+              Against what you paid, the holdings you still own are {costBasisReturnPct < 0 ? "down" : "up"} {Math.abs(costBasisReturnPct).toFixed(2)}%.
+            </p>
+          ) : null}
         </div>
         <div className="flex items-end gap-2">
           <label className="block">
-            <span className="text-xs font-medium text-muted">Calendar days</span>
+            <span className="text-xs font-medium text-muted">Look back (days)</span>
             <input
               type="number"
               min={1}
@@ -319,29 +302,29 @@ function PerformanceAttributionPanel({
             />
           </label>
           <button onClick={onAnalyze} disabled={loading} className="rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
-            {loading ? "Calculating..." : "Analyze"}
+            {loading ? "Calculating..." : "Recalculate"}
           </button>
         </div>
       </div>
 
       {error ? <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p> : null}
-      {loading && !attribution ? <p className="mt-6 text-sm text-muted">Calculating cash-flow-aware attribution...</p> : null}
+      {loading && !attribution ? <p className="mt-6 text-sm text-muted">Calculating how your holdings did…</p> : null}
 
       {attribution ? (
         <>
           <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-y border-line py-5 md:grid-cols-5">
-            <AttributionStat label="Invested return" value={formatPct(attribution.return_pct)} />
-            <AttributionStat label="Gain / loss" value={formatCurrency(attribution.gain)} tone={attribution.gain} />
-            <AttributionStat label="Net flows" value={formatCurrency(attribution.net_flow)} />
-            <AttributionStat label={`Versus ${attribution.benchmark_ticker ?? "benchmark"}`} value={formatPct(attribution.active_return_pct)} tone={attribution.active_return_pct} />
-            <AttributionStat label="Coverage" value={`${attribution.coverage_pct.toFixed(0)}%`} detail={`${attribution.covered_positions}/${attribution.total_positions} securities`} />
+            <AttributionStat label="Return" value={formatPct(attribution.return_pct)} />
+            <AttributionStat label="Gain or loss" value={formatCurrency(attribution.gain)} tone={attribution.gain} />
+            <AttributionStat label="Money added or taken out" value={formatCurrency(attribution.net_flow)} detail="Buys less sells and dividends" />
+            <AttributionStat label={`Compared with ${attribution.benchmark_ticker ?? "the benchmark"}`} value={formatPoints(attribution.active_return_pct)} tone={attribution.active_return_pct} />
+            <AttributionStat label="Holdings measured" value={`${attribution.covered_positions} of ${attribution.total_positions}`} />
           </div>
 
           <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-3">
-            <AttributionList title="Largest drags" items={losses} empty="No measured losses in this window." />
-            <AttributionList title="Largest gains" items={gains} empty="No measured gains in this window." />
+            <AttributionList title="Hurt most" items={losses} empty="No holding lost money in this period." />
+            <AttributionList title="Helped most" items={gains} empty="No holding made money in this period." />
             <div>
-              <h3 className="text-sm font-semibold">Sector contribution</h3>
+              <h3 className="text-sm font-semibold">By sector</h3>
               <div className="mt-3 divide-y divide-line border-y border-line">
                 {sectors.map((sector) => (
                   <div key={sector.label} className="flex items-center justify-between gap-4 py-3 text-sm">
@@ -355,10 +338,13 @@ function PerformanceAttributionPanel({
             </div>
           </div>
 
-          <div className="mt-5 text-xs leading-5 text-muted">
-            <p>
-              Window {new Date(attribution.period_start).toLocaleDateString()} through {new Date(attribution.as_of).toLocaleDateString()}. {attribution.method}
+          <details className="mt-5 text-xs leading-5 text-muted">
+            <summary className="cursor-pointer text-sm">How this is worked out</summary>
+            <p className="mt-2">
+              From {new Date(attribution.period_start).toLocaleDateString()} to {new Date(attribution.as_of).toLocaleDateString()}. {attribution.method} Under each holding&apos;s dollar figure is its own return on the money in it; hover a name for its share of the whole return, in points.
             </p>
+          </details>
+          <div className="text-xs leading-5 text-muted">
             {attribution.unavailable_tickers.length > 0 ? (
               <p className="mt-1 text-caution">
                 Excluded pending complete price or corporate-action history: {attribution.unavailable_tickers.join(", ")}.
@@ -391,19 +377,54 @@ function AttributionList({ title, items, empty }: { title: string; items: Perfor
           <div key={item.ticker} className="flex items-center justify-between gap-4 py-3">
             <div className="min-w-0">
               <p className="text-sm font-medium">{item.ticker}</p>
-              <p className="truncate text-xs text-muted">{item.name} · {item.contribution_pct.toFixed(2)} pts</p>
+              <p className="truncate text-xs text-muted" title={`${formatPoints(item.contribution_pct)} of the whole return`}>{item.name}</p>
             </div>
             <div className="text-right">
               <p className={`text-sm font-medium ${item.gain < 0 ? "text-red-600 dark:text-red-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                 {formatCurrency(item.gain)}
               </p>
-              <p className="text-xs text-muted">{formatPct(item.capital_return_pct)} on capital</p>
+              <p className="text-xs text-muted">{formatPct(item.capital_return_pct)}</p>
             </div>
           </div>
         ))}
       </div>
     </div>
   );
+}
+
+function performanceAnswer(attribution: PerformanceAttribution) {
+  const days = attribution.window_days;
+  const change = attribution.return_pct == null
+    ? `changed by ${formatCurrency(attribution.gain)}`
+    : `${attribution.return_pct < 0 ? "lost" : "gained"} ${Math.abs(attribution.return_pct).toFixed(2)}% (${formatCurrency(attribution.gain)})`;
+  const active = attribution.active_return_pct;
+  const versus = active == null || !attribution.benchmark_ticker
+    ? ""
+    : `, ${Math.abs(active).toFixed(2)} points ${active < 0 ? "behind" : "ahead of"} ${attribution.benchmark_ticker}`;
+  return `Over the last ${days} days your holdings ${change}${versus}.`;
+}
+
+function concentrationAnswer(summary: RiskSummary) {
+  const parts: string[] = [];
+  if (summary.top_holding) {
+    parts.push(`Your largest holding, ${summary.top_holding}, is ${summary.top_holding_weight_pct.toFixed(1)}% of the money invested`);
+  }
+  if (summary.top_sector) {
+    parts.push(`${summary.top_sector_weight_pct.toFixed(1)}% is in one sector, ${summary.top_sector}`);
+  }
+  const effective = summary.concentration_hhi > 0 ? 10000 / summary.concentration_hhi : null;
+  const lead = parts.length ? parts.join("; ") + "." : "No holdings are measured yet.";
+  return effective == null
+    ? lead
+    : `${lead} Overall, that is as concentrated as owning about ${Math.round(effective)} equal-sized holdings.`;
+}
+
+function formatPoints(value?: number | null) {
+  if (value == null) {
+    return "n/a";
+  }
+  const prefix = value > 0 ? "+" : "";
+  return `${prefix}${value.toFixed(2)} points`;
 }
 
 function summarizeSectors(items: PerformanceAttribution["items"]) {
@@ -432,16 +453,6 @@ function Panel({
   );
 }
 
-function MetricCard({ label, value, detail }: { label: string; value: string; detail: string }) {
-  return (
-    <div className="rounded-lg border border-line bg-panel p-5">
-      <p className="text-sm font-medium text-muted">{label}</p>
-      <p className="mt-2 text-3xl font-semibold tracking-tight">{value}</p>
-      <p className="mt-1 text-sm text-muted">{detail}</p>
-    </div>
-  );
-}
-
 function ExposureList({ title, items }: { title: string; items: RiskSummary["sector_exposures"] }) {
   return (
     <div className="rounded-lg border border-line p-4">
@@ -452,7 +463,7 @@ function ExposureList({ title, items }: { title: string; items: RiskSummary["sec
         ) : (
           items.map((item) => (
             <div key={item.label} className="flex items-center justify-between gap-4 text-sm">
-              <span className="text-foreground">{item.label}</span>
+              <span className="text-foreground">{labelText(item.label)}</span>
               <span className="font-medium">{item.weight_pct.toFixed(1)}%</span>
             </div>
           ))
