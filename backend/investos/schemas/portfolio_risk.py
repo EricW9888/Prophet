@@ -39,6 +39,7 @@ class PortfolioRiskState(BaseModel):
     assessment: PortfolioRiskAssessment | None = None
     watch: dict[str, Any] | None = None
     delivery: list[dict[str, Any]] = Field(default_factory=list)
+    budget_check: dict[str, Any] | None = None
 
 
 class RiskWatchRequest(RiskWatchPolicy):

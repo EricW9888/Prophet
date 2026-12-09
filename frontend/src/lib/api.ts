@@ -2257,6 +2257,8 @@ export type PortfolioRiskState = {
       matched_returns: number;
       latest_session_date?: string | null;
       historical_stress_loss: number | null;
+      /** How many of the worst days were averaged; absent on older assessments. */
+      tail_days?: number;
       covered_stress_loss?: number | null;
       covered_worst_observed_loss?: number | null;
       worst_observed_loss: number | null;
@@ -2281,6 +2283,8 @@ export type PortfolioRiskState = {
     assessment: { assessment_id: string; decision: { state: string; uniform_reduction_to_budget_pct?: number } } | null;
   } | null;
   delivery: Array<{ status: string; queued_at: string; delivered_at: string | null }>;
+  /** The current assessment against the current budget; null without a budget. */
+  budget_check?: { state: "breached" | "within_sample_budget" | "unavailable"; detail: string; loss_budget?: number; uniform_reduction_to_budget_pct?: number } | null;
 };
 
 export type RiskSummary = {

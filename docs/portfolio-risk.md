@@ -78,6 +78,15 @@ smaller shadow position remain owner choices. Proportional reduction-to-budget
 arithmetic assumes uniform scaling with cash held; it omits execution, taxes and
 changed future shocks, so it is not a trade instruction or guaranteed protection.
 
+The Risk page answers its question first: what a bad day (the historical tail
+stress) would cost, and whether that exceeds the budget. The answer comes from
+the state's `budget_check`, which compares the latest assessment with the
+current budget whenever the state is read. A new budget is therefore answered
+at once, while the watch itself still changes only at the next check. Each
+assessment records `tail_days`, the number of worst days averaged, so the page
+can say "the worst 3 of the last 60 trading days". The holdings are listed by
+their loss on the worst day, largest first.
+
 Insufficient data leaves the watch armed with an unavailable decision. A breach
 disarms it until explicitly rearmed after review. Identical saves and repeated
 checks do not create repeated alerts. Disarm cancels a pending watch. This

@@ -124,7 +124,7 @@ export default function RiskPage() {
         <PageHeader
           eyebrow="Portfolio"
           title="Risk and benchmark"
-          description="Benchmark-relative performance, concentration, regime, and scenario impact for the live portfolio."
+          description="How much a bad day could cost you, where your money is concentrated, and how your holdings compare with the market."
           actions={(
             <button onClick={() => { void refreshState(); void reanalyse(Number(windowDays) || 21); }} disabled={refreshing} className="rounded border border-line-strong px-3 py-2 text-sm font-medium disabled:opacity-50">
               {refreshing ? "Refreshing..." : "Refresh snapshot"}

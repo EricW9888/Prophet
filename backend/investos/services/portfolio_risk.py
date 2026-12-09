@@ -371,6 +371,7 @@ def evaluate_packet(packet: dict, *, max_age_hours: int = 96) -> dict:
     result.update(
         {
             "historical_stress_loss": round(max(0, -statistics.mean(tail)), 2),
+            "tail_days": len(tail),
             "worst_observed_loss": round(max(0, -min(pnl)), 2),
             "worst_session": list(worst_day),
         }
@@ -400,10 +401,33 @@ def budget_decision(result: dict, policy: RiskWatchPolicy) -> dict:
     if result["status"] != "ready":
         return {
             "state": "unavailable",
-            "detail": "Coverage is insufficient to evaluate the loss budget.",
+            "detail": (
+                "Not every holding has enough matching daily prices, "
+                "so the loss budget can't be checked."
+            ),
         }
     loss = result["historical_stress_loss"]
     breached = loss >= policy.loss_budget
+    basis = (
+        f"the average of the worst {result['tail_days']} of the last "
+        f"{result['matched_returns']} trading days, replayed on today's holdings"
+        if result.get("tail_days")
+        else "the average of the worst days in the sample, replayed on today's holdings"
+    )
+    if breached:
+        detail = (
+            f"A bad day would cost about ${loss:,.2f}, more than your "
+            f"${policy.loss_budget:,.2f} budget. That is {basis}. "
+            "See which holdings drive it, check their current prices and news, "
+            "and decide whether to hold, reduce holdings that fall together, or "
+            "test a smaller position in a paper run. Cutting every holding by "
+            "the same share is arithmetic, not advice."
+        )
+    else:
+        detail = (
+            f"A bad day would cost about ${loss:,.2f}, within your "
+            f"${policy.loss_budget:,.2f} budget. That is {basis}."
+        )
     return {
         "state": "breached" if breached else "within_sample_budget",
         "loss_budget": policy.loss_budget,
@@ -411,12 +435,7 @@ def budget_decision(result: dict, policy: RiskWatchPolicy) -> dict:
         "uniform_reduction_to_budget_pct": (
             round(max(0, 1 - policy.loss_budget / loss) * 100, 2) if loss else 0
         ),
-        "detail": (
-            f"Observed daily tail stress ${loss:,.2f} versus your ${policy.loss_budget:,.2f} budget. "
-            "Review the contributors, verify current prices and catalysts, and consider holding, "
-            "reducing overlapping exposure, or testing a smaller position in shadow. "
-            "A proportional reduction is scenario arithmetic, not an instruction or a guarantee."
-        ),
+        "detail": detail,
     }
 
 
@@ -605,6 +624,16 @@ class PortfolioRiskService:
                 }
             ),
             delivery=deliveries,
+            # The current assessment against the current budget, whether or
+            # not the watch has evaluated it yet.
+            budget_check=(
+                None
+                if row is None or watcher is None
+                else budget_decision(
+                    row.portfolio_impact_json,
+                    RiskWatchPolicy.model_validate(watcher.condition_params_json),
+                )
+            ),
         )
 
     async def configure(self, payload: RiskWatchRequest) -> PortfolioRiskState:

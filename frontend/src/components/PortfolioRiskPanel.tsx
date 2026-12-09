@@ -8,6 +8,17 @@ import PortfolioDataReviewNotice from "@/components/PortfolioDataReviewNotice";
 
 const money = (value: number | null | undefined) => value == null ? "Unavailable" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
 const date = (value: string | null | undefined) => value ? new Date(value).toLocaleString() : "Not yet checked";
+// A market session is a calendar date, not an instant: format it without a time zone shift.
+const session = (value: string) => new Date(`${value}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
+
+type Result = NonNullable<PortfolioRiskState["assessment"]>["result"];
+
+/** What "a bad day" means for this assessment, in words. */
+function basis(result: Result) {
+  return result.tail_days
+    ? `the average of your worst ${result.tail_days} of the last ${result.matched_returns} trading days, replayed on today's holdings`
+    : `the average of the worst days in the last ${result.matched_returns} trading days, replayed on today's holdings`;
+}
 
 export default function PortfolioRiskPanel() {
   const [state, setState] = useState<PortfolioRiskState | null>(null);
@@ -63,16 +74,19 @@ export default function PortfolioRiskPanel() {
   const assessment = state?.assessment;
   const result = assessment?.result;
   const watch = state?.watch;
+  const check = state?.budget_check;
+  const paused = !!state && (!state.automation_enabled || !state.market_data_enabled);
   const stale = !!state && (!state.last_refresh_at || new Date(state.checked_at).getTime() - new Date(state.last_refresh_at).getTime() > state.refresh_interval_seconds * 3000);
+  const ready = result?.status === "ready";
+  const loss = ready ? result.historical_stress_loss : null;
+  const drivers = [...(result?.positions ?? [])].sort((a, b) => (a.worst_session_impact ?? 0) - (b.worst_session_impact ?? 0));
 
   return (
     <section aria-labelledby="portfolio-risk-title" className="rounded-xl border border-line bg-surface p-5 sm:p-6 space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-3xl">
-          <p className="text-xs text-muted">Your holdings · daily risk review</p>
+          <p className="text-xs text-muted">Your holdings · bad-day check</p>
           <h2 id="portfolio-risk-title" className="mt-1 text-xl font-semibold">Could a bad day exceed your loss budget?</h2>
-          <p className="mt-2 text-sm text-muted">Replay simultaneous daily moves across your current holdings to reveal shared price risk.</p>
-          <p className="mt-2 text-sm text-muted">Use it to see concentration, not to time the next drop.</p>
         </div>
         <button type="button" disabled={busy} onClick={() => { void mutate("/risk/portfolio/refresh", "POST"); }} className="rounded border border-line-strong px-3 py-2 text-sm disabled:opacity-50">{busy ? "Working…" : "Check portfolio risk"}</button>
       </div>
@@ -82,69 +96,123 @@ export default function PortfolioRiskPanel() {
       {!state && !error && <p role="status" className="text-sm text-muted">Loading portfolio risk…</p>}
       {state && (
         <>
-          <PortfolioDataReviewNotice count={state.portfolio_data_review_count ?? 0} />
-          <div role="status" className={`rounded-lg border p-3 text-sm ${stale || !state.automation_enabled || !state.market_data_enabled ? "border-amber-500/50" : "border-line"}`}>
-            <p>{!state.automation_enabled || !state.market_data_enabled ? "Background monitoring is paused in settings." : stale ? "No recent successful risk check. Refresh or inspect automation before relying on monitoring." : "Background daily-data checks are running."}</p>
-            <p className="mt-1 text-muted">Last check: {date(state.last_refresh_at)}. Data capture: {date(result?.cutoff)}. Latest daily bar: {result?.latest_session_date ?? "Mixed or unavailable"}.</p>
-          </div>
+          <Answer result={result} loss={loss} check={check} hasBudget={!!watch} />
 
-          {result ? (
-            <>
-              <div className="grid gap-4 sm:grid-cols-3">
-                <Metric label={result.status === "ready" ? "Historical daily tail stress" : "Covered holdings daily tail stress"} value={money(result.historical_stress_loss ?? result.covered_stress_loss)} detail="Mean of the worst 5% of matching sample moves" />
-                <Metric label={result.status === "ready" ? "Worst sampled move" : "Covered holdings worst sampled move"} value={money(result.worst_observed_loss ?? result.covered_worst_observed_loss)} detail={result.worst_session?.join(" → ") ?? "Insufficient matching history"} />
-                <Metric label="Coverage" value={`${result.covered_positions}/${result.total_positions} holdings`} detail={`${result.matched_returns} matching returns · ${money(result.covered_value)} covered · cash excluded`} />
-              </div>
-              {result.status !== "ready" && <p className="rounded border border-amber-500/50 p-3 text-sm">Some holdings can’t be assessed (listed below), so the loss budget can’t be checked yet.</p>}
-              {result.issues.map(issue => <p key={issue} className="text-sm text-muted">{issue}</p>)}
-              {(result.notes ?? []).map(note => <p key={note} className="text-sm text-muted">{note}</p>)}
-              {result.excluded.length > 0 && <ul className="text-sm text-muted space-y-1">{result.excluded.map((item, index) => <li key={`${item.ticker}-${index}`}>{item.ticker}: {item.reason}</li>)}</ul>}
-              {result.excluded.length > 0 && <Link href="/positions" className="inline-block text-sm underline">Review instrument identity and price coverage in Portfolio</Link>}
-              {result.excluded.some(item => item.security_id) && <details className="rounded border border-line p-3 text-sm">
-                <summary className="cursor-pointer font-medium">Correct a listed symbol</summary>
-                <p className="mt-2 text-muted">Use this for a verified symbol change of the same instrument. The original receipt, position, quantity and cost basis remain attached to the same security. The source link and effective date are retained in history. Mergers, splits and share conversions need portfolio reconciliation.</p>
-                <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={event => { event.preventDefault();
-                  const selected = result.excluded.find(item => item.security_id === identity.securityId);
-                  if (selected) void mutate(`/portfolio/securities/${identity.securityId}/symbol`, "POST", { expected_ticker: selected.ticker, new_ticker: identity.newTicker, effective_date: identity.effectiveDate, reference_url: identity.reference, reason: identity.reason, confirmed_same_instrument: true }, true);
-                }}>
-                  <label>Holding<select aria-label="Holding to correct" required value={identity.securityId} onChange={event => setIdentity(current => ({...current, securityId:event.target.value}))} className="mt-1 block w-full rounded border border-line bg-background p-2"><option value="">Choose holding</option>{result.excluded.filter(item => item.security_id).map(item => <option key={item.security_id} value={item.security_id}>{item.ticker}</option>)}</select></label>
-                  <label>Current broker symbol<input aria-label="Current broker symbol" required maxLength={32} value={identity.newTicker} onChange={event => setIdentity(current => ({...current, newTicker:event.target.value.toUpperCase()}))} className="mt-1 block w-full rounded border border-line bg-background p-2" /></label>
-                  <label>Effective date<input aria-label="Symbol effective date" required type="date" value={identity.effectiveDate} onChange={event => setIdentity(current => ({...current, effectiveDate:event.target.value}))} className="mt-1 block w-full rounded border border-line bg-background p-2" /></label>
-                  <label>Exchange or issuer notice<input aria-label="Symbol change source" required type="url" value={identity.reference} onChange={event => setIdentity(current => ({...current, reference:event.target.value}))} className="mt-1 block w-full rounded border border-line bg-background p-2" /></label>
-                  <label className="sm:col-span-2">Why this is the same instrument<input aria-label="Symbol change reason" required minLength={10} maxLength={1000} value={identity.reason} onChange={event => setIdentity(current => ({...current, reason:event.target.value}))} className="mt-1 block w-full rounded border border-line bg-background p-2" /></label>
-                  <button disabled={busy} className="justify-self-start rounded border border-line-strong px-3 py-2 disabled:opacity-50">Save verified symbol correction</button>
-                </form>
-              </details>}
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <caption className="text-left text-muted pb-2">Covered holdings under the same worst sampled session. Median pair correlation: {result.median_pair_correlation ?? "Unavailable"}.</caption>
-                  <thead><tr className="border-b border-line text-left"><th className="py-2 pr-4">Holding</th><th className="pr-4">Weight of covered book</th><th className="pr-4">1-session return</th><th className="pr-4">Volume / prior average</th><th>Scenario impact</th></tr></thead>
-                  <tbody>{result.positions.map((position, index) => <tr key={`${position.security_id}-${index}`} className="border-b border-line"><td className="py-2 pr-4 font-medium">{position.ticker}</td><td className="pr-4">{position.weight_pct.toFixed(1)}%</td><td className="pr-4">{position.return_1d_pct == null ? "Unavailable" : `${position.return_1d_pct.toFixed(2)}%`}</td><td className="pr-4">{position.volume_ratio == null ? "Unavailable" : `${position.volume_ratio.toFixed(2)}×`}</td><td>{money(position.worst_session_impact)}</td></tr>)}</tbody>
-                </table>
-              </div>
-              <details className="text-sm text-muted"><summary className="cursor-pointer">Assumptions, limitations and frozen inputs</summary><ul className="mt-3 list-disc pl-5 space-y-1">{result.limitations.map(item => <li key={item}>{item}</li>)}</ul><a href={`${API_BASE}/risk/portfolio/packets/${assessment!.id}`} target="_blank" rel="noreferrer" className="inline-block mt-3 underline">Inspect this assessment’s frozen packet and hash</a></details>
-            </>
-          ) : <p className="text-sm text-muted">No portfolio assessment yet. Check portfolio risk to collect completed daily observations.</p>}
+          {(paused || stale) && <p role="status" className="rounded-lg border border-amber-500/50 p-3 text-sm">{paused ? "Background checks are paused in settings, so this answer is not kept current." : "No recent successful check. Check portfolio risk before relying on this answer."}</p>}
 
-          <div className="border-t border-line pt-5 space-y-3">
-            <h3 className="font-semibold">Advisory loss-budget watch</h3>
-            <p className="text-sm text-muted">Choose a USD loss budget for the invested holdings above. The watch alerts once when the historical stress exceeds it. It stays disarmed after triggering until you explicitly arm it again. No orders are placed.</p>
-            <p className="text-sm text-muted">If exposure is still over budget when you re-arm, the next check alerts again.</p>
-            {watch && <div className="rounded border border-line p-3 text-sm space-y-1"><p className="font-medium">{watch.enabled ? "Armed" : watch.status === "triggered" ? "Triggered · rearm after review" : "Disarmed"} · {money(watch.policy.loss_budget)} budget</p><p>{watch.detail ?? "Waiting for a completed risk check."}</p><p className="text-muted">Evaluated: {date(watch.last_checked_at)}. Triggered: {date(watch.triggered_at)}.</p>{watch.assessment?.assessment_id && watch.assessment.assessment_id !== assessment?.id && <a href={`${API_BASE}/risk/portfolio/packets/${watch.assessment.assessment_id}`} className="underline">Inspect the packet used for this watch decision</a>}<p className="text-muted">{state.delivery.length ? state.delivery.map(item => `${item.status}${item.delivered_at ? ` ${date(item.delivered_at)}` : ""}`).join(" · ") : "No push delivery recorded. Device notifications require opt-in in Settings."}</p></div>}
-            <form onSubmit={event => { event.preventDefault(); void mutate("/risk/portfolio/watch", "PUT", { enabled: true, loss_budget: Number(budget), max_age_hours: Number(age) }); }} className="flex flex-wrap items-end gap-3">
-              <label className="text-sm">Loss budget (USD)<input aria-label="Loss budget (USD)" required type="number" min="0.01" step="0.01" value={budget} onChange={event => setBudget(event.target.value)} placeholder={watch ? String(watch.policy.loss_budget) : "Choose your budget"} className="block mt-1 w-48 rounded border border-line bg-background px-3 py-2" /></label>
-              <label className="text-sm">Maximum close age (hours)<input aria-label="Maximum close age (hours)" required type="number" min="1" max="168" value={age} onChange={event => setAge(event.target.value)} className="block mt-1 w-48 rounded border border-line bg-background px-3 py-2" /></label>
-              <button disabled={busy || !Number.isFinite(Number(budget)) || Number(budget) <= 0} className="rounded bg-foreground text-background px-4 py-2 text-sm disabled:opacity-50">{watch?.status === "triggered" ? "Rearm advisory watch" : "Save and arm watch"}</button>
-              {watch?.enabled && <button type="button" disabled={busy} onClick={() => { void mutate("/risk/portfolio/watch", "PUT", { ...watch.policy, enabled: false }); }} className="rounded border border-line px-4 py-2 text-sm disabled:opacity-50">Disarm</button>}
+          {result && !ready && (
+            <div className="space-y-2 text-sm">
+              {result.issues.map(issue => <p key={issue} className="text-muted">{issue}</p>)}
+              {result.excluded.length > 0 && <ul className="text-muted space-y-1">{result.excluded.map((item, index) => <li key={`${item.ticker}-${index}`}>{item.ticker}: {item.reason}</li>)}</ul>}
+              {result.excluded.length > 0 && <Link href="/positions" className="inline-block underline">Review these holdings in Portfolio</Link>}
+            </div>
+          )}
+          {result && (result.notes ?? []).map(note => <p key={note} className="text-sm text-muted">{note}</p>)}
+          {result?.excluded.some(item => item.security_id) && <details className="rounded border border-line p-3 text-sm">
+            <summary className="cursor-pointer font-medium">Correct a listed symbol</summary>
+            <p className="mt-2 text-muted">Use this for a verified symbol change of the same instrument. The original receipt, position, quantity and cost basis remain attached to the same security. The source link and effective date are retained in history. Mergers, splits and share conversions need portfolio reconciliation.</p>
+            <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={event => { event.preventDefault();
+              const selected = result.excluded.find(item => item.security_id === identity.securityId);
+              if (selected) void mutate(`/portfolio/securities/${identity.securityId}/symbol`, "POST", { expected_ticker: selected.ticker, new_ticker: identity.newTicker, effective_date: identity.effectiveDate, reference_url: identity.reference, reason: identity.reason, confirmed_same_instrument: true }, true);
+            }}>
+              <label>Holding<select aria-label="Holding to correct" required value={identity.securityId} onChange={event => setIdentity(current => ({...current, securityId:event.target.value}))} className="mt-1 block w-full rounded border border-line bg-background p-2"><option value="">Choose holding</option>{result.excluded.filter(item => item.security_id).map(item => <option key={item.security_id} value={item.security_id}>{item.ticker}</option>)}</select></label>
+              <label>Current broker symbol<input aria-label="Current broker symbol" required maxLength={32} value={identity.newTicker} onChange={event => setIdentity(current => ({...current, newTicker:event.target.value.toUpperCase()}))} className="mt-1 block w-full rounded border border-line bg-background p-2" /></label>
+              <label>Effective date<input aria-label="Symbol effective date" required type="date" value={identity.effectiveDate} onChange={event => setIdentity(current => ({...current, effectiveDate:event.target.value}))} className="mt-1 block w-full rounded border border-line bg-background p-2" /></label>
+              <label>Exchange or issuer notice<input aria-label="Symbol change source" required type="url" value={identity.reference} onChange={event => setIdentity(current => ({...current, reference:event.target.value}))} className="mt-1 block w-full rounded border border-line bg-background p-2" /></label>
+              <label className="sm:col-span-2">Why this is the same instrument<input aria-label="Symbol change reason" required minLength={10} maxLength={1000} value={identity.reason} onChange={event => setIdentity(current => ({...current, reason:event.target.value}))} className="mt-1 block w-full rounded border border-line bg-background p-2" /></label>
+              <button disabled={busy} className="justify-self-start rounded border border-line-strong px-3 py-2 disabled:opacity-50">Save verified symbol correction</button>
             </form>
-            <p className="text-xs text-muted">Freshness is measured in elapsed hours, including weekends. Unsupported or stale holdings prevent a budget verdict.</p>
+          </details>}
+
+          {result && (result.worst_observed_loss ?? result.covered_worst_observed_loss) != null && (
+            <dl className="grid gap-4 sm:grid-cols-3 text-sm">
+              <Fact label={ready ? "Worst single day" : "Worst single day, priced holdings only"} value={`−${money(result.worst_observed_loss ?? result.covered_worst_observed_loss)}`} detail={result.worst_session ? session(result.worst_session[result.worst_session.length - 1]) : "No matching day"} />
+              <Fact label="How closely they move" value={result.median_pair_correlation == null ? "Unavailable" : result.median_pair_correlation.toFixed(2)} detail="Typical correlation between two of your holdings: 1 means they always move together, 0 unrelated" />
+              <Fact label="Holdings included" value={`${result.covered_positions} of ${result.total_positions}`} detail={`${money(result.covered_value)} invested · cash not included`} />
+            </dl>
+          )}
+
+          {drivers.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <caption className="text-left pb-2"><span className="font-semibold">Which holdings drive it</span><span className="text-muted"> · each holding&apos;s part in the worst single day, largest first</span></caption>
+                <thead><tr className="border-b border-line text-left"><th className="py-2 pr-4">Holding</th><th className="pr-4">Share of invested money</th><th className="pr-4">Loss on the worst day</th><th className="pr-4">Last day&apos;s move</th><th>Trading volume vs usual</th></tr></thead>
+                <tbody>{drivers.map((position, index) => <tr key={`${position.security_id}-${index}`} className="border-b border-line"><td className="py-2 pr-4 font-medium">{position.ticker}</td><td className="pr-4">{position.weight_pct.toFixed(1)}%</td><td className="pr-4">{money(position.worst_session_impact)}</td><td className="pr-4">{position.return_1d_pct == null ? "Unavailable" : `${position.return_1d_pct.toFixed(2)}%`}</td><td>{position.volume_ratio == null ? "Unavailable" : `${position.volume_ratio.toFixed(2)}×`}</td></tr>)}</tbody>
+              </table>
+            </div>
+          )}
+
+          <div id="loss-budget" className="border-t border-line pt-5 space-y-3">
+            <h3 className="font-semibold">Budget alert</h3>
+            {watch ? (
+              <div className="rounded border border-line p-3 text-sm space-y-1">
+                <p className="font-medium">{watch.enabled ? `On · ${money(watch.policy.loss_budget)} budget` : watch.status === "triggered" ? `Went off · ${money(watch.policy.loss_budget)} budget · rearm after review` : `Off · ${money(watch.policy.loss_budget)} budget`}</p>
+                <p>{watch.detail ?? "Waiting for the next check."}</p>
+                <p className="text-muted">Last evaluated: {date(watch.last_checked_at)}.{watch.triggered_at ? ` Went off: ${date(watch.triggered_at)}.` : ""}</p>
+                {watch.assessment?.assessment_id && watch.assessment.assessment_id !== assessment?.id && <a href={`${API_BASE}/risk/portfolio/packets/${watch.assessment.assessment_id}`} className="underline">Inspect the check this alert used</a>}
+                <p className="text-muted">{state.delivery.length ? state.delivery.map(item => `${item.status}${item.delivered_at ? ` ${date(item.delivered_at)}` : ""}`).join(" · ") : "No push delivery recorded. Device notifications require opt-in in Settings."}</p>
+              </div>
+            ) : <p className="text-sm text-muted">Choose the most you would accept losing in one day. Prophet tells you once when a bad day would cost more. It places no orders.</p>}
+            <form onSubmit={event => { event.preventDefault(); void mutate("/risk/portfolio/watch", "PUT", { enabled: true, loss_budget: Number(budget), max_age_hours: Number(age) }); }} className="flex flex-wrap items-end gap-3">
+              <label className="text-sm">Loss budget (USD)<input aria-label="Loss budget (USD)" required type="number" min="0.01" step="0.01" value={budget} onChange={event => setBudget(event.target.value)} placeholder={watch ? String(watch.policy.loss_budget) : "Your budget"} className="block mt-1 w-48 rounded border border-line bg-background px-3 py-2" /></label>
+              <label className="text-sm">Treat prices as too old after (hours)<input aria-label="Maximum close age (hours)" required type="number" min="1" max="168" value={age} onChange={event => setAge(event.target.value)} className="block mt-1 w-48 rounded border border-line bg-background px-3 py-2" /></label>
+              <button disabled={busy || !Number.isFinite(Number(budget)) || Number(budget) <= 0} className="rounded bg-foreground text-background px-4 py-2 text-sm disabled:opacity-50">{watch?.status === "triggered" ? "Rearm alert" : watch ? "Save budget" : "Set budget and turn on alert"}</button>
+              {watch?.enabled && <button type="button" disabled={busy} onClick={() => { void mutate("/risk/portfolio/watch", "PUT", { ...watch.policy, enabled: false }); }} className="rounded border border-line px-4 py-2 text-sm disabled:opacity-50">Turn off alert</button>}
+            </form>
+            <p className="text-xs text-muted">After it goes off, the alert stays off until you rearm it. If a bad day still costs more than the budget then, it goes off again at the next check. Holdings without recent prices block the answer rather than count as zero.</p>
           </div>
+
+          <PortfolioDataReviewNotice count={state.portfolio_data_review_count ?? 0} />
+
+          <details className="text-sm text-muted">
+            <summary className="cursor-pointer">How this is worked out</summary>
+            <p className="mt-3">Prophet takes the holdings you have today and replays the daily price moves they actually had together.{result?.status === "ready" ? ` “A bad day” is ${basis(result)}.` : ""} It shows how much your holdings fall together; it does not predict the next drop.</p>
+            <p className="mt-2">Last check: {date(state.last_refresh_at)}. Prices through: {result?.latest_session_date ? session(result.latest_session_date) : "mixed or unavailable"}. Data captured: {date(result?.cutoff)}.</p>
+            {result && <ul className="mt-3 list-disc pl-5 space-y-1">{result.limitations.map(item => <li key={item}>{item}</li>)}</ul>}
+            {assessment && <a href={`${API_BASE}/risk/portfolio/packets/${assessment.id}`} target="_blank" rel="noreferrer" className="inline-block mt-3 underline">Inspect this check&apos;s frozen inputs</a>}
+          </details>
         </>
       )}
     </section>
   );
 }
 
-function Metric({ label, value, detail }: { label: string; value: string; detail: string }) {
-  return <div className="rounded-lg border border-line p-4"><p className="text-sm text-muted">{label}</p><p className="mt-1 text-xl font-semibold">{value}</p><p className="mt-1 text-xs text-muted">{detail}</p></div>;
+function Answer({ result, loss, check, hasBudget }: { result: Result | undefined; loss: number | null; check: PortfolioRiskState["budget_check"]; hasBudget: boolean }) {
+  let tone = "border-line";
+  let headline: string;
+  let body: string | null = null;
+  if (!result) {
+    headline = "Not checked yet.";
+    body = "Check portfolio risk to replay your holdings over their recent daily prices.";
+  } else if (result.status !== "ready" || loss == null) {
+    tone = "border-amber-500/50";
+    headline = "Can't tell yet.";
+    body = result.excluded.length
+      ? `${result.excluded.length} of ${result.total_positions} holdings can't be priced over enough days, so a bad day can't be measured for the whole portfolio. They are listed below.`
+      : "Your holdings don't yet share enough matching daily prices to measure a bad day. The reason is below.";
+  } else if (!hasBudget || !check) {
+    headline = `A bad day would cost about ${money(loss)}. You haven't set a loss budget.`;
+    body = `That is ${basis(result)}. Set a budget below to be told when it grows past it.`;
+  } else if (check.state === "breached") {
+    tone = "border-red-500/60";
+    headline = `Yes. A bad day would cost about ${money(loss)}, more than your ${money(check.loss_budget)} budget.`;
+    body = `That is ${basis(result)}.${check.uniform_reduction_to_budget_pct ? ` Cutting every holding by ${check.uniform_reduction_to_budget_pct.toFixed(0)}% would bring it within budget; that is arithmetic, not advice.` : ""}`;
+  } else if (check.state === "within_sample_budget") {
+    headline = `No. A bad day would cost about ${money(loss)}, within your ${money(check.loss_budget)} budget.`;
+    body = `That is ${basis(result)}. A worse day than any in this sample is possible.`;
+  } else {
+    tone = "border-amber-500/50";
+    headline = "Can't tell yet.";
+    body = check.detail;
+  }
+  return (
+    <div className={`rounded-lg border-2 ${tone} p-4`}>
+      <p className="text-lg font-semibold">{headline}</p>
+      {body && <p className="mt-1 text-sm text-muted">{body}</p>}
+    </div>
+  );
+}
+
+function Fact({ label, value, detail }: { label: string; value: string; detail: string }) {
+  return <div className="rounded-lg border border-line p-3"><dt className="text-muted">{label}</dt><dd className="mt-1 text-lg font-semibold">{value}</dd><dd className="mt-1 text-xs text-muted">{detail}</dd></div>;
 }
