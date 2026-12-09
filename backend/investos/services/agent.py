@@ -1429,7 +1429,7 @@ class AgentService:
                 "research",
                 "Checking for recent sources.",
             )
-        fresh_research_context = await state.run(
+        loop_found = await state.run(
             "fresh_research",
             lambda: self._research_loop_context(
                 message=grounded_question,
@@ -1442,6 +1442,7 @@ class AgentService:
             ),
             session=self.session,
         )
+        fresh_research_context, research_verdict = self._split_research_loop(loop_found)
         if fresh_research_context:
             packet_context["fresh_research_context"] = fresh_research_context
             if not fresh_research_cached:
@@ -1658,6 +1659,7 @@ class AgentService:
                     resolved_subject_name=resolved.subject_name,
                     packet_context=packet_context,
                     reasoning_result=reasoning_result,
+                    research_verdict=research_verdict,
                 ),
                 session=self.session,
             )
@@ -6093,10 +6095,32 @@ class AgentService:
             research_objective=str(plan.get("research_objective") or ""),
             progress=progress,
         )
-        # No outside search means nothing outside to cite, so the answer
-        # stays eligible to update Prophet's views, as before. An analysis of
-        # Prophet's own data is still context the answer needs.
-        return found if found["searched"] or found.get("analyses") else None
+        # The loop's result is returned whatever it found; the caller keeps
+        # its verdict apart from the research context (_split_research_loop).
+        return found
+
+    @staticmethod
+    def _split_research_loop(
+        found: dict[str, Any] | None,
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        """Separate what the research loop found from its verdict.
+
+        No outside search means nothing outside to cite, so the answer stays
+        eligible to update Prophet's views. An analysis of Prophet's own data is
+        still context the answer needs. The verdict says whether the model
+        itself chose to stop, and what it still finds missing. Results from
+        other research paths carry no verdict.
+        """
+        if not found:
+            return None, None
+        if "stop_reason" not in found:
+            return found, None
+        verdict = {
+            "model_stopped": found.get("stop_reason") == "enough",
+            "still_missing": found.get("still_missing"),
+        }
+        context = found if found.get("searched") or found.get("analyses") else None
+        return context, verdict
 
     @staticmethod
     def _is_broad_portfolio_update(message: str, plan: dict | None = None) -> bool:
@@ -6782,6 +6806,7 @@ class AgentService:
         reasoning_result: dict[str, Any],
         process_after_ingest: bool = False,
         prior_queries: tuple[str, ...] = (),
+        research_verdict: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         normalized_message = " ".join((payload.message or "").lower().split())
         if self._is_low_value_prompt(normalized_message):
@@ -6803,14 +6828,30 @@ class AgentService:
             }
         ):
             return None
-        research_plan = await self._auto_research_plan(
-            message=payload.message,
-            subject_type=resolved_subject_type,
-            subject_name=resolved_subject_name,
-            packet_context=packet_context,
-            reasoning_result=reasoning_result,
-            prior_queries=prior_queries,
-        )
+        if research_verdict and research_verdict.get("model_stopped"):
+            # The research loop's model judged what is missing when it chose to
+            # stop. Nothing missing means no follow-up research.
+            missing = " ".join(str(research_verdict.get("still_missing") or "").split())
+            if not missing:
+                return None
+            research_plan = {
+                "should_research": True,
+                "query": missing,
+                "target_label": self._auto_research_target_label(
+                    payload.message, resolved_subject_name, resolved_subject_type
+                ),
+                "information_needs": [missing],
+                "reason": "The research step named what is still missing.",
+            }
+        else:
+            research_plan = await self._auto_research_plan(
+                message=payload.message,
+                subject_type=resolved_subject_type,
+                subject_name=resolved_subject_name,
+                packet_context=packet_context,
+                reasoning_result=reasoning_result,
+                prior_queries=prior_queries,
+            )
         if not research_plan["should_research"]:
             if process_after_ingest or reasoning_result.get("is_fallback"):
                 return None

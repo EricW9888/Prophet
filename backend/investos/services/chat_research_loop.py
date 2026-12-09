@@ -47,6 +47,7 @@ STEP_SCHEMA = {
         "recent_days": {"type": "integer"},
         "url": {"type": "string"},
         "reason": {"type": "string"},
+        "still_missing": {"type": ["string", "null"]},
     },
     "required": ["action", "reason"],
 }
@@ -63,7 +64,10 @@ SYSTEM_PROMPT = (
     "without network access; numpy, pandas, scipy, statsmodels, scikit-learn and "
     "duckdb are installed. You see what it prints, or its error.\n"
     '- "done": stop, because the stored evidence and what you found are enough '
-    "to answer, or more searching will not help.\n"
+    'to answer, or more searching will not help. Also give "still_missing": '
+    "one specific search for outside evidence that would still improve the "
+    "answer and is worth researching in the background, or null when nothing "
+    "important is missing.\n"
     "Search when the question needs facts Prophet does not store: recent "
     "events, prices, guidance, announcements, other companies. Read a result "
     "when its snippet is not enough. Analyze when the answer needs a number "
@@ -108,6 +112,7 @@ class ChatResearchLoop:
         analyses: list[dict[str, Any]] = []
         queries: list[str] = []
         stop_reason = "step_limit"
+        still_missing = ""
         for _ in range(MAX_STEPS):
             if self._now() - started >= TIME_BUDGET_SECONDS:
                 stop_reason = "time_budget"
@@ -207,6 +212,7 @@ class ChatResearchLoop:
                 )
             else:
                 stop_reason = "enough"
+                still_missing = " ".join(str(step.get("still_missing") or "").split())
                 steps.append({"action": "done", "reason": reason})
                 break
         kept = sorted(
@@ -225,6 +231,9 @@ class ChatResearchLoop:
             "analyses": analyses,
             "steps": steps,
             "stop_reason": stop_reason,
+            # The model's own view of what is left when it chose to stop; None
+            # when a limit or an unavailable model ended the loop instead.
+            "still_missing": still_missing or None,
             "variants_tried": queries[:4],
         }
 
