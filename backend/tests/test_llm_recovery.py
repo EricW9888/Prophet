@@ -144,6 +144,15 @@ def test_zai_models_that_always_think_think_at_low_effort(model):
     assert llm_structured_request_options("zai", model) == {"reasoning_effort": "low"}
 
 
+def test_glm_5_3_flash_through_nvidia_thinks_at_low_effort_as_through_zai():
+    assert llm_structured_request_options("nvidia_nim", "z-ai/glm-5.3-flash") == {
+        "reasoning_effort": "low"
+    }
+    assert llm_structured_request_options(
+        "nvidia_nim", "z-ai/glm-5.3-flash"
+    ) == llm_structured_request_options("zai", "glm-5.3-flash")
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("repair", [False, True])
 async def test_nvidia_structured_call_sends_documented_reasoning_control(
