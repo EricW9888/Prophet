@@ -238,3 +238,27 @@ async def test_a_pattern_search_that_proposes_nothing_says_why(
     assert coordinator.telemetry["pattern_discovery"].summary == (
         "The pattern found is one Prophet is already testing."
     )
+
+
+async def test_a_holding_change_wakes_the_paper_run_review(coordinator, monkeypatch):
+    coordinator.telemetry["shadow_discovery"] = JobTelemetry("shadow_discovery", 21600)
+    change = {
+        "reason": "holding_change_for_review",
+        "security_id": "00000000-0000-0000-0000-000000000001",
+        "ticker": "TEST",
+        "subject_name": "Test Company",
+        "change": "Its accepted view changed.",
+    }
+    coordinator._holding_changes[change["security_id"]] = change
+    discover = AsyncMock(return_value=0)
+    monkeypatch.setattr(
+        automation.ShadowService, "discover_and_queue_experiments", discover
+    )
+    await coordinator._run_shadow_discovery()
+    assert discover.await_args.kwargs["holding_changes"] == [change]
+    # Handed over once.
+    assert coordinator._holding_changes == {}
+    assert "holding_changed" in automation.AutomationCoordinator.SIGNAL_JOBS
+    assert automation.AutomationCoordinator.SIGNAL_JOBS["holding_changed"] == (
+        "shadow_discovery",
+    )

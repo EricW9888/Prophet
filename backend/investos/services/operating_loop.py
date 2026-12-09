@@ -11,7 +11,6 @@ from investos.models.coverage import CoverageMap
 from investos.models.entity import Entity, Security
 from investos.models.portfolio import Position
 from investos.models.verification import VerificationRun
-from investos.schemas.shadow import ShadowExperimentCreate
 from investos.services.canonical_state import CanonicalStateService
 from investos.services.reasoning import ReasoningService
 from investos.services.retrieval import RetrievalService
@@ -296,47 +295,25 @@ class OperatingLoopService:
                 "experiment_id": str(recent.id),
             }
 
-        policy = (
-            f"Stress-test the current {security.ticker} thesis after {trigger_reason}. "
-            "Compare immediate action, confirmation-seeking, and concentration-aware responses "
-            "against the live portfolio baseline."
-        )
-        experiment = await shadow_service.create_experiment(
-            ShadowExperimentCreate(
-                name=f"Act now or wait: {security.ticker}",
-                policy_description=policy,
-                trigger_type="operating_loop",
-                trigger_reason=run_reason(
-                    trigger_reason,
-                    triggers=triggers,
-                    stance=current_state.current_stance,
-                    confidence=current_state.confidence_band,
-                    coverage_score=coverage_score,
-                    contradictions=contradiction_count,
-                ),
-                horizon_label="adaptive",
-                initiated_by="system",
-                operator_prompt=(
-                    f"Evaluate {security.ticker} against the real portfolio. "
-                    "Test immediate action, wait-for-confirmation, and concentration-control variants. "
-                    "Focus on whether the new accepted state justifies action now or patience."
-                ),
-                subject_refs=[
-                    {
-                        "subject_type": subject_type,
-                        "subject_id": str(subject_id),
-                        "security_id": str(security.id),
-                    }
-                ],
-            )
-        )
+        # A change worth testing goes to the paper-run review, which reads the
+        # whole portfolio, its evidence and past runs together, and decides
+        # whether a run is worth starting and what it should test. A fixed
+        # "act now or wait" run per holding was created here before.
         return {
-            "triggered": True,
-            "reason": "auto_shadow_queued",
-            "experiment_id": str(experiment.id),
-            "run_status": experiment.run_status,
-            "triggers": triggers,
+            "triggered": False,
+            "reason": "holding_change_for_review",
+            "security_id": str(security.id),
+            "ticker": security.ticker,
             "subject_name": subject_name,
+            "triggers": triggers,
+            "change": run_reason(
+                trigger_reason,
+                triggers=triggers,
+                stance=current_state.current_stance,
+                confidence=current_state.confidence_band,
+                coverage_score=coverage_score,
+                contradictions=contradiction_count,
+            ),
         }
 
     @staticmethod

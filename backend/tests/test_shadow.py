@@ -1177,3 +1177,87 @@ async def test_discovery_starts_one_run_per_subject_set(workflow_session):  # no
     assert await service._active_discovery_on_subjects(refs) is False
     await run("running", "autonomous_discovery")
     assert await service._active_discovery_on_subjects(refs) is True
+
+
+@pytest.mark.asyncio
+async def test_a_holding_change_goes_to_the_review_not_a_fixed_run(monkeypatch):
+    security_id = uuid4()
+    service = OperatingLoopService(session=None)
+    monkeypatch.setattr(
+        service,
+        "_active_position_context",
+        AsyncMock(
+            return_value=(
+                SimpleNamespace(id=uuid4()),
+                SimpleNamespace(id=security_id, ticker="TEST"),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        ShadowService, "find_subject_experiment", AsyncMock(return_value=None)
+    )
+    create = AsyncMock()
+    monkeypatch.setattr(ShadowService, "create_experiment", create)
+
+    result = await service._maybe_trigger_shadow(
+        subject_id=uuid4(),
+        subject_type="entity",
+        subject_name="Test Company",
+        trigger_reason="new evidence ingested",
+        previous_state=SimpleNamespace(current_stance="neutral", confidence_band="low"),
+        current_state=SimpleNamespace(current_stance="bullish", confidence_band="high"),
+        coverage=SimpleNamespace(contradiction_count=0, overall_coverage_score=75),
+        raw_evidence_id=None,
+    )
+
+    create.assert_not_awaited()
+    assert result["reason"] == "holding_change_for_review"
+    assert result["security_id"] == str(security_id)
+    assert result["ticker"] == "TEST"
+    # What changed, as a sentence the review reads.
+    assert result["change"].endswith(".") and "=" not in result["change"]
+
+
+@pytest.mark.asyncio
+async def test_the_review_reads_what_changed_beside_everything_else(monkeypatch):
+    service = ShadowService(session=None)
+    security_id = uuid4()
+    seen = {}
+
+    async def discovery_context(*, captured_at, additional_security_ids=None):
+        seen["extra"] = additional_security_ids
+        return {
+            "captured_at": datetime.now(UTC).isoformat(),
+            "portfolio": {"total_market_value": 10_000.0},
+            "candidates": [{"ticker": "TEST"}, {"ticker": "OTHER"}],
+            "evidence_registry": [],
+        }
+
+    async def evaluate(context, **_):
+        seen["packet"] = context
+        return {}, False, "nothing worth testing"
+
+    monkeypatch.setattr(service, "_build_discovery_context", discovery_context)
+    monkeypatch.setattr(service, "evaluate_discovery_context", evaluate)
+
+    created = await service.discover_and_queue_experiments(
+        holding_changes=[
+            {
+                "security_id": str(security_id),
+                "ticker": "TEST",
+                "subject_name": "Test Company",
+                "change": "Its accepted view became bullish with high confidence.",
+                "triggers": ["accepted_state_changed"],
+            }
+        ]
+    )
+
+    assert created == 0
+    assert seen["extra"] == [security_id]
+    assert seen["packet"]["recent_holding_changes"] == [
+        {
+            "ticker": "TEST",
+            "subject_name": "Test Company",
+            "change": "Its accepted view became bullish with high confidence.",
+        }
+    ]
