@@ -456,3 +456,56 @@ async def test_planner_can_verify_a_source_without_propagating_unsupported_figur
     unknown_lead = await planner.run_strategic_planning_cycle()
     assert unknown_lead["actions_taken"] == 0
     assert research.await_count == 1
+
+
+async def test_a_goal_with_unchecked_figures_is_researched_through_its_question(
+    workflow_session, monkeypatch
+):
+    session = workflow_session
+    evidence, _ = await source_fixture(session, "Arbor Power reports a quarter.")
+    state = EvidenceProcessingState(
+        raw_evidence_id=evidence.id,
+        extraction_status="completed",
+        extraction_completed_at=datetime.now(UTC),
+        persisted_object_count=1,
+    )
+    session.add(state)
+    await session.flush()
+    for target in (
+        "portfolio_state_payload",
+        "review_queue_payload",
+        "lessons_payload",
+    ):
+        monkeypatch.setattr(OperatingStateService, target, AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        AgentActionLogService, "has_recent_fingerprint", lambda *args, **kwargs: False
+    )
+    question = "What did Arbor Power say about next year's orders?"
+    # A holding's goal with figures from the news, and no lead source: before,
+    # its question was dropped and nothing started.
+    proposal = {
+        "action": "research",
+        "goal_name": "Arbor Power orders fell 12%",
+        "portfolio_connection": "direct_holding",
+        "lead_evidence_id": None,
+        "why_now": "Orders fell 12% to $310 million.",
+        "rationale": "A 12% fall could cut next year's sales.",
+        "source_verification_question": question,
+    }
+    llm = AsyncMock(side_effect=lambda **_: {"strategic_goals": [dict(proposal)]})
+    monkeypatch.setattr("investos.services.agent.call_llm_json", llm)
+    research = AsyncMock(return_value=SimpleNamespace(started=True, loop_detail=None))
+    monkeypatch.setattr(ResearchService, "run_ad_hoc_request", research)
+
+    result = await AgentService(session).run_strategic_planning_cycle()
+
+    assert result["actions_taken"] == 1
+    assert result["goals"][0]["quantity_verification"]["verified"] is False
+    search = research.await_args.kwargs
+    assert search["query"] == question
+    assert "12%" not in json.dumps(search)
+    assert "$310 million" not in json.dumps(search)
+    # The prompt asks every research goal for such a question.
+    assert (
+        "For every research or prospect goal" in llm.await_args.kwargs["system_prompt"]
+    )

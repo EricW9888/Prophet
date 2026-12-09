@@ -2641,7 +2641,7 @@ class AgentService:
             "\n- Keep each field concise and practical."
             "\n- Each goal must include portfolio_connection and why_now."
             "\n- Only set action to research/prospect if the decision relevance is concrete and timely. Use a null lead_evidence_id when no particular recent source triggered the goal."
-            "\n- For a goal with a lead_evidence_id, supply a standalone source_verification_question naming the relevant subject and asking what primary evidence would verify the change. Frame it as a question without asserted dollar amounts, percentages, or other quantities. It must make sense without why_now or rationale. Use null for goals without a source to verify."
+            "\n- For every research or prospect goal, supply source_verification_question: a standalone question naming the subject that research can answer from primary sources. For a goal with a lead_evidence_id, ask what primary evidence would verify the change. Frame it as a question without asserted dollar amounts, percentages, or other quantities. It must make sense without why_now or rationale. Use null only for action='none'."
             "\n- If no strong goal exists, return one item with action='none'."
         )
         strategist_user_prompt = json.dumps(
@@ -2702,13 +2702,14 @@ class AgentService:
                 if financial_quotes(statement)
                 else {"status": "not_applicable", "verified": True, "issues": []}
             )
+            # A figure-free question lets research check a goal whose figures
+            # could not be checked here, without repeating them. Withheld
+            # figures stopped 729 of 988 answered cycles in the 7 days to
+            # 2026-12-08 from starting anything, because only goals with a
+            # lead source could carry such a question.
             question = str(goal.get("source_verification_question") or "").strip()
             goal["source_verification_question"] = (
-                question
-                if question
-                and goal["lead_evidence_id"]
-                and not financial_quotes(question)
-                else None
+                question if question and not financial_quotes(question) else None
             )
         actions_taken = []
         blocked_search = None
