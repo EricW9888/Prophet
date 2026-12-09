@@ -812,6 +812,18 @@ def connection_configuration_issue(
     return "credential_missing"
 
 
+def _output_cap(base_url: str | None) -> dict[str, int]:
+    """No output cap for a server on this computer: llama.cpp's and Ollama's
+    documented default is to generate until the answer ends ("-1 =
+    infinity"), so a thinking model is not cut off mid-thought; the request's
+    time limit still bounds it. A hosted service can stop far earlier when no
+    cap is sent (NVIDIA's documented default is 1,024 tokens), so it keeps
+    Prophet's cap."""
+    if not endpoint_needs_key(base_url):
+        return {}
+    return {"max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS}
+
+
 def _auth_headers(api_key: str | None) -> dict[str, str]:
     """No key, no Authorization header: a local server may run without one."""
     return {"Authorization": f"Bearer {api_key}"} if api_key else {}
@@ -1661,10 +1673,10 @@ async def _call_ollama_json(
                 "format": schema,
                 "stream": False,
                 **llm_structured_request_options("ollama", request_model),
-                "options": {
-                    "temperature": 0.1,
-                    "num_predict": settings.LLM_STRUCTURED_MAX_TOKENS,
-                },
+                # No num_predict: Ollama's documented default is "-1,
+                # infinite generation", so a thinking model finishes its
+                # answer; the request's time limit still bounds it.
+                "options": {"temperature": 0.1},
             },
         )
     response.raise_for_status()
@@ -1674,7 +1686,7 @@ async def _call_ollama_json(
         raw_text,
         finish_reason="length" if payload.get("done_reason") == "length" else "stop",
         usage={"completion_tokens": payload.get("eval_count")},
-        max_tokens=settings.LLM_STRUCTURED_MAX_TOKENS,
+        max_tokens=None,
     )
     try:
         return _validate_json_response(
@@ -1735,11 +1747,7 @@ async def _call_nvidia_json(
             },
         ],
         "temperature": 0.0,
-        # A health check gets the same budget as real work. A model stops
-        # after its short answer, so this costs nothing extra; a thinking
-        # model spends its reasoning inside the budget, and a 64-token cap
-        # failed every check of one that answered real work (2026-12-03).
-        "max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS,
+        **_output_cap(base_url),
         "stream": False,
         **schema_fields,
         **llm_structured_request_options(_hosted_format_provider(), request_model),
@@ -1791,7 +1799,7 @@ async def _call_nvidia_json(
                     },
                 ],
                 "temperature": 0.0,
-                "max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS,
+                **_output_cap(base_url),
                 "stream": False,
                 **schema_fields,
                 **llm_structured_request_options(
@@ -1912,7 +1920,7 @@ async def _call_nvidia_tools(
         "tools": tools,
         "tool_choice": "auto",
         "temperature": 0.1,
-        "max_tokens": 4096,
+        **_output_cap(base_url),
         "stream": False,
     }
 
@@ -2026,7 +2034,7 @@ async def _call_nvidia_json_streaming(
             {"role": "user", "content": user_prompt},
         ],
         "temperature": 0.0,
-        "max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS,
+        **_output_cap(base_url),
         "stream": True,
         **schema_fields,
         **llm_structured_request_options(_hosted_format_provider(), request_model),
@@ -2137,10 +2145,10 @@ async def _call_ollama_json_streaming(
                 "prompt": user_prompt,
                 "format": schema,
                 "stream": True,
-                "options": {
-                    "temperature": 0.1,
-                    "num_predict": settings.LLM_STRUCTURED_MAX_TOKENS,
-                },
+                # No num_predict: Ollama's documented default is "-1,
+                # infinite generation", so a thinking model finishes its
+                # answer; the request's time limit still bounds it.
+                "options": {"temperature": 0.1},
                 **llm_structured_request_options("ollama", request_model),
             },
         ) as response:
@@ -2173,7 +2181,7 @@ async def _call_ollama_json_streaming(
                     else "stop"
                 ),
                 usage={"completion_tokens": generation_info.get("eval_count")},
-                max_tokens=settings.LLM_STRUCTURED_MAX_TOKENS,
+                max_tokens=None,
             ),
             provider_name="Ollama Streaming",
         ),

@@ -118,39 +118,40 @@ def test_structured_output_marks_missing_nullable_fields_as_unknown():
         )
 
 
-def test_nemotron_3_disables_reasoning_only_for_structured_requests():
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    [
+        ("ollama", "qwen3.5:9b"),
+        ("zai", "glm-4.5-flash"),
+        ("zai", "GLM-4.7-Flash"),
+        ("zai", "glm-5.3"),
+        ("nvidia_nim", "z-ai/glm-5.3-flash"),
+        ("nvidia_nim", "nvidia/nemotron-3-ultra-550b-a55b"),
+        ("nvidia_nim", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
+        ("openai_compatible", "qwen4-35b-a3b"),
+    ],
+)
+def test_no_model_is_asked_to_think_less(provider, model):
+    options = llm_structured_request_options(provider, model)
+    assert not {"think", "thinking", "reasoning_effort"} & set(options)
+    assert "enable_thinking" not in options.get("chat_template_kwargs", {})
+
+
+def test_nemotron_3_ultra_is_asked_only_to_put_its_answer_in_the_reply():
     assert llm_structured_request_options(
         "nvidia_nim", "nvidia/nemotron-3-ultra-550b-a55b"
-    ) == {
-        "chat_template_kwargs": {
-            "enable_thinking": False,
-            "force_nonempty_content": True,
-        }
+    ) == {"chat_template_kwargs": {"force_nonempty_content": True}}
+
+
+def test_local_servers_get_no_output_cap_and_hosted_services_keep_one():
+    from investos.config import settings
+    from investos.core.llm import _output_cap
+
+    for url in ("http://127.0.0.1:8080/v1", "http://localhost:11434"):
+        assert _output_cap(url) == {}
+    assert _output_cap("https://integrate.api.nvidia.com/v1") == {
+        "max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS
     }
-    assert llm_structured_request_options("nvidia_nim", "nvidia/other-model") == {}
-
-
-@pytest.mark.parametrize(
-    "model", ["glm-4.5-flash", "GLM-4.7-Flash", "glm-4.6", "glm-5.2", "glm-5"]
-)
-def test_zai_models_that_can_skip_thinking_skip_it_for_structured_requests(model):
-    assert llm_structured_request_options("zai", model) == {
-        "thinking": {"type": "disabled"}
-    }
-
-
-@pytest.mark.parametrize("model", ["glm-5.4", "glm-5.3", "GLM-5.3-Flash"])
-def test_zai_models_that_always_think_think_at_low_effort(model):
-    assert llm_structured_request_options("zai", model) == {"reasoning_effort": "low"}
-
-
-def test_glm_5_3_flash_through_nvidia_thinks_at_low_effort_as_through_zai():
-    assert llm_structured_request_options("nvidia_nim", "z-ai/glm-5.3-flash") == {
-        "reasoning_effort": "low"
-    }
-    assert llm_structured_request_options(
-        "nvidia_nim", "z-ai/glm-5.3-flash"
-    ) == llm_structured_request_options("zai", "glm-5.3-flash")
 
 
 @pytest.mark.asyncio
@@ -188,10 +189,7 @@ async def test_nvidia_structured_call_sends_documented_reasoning_control(
         payload = call.kwargs["payload"]
         assert "top_p" not in payload
         assert payload["response_format"] == {"type": "json_object"}
-        assert payload["chat_template_kwargs"] == {
-            "enable_thinking": False,
-            "force_nonempty_content": True,
-        }
+        assert payload["chat_template_kwargs"] == {"force_nonempty_content": True}
     assert payload["max_tokens"] > 4096
 
 
@@ -306,7 +304,7 @@ async def test_local_output_is_schema_validated_instead_of_accepting_json_only(
     assert "private" not in str(captured.value)
 
 
-async def test_local_stream_rejects_a_truncated_json_object_and_uses_model_protocol(
+async def test_local_stream_rejects_a_truncated_json_object_and_lets_the_model_think(
     monkeypatch,
 ):
     from investos.core import llm
@@ -347,7 +345,9 @@ async def test_local_stream_rejects_a_truncated_json_object_and_uses_model_proto
             on_chunk=AsyncMock(),
         )
     assert captured.value.diagnostic["kind"] == "truncated_output"
-    assert requests[0]["think"] is False
+    # The model thinks as it would by default, and has no output cap.
+    assert "think" not in requests[0]
+    assert "num_predict" not in requests[0]["options"]
 
 
 @pytest.mark.asyncio

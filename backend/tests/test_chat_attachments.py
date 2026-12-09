@@ -325,7 +325,7 @@ async def test_real_nvidia_adapter_transmits_images_instead_of_text_only_fallbac
         images=[image],
     )
     assert result["read"] == "EXMPL"
-    assert captured[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "chat_template_kwargs" not in captured[0]
     assert captured[0]["messages"][1]["content"][1] == {
         "type": "image_url",
         "image_url": {"url": image},
