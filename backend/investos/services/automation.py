@@ -144,6 +144,7 @@ class AutomationCoordinator:
         ),
         "question_actionable": ("research_loop",),
         "shadow_evidence_queued": ("shadow_refresh",),
+        "holding_changed": ("shadow_discovery",),
         "provider_recovered": (
             "evidence_processing",
             "shadow_refresh",
@@ -192,6 +193,8 @@ class AutomationCoordinator:
         self._shutting_down = False
         self._signal_listener: asyncio.Task | None = None
         self._pending_signals: dict[str, str] = {}
+        # Holdings whose accepted view changed, for the next paper-run review.
+        self._holding_changes: dict[str, dict] = {}
         self._discovery_resume_run_id = None
         self._active_jobs: set[str] = set()
         # The sentence a job's previous run left, shown while it runs again.
@@ -2611,6 +2614,11 @@ class AutomationCoordinator:
                         "error": error,
                     },
                 )
+                shadow = (result or {}).get("shadow") or {}
+                if shadow.get("reason") == "holding_change_for_review":
+                    # The paper-run review decides what, if anything, to test.
+                    self._holding_changes[str(shadow["security_id"])] = shadow
+                    self.signal_ready_work("holding_changed")
                 if not deferred and await queue.has_due_subject_refresh():
                     self.signal_ready_work("subject_refresh_ready")
             except Exception as exc:
@@ -2997,7 +3005,12 @@ class AutomationCoordinator:
         async with async_session_maker() as session:
             try:
                 service = ShadowService(session)
-                count = await service.discover_and_queue_experiments()
+                changes = list(self._holding_changes.values())
+                count = await service.discover_and_queue_experiments(
+                    holding_changes=changes
+                )
+                for change in changes:
+                    self._holding_changes.pop(str(change["security_id"]), None)
                 telemetry.last_status = "ok"
                 telemetry.detail = f"discovered_count={count}"
                 telemetry.summary = (

@@ -449,7 +449,14 @@ The main state groups are:
   available frontier wakes waiting discovery; completed scans retain the configured
   cadence. Model recovery wakes deferred discovery, not a duplicate completed run.
 - **Simulation:** shadow experiments, account events, orders, fills, evidence
-  wake-ups, results, and experiment-family learning state.
+  wake-ups, results, and experiment-family learning state. A holding whose
+  accepted view changes wakes an experiment already testing it. Otherwise
+  the change goes to the next shadow discovery review, which reads the
+  portfolio, evidence and past runs together and decides whether any
+  experiment is worth starting. A change does not create a fixed per-holding
+  experiment. Pending changes are held in memory until that review runs. A
+  restart drops them, and the six-hourly review still covers the largest
+  positions.
 
 Source trust keeps operator intent separate from learned assessment. An explicit
 operator trust choice remains authoritative until the operator changes it.

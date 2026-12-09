@@ -813,15 +813,32 @@ class ShadowService:
             "experiment_ids": attached_experiment_ids,
         }
 
-    async def discover_and_queue_experiments(self) -> int:
+    async def discover_and_queue_experiments(
+        self, *, holding_changes: list[dict[str, Any]] | None = None
+    ) -> int:
         """
         Autonomous discovery loop: builds a point-in-time candidate packet and
         launches one evidence-linked shadow experiment when warranted.
-        Returns the number of experiments created.
+        ``holding_changes`` are holdings whose accepted view just changed; they
+        join the packet, with what changed, so the review weighs them against
+        everything else. Returns the number of experiments created.
         """
-        discovery_context = await self._build_discovery_context(captured_at=None)
+        changed_ids = [
+            UUID(str(item["security_id"]))
+            for item in holding_changes or []
+            if item.get("security_id")
+        ]
+        discovery_context = await self._build_discovery_context(
+            captured_at=None,
+            **({"additional_security_ids": changed_ids} if changed_ids else {}),
+        )
         if not discovery_context["candidates"]:
             return 0
+        if holding_changes:
+            discovery_context["recent_holding_changes"] = [
+                {key: item.get(key) for key in ("ticker", "subject_name", "change")}
+                for item in holding_changes
+            ]
 
         try:
             discovery_profile, is_actionable, skip_reason = (
@@ -1289,9 +1306,14 @@ class ShadowService:
         }
 
     async def _build_discovery_context(
-        self, *, captured_at: datetime | None = None
+        self,
+        *,
+        captured_at: datetime | None = None,
+        additional_security_ids: list[UUID] | None = None,
     ) -> dict[str, Any]:
-        return await self.build_discovery_context(captured_at=captured_at)
+        return await self.build_discovery_context(
+            captured_at=captured_at, additional_security_ids=additional_security_ids
+        )
 
     async def _shadow_learning_context(
         self,
