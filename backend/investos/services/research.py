@@ -18,6 +18,7 @@ from investos.core.dates import parse_publication_datetime
 from investos.core.jsonl_log import newest_first
 from investos.core.llm import call_llm_json, compact_exception_message
 from investos.core.research_providers import (
+    MAX_NEWS_WINDOW_HOURS,
     RESEARCH_PROVIDER_CAPABILITIES,
     ProviderSearchResponse,
     configured_research_providers,
@@ -1207,8 +1208,10 @@ class ResearchService:
         metadata = dict(metadata)
         metadata.setdefault("operation_id", uuid4().hex)
         if news_window_hours is not None:
-            if not 1 <= news_window_hours <= 720:
-                raise ValueError("News window must be between 1 and 720 hours.")
+            if not 1 <= news_window_hours <= MAX_NEWS_WINDOW_HOURS:
+                raise ValueError(
+                    f"News window must be between 1 and {MAX_NEWS_WINDOW_HOURS} hours."
+                )
             metadata["news_window_hours"] = news_window_hours
         checked_at = datetime.now(timezone.utc)
         research = RuntimeSettingsStore.load().research

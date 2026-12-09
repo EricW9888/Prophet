@@ -51,7 +51,8 @@ async def test_current_news_uses_provider_publication_and_news_filters(provider)
             assert options["topic"] == "news"
             assert options["include_published_date"] is True
             assert options["filter_by_published_date"] is True
-            assert options["max_age_hours"] == 24
+            # Tavily's max_age_hours is the age of its cached copy, not of the news.
+            assert "max_age_hours" not in options
         return httpx.Response(200, json={"results": []})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -1123,3 +1124,39 @@ async def test_a_refused_search_keeps_the_services_reason(provider, body):
         'HTTP 401 Unauthorized. The service says: "Unauthorized: missing or'
         ' invalid API key."'
     )
+
+
+@pytest.mark.parametrize(
+    "hours, searxng, tavily",
+    [
+        (24, "day", "day"),
+        (72, "month", "week"),
+        (24 * 30, "month", "month"),
+        (24 * 60, "year", "year"),
+        (24 * 365, "year", "year"),
+    ],
+)
+def test_each_window_uses_a_range_the_provider_documents(hours, searxng, tavily):
+    from investos.core.research_providers import news_time_range
+
+    # SearXNG documents day, month and year; Tavily adds week.
+    assert news_time_range(hours, provider="searxng") == searxng
+    assert news_time_range(hours, provider="tavily") == tavily
+
+
+@pytest.mark.asyncio
+async def test_a_window_past_a_year_is_refused_before_any_request():
+    async def handler(request):
+        raise AssertionError("no request expected")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ValueError, match="8760 hours"):
+            await search_research_provider(
+                provider="searxng",
+                client=client,
+                query="market developments",
+                search_depth="advanced",
+                include_raw_content=False,
+                searxng_base_url="https://search.example.test",
+                news_window_hours=24 * 366,
+            )

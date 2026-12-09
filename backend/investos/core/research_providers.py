@@ -199,6 +199,20 @@ def normalize_search_results(
     return normalized
 
 
+# The longest news window both providers can filter by publication date:
+# SearXNG's time_range is day, month or year; Tavily's adds week.
+MAX_NEWS_WINDOW_HOURS = 365 * 24
+
+
+def news_time_range(news_window_hours: int, *, provider: str) -> str:
+    """The provider's smallest documented range that covers the window."""
+    if news_window_hours <= 24:
+        return "day"
+    if provider == "tavily" and news_window_hours <= 7 * 24:
+        return "week"
+    return "month" if news_window_hours <= 31 * 24 else "year"
+
+
 async def search_research_provider(
     *,
     provider: str,
@@ -210,13 +224,12 @@ async def search_research_provider(
     tavily_api_key: str | None = None,
     news_window_hours: int | None = None,
 ) -> ProviderSearchResponse:
-    if news_window_hours is not None and not 1 <= news_window_hours <= 720:
-        raise ValueError("News window must be between 1 and 720 hours.")
-    time_range = (
-        "day"
-        if (news_window_hours or 0) <= 24
-        else "week" if news_window_hours <= 168 else "month"
-    )
+    if news_window_hours is not None and not (
+        1 <= news_window_hours <= MAX_NEWS_WINDOW_HOURS
+    ):
+        raise ValueError(
+            f"News window must be between 1 and {MAX_NEWS_WINDOW_HOURS} hours."
+        )
     if provider == "searxng":
         endpoint = f"{searxng_base_url.rstrip('/')}/search"
         try:
@@ -226,7 +239,12 @@ async def search_research_provider(
                     "q": query,
                     "format": "json",
                     **(
-                        {"categories": "news", "time_range": time_range}
+                        {
+                            "categories": "news",
+                            "time_range": news_time_range(
+                                news_window_hours, provider="searxng"
+                            ),
+                        }
                         if news_window_hours is not None
                         else {}
                     ),
@@ -286,10 +304,11 @@ async def search_research_provider(
                     **(
                         {
                             "topic": "news",
-                            "time_range": time_range,
+                            "time_range": news_time_range(
+                                news_window_hours, provider="tavily"
+                            ),
                             "include_published_date": True,
                             "filter_by_published_date": True,
-                            "max_age_hours": news_window_hours,
                         }
                         if news_window_hours is not None
                         else {}
