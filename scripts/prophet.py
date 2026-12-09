@@ -38,6 +38,7 @@ FRONTEND_BUILD_URL = f"{APP_URL}/build-info"
 BACKEND_PORT = 8000
 FRONTEND_PORT = 3000
 CONTROL_PATH = PRIVATE_RUNTIME_DIR / "launcher-control.json"
+MOVED_MARKER = ROOT / ".prophet-local" / "moved-away.json"
 
 
 class StartupError(RuntimeError):
@@ -539,19 +540,7 @@ def wait_for_database(docker: str, timeout_seconds: int = 45) -> None:
     )
 
 
-def bootstrap(*, development: bool) -> None:
-    require_supported_python()
-    require_prerequisites()
-    npm = command_path("npm")
-    assert npm
-
-    created_env = ensure_env_file()
-    if created_env:
-        print("Created private .env with a generated local database password.")
-
-    ensure_database_ready(env_values())
-
-    cache = load_cache()
+def ensure_backend_dependencies(cache: dict[str, str]) -> Path:
     backend_digest = backend_dependency_digest()
     backend_python = backend_python_path()
     backend_cache_matches = cache.get("backend_dependencies") == backend_digest
@@ -566,6 +555,87 @@ def bootstrap(*, development: bool) -> None:
         )
         run_command([*poetry, "install", "--with", "dev"], cwd=BACKEND_DIR)
         cache["backend_dependencies"] = backend_digest
+    return backend_python
+
+
+def moved_away_notice(marker: Path | None = None) -> str | None:
+    """Why this copy must not start: its state was moved to another computer.
+
+    Two running copies would both read the mailbox, run watches and send
+    alerts, and their records would part ways."""
+    marker = marker or MOVED_MARKER
+    if not marker.exists():
+        return None
+    try:
+        detail = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        detail = {}
+    when = str(detail.get("exported_at") or "")[:16].replace("T", " ")
+    archive = detail.get("archive") or "an archive"
+    return (
+        f"This Prophet's state was moved to another computer"
+        f"{' on ' + when + ' UTC' if when else ''} ({archive}).\n"
+        f"To bring it back, export it there and run `{launcher_invocation()} import "
+        "<archive>` here. To run this older copy anyway, add --ignore-move."
+    )
+
+
+def move_state(
+    command: str, archive: Path | None, to: Path | None, copy_only: bool
+) -> int:
+    """Export this computer's state, or import another's (see state_transfer)."""
+    require_supported_python()
+    require_prerequisites()
+    if any(probe.state is ServiceState.READY for probe in current_probes()):
+        if command == "export" and copy_only:
+            print("Prophet keeps running; the copy is taken from a live database.")
+        else:
+            print("Stopping Prophet first...")
+            request_owned_stop()
+    cache = load_cache()
+    backend_python = ensure_backend_dependencies(cache)
+    save_cache(cache)
+    if command == "export":
+        target = to or desktop_dir()
+        arguments = ["export", "--to", str(target)]
+        if copy_only:
+            arguments.append("--copy-only")
+    else:
+        if archive is None:
+            raise StartupError("Name the archive to import: import <archive>.")
+        arguments = ["import", str(archive.expanduser().resolve())]
+    result = subprocess.run(
+        [str(backend_python), "-m", "investos.state_transfer", *arguments],
+        cwd=BACKEND_DIR,
+        check=False,
+    )
+    if result.returncode != 0:
+        return result.returncode
+    if command == "export" and not copy_only:
+        print(
+            "\nThis computer is now marked as moved away, so Prophet will not start "
+            "here. Copy the archive to the other computer and run, there:\n"
+            f"  python3 scripts/prophet.py import <archive>"
+        )
+    elif command == "import":
+        print(f"\nDone. Start Prophet with: {launcher_invocation()} start")
+    return 0
+
+
+def bootstrap(*, development: bool) -> None:
+    require_supported_python()
+    require_prerequisites()
+    npm = command_path("npm")
+    assert npm
+
+    created_env = ensure_env_file()
+    if created_env:
+        print("Created private .env with a generated local database password.")
+
+    ensure_database_ready(env_values())
+
+    cache = load_cache()
+    backend_python = ensure_backend_dependencies(cache)
 
     frontend_digest = frontend_dependency_digest()
     if (
@@ -1367,9 +1437,42 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "command",
-        choices=("start", "status", "doctor", "stop", "restart", "shortcut"),
+        choices=(
+            "start",
+            "status",
+            "doctor",
+            "stop",
+            "restart",
+            "shortcut",
+            "export",
+            "import",
+        ),
         nargs="?",
         default="start",
+    )
+    parser.add_argument(
+        "archive",
+        nargs="?",
+        type=Path,
+        help="For import: the archive written by export on the other computer.",
+    )
+    parser.add_argument(
+        "--to",
+        type=Path,
+        help="For export: the folder to write the archive to (default: Desktop).",
+    )
+    parser.add_argument(
+        "--copy-only",
+        action="store_true",
+        help=(
+            "For export: keep Prophet running here and do not mark this computer "
+            "as moved away; the archive is a backup copy."
+        ),
+    )
+    parser.add_argument(
+        "--ignore-move",
+        action="store_true",
+        help="Start even though this computer's state was moved to another one.",
     )
     parser.add_argument(
         "--dev",
@@ -1403,10 +1506,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             path = create_shortcut()
             print(f"Prophet shortcut created: {path}")
             return 0
+        if args.command in {"export", "import"}:
+            return move_state(args.command, args.archive, args.to, args.copy_only)
         if args.command in {"stop", "restart"}:
             request_owned_stop()
             if args.command == "stop":
                 return 0
+        notice = None if args.ignore_move else moved_away_notice()
+        if notice:
+            raise StartupError(notice)
         start(development=args.dev, open_browser=not args.no_open)
         return 0
     except StartupError as exc:

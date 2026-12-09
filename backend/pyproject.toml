@@ -16,6 +16,7 @@ fastapi = "^0.165.1"
 uvicorn = "^0.55.0"
 sqlalchemy = {extras = ["asyncio"], version = "^2.1.9"}
 alembic = "^1.20.1"
+cryptography = "^50.0.1"
 asyncpg = "^0.32.0"
 pydantic = {extras = ["email"], version = "^2.14.4"}
 pydantic-settings = "^2.16.4"
