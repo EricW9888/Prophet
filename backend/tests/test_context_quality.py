@@ -10,10 +10,14 @@ import pytest
 from investos.core.prompting import compact_evidence_nodes, compact_packet_context
 from investos.models.coverage import CoverageMap, UnresolvedQuestion
 from investos.models.evidence import RawEvidence
-from investos.schemas.agent import AgentConversationEntryResponse, AgentTurnResponse
+from investos.schemas.agent import (
+    AgentConversationEntryResponse,
+    AgentTurnRequest,
+    AgentTurnResponse,
+)
 from investos.schemas.graph import GraphConnectionResponse
 from investos.schemas.integrations import ResearchUsageSnapshot
-from investos.services.agent import AGENT_RESPONSE_SCHEMA, AgentService
+from investos.services.agent import AgentService
 from investos.services.graph import GraphService
 from investos.services.ingestion import _extract_canonical_url
 from investos.services.operating_state import OperatingStateService
@@ -869,9 +873,10 @@ def test_inadequate_blind_scope_review_limits_an_off_topic_candidate():
     ]
 
 
-def test_timeout_orchestration_explains_no_actions_created():
+async def test_the_answer_plan_renders_the_analysis_and_proposes_nothing():
     service = AgentService.__new__(AgentService)
-    orchestration = service._timeout_orchestration(
+    orchestration = await service._answer_plan(
+        AgentTurnRequest(message="Why did my portfolio fall?"),
         {
             "thesis_summary": "Portfolio loss likely needs fresh setup and price evidence.",
             "reasoning": "Memory exposure and high-beta holdings can amplify drawdowns.",
@@ -880,11 +885,12 @@ def test_timeout_orchestration_explains_no_actions_created():
                 "reason": "Memory exposure and high-beta holdings can amplify drawdowns.",
                 "missing_information": ["Dated price evidence", "Dated price evidence"],
             },
-        }
+        },
     )
 
-    assert "follow-up action planner timed out" in orchestration["rationale_summary"]
-    assert "did not create" in orchestration["rationale_summary"]
+    assert orchestration["decision"]["should_create"] is False
+    assert orchestration["shadow_experiment"]["should_create"] is False
+    assert orchestration["verification"]["should_run"] is False
     assert "Portfolio loss likely" in orchestration["assistant_message"]
     assert "Memory exposure and high-beta" in orchestration["assistant_message"]
     assert (
@@ -1864,14 +1870,6 @@ def test_agent_compacts_historical_analogy_lenses_for_answer_metadata():
     assert "committed capacity" in lenses[0]["dominant_channel_test"]
     assert "MEMB and MEMA" in lenses[0]["portfolio_transmission"]
     assert lenses[0]["investor_questions"][0].startswith("Which current")
-
-
-def test_agent_action_schema_uses_rationale_summary_not_chain_of_thought():
-    properties = AGENT_RESPONSE_SCHEMA["properties"]
-    assert "rationale_summary" in properties
-    assert "rationale_summary" in AGENT_RESPONSE_SCHEMA["required"]
-    assert "chain_of_thought" not in properties
-    assert "chain_of_thought" not in AGENT_RESPONSE_SCHEMA["required"]
 
 
 def test_reasoning_schema_active_watchers_are_strict_objects():

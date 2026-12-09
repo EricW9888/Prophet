@@ -309,12 +309,6 @@ async def test_text_analysis_resumes_frozen_stages_after_restart_without_repeati
         AgentService, "_maybe_auto_research_after_gap", AsyncMock(return_value=None)
     )
 
-    async def answer_plan(self, **kwargs):
-        return self._fast_path_orchestration(
-            kwargs["payload"], kwargs["reasoning_result"]
-        )
-
-    monkeypatch.setattr(AgentService, "_plan_agent_actions", answer_plan)
     attempts = 0
 
     async def critique(*args, **kwargs):

@@ -120,10 +120,8 @@ async def test_reviewed_core_answer_survives_planning_and_persists_without_futur
         )
         return value
 
-    async def proposed_plan(self, **kwargs):
-        result = self._fast_path_orchestration(
-            kwargs["payload"], kwargs["reasoning_result"]
-        )
+    async def proposed_plan(self, payload, reasoning_result):
+        result = self._fast_path_orchestration(payload, reasoning_result)
         result["assistant_message"] = (
             "Once research completes, I will provide a later answer."
         )
@@ -131,7 +129,7 @@ async def test_reviewed_core_answer_survives_planning_and_persists_without_futur
 
     monkeypatch.setattr(ReasoningService, "_reason_with_llm", analyze)
     monkeypatch.setattr("investos.services.reasoning.call_llm_json", critique_model)
-    monkeypatch.setattr(AgentService, "_plan_agent_actions", proposed_plan)
+    monkeypatch.setattr(AgentService, "_answer_plan", proposed_plan)
     service = AgentService(session)
     response = await service.handle_turn(
         AgentTurnRequest(message=f"Why does {topic} matter?", auto_execute=auto_execute)
@@ -245,12 +243,6 @@ async def test_unmatched_question_keeps_scope_through_real_retrieval_and_followu
 
     monkeypatch.setattr(ReasoningService, "_reason_with_llm", analyze)
 
-    async def answer_plan(self, **kwargs):
-        return self._fast_path_orchestration(
-            kwargs["payload"], kwargs["reasoning_result"]
-        )
-
-    monkeypatch.setattr(AgentService, "_plan_agent_actions", answer_plan)
     # Outside research is the research loop's call; here it reports what it
     # was asked about. The wrapper itself (holdings recap or loop) is real.
     monkeypatch.setattr(
