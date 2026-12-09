@@ -2694,3 +2694,81 @@ def test_waiting_reason_describes_the_situation_it_is_in():
     assert "not retried on its own" in refused and "Test in Settings" in refused
     for text in (in_flight, later, due, refused):
         assert "health probe" not in text and "Error" not in text
+
+
+@pytest.mark.parametrize(
+    ("address", "body"),
+    [
+        # llama-server b12977's refusal type for a prompt over its window.
+        (
+            "https://first.example.test/v1",
+            {
+                "error": {
+                    "code": 400,
+                    "type": "exceed_context_size_error",
+                    "message": "request (140000 tokens) exceeds the available context size (131072 tokens)",
+                }
+            },
+        ),
+        # Z.ai documents code 1261, "Prompt too long".
+        (
+            "https://api.z.ai/api/paas/v4",
+            {"error": {"code": "1261", "message": "Prompt too long"}},
+        ),
+    ],
+)
+async def test_a_prompt_too_long_for_a_connection_goes_to_the_next_and_leaves_it_healthy(
+    monkeypatch, isolated_health, address, body
+):
+    from investos.core.provider_health import active_connection, hosted_runtime
+    from investos.services.runtime_settings import RuntimeSettingsStore
+
+    isolated_health.llm.connections = with_main([synthetic_connection("first")], at=1)
+    seen = []
+
+    async def request(**kwargs):
+        url = hosted_runtime(RuntimeSettingsStore.load().llm).hosted_base_url
+        seen.append(url)
+        if url == "https://first.example.test/v1":
+            refusal = httpx.Request("POST", f"{address}/chat/completions")
+            raise httpx.HTTPStatusError(
+                "400",
+                request=refusal,
+                response=httpx.Response(400, json=body, request=refusal),
+            )
+        return {"ok": True}
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
+    assert await call_llm_json("system", "user", {"type": "object"}) == {"ok": True}
+    assert seen[0] == "https://first.example.test/v1" and len(seen) == 2
+
+    token = active_connection.set(isolated_health.llm.connections[0])
+    try:
+        assert ProviderHealthStore.read(None, "synthetic/first-model").state != "open"
+    finally:
+        active_connection.reset(token)
+
+
+async def test_another_bad_request_still_stops_at_the_connection(
+    monkeypatch, isolated_health
+):
+    isolated_health.llm.connections = with_main([synthetic_connection("first")], at=1)
+    calls = []
+
+    async def request(**kwargs):
+        calls.append(1)
+        refusal = httpx.Request(
+            "POST", "https://first.example.test/v1/chat/completions"
+        )
+        raise httpx.HTTPStatusError(
+            "400",
+            request=refusal,
+            response=httpx.Response(
+                400, json={"error": {"message": "bad schema"}}, request=refusal
+            ),
+        )
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
+    with pytest.raises(httpx.HTTPStatusError):
+        await call_llm_json("system", "user", {"type": "object"})
+    assert len(calls) == 1

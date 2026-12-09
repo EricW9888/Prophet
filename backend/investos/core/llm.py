@@ -26,6 +26,7 @@ from investos.core.provider_health import (
     _probe_call,
     active_connection,
     current_deadline,
+    exceeds_context_window,
     finish_probability,
     guarded_provider_call,
     hosted_runtime,
@@ -1000,6 +1001,8 @@ def model_route_available(
 
 def _worth_failing_over(exc: Exception) -> bool:
     """Retry another route for provider unavailability, not rejected input."""
+    if exceeds_context_window(exc):
+        return True  # A connection with a longer window can take it.
     cause = provider_failure_cause(exc)
     if isinstance(cause, httpx.HTTPStatusError) and cause.response.status_code in {
         401,

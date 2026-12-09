@@ -896,6 +896,10 @@ From that record, the router does three things:
 - For non-streamed work, it can reserve time for a later eligible connection
   when both attempts fit their typical durations.
 
+A prompt refused as longer than a connection's context window goes to the next
+eligible connection and leaves the refusing connection's health unchanged. The
+refusals recognized are llama.cpp's `exceed_context_size_error` and codes a
+service documents for it (Z.ai 1261); other services publish none.
 A streamed reply stays on its existing route once output has been shown. The
 Models settings show a connection that answers fewer than half its requests as
 "Usually times out", with its count.

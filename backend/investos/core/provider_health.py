@@ -180,6 +180,44 @@ def provider_error_code(response) -> str | None:
     return str(code).strip() or None if code is not None else None
 
 
+def exceeds_context_window(exc: BaseException) -> bool:
+    """A refusal saying the prompt is longer than this connection's window.
+
+    The connection is working; a connection with a longer window can take the
+    request. Recognized: llama.cpp's error type "exceed_context_size_error"
+    (llama-server b12977), and codes a service documents for it (Z.ai 1261,
+    "Prompt too long"). OpenAI, NVIDIA and Google publish no such code, so
+    their refusals are not recognized here."""
+    from investos.core.providers import LLM_PROVIDER_CAPABILITIES
+
+    failure = provider_failure_cause(exc)
+    if not isinstance(failure, httpx.HTTPStatusError):
+        return False
+    response = failure.response
+    if response.status_code != 400:
+        return False
+    try:
+        body = response.json()
+    except (ValueError, httpx.ResponseNotRead):
+        return False
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return False
+    if error.get("type") == "exceed_context_size_error":
+        return True
+    code = provider_error_code(response)
+    try:
+        host = response.request.url.host
+    except RuntimeError:  # A response built without its request names no host.
+        return False
+    return code is not None and any(
+        code in capability.context_overflow_error_codes
+        and capability.default_base_url
+        and httpx.URL(capability.default_base_url).host == host
+        for capability in LLM_PROVIDER_CAPABILITIES.values()
+    )
+
+
 def refusal_needs_person(response) -> bool:
     """A refusal whose provider says a person must act, whatever its HTTP status.
 
@@ -979,6 +1017,9 @@ def guarded_provider_call(function):
             ProviderHealthStore.admission_timed_out(key, provider)
             raise
         except Exception as exc:
+            if exceeds_context_window(exc):
+                # Too long for this connection's window, not a fault in it.
+                raise
             if isinstance(exc, (httpx.TimeoutException, TimeoutError)):
                 ProviderHealthStore.timed_out_after(
                     key, provider, time.monotonic() - started

@@ -65,6 +65,8 @@ class LLMProviderCapability:
     # The largest output the service accepts for any of its models, from its
     # documentation or its own refusal of a larger request.
     max_output_tokens: int | None = None
+    # The service's error codes for a prompt longer than the model's window.
+    context_overflow_error_codes: frozenset[str] = frozenset()
 
     def public_dict(self) -> dict[str, object]:
         return {
@@ -189,6 +191,8 @@ LLM_PROVIDER_CAPABILITIES: dict[str, LLMProviderCapability] = {
         # (docs.z.ai/api-reference/llm/chat-completion); a larger request is
         # refused with code 1210, range "[1,131072]" (2026-12-09).
         max_output_tokens=131_072,
+        # docs.z.ai/api-reference/api-code: 1261, HTTP 400, "Prompt too long".
+        context_overflow_error_codes=frozenset({"1261"}),
     ),
 }
 
