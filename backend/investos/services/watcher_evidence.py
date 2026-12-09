@@ -20,7 +20,7 @@ from investos.models.market_setup import MarketSetupSignal
 from investos.models.source import Source
 from investos.models.watcher import ActiveWatcher, WatcherEvidenceEvaluation
 from investos.services.agent_action_log import AgentActionLogService
-from investos.services.push_notification import PushNotificationService
+from investos.services.watch_transition import announce_watch_transition
 
 
 class WatcherEvidenceService:
@@ -545,9 +545,7 @@ class WatcherEvidenceService:
                 confidence=confidence,
                 triggered_at=now,
             )
-            await PushNotificationService(self.session).enqueue_watch_transition(
-                watcher
-            )
+            await announce_watch_transition(self.session, watcher)
             triggered_count += 1
         return triggered_count
 

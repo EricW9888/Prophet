@@ -158,9 +158,17 @@ The notification outbox records every watch transition, linked to its watch,
 whether or not Web Push is enabled or any device is subscribed; push is only a
 delivery channel. `GET /notifications/inbox` reads retained alerts newest first
 with the watch's objective, trigger detail and plan, which never leave the
-host, and `POST /notifications/inbox/read` marks them read. The Activity menu
-shows the newest alerts with an unread count, and the Activity page lists all
-of them. Push payloads stay generic. Opted-in open pages read ordered, bounded event pages through
+host, and `POST /notifications/inbox/read` marks them read. A transition is
+an alert only when it needs the reader: a watch's condition was met, a
+reminder fell due, or the loss budget was exceeded. A watch that reached its
+deadline without its condition, and any transition of a paper run's own watch,
+is kept as a record (`watcher_record`). A record is created already read, is
+never pushed or shown as a pop-up, and is marked as a record in the inbox. A
+paper run's watch goes back to its run: when it triggers or reaches its
+deadline, it queues a wake event for that run (subject type `watch`), which
+the run's next checkpoint reads with its other events. The
+Activity menu shows the newest alerts with an unread count, and the Activity
+page lists alerts and records together. Push payloads stay generic. Opted-in open pages read ordered, bounded event pages through
 `GET /notifications/events`; the first read establishes a baseline rather than
 replaying history. Device-specific test events are excluded. This read path
 shares event tags with Web Push, creates no delivery/subscription records and

@@ -42,6 +42,7 @@ from investos.models.shadow import (
     ShadowOrder,
 )
 from investos.models.source import Source
+from investos.models.watcher import PAPER_RUN_SOURCE
 from investos.schemas.shadow import ShadowExperimentCreate, ShadowOrderCreate
 from investos.services.fundamentals import FundamentalMetricService
 from investos.services.manual_paper_equity import (
@@ -674,6 +675,52 @@ class ShadowService:
             ),
             None,
         )
+
+    async def queue_watch_transition(self, watcher: Any) -> bool:
+        """Give a paper run's own watch back to its run when it fires or runs out.
+
+        The run's next checkpoint reads it with its other wake events. The
+        caller commits. Returns whether a new event was queued.
+        """
+        if watcher.source != PAPER_RUN_SOURCE or watcher.source_id is None:
+            return False
+        happened = (
+            "triggered" if watcher.status == "triggered" else "reached its deadline"
+        )
+        detail = " ".join(str(watcher.trigger_detail or "").split())
+        reason = f"This run's watch on {watcher.ticker or 'its portfolio'} {happened}: {watcher.objective}"
+        if detail:
+            reason = f"{reason}. {detail}"
+        key = hashlib.sha256(
+            f"{watcher.source_id}|watch|{watcher.id}|{watcher.status}".encode("utf-8")
+        ).hexdigest()
+        queued = (
+            await self.session.execute(
+                pg_insert(ShadowEvidenceEvent)
+                .values(
+                    id=uuid4(),
+                    experiment_id=watcher.source_id,
+                    raw_evidence_id=None,
+                    subject_type="watch",
+                    subject_id=watcher.id,
+                    security_id=None,
+                    trigger_reason=reason[:2000],
+                    status="queued",
+                    idempotency_key=key,
+                    metadata_json={
+                        "watch_id": str(watcher.id),
+                        "watch_status": watcher.status,
+                        "ticker": watcher.ticker,
+                        "planned_response": watcher.adjustment_plan,
+                    },
+                )
+                .on_conflict_do_nothing(
+                    index_elements=[ShadowEvidenceEvent.idempotency_key]
+                )
+                .returning(ShadowEvidenceEvent.id)
+            )
+        ).scalar_one_or_none()
+        return queued is not None
 
     async def queue_subject_evidence_event(
         self,
@@ -2102,7 +2149,7 @@ class ShadowService:
                             )
 
                         await WatcherService(self.session).register_watcher(
-                            source="shadow_experiment",
+                            source=PAPER_RUN_SOURCE,
                             source_id=experiment.id,
                             ticker=dec.get("ticker"),
                             condition_type=w_data["condition_type"],

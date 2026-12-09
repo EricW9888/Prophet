@@ -148,3 +148,24 @@ async def test_event_pages_preserve_same_timestamp_order_exclude_tests_and_valid
         assert disabled == dict(
             enabled=False, items=[], next_cursor=cursor, has_more=False
         )
+
+
+async def test_a_record_never_pops_up(notification_session):
+    service = PushNotificationService(notification_session)
+    baseline = await service.foreground_events()
+    watcher = ActiveWatcher(
+        id=uuid4(),
+        source="shadow_experiment",
+        ticker="PAPER",
+        condition_type="price_below",
+        condition_params_json={"threshold": 3},
+        objective="Shadow: a paper position",
+        adjustment_plan="Paper plan",
+        status="triggered",
+        is_active=False,
+    )
+    notification_session.add(watcher)
+    await notification_session.flush()
+    assert await service.enqueue_watch_transition(watcher) == 0
+    page = await service.foreground_events(cursor=baseline["next_cursor"])
+    assert page["items"] == []

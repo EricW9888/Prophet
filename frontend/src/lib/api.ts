@@ -2098,6 +2098,10 @@ export type InboxAlert = {
   plan: string | null;
   happened_at: string | null;
   url: string;
+  /** False for a record kept as history: a watch that ran out, or a paper run's own watch. */
+  needs_reader?: boolean;
+  /** The watch belongs to a paper run's simulated positions, not your holdings. */
+  paper_run?: boolean;
 };
 
 export type AlertInbox = {
