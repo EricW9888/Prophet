@@ -41,6 +41,7 @@ from investos.core.provider_health import (
     work_for,
 )
 from investos.core.providers import (
+    LLM_PROVIDER_CAPABILITIES,
     StructuredGenerationError,
     connection_is_local,
     endpoint_needs_key,
@@ -818,16 +819,73 @@ def connection_configuration_issue(
 # 3.6 and later ignore temperature and to remove it; Z.ai's default is 1.0.
 
 
-def _output_cap(base_url: str | None) -> dict[str, int]:
-    """No output cap for a server on this computer: llama.cpp's and Ollama's
-    documented default is to generate until the answer ends ("-1 =
-    infinity"), so a thinking model is not cut off mid-thought; the request's
-    time limit still bounds it. A hosted service can stop far earlier when no
-    cap is sent (NVIDIA's documented default is 1,024 tokens), so it keeps
-    Prophet's cap."""
+# Limits a service named when it refused a larger output request, per
+# (address, model). The next request to that model asks for that limit.
+_named_output_limits: dict[tuple[str, str], int] = {}
+_NAMED_LIMIT_PATTERNS = (
+    re.compile(r"must not exceed (\d+)"),  # NVIDIA
+    re.compile(r"\[\s*1\s*,\s*(\d+)\s*\]"),  # Z.ai, code 1210
+)
+_gemini_output_limits: dict[str, int] = {}
+
+
+def _learn_output_limit(base_url, model, sent, refusal_text) -> None:
+    if not sent:
+        return
+    for pattern in _NAMED_LIMIT_PATTERNS:
+        match = pattern.search(refusal_text or "")
+        if match and 0 < int(match.group(1)) < int(sent):
+            _named_output_limits[(base_url, model or "")] = int(match.group(1))
+            return
+
+
+async def _gemini_output_limit(model: str, api_key: str | None) -> int | None:
+    """A Gemini model's output limit, as Google's model API reports it
+    (`outputTokenLimit`); its OpenAI-compatible model list has none."""
+    model = (model or "").removeprefix("models/")
+    if model in _gemini_output_limits:
+        return _gemini_output_limits[model]
+    try:
+        async with httpx.AsyncClient(verify=shared_ssl_context(), timeout=8) as client:
+            response = await client.get(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}",
+                headers={"x-goog-api-key": api_key or ""},
+            )
+        response.raise_for_status()
+        limit = int(response.json()["outputTokenLimit"])
+    except (httpx.HTTPError, KeyError, TypeError, ValueError):
+        # Best effort: without the figure the configured cap still applies.
+        return None
+    _gemini_output_limits[model] = limit
+    return limit
+
+
+async def _output_cap(
+    base_url: str | None, model: str | None = None, api_key: str | None = None
+) -> dict[str, int]:
+    """Ask for as much output as the model can give, so a thinking model is
+    not cut off mid-thought; the request's time limit still bounds it.
+
+    A server on this computer gets no cap: llama.cpp's and Ollama's documented
+    default is to generate until the answer ends ("-1 = infinity"). A hosted
+    service can stop far earlier without one (NVIDIA's documented default is
+    1,024 tokens), so it gets its real limit: one it named when it refused a
+    larger request, the model's own as Google reports it for Gemini, or the
+    service's documented maximum. Only a service with none of these keeps the
+    configured cap."""
     if not endpoint_needs_key(base_url):
         return {}
-    return {"max_tokens": settings.LLM_STRUCTURED_MAX_TOKENS}
+    named = _named_output_limits.get((base_url or "", model or ""))
+    if named:
+        return {"max_tokens": named}
+    provider = _hosted_format_provider()
+    if provider == "gemini" or "generativelanguage.googleapis.com" in (base_url or ""):
+        limit = await _gemini_output_limit(model or "", api_key)
+        if limit:
+            return {"max_tokens": limit}
+    capability = LLM_PROVIDER_CAPABILITIES.get(provider)
+    documented = getattr(capability, "max_output_tokens", None)
+    return {"max_tokens": documented or settings.LLM_STRUCTURED_MAX_TOKENS}
 
 
 def _auth_headers(api_key: str | None) -> dict[str, str]:
@@ -1752,7 +1810,7 @@ async def _call_nvidia_json(
                 ),
             },
         ],
-        **_output_cap(base_url),
+        **(await _output_cap(base_url, request_model, runtime.api_key)),
         "stream": False,
         **schema_fields,
         **llm_structured_request_options(_hosted_format_provider(), request_model),
@@ -1803,7 +1861,7 @@ async def _call_nvidia_json(
                         ),
                     },
                 ],
-                **_output_cap(base_url),
+                **(await _output_cap(base_url, request_model, runtime.api_key)),
                 "stream": False,
                 **schema_fields,
                 **llm_structured_request_options(
@@ -1923,7 +1981,7 @@ async def _call_nvidia_tools(
         ],
         "tools": tools,
         "tool_choice": "auto",
-        **_output_cap(base_url),
+        **(await _output_cap(base_url, request_model, runtime.api_key)),
         "stream": False,
     }
 
@@ -1969,6 +2027,10 @@ async def _nvidia_chat_json_text(
                 "Content-Type": "application/json",
             },
             json=payload,
+        )
+    if response.status_code == 400:
+        _learn_output_limit(
+            base_url, payload.get("model"), payload.get("max_tokens"), response.text
         )
     response.raise_for_status()
     body = response.json()
@@ -2036,7 +2098,7 @@ async def _call_nvidia_json_streaming(
             },
             {"role": "user", "content": user_prompt},
         ],
-        **_output_cap(base_url),
+        **(await _output_cap(base_url, request_model, runtime.api_key)),
         "stream": True,
         **schema_fields,
         **llm_structured_request_options(_hosted_format_provider(), request_model),
@@ -2065,6 +2127,14 @@ async def _call_nvidia_json_streaming(
                     )
                     _open_provider_cooldown(
                         "nvidia_nim", cooldown_seconds, request_model
+                    )
+                if response.status_code == 400:
+                    await response.aread()
+                    _learn_output_limit(
+                        base_url,
+                        request_model,
+                        payload.get("max_tokens"),
+                        response.text,
                     )
                 response.raise_for_status()
                 async for line in response.aiter_lines():
