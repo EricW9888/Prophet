@@ -82,6 +82,31 @@ def interactive_turn_active() -> bool:
     return _interactive_turns > 0
 
 
+def _judged_by_progress(budget: float | None) -> bool:
+    """Whether a request's time limit counts from its last token, not its start.
+
+    Work nobody waits for is judged by progress: a thinking model that keeps
+    producing tokens is working, however long its answer takes, and a request
+    fails when nothing arrives for its limit. A person's request (a Chat turn),
+    a health check, and a caller that asked for a quicker answer than the
+    general limit keep a limit on the whole request."""
+    shared = settings.LLM_TIMEOUT_SECONDS or settings.CODEX_TIMEOUT_SECONDS
+    return (
+        not _interactive_call.get()
+        and not _probe_call.get()
+        and budget is not None
+        and budget >= shared
+    )
+
+
+def note_model_progress() -> None:
+    """A token arrived: background work gets its full limit again from now."""
+    state = current_deadline.get()
+    if state is None or not _judged_by_progress(state[1]):
+        return
+    state[0].reschedule(asyncio.get_running_loop().time() + state[1])
+
+
 async def _yield_to_interactive() -> None:
     if _interactive_call.get():
         return
@@ -1057,8 +1082,12 @@ async def _with_failover(
         routes = [route for route in routes if route_eligible(route)]
         if not routes:
             raise RuntimeError("No enabled model can choose tools for this request.")
+    # Work judged by progress has no total to share out: each connection gets
+    # the full limit since its last token, and is ranked by whether it
+    # answers at all rather than by how soon.
+    by_progress = _judged_by_progress(budget)
     if allowed:
-        routes = _likely_first(routes, budget, images)
+        routes = _likely_first(routes, math.inf if by_progress else budget, images)
     observed = (
         [_observed_route_seconds(route, role, model, images) for route in routes]
         if reserve_for_fallback and len(routes) > 1
@@ -1071,11 +1100,11 @@ async def _with_failover(
     for index, route in enumerate(routes):
         attempt_timeout = timeout_seconds
         remaining = int(deadline - time.monotonic())
-        if last is not None:
+        if last is not None and not by_progress:
             attempt_timeout = remaining
             if attempt_timeout < 1:
                 raise last
-        typical = observed[index]
+        typical = None if by_progress else observed[index]
         if typical is not None:
             for fallback in observed[index + 1 :]:
                 if fallback is None:
@@ -1724,7 +1753,10 @@ async def _call_ollama_json(
             client, _ollama_requested_model(model)
         )
         _resolved_model.set(request_model)
-        response = await client.post(
+        # Streamed, so each token shows the model is working (see
+        # note_model_progress); one JSON object per line.
+        async with client.stream(
+            "POST",
             "/api/generate",
             json={
                 "model": request_model,
@@ -1735,17 +1767,33 @@ async def _call_ollama_json(
                 ),
                 "prompt": user_prompt,
                 "format": schema,
-                "stream": False,
+                "stream": True,
                 **llm_structured_request_options("ollama", request_model),
                 # No num_predict: Ollama's documented default is "-1,
                 # infinite generation", so a thinking model finishes its
                 # answer; the request's time limit still bounds it. No
                 # temperature: the model's own sampling settings apply.
             },
-        )
-    response.raise_for_status()
-    payload = response.json()
-    raw_text = _normalize_llm_text(payload.get("response"))
+        ) as response:
+            if response.status_code >= 400:
+                await response.aread()
+            response.raise_for_status()
+            pieces: list[str] = []
+            payload: dict[str, Any] = {}
+            async for line in response.aiter_lines():
+                try:
+                    chunk = json.loads(line) if line.strip() else None
+                except ValueError:
+                    continue
+                if not isinstance(chunk, dict):
+                    continue
+                note_model_progress()
+                piece = chunk.get("response")
+                if isinstance(piece, str):
+                    pieces.append(piece)
+                if chunk.get("done"):
+                    payload = chunk
+    raw_text = _normalize_llm_text("".join(pieces))
     raw_text = _require_generated_content(
         raw_text,
         finish_reason="length" if payload.get("done_reason") == "length" else "stop",
@@ -2017,22 +2065,40 @@ async def _nvidia_chat_json_text(
     payload: dict[str, Any],
     timeout_seconds: int | None = None,
 ) -> str:
+    # Streamed, so each token (reasoning included) shows the model is working;
+    # see note_model_progress. A server that answers in one piece instead is
+    # read the same way as before.
     async with _limiter_for_call().admission(
         check=_nvidia_admission_check(payload.get("model"))
     ):
-        response = await client.post(
+        async with client.stream(
+            "POST",
             f"{base_url}/chat/completions",
             headers={
                 **_auth_headers(api_key),
                 "Content-Type": "application/json",
             },
-            json=payload,
-        )
-    if response.status_code == 400:
-        _learn_output_limit(
-            base_url, payload.get("model"), payload.get("max_tokens"), response.text
-        )
-    response.raise_for_status()
+            json={**payload, "stream": True},
+        ) as response:
+            if response.status_code >= 400:
+                await response.aread()
+                if response.status_code == 400:
+                    _learn_output_limit(
+                        base_url,
+                        payload.get("model"),
+                        payload.get("max_tokens"),
+                        response.text,
+                    )
+                response.raise_for_status()
+            if "text/event-stream" in response.headers.get("content-type", ""):
+                content, finish_reason, usage = await _read_chat_stream(response)
+                return _require_generated_content(
+                    _normalize_llm_text(content),
+                    finish_reason=finish_reason,
+                    usage=usage,
+                    max_tokens=payload.get("max_tokens"),
+                )
+            await response.aread()
     body = response.json()
     if not isinstance(body, dict):
         raise StructuredGenerationError("invalid_envelope")
@@ -2048,6 +2114,41 @@ async def _nvidia_chat_json_text(
         usage=body.get("usage"),
         max_tokens=payload.get("max_tokens"),
     )
+
+
+async def _read_chat_stream(response) -> tuple[str, str | None, dict | None]:
+    """The answer, finish reason and usage from an OpenAI-style event stream.
+
+    Every chunk that carries a delta, reasoning or answer, counts as progress."""
+    content: list[str] = []
+    finish_reason = None
+    usage = None
+    async for line in response.aiter_lines():
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            break
+        try:
+            chunk = json.loads(data)
+        except ValueError:
+            continue
+        if not isinstance(chunk, dict):
+            continue
+        if isinstance(chunk.get("usage"), dict):
+            usage = chunk["usage"]
+        choices = chunk.get("choices") or []
+        if not isinstance(choices, list) or not choices:
+            continue
+        choice = choices[0] if isinstance(choices[0], dict) else {}
+        finish_reason = choice.get("finish_reason") or finish_reason
+        delta = choice.get("delta")
+        if isinstance(delta, dict) and delta:
+            note_model_progress()
+            piece = delta.get("content")
+            if isinstance(piece, str):
+                content.append(piece)
+    return "".join(content), finish_reason, usage
 
 
 def _require_generated_content(
@@ -2148,6 +2249,7 @@ async def _call_nvidia_json_streaming(
                             usage = chunk["usage"]
                         if not chunk.get("choices"):
                             continue
+                        note_model_progress()
                         finish_reason = (
                             chunk["choices"][0].get("finish_reason") or finish_reason
                         )
@@ -2230,6 +2332,7 @@ async def _call_ollama_json_streaming(
                     continue
                 try:
                     chunk = json.loads(line)
+                    note_model_progress()
                     if chunk.get("done"):
                         generation_info = chunk
                     delta = chunk.get("response", "")

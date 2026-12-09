@@ -871,8 +871,14 @@ retained. Empty, truncated and schema-invalid responses cannot pass as success;
 diagnostics retain protocol counts and finish codes rather than generated text.
 The shared model-call boundary applies the caller's timeout, or the configured
 default, to the complete asynchronous call. Admission waits, transport retries,
-streamed progress, and response repair share that deadline; nested adapters do
-not restart it. Cancellation closes transport contexts and releases admission.
+and response repair share that deadline; nested adapters do not restart it.
+Background work, which nobody waits on, is judged by progress instead:
+structured requests are streamed, and each token, reasoning included, gives the
+call its full limit again. A thinking model that keeps producing tokens is not
+cut off; one that produces nothing for the limit fails as a timeout. The
+model's own output limit bounds a long answer. A Chat turn, a health check,
+and a caller asking for less than the configured default keep a limit on the
+whole call. Cancellation closes transport contexts and releases admission.
 Each connection keeps its last 50 calls, each with its duration and whether
 it answered. A timeout counts as a call that needed longer than it was given:
 a censored observation, estimated with Kaplan-Meier. Counting only answers
@@ -883,7 +889,8 @@ From that record, the router does three things:
 - It skips a short-limit call when the connection answers within that limit
   less than a tenth of the time.
 - It tries a connection more likely to time out than to answer within the
-  call's limit after the ones likely to answer. The configured order holds
+  call's limit after the ones likely to answer. Background work, which has no
+  total limit, is ranked by whether a connection answers at all. The configured order holds
   within each group. A moved connection is still tried when time remains,
   and the model chosen in Chat keeps its place.
 - For non-streamed work, it can reserve time for a later eligible connection
