@@ -269,7 +269,9 @@ class AnalysisSandbox:
                 "--pids-limit", "64",
                 "--memory", "1g", "--memory-swap", "1g",
                 "--cpus", "2",
-                "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m",
+                # The only writable place: in memory, inside the container.
+                "--tmpfs", "/scratch:rw,noexec,nosuid,size=256m",
+                "-e", "TMPDIR=/scratch",
                 "-v", f"{data}:/data:ro",
                 "-v", f"{script}:/work/analysis.py:ro",
                 IMAGE, "python", "/work/analysis.py",
