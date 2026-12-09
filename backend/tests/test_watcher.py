@@ -319,6 +319,8 @@ async def test_evaluate_disables_legacy_invalid_price_watcher(monkeypatch):
 async def test_triggered_watcher_enqueues_owner_notification(monkeypatch):
     watcher = SimpleNamespace(
         id=uuid4(),
+        source="chat",
+        source_id=None,
         ticker="AUTO",
         condition_type="price_above",
         condition_params_json={"threshold": 250},
@@ -349,7 +351,7 @@ async def test_triggered_watcher_enqueues_owner_notification(monkeypatch):
         "investos.services.market_data.MarketDataService.get_live_price", get_live_price
     )
     monkeypatch.setattr(
-        "investos.services.watcher.PushNotificationService.enqueue_watch_transition",
+        "investos.services.watch_transition.PushNotificationService.enqueue_watch_transition",
         enqueue,
     )
     monkeypatch.setattr(
@@ -370,6 +372,8 @@ async def test_triggered_watcher_enqueues_owner_notification(monkeypatch):
 async def test_deadline_only_reminder_expires_and_enqueues_notification(monkeypatch):
     watcher = SimpleNamespace(
         id=uuid4(),
+        source="chat",
+        source_id=None,
         ticker=None,
         condition_type="reminder",
         condition_params_json={},
@@ -394,7 +398,7 @@ async def test_deadline_only_reminder_expires_and_enqueues_notification(monkeypa
 
     service.list_active = list_active
     monkeypatch.setattr(
-        "investos.services.watcher.PushNotificationService.enqueue_watch_transition",
+        "investos.services.watch_transition.PushNotificationService.enqueue_watch_transition",
         enqueue,
     )
     monkeypatch.setattr(
@@ -408,9 +412,8 @@ async def test_deadline_only_reminder_expires_and_enqueues_notification(monkeypa
     assert watcher.is_active is False
     assert watcher.triggered_at is not None
     assert enqueued == [watcher]
-    assert watcher.trigger_detail == (
-        "Reached its deadline before its condition was met."
-    )
+    # A reminder has no condition; its deadline is the event.
+    assert watcher.trigger_detail == "Its reminder time has arrived."
 
 
 async def test_open_ended_watch_is_not_marked_checked_by_price_poll(monkeypatch):
@@ -516,7 +519,7 @@ async def test_source_backed_evidence_triggers_once_with_attribution(monkeypatch
 
     monkeypatch.setattr("investos.services.watcher_evidence.call_llm_json", evaluate)
     monkeypatch.setattr(
-        "investos.services.watcher_evidence.PushNotificationService.enqueue_watch_transition",
+        "investos.services.watch_transition.PushNotificationService.enqueue_watch_transition",
         enqueue,
     )
     monkeypatch.setattr(
@@ -1011,7 +1014,7 @@ async def test_a_long_document_is_read_in_parts_and_a_late_trigger_counts(
 
     monkeypatch.setattr("investos.services.watcher_evidence.call_llm_json", evaluate)
     monkeypatch.setattr(
-        "investos.services.watcher_evidence.PushNotificationService.enqueue_watch_transition",
+        "investos.services.watch_transition.PushNotificationService.enqueue_watch_transition",
         AsyncMock(return_value=1),
     )
     monkeypatch.setattr(
