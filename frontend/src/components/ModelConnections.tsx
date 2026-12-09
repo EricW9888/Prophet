@@ -35,7 +35,7 @@ export type ModelConnection = {
 export const CONNECTION_KINDS: Array<{ kind: ModelConnectionKind; label: string; hint: string }> = [
   { kind: "nvidia_nim", label: "NVIDIA NIM", hint: "NVIDIA's hosted models. Needs an API key from build.nvidia.com." },
   { kind: "gemini", label: "Google Gemini", hint: "Gemini models with a key from Google AI Studio. On Google's free tier, Google may use and review what Prophet sends; a paid key is not used that way." },
-  { kind: "openai_compatible", label: "Any OpenAI-compatible API", hint: "Any service whose API follows OpenAI's (base URL usually ends in /v1)." },
+  { kind: "openai_compatible", label: "Any OpenAI-compatible API", hint: "Any service whose API follows OpenAI's (base URL usually ends in /v1), including a model server on this computer such as llama.cpp, LM Studio or vLLM. A server on this computer needs no key and follows Allow local models." },
   { kind: "codex_cli", label: "Codex (command line)", hint: "Uses the Codex command line installed and signed in on this computer. No key here." },
   { kind: "claude_code", label: "Claude Code (command line)", hint: "Uses the Claude Code command line signed in on this computer, and your Claude plan's usage. No key here." },
   { kind: "ollama", label: "Ollama (Local)", hint: "Use a locally installed model tag. For hosted models, add their direct API connection." },
@@ -70,6 +70,18 @@ export function cloudModelId(tag: string): string {
   return tag.trim().replace(/-cloud$/i, "").replace(/:cloud$/i, "");
 }
 
+/** An address on this computer: a model server there is a local model,
+ * whatever program runs it. The backend decides the same way. */
+export function isLoopbackUrl(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url.trim()).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  } catch {
+    return false;
+  }
+  return host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
+}
+
 /** Whether a connection has what its kind needs, in the words shown beside it. */
 export function connectionStatus(connection: ModelConnection, localAllowed: boolean): { ready: boolean; label: string } {
   const kind = connection.provider ?? "openai_compatible";
@@ -80,8 +92,10 @@ export function connectionStatus(connection: ModelConnection, localAllowed: bool
     return connection.model.trim() ? { ready: true, label: "Ready" } : { ready: false, label: "Needs a model" };
   }
   if (!FIXED_ADDRESS_KINDS.includes(kind) && !connection.base_url.trim()) return { ready: false, label: "Needs a base URL" };
+  const local = kind === "openai_compatible" && isLoopbackUrl(connection.base_url);
+  if (local && !localAllowed) return { ready: false, label: "Local models off" };
   if (!connection.model.trim()) return { ready: false, label: "Needs a model" };
-  if (!connection.api_key_set && !connection.api_key?.trim()) return { ready: false, label: "Needs an API key" };
+  if (!local && !connection.api_key_set && !connection.api_key?.trim()) return { ready: false, label: "Needs an API key" };
   return { ready: true, label: "Ready" };
 }
 

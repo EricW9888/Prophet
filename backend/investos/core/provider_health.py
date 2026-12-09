@@ -24,6 +24,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 from investos.config import settings
 from investos.core.providers import (
     StructuredGenerationError,
+    endpoint_needs_key,
     llm_structured_request_options,
     normalize_llm_provider,
 )
@@ -462,7 +463,11 @@ class ProviderHealthStore:
                 # Not retried on a timer; a time stored before that rule is stale.
                 result["next_probe_at"] = None
             runtime = hosted_runtime(RuntimeSettingsStore.load().llm)
-            if record.provider == "nvidia_nim" and not runtime.api_key:
+            if (
+                record.provider == "nvidia_nim"
+                and not runtime.api_key
+                and endpoint_needs_key(runtime.hosted_base_url)
+            ):
                 result["state"] = "waiting_for_config"
             return result
         except LLMProviderCooldownError:

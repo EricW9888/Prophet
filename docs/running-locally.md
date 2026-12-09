@@ -71,7 +71,7 @@ and moves to the next when one cannot answer.
 | --- | --- |
 | NVIDIA NIM | An API key from build.nvidia.com |
 | Google Gemini | A key from Google AI Studio. On the free tier, Google may use and review what Prophet sends |
-| Any OpenAI-compatible API | A base URL (usually ending in `/v1`), a key and a model ID |
+| Any OpenAI-compatible API | A base URL (usually ending in `/v1`), a key and a model ID. A model server on this computer (an address such as `http://127.0.0.1:8080/v1`, for example llama.cpp's `llama-server`, LM Studio or vLLM) needs no key and counts as a local model: **Allow local models** must be on |
 | Ollama Cloud | An Ollama API key. Runs on Ollama's servers using your account's credits |
 | Ollama (Local) | A model installed in your own Ollama, and **Allow local models** turned on. Prophet never starts Ollama |
 | Codex (command line) | The Codex command line, installed and signed in |

@@ -235,6 +235,38 @@ LLM_MODEL_CAPABILITIES: tuple[LLMModelCapability, ...] = (
 )
 
 
+def is_loopback_url(url: str | None) -> bool:
+    """An address on this computer. A model server there (llama.cpp's server,
+    LM Studio, vLLM, Ollama's OpenAI endpoint) is a local model whatever
+    program runs it, and usually has no key."""
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    host = (urlsplit(str(url or "").strip()).hostname or "").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def connection_is_local(connection) -> bool:
+    """A model running on this computer: an Ollama connection, or an
+    OpenAI-compatible one whose address is on this computer."""
+    provider = normalize_llm_provider(getattr(connection, "provider", None))
+    if provider == "ollama":
+        return True
+    return provider == "openai_compatible" and is_loopback_url(
+        getattr(connection, "base_url", "")
+    )
+
+
+def endpoint_needs_key(base_url: str | None) -> bool:
+    """A hosted service needs a key; a server on this computer may have none."""
+    return not is_loopback_url(base_url)
+
+
 def normalize_llm_provider(provider: str | None) -> str:
     return str(provider or "").strip().lower().replace("-", "_")
 

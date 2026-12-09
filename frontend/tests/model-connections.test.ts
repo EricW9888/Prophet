@@ -33,3 +33,14 @@ test("an Ollama cloud tag maps to its model ID on Ollama Cloud", async () => {
   assert.equal(cloudModelId("gpt-oss:120b-cloud"), "gpt-oss:120b");
   assert.equal(cloudModelId("deepseek-v4.1-flash:cloud"), "deepseek-v4.1-flash");
 });
+
+test("a model server on this computer is local: no key, and Allow local models applies", async () => {
+  const { connectionStatus, isLoopbackUrl } = await import("../src/components/ModelConnections");
+  const local = { ...newConnection([]), base_url: "http://127.0.0.1:8080/v1", model: "qwen4-35b-a3b" };
+  assert.deepEqual(connectionStatus(local, true), { ready: true, label: "Ready" });
+  assert.equal(connectionStatus(local, false).label, "Local models off");
+  const hosted = { ...local, base_url: "https://api.example.com/v1" };
+  assert.equal(connectionStatus(hosted, true).label, "Needs an API key");
+  for (const url of ["http://localhost:1234/v1", "http://[::1]:8000/v1", "http://127.9.9.9/v1"]) assert.equal(isLoopbackUrl(url), true, url);
+  for (const url of ["http://192.168.1.20:8080/v1", "http://localhost.example.com/v1", "not a url", ""]) assert.equal(isLoopbackUrl(url), false, url);
+});
