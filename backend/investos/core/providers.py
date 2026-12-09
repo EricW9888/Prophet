@@ -205,6 +205,16 @@ LLM_MODEL_CAPABILITIES: tuple[LLMModelCapability, ...] = (
         model_prefixes=("glm-4.5", "glm-4.6", "glm-4.7", "glm-5"),
         structured_request_options=(("thinking", {"type": "disabled"}),),
     ),
+    # NVIDIA serves GLM-5.3-Flash at its highest effort unless the request
+    # says otherwise: "Thinking budget is controlled by `reasoning_effort`,
+    # which accepts `low`, `high`, or `max` and defaults to `max`"
+    # (build.nvidia.com/z-ai/glm-5-3-flash, read 2026-12-09). The same model
+    # through Z.ai already gets "low" above.
+    LLMModelCapability(
+        provider="nvidia_nim",
+        model_prefixes=("z-ai/glm-5.3-flash",),
+        structured_request_options=(("reasoning_effort", "low"),),
+    ),
     LLMModelCapability(
         provider="nvidia_nim",
         model_prefixes=("nvidia/nemotron-3-ultra-",),
