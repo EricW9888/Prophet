@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import ChatTurnStatus from "../src/components/ChatTurnStatus";
 import WorkStatusProvider, { WorkStatusContext, useChatWorkStatus } from "../src/components/WorkStatusProvider";
+import AlertsMenu from "../src/components/AlertsMenu";
 import WorkspaceWorkIndicator from "../src/components/WorkspaceWorkIndicator";
 import JobCompletionNoticeHost from "../src/components/JobCompletionNoticeHost";
 import { ACTIVE_JOB_STORAGE_KEY, COMPLETED_JOB_NOTICE_KEY } from "../src/lib/job-notifications";
@@ -90,7 +91,7 @@ let snapshot: Snapshot;
 function Observe() {
   const current = useContext(WorkStatusContext)!;
   useEffect(() => { snapshot = current; });
-  return <WorkspaceWorkIndicator />;
+  return <><AlertsMenu /><WorkspaceWorkIndicator /></>;
 }
 
 async function mounted(children: React.ReactNode) {
@@ -154,7 +155,7 @@ test("one shared refresh cannot overlap, and late snapshots cannot resurrect a s
       await first;
     });
     assert.deepEqual(snapshot.jobs, []);
-    assert.match(view.container.querySelector("summary")!.textContent!, /Standing by/);
+    assert.match(view.container.querySelector('summary[aria-label^="Workspace activity"]')!.textContent!, /Standing by/);
   } finally {
     await view.dispose(); globalThis.fetch = originalFetch;
   }
@@ -169,15 +170,15 @@ test("stale activity stops animating, remains inspectable and recovers after ref
   };
   const view = await mounted(<WorkStatusProvider><Observe /></WorkStatusProvider>);
   try {
-    assert.match(view.container.querySelector("summary")!.textContent!, /Working/);
+    assert.match(view.container.querySelector('summary[aria-label^="Workspace activity"]')!.textContent!, /Working/);
     unavailable = true;
     await act(async () => { await snapshot.refresh(); });
-    assert.match(view.container.querySelector("summary")!.textContent!, /Status unavailable/);
+    assert.match(view.container.querySelector('summary[aria-label^="Workspace activity"]')!.textContent!, /Status unavailable/);
     assert.match(view.container.textContent!, /Previously loaded items may be out of date/);
     assert.equal(view.container.querySelectorAll(".motion-safe\\:animate-spin").length, 0);
     unavailable = false;
     await act(async () => { await snapshot.refresh(); });
-    assert.match(view.container.querySelector("summary")!.textContent!, /Working/);
+    assert.match(view.container.querySelector('summary[aria-label^="Workspace activity"]')!.textContent!, /Working/);
   } finally {
     await view.dispose(); globalThis.fetch = originalFetch;
   }
@@ -194,7 +195,7 @@ test("background refreshes do not re-render unchanged chat consumers", async () 
     running = true;
     await act(async () => { await snapshot.refresh(); });
     assert.equal(renders, before);
-    assert.match(view.container.querySelector("summary")!.textContent!, /Working/);
+    assert.match(view.container.querySelector('summary[aria-label^="Workspace activity"]')!.textContent!, /Working/);
   } finally {
     await view.dispose(); globalThis.fetch = originalFetch;
   }
@@ -259,7 +260,7 @@ test("completed reads release their upstream abort subscription", async () => {
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("the activity menu keeps alerts and recent answers after their pop-ups are gone", async () => {
+test("alerts have their own menu, apart from current work, and both outlast their pop-ups", async () => {
   const originalFetch = globalThis.fetch;
   const posts: unknown[] = [];
   let unread = 1;
@@ -275,14 +276,20 @@ test("the activity menu keeps alerts and recent answers after their pop-ups are 
   };
   const view = await mounted(<WorkStatusProvider><Observe /></WorkStatusProvider>);
   try {
-    const summary = view.container.querySelector("summary")!;
+    const [bell, activity] = [...view.container.querySelectorAll("details")];
+    const summary = bell.querySelector("summary")!;
+    assert.equal(summary.getAttribute("aria-label"), "Alerts: 1 unread");
     assert.ok(summary.querySelector('[aria-label="1 unread alert"]'));
-    const text = view.container.textContent!;
-    assert.match(text, /SYNTH · Reassess below \$3/);
-    assert.match(text, /Closed at \$2\.91, below \$3\./);
-    assert.match(text, /Plan: Read the latest filing before acting\./);
-    assert.match(text, /Answered ·/);
-    assert.match(text, /Explain the synthetic evidence/);
+    const alerts = bell.textContent!;
+    assert.match(alerts, /SYNTH · Reassess below \$3/);
+    assert.match(alerts, /Closed at \$2\.91, below \$3\./);
+    assert.match(alerts, /Plan: Read the latest filing before acting\./);
+    assert.doesNotMatch(alerts, /Answered ·/);
+    // Current work keeps recent answers and carries no alert count.
+    assert.match(activity.textContent!, /Answered ·/);
+    assert.match(activity.textContent!, /Explain the synthetic evidence/);
+    assert.doesNotMatch(activity.textContent!, /Reassess below/);
+    assert.equal(activity.querySelector("summary")!.querySelector('[aria-label$="unread alert"]'), null);
     const markAll = [...view.container.querySelectorAll("button")].find((button) => button.textContent === "Mark all read")!;
     await act(async () => { markAll.click(); });
     assert.deepEqual(posts, [{ ids: null }]);

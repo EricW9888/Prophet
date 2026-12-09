@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import WorkspaceWorkIndicator from "@/components/WorkspaceWorkIndicator";
+import AlertsMenu from "@/components/AlertsMenu";
 import ActivityIndicator from "@/components/ActivityIndicator";
 import ProphetMark from "@/components/ProphetMark";
 import { useTranslation } from "react-i18next";
@@ -152,6 +153,7 @@ export default function AppNav({ active }: { active?: NavKey }) {
             </div>
           </div>
 
+          <AlertsMenu />
           <WorkspaceWorkIndicator />
 
           <button

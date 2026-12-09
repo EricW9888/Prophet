@@ -21,13 +21,13 @@ export default function AlertList({ items, onOpen, compact = false }: { items: I
           <Link href={alert.url} onClick={() => onOpen?.(alert)} className="block py-3 hover:text-action-strong">
             <span className="flex items-baseline gap-2 text-sm">
               {alert.read ? null : <span aria-label="Unread" className="h-2 w-2 shrink-0 translate-y-[-1px] rounded-full bg-action" />}
-              <span className="min-w-0 font-medium">{alert.ticker ? `${alert.ticker} · ` : ""}{alert.headline}</span>
+              <span className={`min-w-0 font-medium ${compact ? "line-clamp-3" : ""}`}>{alert.ticker ? `${alert.ticker} · ` : ""}{alert.headline}</span>
             </span>
             <span className="mt-1 block text-xs text-muted">
               {STATUS_TEXT[alert.status] ?? "Needs review"} · <time dateTime={alert.created_at}>{when(alert.created_at)}</time>
             </span>
-            {alert.what_happened ? <span className={`mt-1 block text-sm text-foreground ${compact ? "line-clamp-2" : ""}`}>{alert.what_happened}</span> : null}
-            {alert.plan ? <span className={`mt-1 block text-sm text-muted ${compact ? "line-clamp-2" : ""}`}>Plan: {alert.plan}</span> : null}
+            {alert.what_happened ? <span className={`mt-1 text-sm text-foreground ${compact ? "line-clamp-2" : "block"}`}>{alert.what_happened}</span> : null}
+            {alert.plan ? <span className={`mt-1 text-sm text-muted ${compact ? "line-clamp-2" : "block"}`}>Plan: {alert.plan}</span> : null}
           </Link>
         </li>
       ))}
