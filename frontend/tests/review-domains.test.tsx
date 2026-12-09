@@ -71,8 +71,8 @@ afterEach(async () => {
 
 test("a portfolio data backlog stays visible with a direct counted review path", async () => {
   await act(async () => { root.render(<PortfolioDataReviewNotice count={105} />); });
-  assert.match(container.textContent!, /Portfolio data needs review · 105/);
-  assert.match(container.textContent!, /holds remain in place/);
+  assert.match(container.textContent!, /105 portfolio records need your check/);
+  assert.match(container.textContent!, /entries it is holding back/);
   assert.equal(container.querySelector("a")?.getAttribute("href"), "/verification?domain=portfolio_data");
   await act(async () => { root.render(<PortfolioDataReviewNotice count={0} />); });
   assert.equal(container.textContent, "");
