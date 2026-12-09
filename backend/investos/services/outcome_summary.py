@@ -63,16 +63,21 @@ class OutcomeSummaryService:
         )
 
         claim_counts: dict[str, int] = {}
-        for assessment, count in (
+        # A forecast can later prove right or wrong; a reported fact or a
+        # judgement about the present tests reporting accuracy instead.
+        forecast_counts: dict[str, int] = {}
+        for assessment, kind, count in (
             await self.session.execute(
-                select(SourceClaimRecord.assessment, func.count())
+                select(SourceClaimRecord.assessment, Claim.claim_kind, func.count())
                 .join(Claim, Claim.id == SourceClaimRecord.claim_id)
                 .where(representative_claim_record())
-                .group_by(SourceClaimRecord.assessment)
+                .group_by(SourceClaimRecord.assessment, Claim.claim_kind)
             )
         ).all():
             key = assessment or "pending"
             claim_counts[key] = claim_counts.get(key, 0) + int(count)
+            if kind == "forecast":
+                forecast_counts[key] = forecast_counts.get(key, 0) + int(count)
         overdue_claims = (
             await self.session.execute(
                 select(func.count())
@@ -147,6 +152,13 @@ class OutcomeSummaryService:
                 "awaiting": int(claim_counts.get("pending", 0)),
                 "overdue": int(overdue_claims),
                 "correct_rate": _rate(correct, incorrect),
+                "forecasts": {
+                    "counts": {str(k): int(v) for k, v in forecast_counts.items()},
+                    "correct_rate": _rate(
+                        int(forecast_counts.get(CLAIM_CORRECT, 0)),
+                        int(forecast_counts.get(CLAIM_INCORRECT, 0)),
+                    ),
+                },
                 "recent": [
                     {
                         "id": record.id,

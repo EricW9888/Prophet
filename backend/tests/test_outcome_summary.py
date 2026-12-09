@@ -85,9 +85,10 @@ async def test_summary_counts_scored_outcomes_and_latest_results(
     session.add(item)
     await session.flush()
 
-    def claim(statement: str) -> Claim:
+    def claim(statement: str, kind: str | None = "forecast") -> Claim:
         value = Claim(
             statement=statement,
+            claim_kind=kind,
             claim_type="forecast",
             confidence=0.5,
             source_item_id=item.id,
@@ -101,11 +102,12 @@ async def test_summary_counts_scored_outcomes_and_latest_results(
         return value
 
     claims = [claim(f"claim {tag} {n}") for n in range(4)]
+    claims += [claim(f"fact {tag}", "reported_fact"), claim(f"unset {tag}", None)]
     await session.flush()
     for value, assessment, due in zip(
         claims,
-        ("correct", "incorrect", "pending", "pending"),
-        (None, None, now - timedelta(days=1), now + timedelta(days=1)),
+        ("correct", "incorrect", "pending", "pending", "correct", "correct"),
+        (None, None, now - timedelta(days=1), now + timedelta(days=1), None, None),
     ):
         session.add(
             SourceClaimRecord(
@@ -130,7 +132,19 @@ async def test_summary_counts_scored_outcomes_and_latest_results(
         - before["market_setups"]["counts"].get("validated", 0)
         == 2
     )
-    assert claims_after["scored"] - before["source_claims"]["scored"] == 2
+    assert claims_after["scored"] - before["source_claims"]["scored"] == 4
+    forecasts, forecasts_before = (
+        claims_after["forecasts"]["counts"],
+        before["source_claims"]["forecasts"]["counts"],
+    )
+    # Only the claims classed as forecasts count as forecasts.
+    for verdict in ("correct", "incorrect"):
+        assert forecasts.get(verdict, 0) - forecasts_before.get(verdict, 0) == 1
+    assert (
+        claims_after["counts"]["correct"]
+        - before["source_claims"]["counts"].get("correct", 0)
+        == 3
+    )
     assert claims_after["awaiting"] - before["source_claims"]["awaiting"] == 2
     assert claims_after["overdue"] - before["source_claims"]["overdue"] == 1
     assert any(

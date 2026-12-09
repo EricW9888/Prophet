@@ -22,6 +22,8 @@ type OutcomeGroup = {
   overdue?: number;
   held_rate?: number | null;
   correct_rate?: number | null;
+  /** Source claims classed as forecasts: the ones that can later prove right or wrong. */
+  forecasts?: { counts: Record<string, number>; correct_rate: number | null };
   recent: OutcomeRow[];
 };
 
@@ -128,7 +130,14 @@ export default function OutcomeScoreboard() {
       </div>
       <div className="grid gap-4 md:grid-cols-3">
         <Scorecard title="Setups that held" group={summary.market_setups} hitsKey="validated" missesKey="invalidated" rate={summary.market_setups.held_rate} note="Setups Prophet tracked." />
-        <Scorecard title="Source claims that proved correct" group={summary.source_claims} hitsKey="correct" missesKey="incorrect" rate={summary.source_claims.correct_rate} note="Claims made by sources." />
+        <Scorecard
+          title="Source forecasts that proved right"
+          group={{ ...summary.source_claims, counts: summary.source_claims.forecasts?.counts ?? {} }}
+          hitsKey="correct"
+          missesKey="incorrect"
+          rate={summary.source_claims.forecasts?.correct_rate}
+          note={`All source claims, reported facts included: ${rateText(summary.source_claims.correct_rate, summary.source_claims.counts.correct ?? 0, summary.source_claims.counts.incorrect ?? 0)}.`}
+        />
         <div className="border border-line bg-panel p-4">
           <p className="text-sm text-muted">Paper trading runs</p>
           <p className="mt-1 text-2xl font-semibold tabular-nums">{shadowDone} completed</p>
