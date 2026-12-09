@@ -149,6 +149,7 @@ class AutomationCoordinator:
             "evidence_processing",
             "shadow_refresh",
         ),
+        "mail_remaining": ("gmail_sync",),
         "queue_catchup": (
             "news_capture",
             "evidence_processing",
@@ -2819,10 +2820,17 @@ class AutomationCoordinator:
                 return
 
             async with async_session_maker() as session:
-                from investos.services.mailbox import GmailMailboxService
+                from investos.services.mailbox import (
+                    GmailMailboxService,
+                    more_mail_to_read,
+                )
 
                 service = GmailMailboxService(session)
                 result = await service.sync_recent_messages()
+                if more_mail_to_read(result):
+                    # Read the next batch as soon as this run ends, instead
+                    # of a day later, until the mailbox is caught up.
+                    self.signal_ready_work("mail_remaining")
                 processed_messages = int(
                     result.get("processed_messages") or result.get("processed") or 0
                 )

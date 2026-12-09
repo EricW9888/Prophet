@@ -4,12 +4,12 @@ import asyncio
 import email
 import imaplib
 import json
+import logging
 import re
 import ssl
 from datetime import UTC, datetime
 from email.header import decode_header, make_header
 from email.message import Message
-from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -40,7 +40,19 @@ from investos.services.portfolio import (
 from investos.services.receipt_attention import ReceiptAttentionService
 from investos.services.runtime_settings import RuntimeSettingsStore
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+logger = logging.getLogger(__name__)
+
+
+def more_mail_to_read(result: dict[str, Any]) -> bool:
+    """A scan stopped at its budget with nothing failing or waiting for a
+    model, so the next batch can be read straight away. A failure or a wait
+    is left to the next scheduled check rather than retried in a loop."""
+    return (
+        int(result.get("remaining_messages") or 0) > 0
+        and not int(result.get("failed_messages") or 0)
+        and not int(result.get("deferred_messages") or 0)
+    )
+
 
 ORDER_CONFIRMATION_SCHEMA = {
     "type": "object",
@@ -117,21 +129,6 @@ class GmailMailboxService:
             runtime=runtime,
             search_mode="ALL",
             limit=runtime.fetch_limit if limit is None else limit,
-        )
-
-    async def backfill_scoped_label(self, limit: int = 5000) -> dict[str, Any]:
-        """
-        Deep scan of a specific label/folder.
-        Defaults to a large limit (5000) for historical backfill.
-        """
-        runtime = RuntimeSettingsStore.load().gmail
-        if not self._is_scope_ready(runtime):
-            return {"error": "gmail_scope_required"}
-
-        return await self._run_mailbox_scan(
-            runtime=runtime,
-            search_mode="ALL",
-            limit=limit,
         )
 
     async def _run_mailbox_scan(
@@ -217,13 +214,12 @@ class GmailMailboxService:
                 raise RuntimeError("gmail_provider_identity_capability_unavailable")
 
             search_query = build_imap_search_query(runtime, search_mode)
-            log_path = REPO_ROOT / "data" / "backfill_status.log"
-            log_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(log_path, "a") as f:
-                f.write(
-                    f"[{datetime.now().isoformat()}] Searching folder={actual_folder} "
-                    f"mode={search_mode} query={search_query}\n"
-                )
+            logger.info(
+                "Mailbox scan: searching folder=%s mode=%s query=%s",
+                actual_folder,
+                search_mode,
+                search_query,
+            )
 
             # Use UID for stable tracking across sessions
             status, data = await asyncio.to_thread(
@@ -244,15 +240,15 @@ class GmailMailboxService:
             pending_uids = await self._prioritize_pending_uids(pending_uids, identity)
             targeted_uids = pending_uids[:limit]
             remaining_messages = len(pending_uids) - len(targeted_uids)
-            with open(log_path, "a") as f:
-                f.write(
-                    f"[{datetime.now().isoformat()}] Search matched {len(uids)} UID(s); "
-                    f"processing {len(targeted_uids)} outstanding; {remaining_messages} remain.\n"
-                )
+            logger.info(
+                "Mailbox scan: %s matched, %s outstanding being read, %s left for later",
+                len(uids),
+                len(targeted_uids),
+                remaining_messages,
+            )
 
             # Serial book mutations avoid lost updates to cash and shared lots.
             # IMAP UID order is not execution order; replay uses transaction dates.
-            log_path = REPO_ROOT / "data" / "backfill_status.log"
             batch_size = 1
 
             from investos.db import async_session_maker
@@ -267,19 +263,6 @@ class GmailMailboxService:
                         local_service = GmailMailboxService(session)
 
                         uid = uid_bytes.decode("utf-8")
-                        from investos.core.provider_health import hosted_runtime
-                        from investos.services.runtime_settings import (
-                            RuntimeSettingsStore,
-                        )
-
-                        llm_provider = hosted_runtime(
-                            RuntimeSettingsStore.load().llm
-                        ).provider
-
-                        with open(log_path, "a") as f:
-                            f.write(
-                                f"[{datetime.now().isoformat()}] Scanning UID {uid} using {llm_provider}...\n"
-                            )
 
                         try:
                             if await local_service._already_ingested(uid, identity):
@@ -348,10 +331,7 @@ class GmailMailboxService:
                             if result.get("classification_deferred"):
                                 deferred_messages += 1
                                 model_available = False
-                                with open(log_path, "a") as f:
-                                    f.write(
-                                        f"[{datetime.now().isoformat()}] DEFERRED: UID {uid} - classification unavailable\n"
-                                    )
+                                logger.info("Mailbox receipt %s waits for a model", uid)
                                 return
                             if result.get("needs_reconciliation"):
                                 review_messages += 1
@@ -361,24 +341,17 @@ class GmailMailboxService:
                                 processed += 1
                                 if result.get("transaction_created"):
                                     transactions_created += 1
-                                    meta = result.get("metadata", {})
-                                    source_tag = (
-                                        "[DETERMINISTIC]"
-                                        if meta.get("confidence") == 1.0
-                                        else "[LLM]"
+                                    logger.info(
+                                        "Mailbox receipt %s added a transaction", uid
                                     )
-                                    details = f"{source_tag} {str(meta.get('action')).upper()} {meta.get('quantity')} {meta.get('ticker')} @ ${meta.get('price')}"
-                                    with open(log_path, "a") as f:
-                                        f.write(
-                                            f"[{datetime.now().isoformat()}] SUCCESS: UID {uid} -> {details}\n"
-                                        )
 
                         except Exception as exc:
                             failed_messages += 1
-                            with open(log_path, "a") as f:
-                                f.write(
-                                    f"[{datetime.now().isoformat()}] FAILED: UID {uid} - {type(exc).__name__}\n"
-                                )
+                            logger.warning(
+                                "Mailbox receipt %s could not be read: %s",
+                                uid,
+                                type(exc).__name__,
+                            )
 
                 # A one-receipt batch keeps book mutations serial.
                 await asyncio.gather(*[_process_uid(u) for u in batch])
@@ -405,8 +378,7 @@ class GmailMailboxService:
             else "partial"
         )
         detail = f"{status} mode={search_mode} matched={len(uids)} target={len(targeted_uids)} remaining={remaining_messages} failed={failed_messages} deferred={deferred_messages}"
-        with open(log_path, "a") as f:
-            f.write(f"[{datetime.now().isoformat()}] COMPLETE: {detail}\n")
+        logger.info("Mailbox scan finished: %s", detail)
         return {
             "status": status,
             "processed_messages": processed,

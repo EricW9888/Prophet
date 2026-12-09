@@ -22,8 +22,7 @@ import {
   SetupStatus,
 } from "@/lib/api";
 import { readableMachineText } from "@/lib/formatting";
-import { ArrowRight, Clock, Database, Zap, Search, SlidersHorizontal, CheckCircle2, AlertCircle, Terminal } from "lucide-react";
-import LiveLogConsole from "@/components/LiveLogConsole";
+import { ArrowRight, Clock, Database, Zap, Search, SlidersHorizontal, CheckCircle2, AlertCircle } from "lucide-react";
 import ModelConnections from "@/components/ModelConnections";
 import SearchConnections from "@/components/SearchConnections";
 import { automationJobPresentation, jobsSummary } from "@/lib/automation";
@@ -89,7 +88,6 @@ function SettingsWorkspace() {
   // Gmail Actions State
   const [gmailBusy, setGmailBusy] = useState(false);
   const [gmailSyncResult, setGmailSyncResult] = useState<GmailSyncResult | null>(null);
-  const [showLogs, setShowLogs] = useState(false);
 
   const dirtyRef = useRef(false);
 
@@ -218,22 +216,6 @@ function SettingsWorkspace() {
     }
   }
 
-  async function handleGmailBackfill() {
-    if (!window.confirm("Import older emails from the Gmail label? This may take a minute.")) return;
-    setGmailBusy(true);
-    setError(null);
-    try {
-      const res = await apiFetch<GmailSyncResult>("/integrations/gmail/backfill", { method: "POST" });
-      setGmailSyncResult(res);
-      setNotice(`Backfill started in background. Discoveries will appear in your portfolio automatically.`);
-      setShowLogs(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Gmail backfill failed.");
-    } finally {
-      setGmailBusy(false);
-    }
-  }
-
   async function handleHardReset() {
     if (resetPhrase.trim().toUpperCase() !== "RESET INVESTOS") {
       setError("Type RESET INVESTOS to confirm.");
@@ -326,17 +308,6 @@ function SettingsWorkspace() {
         <PageHeader
           className="mb-4"
           title="Settings"
-          actions={settings && (
-            <button
-              type="button"
-              onClick={() => setShowLogs(!showLogs)}
-              className={`mt-0.5 shrink-0 rounded p-2 transition-colors ${showLogs ? "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100" : "text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"}`}
-              title="Show Live Logs"
-              aria-label="Show live logs"
-            >
-              <Terminal className="w-4 h-4" />
-            </button>
-          )}
         />
         <nav aria-label="Settings sections" className="mb-6 grid grid-cols-3 border-b border-line sm:flex sm:flex-wrap">
           {settingsTabs.map(({ id, label, Icon }) => (
@@ -567,9 +538,6 @@ function SettingsWorkspace() {
                   <button type="button" onClick={handleGmailTest} disabled={gmailBusy} className="workspace-control">
                     Test connection
                   </button>
-                  <button type="button" onClick={handleGmailBackfill} disabled={gmailBusy} className="workspace-control">
-                    Import older emails
-                  </button>
                 </div>
                 {gmailSyncResult ? (
                   <div className="mt-5 rounded-md border border-line bg-panel-muted px-4 py-3 text-sm text-foreground">
@@ -581,7 +549,10 @@ function SettingsWorkspace() {
                     </div>
                     {(gmailSyncResult.remaining_messages ?? 0) > 0 ? (
                       <div className="mt-2 text-sm text-caution">
-                        {gmailSyncResult.remaining_messages} emails not read yet
+                        {gmailSyncResult.remaining_messages} emails not read yet.
+                        {(gmailSyncResult.failed_messages ?? 0) === 0 && (gmailSyncResult.deferred_messages ?? 0) === 0
+                          ? " Prophet keeps reading them in the background."
+                          : " The next check tries them again."}
                       </div>
                     ) : null}
                     {(gmailSyncResult.deferred_messages ?? 0) > 0 ? (
@@ -944,9 +915,6 @@ function SettingsWorkspace() {
         />
       </main>
 
-      {showLogs && (
-        <LiveLogConsole onClose={() => setShowLogs(false)} />
-      )}
     </div>
   );
 }

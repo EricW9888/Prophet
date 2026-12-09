@@ -2,11 +2,11 @@ import asyncio
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.core.service_errors import describe_failure
-from investos.db import async_session_maker, get_session
+from investos.db import get_session
 from investos.schemas.integrations import (
     IntegrationSettingsResponse,
     IntegrationSettingsUpdate,
@@ -115,7 +115,7 @@ from investos.schemas.integrations import (
     GmailIntegrationTestRequest,
     GmailIntegrationTestResponse,
 )
-from investos.services.mailbox import GmailMailboxService
+from investos.services.mailbox import GmailMailboxService, more_mail_to_read
 from investos.services.portfolio import PortfolioService
 
 
@@ -132,13 +132,19 @@ async def test_gmail_connection(
 
 
 @router.post("/gmail/sync")
-async def sync_gmail(session: AsyncSession = Depends(get_session)):
+async def sync_gmail(request: Request, session: AsyncSession = Depends(get_session)):
     try:
         service = GmailMailboxService(session)
         result = await service.sync_recent_messages()
-        return result
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    if more_mail_to_read(result):
+        # The rest is read in the background, a batch at a time, by the same
+        # job that checks the mailbox on its schedule.
+        coordinator = getattr(request.app.state, "automation", None)
+        if coordinator is not None:
+            coordinator.signal_ready_work("mail_remaining")
+    return result
 
 
 @router.get("/gmail/identity-reviews")
@@ -201,78 +207,3 @@ async def reconcile_mailbox_identity(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-
-
-async def run_gmail_backfill_background():
-    """
-    Standalone background task that manages its own session.
-    """
-    async with async_session_maker() as session:
-        try:
-            service = GmailMailboxService(session)
-            result = await service.backfill_scoped_label()
-
-            import logging
-
-            logger = logging.getLogger(__name__)
-            logger.info(
-                "Gmail backfill: %s processed, %s created.",
-                result.get("processed_messages", 0),
-                result.get("transactions_created", 0),
-            )
-
-            # The mailbox service rebuilds once, under its import lock, only
-            # when transactions changed. A second unlocked rebuild can race sync.
-            logger.info("Gmail backfill status: %s", result.get("status"))
-        except Exception:
-            import logging
-
-            logging.getLogger(__name__).exception(
-                "Gmail backfill background task failed"
-            )
-
-
-@router.post("/gmail/backfill")
-async def backfill_gmail(
-    background_tasks: BackgroundTasks,
-):
-    try:
-        background_tasks.add_task(run_gmail_backfill_background)
-        return {
-            "ok": True,
-            "status": "started",
-            "detail": "Importing older emails in the background. Your portfolio updates as trades are found.",
-        }
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@router.get("/gmail/backfill/logs")
-async def stream_backfill_logs():
-    """
-    SSE endpoint to stream the backfill status log file to the frontend.
-    """
-    import asyncio
-
-    from fastapi.responses import StreamingResponse
-
-    from investos.services.mailbox import REPO_ROOT
-
-    log_path = REPO_ROOT / "data" / "backfill_status.log"
-
-    async def log_generator():
-        if not log_path.exists():
-            yield "data: [SYSTEM] Log file not found. Backfill may not have started yet.\n\n"
-            return
-
-        with open(log_path, "r") as f:
-            # Start from the end of the file or recent history
-            f.seek(0, 2)
-            while True:
-                line = f.readline()
-                if not line:
-                    await asyncio.sleep(0.5)
-                    continue
-                yield f"data: {line.strip()}\n\n"
-
-    return StreamingResponse(log_generator(), media_type="text/event-stream")

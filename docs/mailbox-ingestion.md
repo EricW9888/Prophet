@@ -14,6 +14,9 @@ An instant-deposit availability notice is not proof of a settled deposit.
   use `BODY.PEEK[]`; reading mail elsewhere does not mark it imported in Prophet.
 - Scans select outstanding receipts before applying their processing budget.
   Remaining work and failed messages are reported separately from posted trades.
+  When a scan stops at its budget with nothing failed or deferred, the next
+  batch starts as soon as it ends, until the folder is caught up; there is no
+  separate import for older mail.
 - A temporary model failure defers unclassified messages without marking them
   imported. Supported templates still run within the scan budget; the same scan
   does not repeatedly call an unavailable model. Deferred messages remain pending

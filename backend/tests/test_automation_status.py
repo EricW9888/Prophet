@@ -547,3 +547,53 @@ async def test_a_review_without_a_model_answer_stays_due_and_says_so(monkeypatch
     assert not blocked()
     reviewed("ok", 20 * 60 * 60)
     assert blocked()
+
+
+@pytest.mark.parametrize(
+    "result,continues",
+    [
+        ({"remaining_messages": 30}, True),
+        ({"remaining_messages": 0}, False),
+        ({"remaining_messages": 30, "deferred_messages": 1}, False),
+        ({"remaining_messages": 30, "failed_messages": 1}, False),
+        ({}, False),
+    ],
+)
+async def test_mailbox_check_reads_the_next_batch_only_after_a_clean_one(
+    monkeypatch, result, continues
+):
+    from apscheduler.schedulers.base import STATE_RUNNING
+
+    from investos.services.mailbox import GmailMailboxService, more_mail_to_read
+
+    assert more_mail_to_read(result) is continues
+    monkeypatch.setattr(settings, "AUTOMATION_ENABLED", True)
+    coordinator = AutomationCoordinator()
+    monkeypatch.setattr(coordinator.scheduler, "state", STATE_RUNNING)
+    coordinator.telemetry["gmail_sync"] = JobTelemetry(
+        name="gmail_sync", interval_seconds=86400, enabled=True
+    )
+    coordinator._log_job_action = Mock()
+    monkeypatch.setattr(
+        RuntimeSettingsStore,
+        "load",
+        lambda: SimpleNamespace(gmail=SimpleNamespace(enabled=True)),
+    )
+    session = AsyncMock()
+    session.__aenter__.return_value = session
+    monkeypatch.setattr(
+        "investos.services.automation.async_session_maker", lambda: session
+    )
+    monkeypatch.setattr(
+        GmailMailboxService,
+        "sync_recent_messages",
+        AsyncMock(return_value={"status": "partial", "detail": "synthetic", **result}),
+    )
+    expedite = Mock()
+    monkeypatch.setattr(coordinator, "_expedite_pending_job", expedite)
+    await coordinator._run_gmail_sync()
+    if continues:
+        expedite.assert_called_once_with("gmail_sync")
+        assert coordinator._pending_signals["gmail_sync"] == "mail_remaining"
+    else:
+        expedite.assert_not_called()
