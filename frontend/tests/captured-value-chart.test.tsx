@@ -121,10 +121,10 @@ test("the what-if applies a user selected shock and refuses an incomplete curren
   await act(async () => root.render(<CapturedHoldingsPanel view="scenario" />));
   const button = (name: string) => [...container.querySelectorAll("button")].find((item) => item.textContent === name)!;
   await click(button("+20%"));
-  assert.match(container.textContent!, /Under this shock\$3,600.00/);
+  assert.match(container.textContent!, /After this move\$3,600.00/);
   assert.match(container.textContent!, /Change in holdings value: \+\$600.00/);
   feed([capture(20, 3000), capture(21, null)]);
-  await click(button("Reload captures"));
+  await click(button("Reload"));
   assert.match(container.textContent!, /latest capture covered 2 of 3 holdings/);
   assert.equal(container.querySelector('input[type="range"]'), null);
 });

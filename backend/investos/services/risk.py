@@ -1057,8 +1057,8 @@ class RiskService:
         scenarios: list[ScenarioAnalysis] = []
         scenarios.append(
             ScenarioAnalysis(
-                name=f"{self.AUTO_SCENARIO_PREFIX} Broad market down 10%",
-                scenario_description="Assume beta-one market shock across the current portfolio.",
+                name=f"{self.AUTO_SCENARIO_PREFIX} Market falls 10%",
+                scenario_description="Every holding falls 10%, moving one-for-one with the market.",
                 shock_parameters_json={"market_move_pct": -10},
                 portfolio_impact_json={
                     "aggregate_value_impact": -(total_market_value * 0.10)
@@ -1068,8 +1068,8 @@ class RiskService:
         )
         scenarios.append(
             ScenarioAnalysis(
-                name=f"{self.AUTO_SCENARIO_PREFIX} Broad market up 10%",
-                scenario_description="Assume beta-one relief rally across the current portfolio.",
+                name=f"{self.AUTO_SCENARIO_PREFIX} Market rises 10%",
+                scenario_description="Every holding rises 10%, moving one-for-one with the market.",
                 shock_parameters_json={"market_move_pct": 10},
                 portfolio_impact_json={
                     "aggregate_value_impact": total_market_value * 0.10
@@ -1082,8 +1082,8 @@ class RiskService:
             impact = -(total_market_value * (top.weight_pct / 100.0) * 0.20)
             scenarios.append(
                 ScenarioAnalysis(
-                    name=f"{self.AUTO_SCENARIO_PREFIX} {top.label} drawdown",
-                    scenario_description="Assume the top holding falls 20% while the rest of the portfolio is unchanged.",
+                    name=f"{self.AUTO_SCENARIO_PREFIX} {top.label} falls 20%",
+                    scenario_description="Your largest holding falls 20% and the rest are unchanged.",
                     shock_parameters_json={"holding": top.label, "move_pct": -20},
                     portfolio_impact_json={top.label: impact},
                     total_portfolio_impact=impact,
