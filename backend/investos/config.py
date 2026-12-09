@@ -88,6 +88,8 @@ class Settings(BaseSettings):
     WEB_PUSH_MAX_ATTEMPTS: int = 5
 
     LLM_PROVIDER: str = "nvidia_nim"
+    # A Chat turn or health check must finish within this. Background work
+    # fails only after this long without a token (reasoning included).
     LLM_TIMEOUT_SECONDS: int = 120
     # How long background model work may wait in Prophet's own queue before its
     # model budget (above) starts.
