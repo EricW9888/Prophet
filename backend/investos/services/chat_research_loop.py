@@ -10,6 +10,11 @@ time budget only end the loop; whatever was found still goes to the analysis.
 
 Steps are structured JSON rather than provider tool calls, so every model
 connection can run the loop, including local and command-line models.
+
+A fourth action, analyze, runs Python the model writes over a read-only
+snapshot of Prophet's data in an isolated sandbox (analysis_sandbox.py), so a
+question that needs computing (a correlation, a lead-lag test, a screen) is
+answered from a calculation, not from the model's arithmetic.
 """
 
 from __future__ import annotations
@@ -36,8 +41,9 @@ PAGE_CHARS = 2400
 STEP_SCHEMA = {
     "type": "object",
     "properties": {
-        "action": {"type": "string", "enum": ["search", "read", "done"]},
+        "action": {"type": "string", "enum": ["search", "read", "analyze", "done"]},
         "query": {"type": "string"},
+        "code": {"type": "string"},
         "recent_days": {"type": "integer"},
         "url": {"type": "string"},
         "reason": {"type": "string"},
@@ -51,11 +57,18 @@ SYSTEM_PROMPT = (
     '- "search": a web search. Give "query" (specific: company, product, event, '
     'period) and, for news, "recent_days".\n'
     '- "read": read one page from earlier search results in full. Give its "url".\n'
+    '- "analyze": compute something from Prophet\'s own data. Give "code": a '
+    "complete Python script that reads the files below with pandas or duckdb, "
+    "computes, and prints a short result (a few lines or a small table). It runs "
+    "without network access; numpy, pandas, scipy, statsmodels, scikit-learn and "
+    "duckdb are installed. You see what it prints, or its error.\n"
     '- "done": stop, because the stored evidence and what you found are enough '
     "to answer, or more searching will not help.\n"
     "Search when the question needs facts Prophet does not store: recent "
     "events, prices, guidance, announcements, other companies. Read a result "
-    "when its snippet is not enough. Do not repeat a search you already ran. "
+    "when its snippet is not enough. Analyze when the answer needs a number "
+    "computed from many rows (returns, correlations, counts, trends, a screen); "
+    "check the result before relying on it. Do not repeat a search you already ran. "
     "Choose done straight away when the stored evidence already answers the "
     'question. Say why in "reason", in one short sentence the investor can read.'
 )
@@ -70,11 +83,13 @@ class ChatResearchLoop:
         *,
         search=None,
         read_page=None,
+        analyze=None,
         now=time.monotonic,
     ):
         self.session = session
         self._search = search or self._web_search
         self._read_page = read_page or self._read_url
+        self._analyze = analyze or self._run_analysis
         self._now = now
 
     async def run(
@@ -90,6 +105,7 @@ class ChatResearchLoop:
         started = self._now()
         steps: list[dict[str, Any]] = []
         results: dict[str, dict[str, Any]] = {}
+        analyses: list[dict[str, Any]] = []
         queries: list[str] = []
         stop_reason = "step_limit"
         for _ in range(MAX_STEPS):
@@ -107,6 +123,7 @@ class ChatResearchLoop:
                         stored_evidence,
                         steps,
                         results,
+                        analyses,
                     ),
                     STEP_SCHEMA,
                     role="chat",
@@ -171,6 +188,23 @@ class ChatResearchLoop:
                 steps.append(
                     {"action": "read", "url": url, "reason": reason, "outcome": outcome}
                 )
+            elif action == "analyze" and str(step.get("code") or "").strip():
+                await _say(
+                    progress, "research", "Analyzing Prophet's data", {"reason": reason}
+                )
+                ran = await self._analyze(str(step["code"]))
+                analyses.append(
+                    {
+                        "reason": reason,
+                        "code": str(step["code"]),
+                        "ok": ran.ok,
+                        "output": ran.output,
+                        "outcome": ran.reason,
+                    }
+                )
+                steps.append(
+                    {"action": "analyze", "reason": reason, "outcome": ran.reason}
+                )
             else:
                 stop_reason = "enough"
                 steps.append({"action": "done", "reason": reason})
@@ -188,6 +222,7 @@ class ChatResearchLoop:
             "query": "; ".join(queries),
             "checked_at": datetime.now(UTC).isoformat(),
             "results": kept,
+            "analyses": analyses,
             "steps": steps,
             "stop_reason": stop_reason,
             "variants_tried": queries[:4],
@@ -222,6 +257,11 @@ class ChatResearchLoop:
             return found, f"{len(found)} results."
         return found, f"No results ({result.reason})."
 
+    async def _run_analysis(self, code: str):
+        from investos.services.analysis_sandbox import AnalysisSandbox
+
+        return await AnalysisSandbox(self.session).run(code)
+
     async def _read_url(self, url: str):
         from investos.services.ingestion import IngestionService
 
@@ -246,13 +286,25 @@ class ChatResearchLoop:
 
 
 def _step_prompt(
-    question, subject_name, subject_type, objective, stored, steps, results
+    question, subject_name, subject_type, objective, stored, steps, results, analyses
 ):
     import json
+
+    from investos.services.analysis_sandbox import data_description
 
     return json.dumps(
         {
             "question": question,
+            "data_files_for_analyze": data_description(),
+            "analyses_so_far": [
+                {
+                    "reason": item["reason"],
+                    "code": item["code"],
+                    "outcome": item["outcome"],
+                    "output": item["output"],
+                }
+                for item in analyses
+            ][-3:],
             "subject": f"{subject_name} ({subject_type})",
             "research_objective": objective,
             "stored_evidence": stored,

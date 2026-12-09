@@ -6093,8 +6093,9 @@ class AgentService:
             progress=progress,
         )
         # No outside search means nothing outside to cite, so the answer
-        # stays eligible to update Prophet's views, as before.
-        return found if found["searched"] else None
+        # stays eligible to update Prophet's views, as before. An analysis of
+        # Prophet's own data is still context the answer needs.
+        return found if found["searched"] or found.get("analyses") else None
 
     @staticmethod
     def _is_broad_portfolio_update(message: str, plan: dict | None = None) -> bool:

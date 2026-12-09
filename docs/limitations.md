@@ -236,6 +236,13 @@ produce an incorrect synthesis. Deterministic promotion and corroboration rules
 reduce unsupported state changes but cannot guarantee that an accepted view is
 complete or economically correct.
 
+An analysis the model runs in Chat's sandbox is only as correct as the code
+it wrote and the snapshot it read. The snapshot can be up to six hours old,
+covers prices only for held and watched tickers, and inherits any wrong
+company attribution in stored knowledge. The answer reports what the code
+printed; it does not verify the method. Analysis needs Docker, and container
+isolation narrows but does not remove the risk of running generated code.
+
 Historical analogies, pattern hypotheses, source scores, sentiment, ownership
 signals, and inferred relationships are investigation aids. They are not
 predictions or independent proof. Material decisions require inspection of the
