@@ -2935,6 +2935,29 @@ class AutomationCoordinator:
                         metadata={
                             "decision_fingerprint": result.get("decision_fingerprint"),
                             "actions_taken": result.get("actions_taken", 0),
+                            # What was planned, so a cycle that started nothing
+                            # can be judged by its goals, not only counted.
+                            "goals": [
+                                {
+                                    key: goal.get(key)
+                                    for key in (
+                                        "action",
+                                        "goal_name",
+                                        "portfolio_connection",
+                                        "lead_evidence_id",
+                                        "source_verification_question",
+                                    )
+                                }
+                                | {
+                                    "figures_verified": bool(
+                                        (goal.get("quantity_verification") or {}).get(
+                                            "verified"
+                                        )
+                                    )
+                                }
+                                for goal in result.get("goals") or []
+                                if isinstance(goal, dict)
+                            ],
                         },
                         visible=bool(result.get("actions_taken")),
                     )

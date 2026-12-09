@@ -201,6 +201,12 @@ and exact stored text share a document receipt. An identical entry version
 across subscriptions can share a source fetch. Each entry keeps its own
 discovery and fetch history. Revised content and independent origins retain
 their own evidence.
+A research search captures the first result it can fetch from its top five.
+A site's front page is tried after the search's deeper results, because a
+front page seldom holds the release, filing or figure a question asks about.
+A result counts as already captured only when the same page was captured for
+the same research. A capture judged irrelevant does not stop the question from
+being researched again.
 URL submissions, external research results, and publisher feeds share the
 source reader. It reads PDF text with page boundaries and captures public
 caption tracks for YouTube video links. The receipt identifies the original
@@ -851,10 +857,25 @@ The shared model-call boundary applies the caller's timeout, or the configured
 default, to the complete asynchronous call. Admission waits, transport retries,
 streamed progress, and response repair share that deadline; nested adapters do
 not restart it. Cancellation closes transport contexts and releases admission.
-For non-streamed work, the router can reserve time for a later eligible
-connection when recent successful durations show that both attempts fit. The
-configured order still applies. A streamed reply stays on its existing route
-once output has been shown.
+Each connection keeps its last 50 calls, each with its duration and whether
+it answered. A timeout counts as a call that needed longer than it was given:
+a censored observation, estimated with Kaplan-Meier. Counting only answers
+would make a connection whose calls mostly time out look fast.
+
+From that record, the router does three things:
+
+- It skips a short-limit call when the connection answers within that limit
+  less than a tenth of the time.
+- It tries a connection more likely to time out than to answer within the
+  call's limit after the ones likely to answer. The configured order holds
+  within each group. A moved connection is still tried when time remains,
+  and the model chosen in Chat keeps its place.
+- For non-streamed work, it can reserve time for a later eligible connection
+  when both attempts fit their typical durations.
+
+A streamed reply stays on its existing route once output has been shown. The
+Models settings show a connection that answers fewer than half its requests as
+"Usually times out", with its count.
 Deadlines reached while waiting for a local request slot have a separate
 counter. They preserve provider health and release an in-progress probe or
 recovery lease without adding backoff. Evidence extraction keeps its retry

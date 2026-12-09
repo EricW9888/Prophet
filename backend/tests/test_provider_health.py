@@ -18,14 +18,17 @@ from investos.config import settings
 from investos.core import provider_health as provider_health_module
 from investos.core.llm import call_llm_json
 from investos.core.provider_health import (
+    LATENCY_MIN_SAMPLES,
     BudgetBelowObservedLatency,
     LLMProviderCooldownError,
     LocalAdmissionTimeout,
     ProviderHealthRecord,
     ProviderHealthStore,
+    finish_probability,
     probe_llm_provider,
     retry_after_seconds,
     retryable_provider_failure,
+    typical_seconds,
 )
 from investos.core.providers import StructuredGenerationError
 from investos.models.evidence import EvidenceProcessingState, RawEvidence
@@ -2551,3 +2554,109 @@ def test_a_provider_code_counts_only_for_the_provider_that_defined_it():
     response = httpx.Response(429, json={"error": {"code": "1113"}}, request=request)
     other = httpx.HTTPStatusError("synthetic", request=request, response=response)
     assert retryable_provider_failure(other)
+
+
+# Seven of fifty answered, in 55 s; the rest ran out of time at 120 s. Measured
+# on two connections on 2026-12-08.
+MOSTLY_TIMEOUTS = [(55.0, True)] * 7 + [(120.0, False)] * 43
+
+
+def test_timeouts_count_when_judging_how_long_a_connection_takes():
+    # Counting only answers, this looks like a 55-second connection.
+    assert finish_probability(MOSTLY_TIMEOUTS, 240) == pytest.approx(7 / 50)
+    assert typical_seconds(MOSTLY_TIMEOUTS) is None
+    # With no timeouts the estimate is the plain share of answers.
+    answers = [(float(n), True) for n in range(1, 21)]
+    assert finish_probability(answers, 10) == pytest.approx(10 / 20)
+    assert typical_seconds(answers) == 10
+    # A timeout at 30 s says nothing about whether a 20-second limit is met.
+    censored = [(10.0, True)] * 10 + [(30.0, False)] * 10
+    assert finish_probability(censored, 20) == pytest.approx(0.5)
+    assert finish_probability(answers[: LATENCY_MIN_SAMPLES - 1], 10) is None
+
+
+def seed_attempts(attempts, connection=None):
+    from investos.core.provider_health import active_connection
+
+    token = active_connection.set(connection)
+    try:
+        key, provider = ProviderHealthStore.configuration(
+            "nvidia_nim", connection.model if connection else None
+        )
+    finally:
+        active_connection.reset(token)
+    registry = ProviderHealthStore._read()
+    record = registry.records.setdefault(key, ProviderHealthRecord(provider=provider))
+    record.state = "healthy"
+    record.recent_attempts = list(attempts)
+    ProviderHealthStore._write(registry)
+    return key
+
+
+async def test_a_timed_out_call_is_kept_among_the_connections_attempts(monkeypatch):
+    async def generate(**_):
+        raise TimeoutError("ran out of time")
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", generate)
+    with pytest.raises(TimeoutError):
+        await call_llm_json("system", "user", {"type": "object"}, timeout_seconds=5)
+    attempts = ProviderHealthStore.read().recent_attempts
+    assert len(attempts) == 1 and attempts[0][1] is False
+
+
+async def test_a_short_limit_call_is_not_sent_where_calls_mostly_time_out(monkeypatch):
+    # One answer in twenty: never judged before, because judging waited for
+    # twenty answers.
+    seed_attempts([(10.0, True)] + [(30.0, False)] * 19)
+    request = AsyncMock(return_value={"ok": True})
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", request)
+    with pytest.raises(BudgetBelowObservedLatency, match="only 5% of the time"):
+        await call_llm_json("system", "user", {"type": "object"}, timeout_seconds=20)
+    request.assert_not_awaited()
+
+
+async def test_a_connection_that_mostly_times_out_is_tried_after_one_that_answers(
+    monkeypatch, isolated_health
+):
+    from investos.core.llm import chosen_route
+
+    backup = synthetic_connection()
+    isolated_health.llm.connections = with_main([backup])
+    seed_attempts(MOSTLY_TIMEOUTS)
+    tried = []
+
+    async def generate(**kwargs):
+        tried.append(kwargs["model"])
+        return {"ok": True}
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", generate)
+    main_model = settings.NVIDIA_MODEL
+    await call_llm_json("system", "user", {"type": "object"}, timeout_seconds=100)
+    assert tried == [backup.model]
+
+    # The model chosen in Chat keeps its place, however slow.
+    tried.clear()
+    token = chosen_route.set("connection-0")
+    try:
+        await call_llm_json("system", "user", {"type": "object"}, timeout_seconds=100)
+    finally:
+        chosen_route.reset(token)
+    assert tried == [main_model]
+
+    # Moved, not removed: when the one that answers fails, it is still tried.
+    tried.clear()
+
+    async def backup_fails(**kwargs):
+        tried.append(kwargs["model"])
+        if kwargs["model"] == backup.model:
+            request = httpx.Request("POST", "https://backup.example.test")
+            raise httpx.HTTPStatusError(
+                "unavailable",
+                request=request,
+                response=httpx.Response(503, request=request),
+            )
+        return {"ok": True}
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", backup_fails)
+    await call_llm_json("system", "user", {"type": "object"}, timeout_seconds=100)
+    assert tried == [backup.model, main_model]

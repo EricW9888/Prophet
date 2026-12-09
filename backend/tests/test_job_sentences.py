@@ -262,3 +262,40 @@ async def test_a_holding_change_wakes_the_paper_run_review(coordinator, monkeypa
     assert automation.AutomationCoordinator.SIGNAL_JOBS["holding_changed"] == (
         "shadow_discovery",
     )
+
+
+async def test_a_planning_cycle_keeps_the_goals_it_planned(coordinator, monkeypatch):
+    coordinator.telemetry["strategist_cycle"] = JobTelemetry("strategist_cycle", 3600)
+    goal = {
+        "action": "research",
+        "goal_name": "Arbor Power orders",
+        "portfolio_connection": "direct_holding",
+        "lead_evidence_id": None,
+        "source_verification_question": "What did Arbor Power say about orders?",
+        "quantity_verification": {"verified": False, "issues": ["unbound"]},
+        "rationale": "Not kept in the record.",
+    }
+    monkeypatch.setattr(
+        automation.AgentService,
+        "run_strategic_planning_cycle",
+        AsyncMock(
+            return_value={
+                "status": "partial",
+                "detail": "Planned 1 goals. No qualifying autonomous research was started.",
+                "goals": [goal],
+                "actions_taken": 0,
+            }
+        ),
+    )
+    await coordinator._run_strategist_cycle()
+    kept = coordinator._log_job_action.call_args.kwargs["metadata"]["goals"]
+    assert kept == [
+        {
+            "action": "research",
+            "goal_name": "Arbor Power orders",
+            "portfolio_connection": "direct_holding",
+            "lead_evidence_id": None,
+            "source_verification_question": "What did Arbor Power say about orders?",
+            "figures_verified": False,
+        }
+    ]

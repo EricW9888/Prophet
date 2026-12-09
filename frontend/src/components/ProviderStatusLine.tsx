@@ -73,7 +73,7 @@ export function describeModelWork(health: Pick<ConnectionHealth, "working_on" | 
   // Calls recorded before jobs were named say only when.
   return [last.job ? `Last answered ${workLabel(last.job)}` : "Last answered", at].filter(Boolean).join(" ");
 }
-type ModelHealth = Pick<ConnectionHealth, "state" | "configuration_issue" | "failure_code" | "next_probe_at" | "trial_due" | "last_probe_kind" | "last_success_at" | "last_probe_success_at"> & { failure_detail?: { kind?: string; message?: string } | null };
+type ModelHealth = Pick<ConnectionHealth, "state" | "configuration_issue" | "failure_code" | "next_probe_at" | "trial_due" | "last_probe_kind" | "last_success_at" | "last_probe_success_at" | "rarely_answers" | "recent_attempt_count" | "recent_answered_count"> & { failure_detail?: { kind?: string; message?: string } | null };
 
 export function describeModelHealth(health: ModelHealth): { label: string; tone: StatusTone; detail?: string } {
   const answered = clock(health.last_success_at);
@@ -81,6 +81,11 @@ export function describeModelHealth(health: ModelHealth): { label: string; tone:
   const retry = clock(health.next_probe_at);
   switch (health.state) {
     case "healthy":
+      // Reachable is not the same as useful: a connection whose requests
+      // mostly time out is tried after the ones that answer.
+      if (health.rarely_answers) {
+        return { label: "Usually times out", tone: "caution", detail: `Answered ${health.recent_answered_count ?? 0} of its last ${health.recent_attempt_count ?? 0} requests. Prophet tries it after the connections that answer.` };
+      }
       return { label: "Available", tone: "positive", detail: answered ? `Last answered ${answered}` : undefined };
     case "recovering":
       // Its wait is over: the next real request is the test, not a separate
