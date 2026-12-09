@@ -643,10 +643,13 @@ report attributable evidence and its gaps. Genuine off-topic or inadequate
 coverage remains a blocked conclusion. Numerical banners qualify financial
 quantities actually present in the delivered text; internal rejected amounts
 remain inspectable in the review receipt.
-When action planning times out, its no-action response reuses the ordinary
-fallback renderer. The delivered response retains the completed summary,
-explanation, evidence checks and assessed coverage gaps. Delivery quantity
-validation and promotion/action limits still apply to that text.
+Chat writes its answer from the analysis result without a further model call.
+The response keeps the completed summary, explanation, evidence checks and
+assessed coverage gaps. Delivery quantity validation and promotion and action
+limits apply to that text. The analysis's own watch proposals are Chat's
+operations; the answer plan keeps its decision, paper-run, verification and
+pruning fields unset, so any future source of those proposals passes the same
+evidence boundary.
 
 Answer construction is separate from accepting an investment conclusion. The
 turn interpreter can bind requested parts to literal spans of the user's
@@ -663,9 +666,8 @@ Each part binds to the supplied assertions or to an assumption with a falsifier.
 Missing, duplicate, mixed-scope and unbound references cannot create an answered
 part. Measured replies also retain the typed quantity and delivery checks. A
 partial explanation can remain useful while promotion stays blocked; optional
-background does not erase it. Read-only covered questions reuse the no-action
-renderer rather than generating an operating plan. Enabled action planning
-cannot rewrite the assessed response or append unadmitted commitments. Actual
+background does not erase it. The answer plan cannot rewrite the assessed
+response or append unadmitted commitments. Actual
 research admission and extraction status are appended separately; queued source
 work does not establish a future chat-answer delivery.
 

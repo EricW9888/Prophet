@@ -51,9 +51,8 @@ def review_payload(assertions=None, summary="The issuer announced collaboration.
 
 
 @pytest.mark.parametrize("copy_kind", ["exact", "near"])
-@pytest.mark.parametrize("planner_timeout", [False, True])
 async def test_chat_and_analysis_review_validate_full_evidence_and_duplicate_lineage(
-    workflow_session, monkeypatch, copy_kind, planner_timeout
+    workflow_session, monkeypatch, copy_kind
 ):
     session = workflow_session
     topic = f"Zythera{uuid4().hex[:8]} supplier collaboration"
@@ -155,13 +154,6 @@ async def test_chat_and_analysis_review_validate_full_evidence_and_duplicate_lin
         AgentService, "_maybe_auto_research_after_gap", AsyncMock(return_value=None)
     )
 
-    async def answer_plan(self, **kwargs):
-        return self._fast_path_orchestration(
-            kwargs["payload"], kwargs["reasoning_result"]
-        )
-
-    if not planner_timeout:
-        monkeypatch.setattr(AgentService, "_plan_agent_actions", answer_plan)
     response = await AgentService(session).handle_turn(
         AgentTurnRequest(message=topic, auto_execute=False)
     )
@@ -169,8 +161,6 @@ async def test_chat_and_analysis_review_validate_full_evidence_and_duplicate_lin
     assert "Fulfillment remains unknown." in response.assistant_message
     assert "later fulfillment evidence" in response.assistant_message
     assert not response.actions
-    if planner_timeout:
-        assert "action planner timed out" in response.rationale_summary
     assert "defensible answer" not in response.assistant_message
     run = await session.get(ReasoningRun, response.reasoning_run_id)
     await ReasoningService(session).run_analysis(

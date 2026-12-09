@@ -519,72 +519,6 @@ TURN_INTENT_SCHEMA = {
     ],
 }
 
-AGENT_RESPONSE_SCHEMA = {
-    "type": "object",
-    "additionalProperties": False,
-    "properties": {
-        "assistant_message": {"type": "string"},
-        "decision": {
-            "type": "object",
-            "additionalProperties": False,
-            "properties": {
-                "should_create": {"type": "boolean"},
-                "decision_type": {"type": ["string", "null"]},
-                "rationale": {"type": ["string", "null"]},
-                "expected_catalyst_timeframe": {"type": ["string", "null"]},
-                "expected_return": {"type": ["number", "null"]},
-            },
-            "required": [
-                "should_create",
-                "decision_type",
-                "rationale",
-                "expected_catalyst_timeframe",
-                "expected_return",
-            ],
-        },
-        "shadow_experiment": {
-            "type": "object",
-            "additionalProperties": False,
-            "properties": {
-                "should_create": {"type": "boolean"},
-                "name": {"type": ["string", "null"]},
-                "policy_description": {"type": ["string", "null"]},
-                "auto_run": {"type": "boolean"},
-            },
-            "required": ["should_create", "name", "policy_description", "auto_run"],
-        },
-        "verification": {
-            "type": "object",
-            "additionalProperties": False,
-            "properties": {
-                "should_run": {"type": "boolean"},
-                "challenge_text": {"type": ["string", "null"]},
-            },
-            "required": ["should_run", "challenge_text"],
-        },
-        "pruning": {
-            "type": "object",
-            "additionalProperties": False,
-            "properties": {
-                "should_run": {"type": "boolean"},
-                "reason": {"type": ["string", "null"]},
-            },
-            "required": ["should_run", "reason"],
-        },
-        "memory_note": {"type": "string"},
-        "rationale_summary": {"type": "string"},
-    },
-    "required": [
-        "assistant_message",
-        "decision",
-        "shadow_experiment",
-        "verification",
-        "pruning",
-        "memory_note",
-        "rationale_summary",
-    ],
-}
-
 STRATEGIC_PLANNING_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
@@ -1692,22 +1626,7 @@ class AgentService:
             )
         orchestration = await state.run(
             "answer_plan",
-            lambda: (
-                self._plan_agent_actions(
-                    payload=payload,
-                    subject_id=resolved.subject_id,
-                    subject_type=resolved.subject_type,
-                    packet_context=packet_context,
-                    reasoning_result=reasoning_result,
-                )
-                if payload.auto_execute
-                or not render_answer_coverage(
-                    (reasoning_result.get("answerability") or {}).get(
-                        "information_need_coverage"
-                    )
-                )
-                else self._read_only_answer_plan(payload, reasoning_result)
-            ),
+            lambda: self._answer_plan(payload, reasoning_result),
         )
         covered_answer = render_answer_coverage(
             (reasoning_result.get("answerability") or {}).get(
@@ -3227,74 +3146,6 @@ class AgentService:
             )
             return None
 
-    async def _read_only_answer_plan(self, payload, reasoning_result):
-        return self._fast_path_orchestration(payload, reasoning_result)
-
-    async def _plan_agent_actions(
-        self,
-        *,
-        payload: AgentTurnRequest,
-        subject_id: UUID,
-        subject_type: str,
-        packet_context: dict,
-        reasoning_result: dict,
-    ) -> dict:
-        if reasoning_result.get("is_fallback"):
-            return self._fast_path_orchestration(payload, reasoning_result)
-
-        security_ticker = await self._subject_ticker(subject_id, subject_type)
-        compact_packet = compact_packet_context(
-            packet_context, max_items_per_layer=3, max_chars=180
-        )
-        compact_result = compact_reasoning_result(reasoning_result)
-
-        agent_context = {
-            "user_message": payload.message,
-            "subject_id": str(subject_id),
-            "subject_type": subject_type,
-            "subject_ticker": security_ticker,
-            "packet_context": compact_packet,
-            "reasoning_result": compact_result,
-        }
-
-        try:
-            return await asyncio.wait_for(
-                call_llm_json(
-                    system_prompt=(
-                        "Plan justified operating actions from the evidence-backed analysis and any independent analysis-lens findings. "
-                        "Resolve disagreements from the supplied evidence rather than averaging them. "
-                        "Surface structural bottlenecks or multi-step causal chains only when the packet supports them. "
-                        "Use Markdown with concise sections for substantial answers. Separate measured attribution from proposed causes, and clearly state any causal gaps. "
-                        "Generic headlines, expired watchers, or broad market moves alone cannot establish the cause of a holding's move. "
-                        "When historical analogy lenses are present, action plans should preserve the what-rhymes/what-breaks/current-channel distinction. "
-                        "Populate 'rationale_summary' with a concise user-facing rationale summary. Output JSON only."
-                        " Preserve the quantities and measurement bases in the assessed assertions; do not invent additional amounts or change their units, period or denominator."
-                        + presentation_instruction(
-                            "assistant_message", "rationale_summary"
-                        )
-                    ),
-                    user_prompt=json.dumps(
-                        agent_context, ensure_ascii=True, default=str
-                    ),
-                    schema=AGENT_RESPONSE_SCHEMA,
-                    timeout_seconds=12,
-                    role="chat",
-                ),
-                timeout=12,
-            )
-        except TimeoutError:
-            return self._timeout_orchestration(reasoning_result, payload=payload)
-        except Exception as exc:
-            import logging
-
-            if self._turn_state.enabled and provider_failure_cause(exc) is not None:
-                raise
-            logging.getLogger(__name__).warning(
-                "Action planning skipped after LLM failure: %s",
-                self._compact_exception(exc),
-            )
-            return self._fast_path_orchestration(payload, reasoning_result)
-
     def _should_use_fast_path(
         self, packet_context: dict, reasoning_result: dict
     ) -> bool:
@@ -3312,6 +3163,16 @@ class AgentService:
                 and not contradiction_ids
             )
         )
+
+    async def _answer_plan(self, payload, reasoning_result) -> dict:
+        """The answer and its operations, from the analysis alone.
+
+        A separate model call once planned operations after the analysis; it
+        answered 0 of 92 times in the model-call record and was removed (#412).
+        Watches are proposed by the analysis itself. The operation fields stay,
+        unset, so a future proposal source passes the same evidence boundary.
+        """
+        return self._fast_path_orchestration(payload, reasoning_result)
 
     def _fast_path_orchestration(
         self, payload: AgentTurnRequest, reasoning_result: dict
@@ -3399,20 +3260,8 @@ class AgentService:
                 "reason": None,
             },
             "memory_note": "",
-            "rationale_summary": "Fast path execution used the available structured reasoning result.",
+            "rationale_summary": "The answer is written from the analysis result.",
         }
-
-    def _timeout_orchestration(
-        self, reasoning_result: dict, *, payload: AgentTurnRequest | None = None
-    ) -> dict:
-        orchestration = self._fast_path_orchestration(
-            payload or AgentTurnRequest(message="this topic"), reasoning_result
-        )
-        orchestration["rationale_summary"] = (
-            "The evidence analysis completed, but the follow-up action planner timed out; "
-            "Prophet returned the analysis and did not create decision, verification, pruning, or shadow actions from the timed-out planner."
-        )
-        return orchestration
 
     async def _execute_actions(
         self,
@@ -4293,38 +4142,6 @@ class AgentService:
             .all()
         )
         return positions[0].id if positions else None
-
-    async def _subject_ticker(self, subject_id: UUID, subject_type: str) -> str | None:
-        if subject_type == "portfolio":
-            return "PORTFOLIO"
-        if subject_type == "position":
-            position = (
-                await self.session.execute(
-                    select(Position).where(Position.id == subject_id)
-                )
-            ).scalar_one_or_none()
-            if position is None:
-                return None
-            security = (
-                await self.session.execute(
-                    select(Security).where(Security.id == position.security_id)
-                )
-            ).scalar_one_or_none()
-            return None if security is None else security.ticker
-        if subject_type == "entity":
-            security = (
-                (
-                    await self.session.execute(
-                        select(Security)
-                        .where(Security.entity_id == subject_id)
-                        .order_by(Security.ticker.asc())
-                    )
-                )
-                .scalars()
-                .first()
-            )
-            return None if security is None else security.ticker
-        return None
 
     async def _select_autonomous_candidate(
         self,
