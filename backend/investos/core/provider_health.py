@@ -181,19 +181,25 @@ def provider_error_code(response) -> str | None:
 
 
 def exceeds_context_window(exc: BaseException) -> bool:
-    """A refusal saying the prompt is longer than this connection's window.
+    """A refusal saying the request is longer than this connection's window.
 
     The connection is working; a connection with a longer window can take the
-    request. Recognized: llama.cpp's error type "exceed_context_size_error"
+    request."""
+    failure = provider_failure_cause(exc)
+    return isinstance(failure, httpx.HTTPStatusError) and refuses_for_window(
+        failure.response
+    )
+
+
+def refuses_for_window(response: httpx.Response) -> bool:
+    """Whether a read response refuses a request as longer than the window.
+
+    Recognized: llama.cpp's error type "exceed_context_size_error"
     (llama-server b12977), and codes a service documents for it (Z.ai 1261,
     "Prompt too long"). OpenAI, NVIDIA and Google publish no such code, so
     their refusals are not recognized here."""
     from investos.core.providers import LLM_PROVIDER_CAPABILITIES
 
-    failure = provider_failure_cause(exc)
-    if not isinstance(failure, httpx.HTTPStatusError):
-        return False
-    response = failure.response
     if response.status_code != 400:
         return False
     try:

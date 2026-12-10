@@ -126,3 +126,99 @@ async def test_a_refusal_naming_a_lower_limit_is_sent_again_within_it(monkeypatc
     # Refused once, sent again at once within the named limit, then sent
     # within it from the start.
     assert sent == [131_072, 98_304, 98_304]
+
+
+async def test_a_window_refusal_halves_the_allowance_on_the_same_connection(
+    monkeypatch,
+):
+    import json
+
+    import httpx
+
+    from investos.core.llm import AsyncRateLimiter
+
+    monkeypatch.setattr(llm, "_limiter_for_call", lambda: AsyncRateLimiter(0, 1))
+    sent = []
+
+    def transport(request):
+        body = json.loads(request.content)
+        sent.append(body["max_tokens"])
+        # Z.ai counts prompt plus allowance against the window; measured
+        # 2026-12-09 with a 68,101-token prompt.
+        if 68_101 + body["max_tokens"] > 131_072:
+            return httpx.Response(
+                400,
+                json={
+                    "error": {"code": "1261", "message": "Prompt exceeds max length"}
+                },
+            )
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": '{"ok": true}'}}]}
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        text = await llm._nvidia_chat_json_text(
+            client=client,
+            base_url="https://api.z.ai/api/paas/v4",
+            api_key="",
+            payload={"model": "glm-4.5-flash", "max_tokens": 98_304},
+        )
+    assert json.loads(text) == {"ok": True}
+    assert sent == [98_304, 49_152]
+
+
+async def test_a_prompt_longer_than_the_window_still_goes_elsewhere(monkeypatch):
+    import json
+
+    import httpx
+
+    from investos.core.llm import AsyncRateLimiter
+    from investos.core.provider_health import exceeds_context_window
+
+    monkeypatch.setattr(llm, "_limiter_for_call", lambda: AsyncRateLimiter(0, 1))
+    sent = []
+
+    def transport(request):
+        sent.append(json.loads(request.content)["max_tokens"])
+        return httpx.Response(
+            400,
+            json={"error": {"code": "1261", "message": "Prompt exceeds max length"}},
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        with pytest.raises(Exception) as refused:
+            await llm._nvidia_chat_json_text(
+                client=client,
+                base_url="https://api.z.ai/api/paas/v4",
+                api_key="",
+                payload={"model": "glm-4.5-flash", "max_tokens": 8},
+            )
+    # Halved down to one token, then refused as too long for this window,
+    # which sends the request to the next connection.
+    assert sent == [8, 4, 2, 1]
+    assert exceeds_context_window(refused.value)
+
+
+async def test_an_unrelated_refusal_is_not_sent_again(monkeypatch):
+    import json
+
+    import httpx
+
+    from investos.core.llm import AsyncRateLimiter
+
+    monkeypatch.setattr(llm, "_limiter_for_call", lambda: AsyncRateLimiter(0, 1))
+    sent = []
+
+    def transport(request):
+        sent.append(json.loads(request.content)["max_tokens"])
+        return httpx.Response(400, json={"error": {"code": "1214", "message": "bad"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        with pytest.raises(Exception):
+            await llm._nvidia_chat_json_text(
+                client=client,
+                base_url="https://api.z.ai/api/paas/v4",
+                api_key="",
+                payload={"model": "glm-4.5-flash", "max_tokens": 98_304},
+            )
+    assert sent == [98_304]

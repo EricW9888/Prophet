@@ -36,6 +36,7 @@ from investos.core.provider_health import (
     provider_failure_cause,
     provider_retry_seconds,
     recent_attempts,
+    refuses_for_window,
     retry_after_seconds,
     retryable_provider_failure,
     route_status,
@@ -867,6 +868,39 @@ def _learn_output_limit(base_url, model, sent, refusal_text) -> bool:
             _named_output_limits[(base_url or "", model or "")] = int(match.group(1))
             return True
     return False
+
+
+def _payload_to_resend(
+    base_url, payload: dict[str, Any], response: httpx.Response
+) -> dict[str, Any] | None:
+    """The same request fitted to what a refusal says the service can take, or
+    None when it cannot be fitted on this connection.
+
+    - A named output limit: sent again within it.
+    - A window refusal while an output allowance was sent: a service may count
+      the allowance with the prompt against its window. Z.ai does (2026-12-09:
+      a 68,101-token prompt was refused with 98,304 allowed and answered with
+      1,024). The allowance is halved and the request sent again; refusals
+      come before any work, in about a second. Only when even the smallest
+      allowance is refused is the prompt itself too long, and the request goes
+      to a connection with a longer window.
+
+    Every resend asks for less than the one before, so this ends."""
+    if response.status_code != 400:
+        return None
+    sent = payload.get("max_tokens")
+    if _learn_output_limit(base_url, payload.get("model"), sent, response.text):
+        return _within_named_limit(base_url, payload)
+    if isinstance(sent, int) and sent > 1 and refuses_for_window(response):
+        logging.getLogger(__name__).info(
+            "%s refused prompt plus %d output tokens as longer than its window; "
+            "sending again with %d",
+            payload.get("model"),
+            sent,
+            sent // 2,
+        )
+        return {**payload, "max_tokens": sent // 2}
+    return None
 
 
 def _within_named_limit(base_url, payload: dict[str, Any]) -> dict[str, Any]:
@@ -2058,8 +2092,8 @@ async def _call_nvidia_tools(
     async with httpx.AsyncClient(
         verify=shared_ssl_context(), timeout=timeout_seconds
     ) as client:
-        for attempt in (1, 2):
-            payload = _within_named_limit(base_url, payload)
+        payload = _within_named_limit(base_url, payload)
+        while True:
             async with _limiter_for_call().admission(
                 check=_nvidia_admission_check(request_model)
             ):
@@ -2071,14 +2105,10 @@ async def _call_nvidia_tools(
                     },
                     json=payload,
                 )
-            if not (
-                attempt == 1
-                and response.status_code == 400
-                and _learn_output_limit(
-                    base_url, request_model, payload.get("max_tokens"), response.text
-                )
-            ):
+            resend = _payload_to_resend(base_url, payload, response)
+            if resend is None:
                 break
+            payload = resend
         response.raise_for_status()
         body = response.json()
         choices = body.get("choices") or []
@@ -2100,11 +2130,10 @@ async def _nvidia_chat_json_text(
     # Streamed, so each token (reasoning included) shows the model is working;
     # see note_model_progress. A server that answers in one piece instead is
     # read the same way as before.
-    # A refusal naming a lower output limit is sent again at once within it
-    # (Z.ai's glm-4.5-flash takes 98,304 where Z.ai documents 128K for all
-    # models), so it neither fails the work nor pauses the connection.
-    for attempt in (1, 2):
-        payload = _within_named_limit(base_url, payload)
+    # A refusal the request can be fitted to (see _payload_to_resend) is sent
+    # again at once, so it neither fails the work nor pauses the connection.
+    payload = _within_named_limit(base_url, payload)
+    while True:
         async with _limiter_for_call().admission(
             check=_nvidia_admission_check(payload.get("model"))
         ):
@@ -2119,16 +2148,9 @@ async def _nvidia_chat_json_text(
             ) as response:
                 if response.status_code >= 400:
                     await response.aread()
-                    if (
-                        attempt == 1
-                        and response.status_code == 400
-                        and _learn_output_limit(
-                            base_url,
-                            payload.get("model"),
-                            payload.get("max_tokens"),
-                            response.text,
-                        )
-                    ):
+                    resend = _payload_to_resend(base_url, payload, response)
+                    if resend is not None:
+                        payload = resend
                         continue
                     response.raise_for_status()
                 if "text/event-stream" in response.headers.get("content-type", ""):
