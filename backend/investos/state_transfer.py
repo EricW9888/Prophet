@@ -326,27 +326,68 @@ def _psql(
     return result.stdout.decode("utf-8", "replace")
 
 
+COUNT_ROWS = """
+select format('%I.%I', schemaname, tablename),
+       (xpath('/row/c/text()', query_to_xml(
+           format('select count(*) as c from %I.%I', schemaname, tablename),
+           false, true, '')))[1]::text::bigint
+from pg_tables
+where schemaname not in ('pg_catalog', 'information_schema')
+order by 1;
+"""
+CONTAINER_DUMP = "/tmp/prophet-state.dump"  # nosec B108: inside the database container
+DUMP_FAILED = "PROPHET_DUMP_FAILED"
+# psql script: the transaction's snapshot, then pg_dump on it from the shell
+# inside the container. Paths and markers here match the two constants above.
+DUMP_IN_SNAPSHOT = """
+begin isolation level repeatable read read only;
+select pg_export_snapshot() as snapshot \\gset
+\\setenv PROPHET_SNAPSHOT :snapshot
+\\setenv PGUSER :user
+\\setenv PGDATABASE :db
+\\! pg_dump --snapshot="$PROPHET_SNAPSHOT" --format=custom --no-owner --no-privileges -f /tmp/prophet-state.dump || echo PROPHET_DUMP_FAILED
+"""
+
+
+def _parse_counts(out: str) -> dict[str, int]:
+    counts = {}
+    for line in out.splitlines():
+        name, _, count = line.rpartition("|")
+        if name and count.isdigit():
+            counts[name] = int(count)
+    return counts
+
+
 def _table_counts(root: Path, user: str, database: str) -> dict[str, int]:
+    return _parse_counts(_psql(root, user, database, COUNT_ROWS))
+
+
+def _dump_with_counts(
+    root: Path, user: str, database: str, target: Path
+) -> dict[str, int]:
+    """Dump the database and count its rows from one snapshot.
+
+    One read-only repeatable-read transaction exports its snapshot; pg_dump
+    runs inside the container on that snapshot, and the counts are taken in
+    the same transaction. The counts then describe exactly what the dump
+    holds, even while Prophet keeps writing (export --copy-only)."""
     out = _psql(
         root,
         user,
         database,
-        """
-        select format('%I.%I', schemaname, tablename),
-               (xpath('/row/c/text()', query_to_xml(
-                   format('select count(*) as c from %I.%I', schemaname, tablename),
-                   false, true, '')))[1]::text::bigint
-        from pg_tables
-        where schemaname not in ('pg_catalog', 'information_schema')
-        order by 1;
-        """,
+        "".join((DUMP_IN_SNAPSHOT, COUNT_ROWS, "commit;\n")),
+        variables={"user": user, "db": database},
     )
-    counts = {}
-    for line in out.splitlines():
-        name, _, count = line.rpartition("|")
-        if name:
-            counts[name] = int(count)
-    return counts
+    if DUMP_FAILED in out:
+        raise TransferError("pg_dump failed inside the database container.")
+    try:
+        with target.open("wb") as handle:
+            _compose(root, "exec", "-T", "db", "cat", CONTAINER_DUMP, stdout=handle)
+    finally:
+        _compose(root, "exec", "-T", "db", "rm", "-f", CONTAINER_DUMP, check=False)
+    if target.stat().st_size == 0:
+        raise TransferError("The database dump came out empty.")
+    return _parse_counts(out)
 
 
 def _alembic_revision(root: Path, user: str, database: str) -> str | None:
@@ -423,24 +464,8 @@ def export_state(root: Path, out_dir: Path, *, mark_moved: bool) -> Path:
 
     print("Reading the database...")
     _start_database(root)
-    counts = _table_counts(root, user, database)
     revision = _alembic_revision(root, user, database)
-    with dump.open("wb") as handle:
-        _compose(
-            root,
-            "exec",
-            "-T",
-            "db",
-            "pg_dump",
-            "--format=custom",
-            "--no-owner",
-            "--no-privileges",
-            "-U",
-            user,
-            "-d",
-            database,
-            stdout=handle,
-        )
+    counts = _dump_with_counts(root, user, database, dump)
     manifest = {
         "format": FORMAT,
         "created_at": datetime.now(UTC).isoformat(),
@@ -581,7 +606,8 @@ def import_state(root: Path, archive: Path) -> dict:
 
         old_values = env_values(root / ENV_FILE)
         backup = root / PRIVATE_DIR / "backups" / f"before-import-{stamp}"
-        if _back_up_current(root, backup):
+        kept = _back_up_current(root, backup)
+        if kept:
             print(f"This computer's previous state is kept in {backup}.")
 
         new_values = env_values(staging / "env")
@@ -653,7 +679,12 @@ def import_state(root: Path, archive: Path) -> dict:
             )
             raise TransferError(
                 f"The restored database differs from the archive in {len(missing)} "
-                f"tables ({sample}). The previous state is kept in {backup}."
+                f"tables ({sample})."
+                + (
+                    f" This computer's previous state is kept in {backup}."
+                    if kept
+                    else ""
+                )
             )
         (root / PRIVATE_DIR / MOVED_MARKER).unlink(missing_ok=True)
         print(
