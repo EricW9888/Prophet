@@ -73,6 +73,14 @@ export function describeModelWork(health: Pick<ConnectionHealth, "working_on" | 
   // Calls recorded before jobs were named say only when.
   return [last.job ? `Last answered ${workLabel(last.job)}` : "Last answered", at].filter(Boolean).join(" ");
 }
+/** How much of a connection's work passed Prophet's own checks this week. */
+export function describeModelChecks(health: Pick<ConnectionHealth, "relationship_checks">): string | undefined {
+  const checks = health.relationship_checks;
+  const proposed = checks ? checks.kept + checks.rejected : 0;
+  if (!checks || !proposed) return undefined;
+  const share = Math.round((checks.kept / proposed) * 100);
+  return `Kept ${share}% of the ${proposed.toLocaleString()} relationships it proposed this week (quote found in the source, both names present)`;
+}
 type ModelHealth = Pick<ConnectionHealth, "state" | "configuration_issue" | "failure_code" | "next_probe_at" | "trial_due" | "last_probe_kind" | "last_success_at" | "last_probe_success_at" | "rarely_answers" | "recent_attempt_count" | "recent_answered_count"> & { failure_detail?: { kind?: string; message?: string } | null };
 
 export function describeModelHealth(health: ModelHealth): { label: string; tone: StatusTone; detail?: string } {

@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import time
+import uuid
 from collections import deque
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
@@ -980,6 +981,11 @@ served_by: ContextVar[str | None] = ContextVar("llm_served_by", default=None)
 answered_by: ContextVar[tuple[str | None, str, str | None] | None] = ContextVar(
     "llm_answered_by", default=None
 )
+# The model call record of the attempt that answered, so the checks Prophet
+# runs on the answer afterwards can be added to it (record_answer_checks).
+answered_call: ContextVar[uuid.UUID | None] = ContextVar(
+    "llm_answered_call", default=None
+)
 _resolved_model: ContextVar[str | None] = ContextVar("llm_resolved_model", default=None)
 MODEL_HISTORY_WRITE_TIMEOUT_SECONDS = 1.0
 
@@ -1147,6 +1153,7 @@ async def _with_failover(
     recorded_role = "health_check" if _probe_call.get() else role
     served_by.set(None)
     answered_by.set(None)
+    answered_call.set(None)
     for index, route in enumerate(routes):
         attempt_timeout = timeout_seconds
         remaining = int(deadline - time.monotonic())
@@ -1170,6 +1177,7 @@ async def _with_failover(
         resolved_token = _resolved_model.set(None)
         started_at = datetime.now(UTC)
         started = time.monotonic()
+        call_id = uuid.uuid4()
         result = None
         outcome = "cancelled"
         identity = None
@@ -1206,7 +1214,9 @@ async def _with_failover(
                     if outcome == "ok":
                         served_by.set(identity[0])
                         answered_by.set(identity)
+                        answered_call.set(call_id)
                     await _record_model_call(
+                        call_id,
                         identity,
                         recorded_role,
                         caller,
@@ -1322,7 +1332,16 @@ def _route_identity(
 
 
 async def _record_model_call(
-    identity, role, caller, job, started_at, duration_ms, outcome, input_chars, result
+    call_id,
+    identity,
+    role,
+    caller,
+    job,
+    started_at,
+    duration_ms,
+    outcome,
+    input_chars,
+    result,
 ):
     """Write one ledger row. Best effort: recording never breaks a model call."""
     try:
@@ -1341,6 +1360,7 @@ async def _record_model_call(
         ):
             session.add(
                 ModelCall(
+                    id=call_id,
                     started_at=started_at,
                     duration_ms=duration_ms,
                     caller=caller,
@@ -1358,6 +1378,32 @@ async def _record_model_call(
     except Exception as exc:  # Best effort: the call's own result stands.
         logging.getLogger(__name__).warning(
             "Model call not recorded: %s", type(exc).__name__
+        )
+
+
+async def record_answer_checks(call_id: uuid.UUID | None, checks: dict) -> None:
+    """Add what Prophet's own checks found in an answer to the record of the
+    model call that gave it, e.g. {"relationships": {"proposed": 9,
+    "kept": 6, "rejected": 3}}. Settings shows the share kept per connection.
+    Best effort, like the record itself."""
+    if call_id is None or not checks:
+        return
+    try:
+        from investos.db import async_session_maker
+        from investos.models.model_call import ModelCall
+
+        async with (
+            asyncio.timeout(MODEL_HISTORY_WRITE_TIMEOUT_SECONDS),
+            async_session_maker() as session,
+        ):
+            call = await session.get(ModelCall, call_id)
+            if call is None:
+                return
+            call.checks = {**(call.checks or {}), **checks}
+            await session.commit()
+    except Exception as exc:  # Best effort: the work's own result stands.
+        logging.getLogger(__name__).warning(
+            "Answer checks not recorded: %s", type(exc).__name__
         )
 
 

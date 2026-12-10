@@ -73,8 +73,30 @@ async def provider_health(session: AsyncSession = Depends(get_session)):
             )
         ).all()
     }
+    kept_share = {
+        name: {"kept": int(kept or 0), "rejected": int(rejected or 0)}
+        for name, kept, rejected in (
+            await session.execute(
+                select(
+                    ModelCall.connection,
+                    func.sum(ModelCall.checks["relationships"]["kept"].as_integer()),
+                    func.sum(
+                        ModelCall.checks["relationships"]["rejected"].as_integer()
+                    ),
+                )
+                .where(
+                    ModelCall.checks["relationships"].is_not(None),
+                    ModelCall.started_at >= datetime.now(UTC) - timedelta(days=7),
+                )
+                .group_by(ModelCall.connection)
+            )
+        ).all()
+    }
     for connection in connections:
         connection["last_work"] = last_work.get(connection["name"])
+        # Of the relationships it proposed in a week, how many passed
+        # Prophet's checks (the quote is in the source, both names appear).
+        connection["relationship_checks"] = kept_share.get(connection["name"])
     return {**overall_status(), "connections": connections}
 
 

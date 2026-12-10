@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import DateTime, Integer, String
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, utcnow
@@ -34,3 +34,6 @@ class ModelCall(Base):
     outcome: Mapped[str] = mapped_column(String)
     input_chars: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     output_chars: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # What Prophet's own checks found in the answer, by kind of work, e.g.
+    # {"relationships": {"proposed": 9, "kept": 6, "rejected": 3}}.
+    checks: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)

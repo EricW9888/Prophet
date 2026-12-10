@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { describeModelHealth, describeModelWork, failureWords, providerStatusSentence } from "../src/components/ProviderStatusLine";
+import { describeModelChecks, describeModelHealth, describeModelWork, failureWords, providerStatusSentence } from "../src/components/ProviderStatusLine";
 
 test("the model work waits for names its error", () => {
   const line = providerStatusSentence({ provider: "nvidia_nim", state: "open", failure_code: "http_503", last_success_at: null, next_probe_at: null });
@@ -70,4 +70,13 @@ test("a reachable connection whose requests mostly time out says so", () => {
   assert.equal(slow.tone, "caution");
   assert.match(slow.detail ?? "", /Answered 7 of its last 50 requests/);
   assert.equal(describeModelHealth({ state: "healthy", rarely_answers: false, recent_attempt_count: 50, recent_answered_count: 48 }).label, "Available");
+});
+
+test("a connection's checked work reads as the share it kept", () => {
+  assert.equal(
+    describeModelChecks({ relationship_checks: { kept: 1050, rejected: 450 } }),
+    "Kept 70% of the 1,500 relationships it proposed this week (quote found in the source, both names present)",
+  );
+  assert.equal(describeModelChecks({ relationship_checks: null }), undefined);
+  assert.equal(describeModelChecks({ relationship_checks: { kept: 0, rejected: 0 } }), undefined);
 });

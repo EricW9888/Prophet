@@ -11,9 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from investos.config import settings
 from investos.core.dates import parse_explicit_calendar_datetime
 from investos.core.llm import (
+    answered_call,
     call_llm_json,
     compact_exception_message,
     model_route_available,
+    record_answer_checks,
 )
 from investos.core.prompting import compact_text
 from investos.core.storage import LocalStorage
@@ -652,7 +654,10 @@ class ExtractionWorker:
                 "missing_raw_content": True,
                 "processing": processing.summary(processing_state),
             }
+        # The model call that gave this window's answer; none when it fell back.
+        extraction_call = None
         try:
+            answered_call.set(None)
             extracted = await self._extract_structured_data(
                 evidence.display_title or "Untitled evidence",
                 text_content[window["input_start"] : window["end"]],
@@ -665,6 +670,7 @@ class ExtractionWorker:
                     },
                 },
             )
+            extraction_call = answered_call.get()
         except (LLMProviderCooldownError, LocalAdmissionTimeout) as exc:
             processing.record_provider_deferral(
                 processing_state, reason=compact_exception_message(exc)
@@ -1128,6 +1134,16 @@ class ExtractionWorker:
             extracted.get("relationships", []),
             source_window=window,
             source_document=text_content,
+        )
+        await record_answer_checks(
+            extraction_call,
+            {
+                "relationships": {
+                    "kept": relationship_result["created"]
+                    + relationship_result["existing"],
+                    "rejected": relationship_result["rejected"],
+                }
+            },
         )
         metadata = dict(evidence.metadata_json or {})
         prior_relationships = metadata.get("relationship_extraction") or {}

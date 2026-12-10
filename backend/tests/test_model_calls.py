@@ -370,3 +370,78 @@ async def test_the_job_dispatcher_names_the_work_its_calls_serve(monkeypatch):
 
     await coordinator._dispatch_job("news_intake", worker, trigger="manual")
     assert seen == ["news_intake"] and work_for.get() is None
+
+
+async def test_checks_on_an_answer_are_kept_with_the_call_that_gave_it(
+    monkeypatch, isolated_health, workflow_session  # noqa: F811
+):
+    from investos.core.llm import answered_call, record_answer_checks
+
+    tag = uuid4().hex[:8]
+    isolated_health.llm.connections[0].model = f"synthetic/checked-{tag}"
+
+    async def answer(**kwargs):
+        return {"ok": True}
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", answer)
+    await synthetic_caller_ok()
+    call_id = answered_call.get()
+    assert call_id is not None
+    await record_answer_checks(call_id, {"relationships": {"kept": 6, "rejected": 3}})
+    await record_answer_checks(call_id, {"claims": {"kept": 2, "rejected": 0}})
+    row = await workflow_session.get(ModelCall, call_id, populate_existing=True)
+    assert row.model == f"synthetic/checked-{tag}"
+    assert row.checks == {
+        "relationships": {"kept": 6, "rejected": 3},
+        "claims": {"kept": 2, "rejected": 0},
+    }
+
+
+async def test_a_failed_attempt_is_not_the_answering_call(
+    monkeypatch, isolated_health, workflow_session  # noqa: F811
+):
+    from investos.core.llm import answered_call
+
+    async def refuse(**kwargs):
+        raise RuntimeError("no answer")
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", refuse)
+    with pytest.raises(Exception):
+        await synthetic_caller_ok()
+    assert answered_call.get() is None
+
+
+async def test_provider_health_shows_the_share_of_relationships_kept(
+    monkeypatch, isolated_health, workflow_session  # noqa: F811
+):
+    from investos.api.routes.automation import provider_health
+
+    name = isolated_health.llm.connections[0].name
+    monkeypatch.setattr(
+        "investos.api.routes.automation.connection_statuses",
+        lambda: [{"name": name, "working_on": []}, {"name": "unchecked"}],
+    )
+    now = datetime.now(UTC)
+    for checks, days in (
+        ({"relationships": {"kept": 6, "rejected": 3}}, 1),
+        ({"relationships": {"kept": 2, "rejected": 1}}, 2),
+        ({"relationships": {"kept": 50, "rejected": 50}}, 9),  # older than a week
+        (None, 0),
+    ):
+        workflow_session.add(
+            ModelCall(
+                caller="synthetic",
+                connection=name,
+                provider="nvidia_nim",
+                model="synthetic",
+                outcome="ok",
+                duration_ms=1000,
+                started_at=now - timedelta(days=days),
+                checks=checks,
+            )
+        )
+    await workflow_session.commit()
+    result = await provider_health(session=workflow_session)
+    checked, unchecked = result["connections"]
+    assert checked["relationship_checks"] == {"kept": 8, "rejected": 4}
+    assert unchecked["relationship_checks"] is None
