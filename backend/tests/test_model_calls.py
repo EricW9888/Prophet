@@ -424,7 +424,13 @@ async def test_provider_health_shows_the_share_of_relationships_kept(
     now = datetime.now(UTC)
     for checks, days in (
         ({"relationships": {"kept": 6, "rejected": 3}}, 1),
-        ({"relationships": {"kept": 2, "rejected": 1}}, 2),
+        (
+            {
+                "relationships": {"kept": 2, "rejected": 1},
+                "quotes": {"found": 9, "missing": 1},
+            },
+            2,
+        ),
         ({"relationships": {"kept": 50, "rejected": 50}}, 9),  # older than a week
         (None, 0),
     ):
@@ -444,4 +450,6 @@ async def test_provider_health_shows_the_share_of_relationships_kept(
     result = await provider_health(session=workflow_session)
     checked, unchecked = result["connections"]
     assert checked["relationship_checks"] == {"kept": 8, "rejected": 4}
+    assert checked["quote_checks"] == {"found": 9, "missing": 1}
     assert unchecked["relationship_checks"] is None
+    assert unchecked["quote_checks"] is None

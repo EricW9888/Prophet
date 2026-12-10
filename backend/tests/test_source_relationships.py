@@ -575,3 +575,87 @@ async def test_live_extraction_retains_relationships_and_cross_subject_context(
     ).all()
     assert len(claims) == 1 and claims[0].claim_type == "relationship:co_founded"
     # This product path commits; its synthetic records live only in the disposable test DB.
+
+
+async def test_extraction_records_its_checks_with_the_model_call_that_answered(
+    workflow_session, monkeypatch
+):
+    from investos.core.llm import answered_call
+
+    token = uuid4().hex[:8]
+    person, company = f"Casey Vale {token}", f"Helix Labs {token}"
+    quote = f"{person} co-founded {company} on April 1, 1993."
+    for target in [
+        "investos.workers.extraction.CoverageWorker.audit_subject_coverage",
+        "investos.workers.extraction.SourceLearningService.learn_from_source",
+    ]:
+        monkeypatch.setattr(target, AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        "investos.workers.extraction.OperatingLoopService.refresh_subject",
+        AsyncMock(return_value={}),
+    )
+    monkeypatch.setattr(
+        "investos.workers.extraction.WatcherService.evaluate_new_evidence",
+        AsyncMock(return_value=0),
+    )
+    recorded = AsyncMock()
+    monkeypatch.setattr("investos.workers.extraction.record_answer_checks", recorded)
+    session = workflow_session
+    evidence, item = await source_fixture(session, quote)
+    evidence.is_processed = False
+    item.processing_status = "extraction_pending"
+    evidence.raw_content_ref = "synthetic/source.txt"
+    await session.flush()
+    worker = ExtractionWorker(session)
+    worker.storage.get_object = AsyncMock(return_value=quote.encode())
+    call_id = uuid4()
+
+    def event(title, supporting_quote):
+        return {
+            "subject_name": company,
+            "subject_type": "entity",
+            "entity_type": "company",
+            "relationship_to_primary_subject": "The company itself",
+            "title": title,
+            "description": quote,
+            "event_type": "founding",
+            "event_time_raw": "1993-04-01",
+            "supporting_quote": supporting_quote,
+        }
+
+    async def answer(*args, **kwargs):
+        answered_call.set(call_id)  # as the model client does when one answers
+        return {
+            "primary_subject": company,
+            "subject_type": "entity",
+            "entity_type": "company",
+            "summary": quote,
+            "relevance_assessment": {
+                "status": "relevant",
+                "target_supported": True,
+                "reason": "Synthetic source names both subjects",
+                "supported_subjects": [person, company],
+            },
+            "events": [
+                event("Company founding", quote),
+                event("Company founding announced", "words that are not in it"),
+            ],
+            "facts": [],
+            "claims": [],
+            "fundamental_metrics": [],
+            "market_setup_signals": [],
+            "relationships": [
+                relationship(person, company, quote),
+                relationship(person, company, "a quotation the source lacks"),
+            ],
+        }
+
+    worker._extract_structured_data = answer
+    await worker.process_evidence(evidence.id)
+    recorded.assert_awaited_once_with(
+        call_id,
+        {
+            "relationships": {"kept": 1, "rejected": 1},
+            "quotes": {"found": 1, "missing": 1},
+        },
+    )

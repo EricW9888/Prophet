@@ -656,6 +656,14 @@ class ExtractionWorker:
             }
         # The model call that gave this window's answer; none when it fell back.
         extraction_call = None
+        # Whether each event, fact and claim quote was found in the source.
+        quotes_found = {"found": 0, "missing": 0}
+
+        def bind_quote(*args, **kwargs):
+            passage = bind_source_passage(*args, **kwargs)
+            quotes_found["found" if passage["status"] == "bound" else "missing"] += 1
+            return passage
+
         try:
             answered_call.set(None)
             extracted = await self._extract_structured_data(
@@ -868,7 +876,7 @@ class ExtractionWorker:
                 subject_id=object_subject_id,
                 metadata={
                     **audit_metadata,
-                    "source_passage": bind_source_passage(
+                    "source_passage": bind_quote(
                         payload,
                         event.description or event.title,
                         text_content,
@@ -916,7 +924,7 @@ class ExtractionWorker:
                     default_subject_name=subject_name,
                 )
             )
-            source_passage = bind_source_passage(
+            source_passage = bind_quote(
                 payload,
                 payload["statement"],
                 text_content,
@@ -1066,7 +1074,7 @@ class ExtractionWorker:
                 subject_id=object_subject_id,
                 metadata={
                     **audit_metadata,
-                    "source_passage": bind_source_passage(
+                    "source_passage": bind_quote(
                         payload,
                         claim.statement,
                         text_content,
@@ -1142,7 +1150,8 @@ class ExtractionWorker:
                     "kept": relationship_result["created"]
                     + relationship_result["existing"],
                     "rejected": relationship_result["rejected"],
-                }
+                },
+                "quotes": quotes_found,
             },
         )
         metadata = dict(evidence.metadata_json or {})
