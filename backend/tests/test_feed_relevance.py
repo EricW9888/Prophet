@@ -12,7 +12,7 @@ from investos.api.routes.timeline import (
 from investos.models.entity import Entity, Security
 from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.graph import Edge
-from investos.models.knowledge import Fact
+from investos.models.knowledge import Event, Fact
 from investos.models.portfolio import Position
 from investos.models.source import Source
 from investos.services import briefing
@@ -587,6 +587,68 @@ async def test_briefing_supplies_the_bound_original_passage_for_an_unheld_issuer
     assert story.statement_context[0].source_passage == quote
     # The story names its company by id, so Today can track it as a watch.
     assert (story.subject_type, story.subject_id) == ("entity", str(issuer.id))
+
+
+async def test_an_earlier_material_unheld_event_reaches_the_briefing_candidates(
+    workflow_session,
+):
+    session = workflow_session
+    now = datetime.now(UTC)
+    source = Source(name="Synthetic release desk", source_type="news")
+    session.add(source)
+    await session.flush()
+    evidence = RawEvidence(
+        source_id=source.id, source_item_type="news", title="Cooling supplier takeover"
+    )
+    session.add(evidence)
+    await session.flush()
+    item = SourceItem(
+        raw_evidence_id=evidence.id,
+        source_id=source.id,
+        processing_status="processed",
+        extracted_text="A buyer signed a definitive agreement for the cooling supplier.",
+    )
+    event = Event(
+        title="Cooling supplier signed a definitive takeover agreement",
+        event_type="acquisition",
+        event_time=now - timedelta(days=1),
+        public_time=now - timedelta(days=1),
+        created_at=now - timedelta(hours=23),
+        importance="critical",
+        directness="primary",
+        tier="hard_fact",
+    )
+    session.add_all([item, event])
+    await session.flush()
+    session.add(
+        Edge(
+            source_type="event",
+            source_id=event.id,
+            target_type="source_item",
+            target_id=item.id,
+            relationship_type="extracted_from",
+        )
+    )
+    session.add_all(
+        Event(
+            title=f"Routine calendar item {number}",
+            event_type="calendar",
+            event_time=now - timedelta(minutes=1),
+            public_time=now - timedelta(minutes=1),
+            importance="medium",
+            directness="secondary",
+        )
+        for number in range(
+            briefing.CANDIDATE_STORIES * briefing.STATEMENTS_PER_STORY + 1
+        )
+    )
+    await session.flush()
+    attention = await get_timeline(limit=5, view="attention", session=session)
+    assert attention[0].id == event.id
+    assert attention[0].sources[0].raw_evidence_id == evidence.id
+    stories = await briefing.candidate_stories(session)
+    assert stories[0].statements == [event.title]
+    assert stories[0].evidence_id == str(evidence.id)
 
 
 async def test_exposure_lifts_your_larger_holding_and_one_document_gets_three_slots(

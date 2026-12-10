@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, desc, func, or_, select
+from sqlalchemy import and_, case, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -629,7 +629,19 @@ async def _load_timeline_candidates(
     limit: int,
     now: datetime,
 ) -> list[_TimelineCandidate]:
-    query = query.order_by(desc(model.created_at), desc(model.id))
+    order = (desc(model.created_at), desc(model.id))
+    if kind == "event" and view in {"attention", "briefing"}:
+        # Apply recorded event importance before the candidate limit. Ranking
+        # a newest-only slice misses significant events already read earlier.
+        order = (
+            case(
+                IMPORTANCE_SCORE,
+                value=model.importance,
+                else_=IMPORTANCE_SCORE["medium"],
+            ).desc(),
+            *order,
+        )
+    query = query.order_by(*order)
     if view == "all":
         rows = (await session.scalars(query.limit(limit))).all()
         return await _timeline_candidates_for_rows(

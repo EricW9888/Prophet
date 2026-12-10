@@ -265,8 +265,9 @@ acceptance time as publication time, and queues only filings still inside the
 capture window. These followed-company filings lead ordinary extraction turns.
 Extraction wakes again after durable progress when another attempt is ready.
 The worker alternates oldest eligible work with a publisher first pass.
-Priority turns favor publisher releases and EDGAR current reports, led by those
-discovered and captured within two feed polls. A release with a publication
+On publisher turns a time-qualified official release can lead newer reporting.
+Other publisher releases and EDGAR current reports favor those discovered and
+captured within two feed polls. A release with a publication
 date inside the news lookback can take a priority turn during a followed-company
 filing backlog. When the captured page has no publication date, a recent linked
 observation that passed the feed's publication or update-time check qualifies
