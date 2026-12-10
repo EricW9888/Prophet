@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -580,18 +581,40 @@ def moved_away_notice(marker: Path | None = None) -> str | None:
     )
 
 
+@contextmanager
+def launcher_operation(description: str):
+    """Prevent launches and transfers from crossing while state is changing."""
+    path = MOVED_MARKER.with_name("launcher-operation.lock")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        handle = path.open("x", encoding="utf-8")
+    except FileExistsError as exc:
+        raise StartupError(
+            "A launch or state transfer owns this checkout. Wait for it to finish. "
+            f"If it was interrupted, inspect the checkout before removing {path}."
+        ) from exc
+    try:
+        with handle:
+            handle.write(f"{description} (process {os.getpid()})\n")
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+
+
 def move_state(
     command: str, archive: Path | None, to: Path | None, copy_only: bool
 ) -> int:
     """Export this computer's state, or import another's (see state_transfer)."""
     require_supported_python()
     require_prerequisites()
-    if any(probe.state is ServiceState.READY for probe in current_probes()):
-        if command == "export" and copy_only:
+    if command == "export" and copy_only:
+        if any(port_open(port) for port in (BACKEND_PORT, FRONTEND_PORT)):
             print("Prophet keeps running; the copy is taken from a live database.")
-        else:
-            print("Stopping Prophet first...")
-            request_owned_stop()
+    else:
+        if command == "export" and (notice := moved_away_notice()):
+            raise StartupError(notice)
+        print("Freezing this copy of Prophet...")
+        request_owned_stop()
     cache = load_cache()
     backend_python = ensure_backend_dependencies(cache)
     save_cache(cache)
@@ -951,12 +974,14 @@ def request_owned_stop() -> None:
         ) from exc
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        if not any(port_open(port) for port in (BACKEND_PORT, FRONTEND_PORT)):
+        if not CONTROL_PATH.exists() and not any(
+            port_open(port) for port in (BACKEND_PORT, FRONTEND_PORT)
+        ):
             print("Prophet stopped. PostgreSQL is unchanged.")
             return
         time.sleep(0.25)
     raise StartupError(
-        "The owning launcher accepted shutdown, but application ports are still in use. Inspect status before starting again."
+        "The owning launcher accepted shutdown, but the services have not fully exited. Inspect status before starting again."
     )
 
 
@@ -1019,7 +1044,12 @@ def supervise(
         print("\nStopping Prophet...")
 
 
-def start(*, development: bool, open_browser: bool) -> None:
+def start(
+    *,
+    development: bool,
+    open_browser: bool,
+    startup_complete: Callable[[], None] | None = None,
+) -> None:
     present_as_prophet()
     # Worked out before any service starts: nothing slow may run between
     # "ready" and supervision, where stop requests are answered.
@@ -1102,6 +1132,8 @@ def start(*, development: bool, open_browser: bool) -> None:
             print(
                 "Launcher ownership of both services could not be verified; stop and restart commands will be unavailable."
             )
+        if startup_complete is not None:
+            startup_complete()
         # The frontend renames the shared console when it starts; take it back.
         present_as_prophet()
         print(f"Prophet is ready at {APP_URL}")
@@ -1507,15 +1539,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Prophet shortcut created: {path}")
             return 0
         if args.command in {"export", "import"}:
-            return move_state(args.command, args.archive, args.to, args.copy_only)
-        if args.command in {"stop", "restart"}:
+            with launcher_operation(args.command):
+                return move_state(args.command, args.archive, args.to, args.copy_only)
+        if args.command == "stop":
             request_owned_stop()
-            if args.command == "stop":
-                return 0
-        notice = None if args.ignore_move else moved_away_notice()
-        if notice:
-            raise StartupError(notice)
-        start(development=args.dev, open_browser=not args.no_open)
+            return 0
+        with ExitStack() as operation:
+            operation.enter_context(launcher_operation(args.command))
+            notice = None if args.ignore_move else moved_away_notice()
+            if notice:
+                raise StartupError(notice)
+            if args.command == "restart":
+                request_owned_stop()
+            start(
+                development=args.dev,
+                open_browser=not args.no_open,
+                startup_complete=operation.close,
+            )
         return 0
     except StartupError as exc:
         print(f"\nProphet could not {args.command}:\n{exc}", file=sys.stderr)

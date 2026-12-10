@@ -137,10 +137,10 @@ elsewhere). The archive is sealed with AES-256-GCM under a key derived from the
 passphrase with scrypt. Copy it over a USB drive or your own network; it holds
 your keys and portfolio.
 
-Export also marks that computer as moved away, so Prophet does not start there
-by accident: two running copies would both read the mailbox, run watches and
-send alerts, and their records would part ways. `start --ignore-move` overrides
-the mark.
+The launcher waits for the backend and frontend to exit and prevents another
+launch throughout the transfer. Export marks the source as moved away before
+the archive is ready to copy. Leave it stopped while the destination is active
+so only one computer reads the mailbox, runs watches, and sends alerts.
 
 On the other computer, with Prophet's prerequisites installed and the same or
 newer code checked out:
@@ -152,10 +152,10 @@ python3 scripts/prophet.py start
 
 Import checks the whole archive before changing anything. It refuses a wrong
 passphrase, an archive cut off or altered in copying, and an archive whose
-database is newer than the checked-out code (`git pull` first). Whatever the
-computer already had is set aside under `.prophet-local/backups/before-import-<time>/`
-before it is replaced. The restored row counts must match the archive's for
-every table. Import clears that computer's moved-away mark.
+database is newer than the checked-out code (`git pull` first). It restores to
+a separate database and checks every table's row count first. The previous
+state is saved under `.prophet-local/backups/before-import-<time>/` at cutover.
+The destination can start after import succeeds and clears its moved-away mark.
 
 To come back, run export on the second computer and import on the first.
 `export --copy-only` writes an archive without stopping Prophet or marking the
@@ -164,6 +164,7 @@ computer: a backup.
 Not moved:
 - local model servers and their model files, such as llama.cpp or Ollama;
 - launcher logs and caches;
+- transfer backups from previous moves, which stay on their original computer;
 - agent context, which each computer syncs from its own repository.
 
 A local model connection that points at `127.0.0.1` reaches nothing on a

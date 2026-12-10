@@ -75,9 +75,9 @@ def test_rebuilt_private_folders_are_not_packed(tmp_path):
     for name in ("research", "backups", "agent-context", "runtime", "worktrees"):
         (private / name).mkdir(parents=True)
     (private / "moved-away.json").write_text("{}")
+    (private / "launcher-operation.lock").write_text("export")
     (private / "notes.md").write_text("kept")
     assert [path.name for path in st._private_entries(tmp_path)] == [
-        "backups",
         "notes.md",
         "research",
     ]
@@ -166,7 +166,12 @@ def test_a_database_that_will_not_start_changes_nothing(this_computer, monkeypat
         st.import_state(root, archive)
     # It was started with the archive's settings, not this computer's .env.
     assert started_with == [
-        {"POSTGRES_USER": "moved", "POSTGRES_PASSWORD": "from-the-archive"}
+        {
+            "POSTGRES_USER": "moved",
+            "POSTGRES_DB": "investos",
+            "POSTGRES_PASSWORD": "from-the-archive",
+            "POSTGRES_PORT": "5432",
+        }
     ]
     _untouched(root)
 
@@ -197,6 +202,96 @@ def test_compose_runs_with_the_archive_settings_during_an_import(monkeypatch):
     st._compose(".", "ps")
     assert seen["env"]["POSTGRES_PASSWORD"] == "from-the-archive"
     assert "PATH" in seen["env"] or "Path" in seen["env"]
+    st._psql(".", "moved", "postgres", "select 1;")
+    assert seen["env"]["POSTGRES_PASSWORD"] == "from-the-archive"
+    assert seen["input"] == b"select 1;"
+
+
+def test_import_validates_the_archive_end_before_starting_postgres(
+    this_computer, monkeypatch
+):
+    root, archive = this_computer
+    with archive.open("ab") as handle:
+        handle.write(b"extra")
+    monkeypatch.setattr(
+        st, "_start_database", lambda root: pytest.fail("Database started")
+    )
+    with pytest.raises(st.TransferError, match="after its end"):
+        st.import_state(root, archive)
+    _untouched(root)
+
+
+@pytest.mark.parametrize("failure", ["restore", "count", "cutover"])
+def test_failed_import_leaves_the_destination_active(
+    this_computer, monkeypatch, failure
+):
+    root, archive = this_computer
+    marker = root / ".prophet-local" / st.MOVED_MARKER
+    marker.parent.mkdir()
+    marker.write_text("source previously moved")
+    calls = []
+
+    def sql(root, user, database, statement, **kwargs):
+        if 'rename to :"target"' in statement:
+            calls.append("cutover")
+            assert (root / "data" / "settings.json").is_file()
+            assert not marker.exists()
+            if failure == "cutover":
+                raise st.TransferError("cutover refused")
+        if "drop database" in statement:
+            assert kwargs["variables"]["db"].startswith("prophet_import_")
+        return "1"
+
+    def compose(root, *args, **kwargs):
+        if args[3] == "pg_restore":
+            calls.append("restore")
+            assert args[-1].startswith("prophet_import_")
+            assert (root / "data" / "mine.json").is_file()
+            if failure == "restore":
+                raise st.TransferError("restore refused")
+        else:
+            kwargs["stdout"].write(b"backup")
+
+    monkeypatch.setattr(st, "_start_database", lambda root: None)
+    monkeypatch.setattr(st, "_psql", sql)
+    monkeypatch.setattr(st, "_compose", compose)
+    monkeypatch.setattr(
+        st,
+        "_table_counts",
+        lambda *_: {"public.unexpected": 1} if failure == "count" else {},
+    )
+    with pytest.raises(st.TransferError, match="refused|differs from the archive"):
+        st.import_state(root, archive)
+    assert calls == (["restore", "cutover"] if failure == "cutover" else ["restore"])
+    assert marker.read_text() == "source previously moved"
+    assert (root / ".env").read_text() == "POSTGRES_USER=old\nPOSTGRES_PASSWORD=old\n"
+    assert (root / "data" / "mine.json").read_text() == "mine"
+    assert not (root / "data" / "settings.json").exists()
+    assert st._compose_settings == {}
+
+
+def test_export_fences_the_source_before_publishing_the_archive(tmp_path, monkeypatch):
+    root = tmp_path / "source"
+    root.mkdir()
+    (root / ".env").write_text("POSTGRES_PASSWORD=disposable")
+    marker = root / st.PRIVATE_DIR / st.MOVED_MARKER
+    monkeypatch.setattr(st, "_passphrase", lambda confirm: "correct horse battery")
+    monkeypatch.setattr(st, "_start_database", lambda root: None)
+    monkeypatch.setattr(st, "_alembic_revision", lambda *args: None)
+    monkeypatch.setattr(st, "_psql", lambda *args: "1")
+    monkeypatch.setattr(
+        st, "_dump_with_counts", lambda *args: args[-1].write_bytes(b"x") and {}
+    )
+    replace = st.os.replace
+
+    def publish(source, target):
+        assert json.loads(marker.read_text())["archive"] == target.name
+        replace(source, target)
+
+    monkeypatch.setattr(st.os, "replace", publish)
+    assert st.export_state(root, tmp_path, mark_moved=True).is_file()
+    with pytest.raises(st.TransferError, match="already moved away"):
+        st.export_state(root, tmp_path, mark_moved=True)
 
 
 def test_a_computer_with_no_env_yet_can_run_an_import(tmp_path):

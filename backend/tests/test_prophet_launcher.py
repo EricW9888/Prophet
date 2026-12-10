@@ -192,6 +192,8 @@ def test_owner_control_authenticates_shutdown_on_a_real_socket(tmp_path, monkeyp
     def accept():
         nonlocal stopped
         stopped = control.stop_requested()
+        if stopped:
+            control.close()
         return stopped
 
     try:
@@ -652,10 +654,13 @@ def test_a_computer_without_the_mark_starts_as_before(tmp_path, monkeypatch):
     started = []
     monkeypatch.setattr(prophet, "start", lambda **kwargs: started.append(kwargs))
     assert prophet.main(["--no-open"]) == 0
-    assert started == [{"development": False, "open_browser": False}]
+    assert len(started) == 1
+    assert started[0]["development"] is False and started[0]["open_browser"] is False
+    assert callable(started[0]["startup_complete"])
 
 
-def test_export_and_import_go_to_the_state_transfer(monkeypatch):
+def test_export_and_import_go_to_the_state_transfer(tmp_path, monkeypatch):
+    monkeypatch.setattr(prophet, "MOVED_MARKER", tmp_path / "moved-away.json")
     calls = []
     monkeypatch.setattr(prophet, "move_state", lambda *args: calls.append(args) or 0)
     assert prophet.main(["export", "--to", "out"]) == 0
@@ -664,3 +669,19 @@ def test_export_and_import_go_to_the_state_transfer(monkeypatch):
         ("export", None, prophet.Path("out"), False),
         ("import", prophet.Path("archive.prophet"), None, False),
     ]
+
+
+def test_start_and_restart_wait_for_a_state_transfer(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(prophet, "MOVED_MARKER", tmp_path / "moved-away.json")
+    monkeypatch.setattr(
+        prophet, "start", lambda **kwargs: pytest.fail("Started during import")
+    )
+    monkeypatch.setattr(
+        prophet, "request_owned_stop", lambda: pytest.fail("Stopped during import")
+    )
+    with prophet.launcher_operation("import"):
+        assert prophet.main(["start", "--ignore-move"]) == 1
+        assert prophet.main(["restart"]) == 1
+        assert prophet.main(["export"]) == 1
+    assert "A launch or state transfer owns this checkout" in capsys.readouterr().err
+    assert not (tmp_path / "launcher-operation.lock").exists()

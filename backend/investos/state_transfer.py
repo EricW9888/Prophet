@@ -30,7 +30,9 @@ import struct
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
@@ -58,10 +60,12 @@ PRIVATE_DIR = ".prophet-local"
 PRIVATE_SKIP = {
     "agent-context",
     "runtime",
+    "backups",
     "worktrees",
     "tools-cache",
     "__pycache__",
     "import-staging",
+    "launcher-operation.lock",
 }
 MOVED_MARKER = "moved-away.json"
 
@@ -242,15 +246,11 @@ def _database_names(values: dict[str, str]) -> tuple[str, str]:
 # given to Compose directly, so the database can be started and checked before
 # any file on this computer is replaced, even on one with no .env yet.
 _compose_settings: dict[str, str] = {}
-DATABASE_SETTINGS = (
-    "POSTGRES_USER",
-    "POSTGRES_PASSWORD",
-    "POSTGRES_DB",
-    "POSTGRES_PORT",
-)
 
 
-def _compose(root: Path, *args: str, stdin=None, stdout=None, check=True):
+def _compose(
+    root: Path, *args: str, stdin=None, stdout=None, input_bytes=None, check=True
+):
     docker = shutil.which("docker")
     if not docker:
         raise TransferError("Docker is needed to move the database. Install it first.")
@@ -259,6 +259,7 @@ def _compose(root: Path, *args: str, stdin=None, stdout=None, check=True):
         cwd=root,
         env={**os.environ, **_compose_settings} if _compose_settings else None,
         stdin=stdin,
+        input=input_bytes,
         stdout=stdout if stdout is not None else subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=False,
@@ -304,29 +305,21 @@ def _psql(
         f"\\set {name} {_psql_value(value)}\n"
         for name, value in (variables or {}).items()
     )
-    docker = shutil.which("docker")
-    if not docker:
-        raise TransferError("Docker is needed to move the database. Install it first.")
-    result = subprocess.run(
-        [
-            docker,
-            "compose",
-            "exec",
-            "-T",
-            "db",
-            "psql",
-            "-X",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-At",
-            "-U",
-            user,
-            "-d",
-            database,
-        ],
-        cwd=root,
-        input=(preamble + sql).encode("utf-8"),
-        capture_output=True,
+    result = _compose(
+        root,
+        "exec",
+        "-T",
+        "db",
+        "psql",
+        "-X",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-At",
+        "-U",
+        user,
+        "-d",
+        database,
+        input_bytes=(preamble + sql).encode("utf-8"),
         check=False,
     )
     if result.returncode != 0:
@@ -467,35 +460,46 @@ def export_state(root: Path, out_dir: Path, *, mark_moved: bool) -> Path:
     env_path = root / ENV_FILE
     if not env_path.exists():
         raise TransferError("This checkout has no .env, so there is no state to move.")
+    marker = root / PRIVATE_DIR / MOVED_MARKER
+    if mark_moved and marker.exists():
+        raise TransferError(
+            "This computer has already moved away. Export from the current computer."
+        )
     user, database = _database_names(env_values(env_path))
     passphrase = _passphrase(confirm=True)
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     archive = out_dir / f"prophet-state-{stamp}.prophet"
+    if archive.exists():
+        raise TransferError(
+            "An archive has already been written with this timestamp. Retry the export."
+        )
     partial = archive.with_suffix(".partial")
-    dump = out_dir / f".prophet-state-{stamp}.dump"
+    scratch = tempfile.TemporaryDirectory(prefix="prophet-export-")
+    dump = Path(scratch.name) / "database.dump"
 
-    print("Reading the database...")
-    _start_database(root)
-    revision = _alembic_revision(root, user, database)
-    database_bytes = int(
-        _psql(
-            root, user, database, "select pg_database_size(current_database());"
-        ).strip()
-    )
-    counts = _dump_with_counts(root, user, database, dump)
-    manifest = {
-        "format": FORMAT,
-        "created_at": datetime.now(UTC).isoformat(),
-        "source_platform": platform.system(),
-        "git_commit": _git_commit(root),
-        "alembic_revision": revision,
-        "table_rows": counts,
-        "database_dump_bytes": dump.stat().st_size,
-        "database_bytes": database_bytes,
-        "moved": mark_moved,
-    }
+    marked = False
     try:
+        print("Reading the database...")
+        _start_database(root)
+        revision = _alembic_revision(root, user, database)
+        database_bytes = int(
+            _psql(
+                root, user, database, "select pg_database_size(current_database());"
+            ).strip()
+        )
+        counts = _dump_with_counts(root, user, database, dump)
+        manifest = {
+            "format": FORMAT,
+            "created_at": datetime.now(UTC).isoformat(),
+            "source_platform": platform.system(),
+            "git_commit": _git_commit(root),
+            "alembic_revision": revision,
+            "table_rows": counts,
+            "database_dump_bytes": dump.stat().st_size,
+            "database_bytes": database_bytes,
+            "moved": mark_moved,
+        }
         print("Writing the encrypted archive...")
         with partial.open("wb") as raw:
             sealed = SealedWriter(raw, passphrase)
@@ -513,21 +517,23 @@ def export_state(root: Path, out_dir: Path, *, mark_moved: bool) -> Path:
                 for entry in _private_entries(root):
                     tar.add(entry, arcname=f"private/{entry.name}")
             sealed.close()
+        if mark_moved:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            with marker.open("x", encoding="utf-8") as handle:
+                marked = True
+                json.dump(
+                    {"archive": archive.name, "exported_at": manifest["created_at"]},
+                    handle,
+                )
+                handle.flush()
+                os.fsync(handle.fileno())
         os.replace(partial, archive)
     finally:
+        if marked and not archive.exists():
+            marker.unlink(missing_ok=True)
         partial.unlink(missing_ok=True)
-        dump.unlink(missing_ok=True)
+        scratch.cleanup()
 
-    if mark_moved:
-        marker = root / PRIVATE_DIR / MOVED_MARKER
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(
-            json.dumps(
-                {"archive": archive.name, "exported_at": manifest["created_at"]},
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
     size_gb = archive.stat().st_size / 1e9
     print(f"Archive written: {archive} ({size_gb:.1f} GB)")
     print(
@@ -549,48 +555,73 @@ def _verify_manifest(root: Path, manifest: dict) -> None:
         )
 
 
-def _back_up_current(root: Path, backup: Path) -> bool:
-    """Set aside this computer's own state before it is replaced."""
-    kept = False
-    env_path = root / ENV_FILE
-    if env_path.exists():
-        user, database = _database_names(env_values(env_path))
-        try:
-            exists = _psql(
+def _back_up_database(root: Path, target: Path, admin: str, database: str) -> None:
+    exists = _psql(
+        root,
+        admin,
+        "postgres",
+        "select 1 from pg_database where datname = :'db';",
+        variables={"db": database},
+    ).strip()
+    if exists:
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with target.open("wb") as handle:
+            _compose(
                 root,
-                user,
-                "postgres",
-                "select 1 from pg_database where datname = :'db';",
-                check=False,
-                variables={"db": database},
-            ).strip()
-        except TransferError:
-            exists = ""
-        if exists:
-            backup.mkdir(parents=True, exist_ok=True)
-            with (backup / "database.dump").open("wb") as handle:
-                _compose(
-                    root,
-                    "exec",
-                    "-T",
-                    "db",
-                    "pg_dump",
-                    "--format=custom",
-                    "-U",
-                    user,
-                    "-d",
-                    database,
-                    stdout=handle,
-                )
-            kept = True
-        backup.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(env_path, backup / ENV_FILE)
-        kept = True
-    if (root / DATA_DIR).exists():
-        backup.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(root / DATA_DIR), str(backup / DATA_DIR))
-        kept = True
-    return kept
+                "exec",
+                "-T",
+                "db",
+                "pg_dump",
+                "--format=custom",
+                "-U",
+                admin,
+                "-d",
+                database,
+                stdout=handle,
+            )
+
+
+@contextmanager
+def _install_files(root: Path, staging: Path, backup: Path):
+    private = root / PRIVATE_DIR
+    pairs = [
+        (staging / "env", root / ENV_FILE, backup / ENV_FILE),
+        (staging / DATA_DIR, root / DATA_DIR, backup / DATA_DIR),
+    ]
+    private_staged = staging / "private"
+    if private_staged.is_dir():
+        pairs.extend(
+            (entry, private / entry.name, backup / f"private-{entry.name}")
+            for entry in private_staged.iterdir()
+            if entry.name not in PRIVATE_SKIP and entry.name != MOVED_MARKER
+        )
+    archived_backups = private_staged / "backups"
+    reverted = []
+    try:
+        for incoming, target, previous in pairs:
+            if target.exists():
+                backup.mkdir(parents=True, exist_ok=True, mode=0o700)
+                target.rename(previous)
+                reverted.append((previous, target))
+            if incoming.exists():
+                incoming.rename(target)
+                reverted.append((target, incoming))
+        if archived_backups.exists():
+            backup.mkdir(parents=True, exist_ok=True, mode=0o700)
+            target = backup / "imported-backups"
+            archived_backups.rename(target)
+            reverted.append((target, archived_backups))
+        marker = private / MOVED_MARKER
+        if marker.exists():
+            backup.mkdir(parents=True, exist_ok=True, mode=0o700)
+            previous_marker = backup / MOVED_MARKER
+            marker.rename(previous_marker)
+            reverted.append((previous_marker, marker))
+        yield
+    except BaseException:
+        for source, target in reversed(reverted):
+            source.rename(target)
+        raise
 
 
 def _need_space(root: Path, needed: int, what: str) -> None:
@@ -603,14 +634,93 @@ def _need_space(root: Path, needed: int, what: str) -> None:
 
 
 def _superuser(root: Path, candidates: list[str]) -> str:
-    for user in candidates:
-        if _psql(root, user, "postgres", "select 1;", check=False).strip() == "1":
+    for user in dict.fromkeys(candidates):
+        if (
+            _psql(
+                root,
+                user,
+                "postgres",
+                "select 1 from pg_roles where rolname = current_user and rolsuper;",
+                check=False,
+            ).strip()
+            == "1"
+        ):
             return user
     raise TransferError(
         "Could not sign in to this computer's PostgreSQL as "
         + " or ".join(candidates)
         + "."
     )
+
+
+def _restore_staged_database(
+    root: Path,
+    dump: Path,
+    admin: str,
+    user: str,
+    database: str,
+    expected: dict[str, int],
+) -> dict[str, int]:
+    _psql(
+        root,
+        admin,
+        "postgres",
+        """
+        select format('create role %I nologin', :'user')
+        where not exists (select from pg_roles where rolname = :'user')
+        \\gexec
+        create database :"db" owner :"user" template template0;
+        """,
+        variables={"user": user, "db": database},
+    )
+    with dump.open("rb") as handle:
+        _compose(
+            root,
+            "exec",
+            "-T",
+            "db",
+            "pg_restore",
+            "--single-transaction",
+            "--no-owner",
+            "--role",
+            user,
+            "-U",
+            admin,
+            "-d",
+            database,
+            stdin=handle,
+        )
+    restored = _table_counts(root, admin, database)
+    if restored != expected:
+        different = {
+            table
+            for table in restored.keys() | expected.keys()
+            if restored.get(table) != expected.get(table)
+        }
+        sample = ", ".join(
+            f"{table} {expected.get(table)}->{restored.get(table)}"
+            for table in sorted(different)[:5]
+        )
+        raise TransferError(
+            f"The restored database differs from the archive in {len(different)} "
+            f"tables ({sample}). The active copy was not replaced."
+        )
+    return restored
+
+
+def _discard_database(root: Path, admin: str, database: str) -> None:
+    try:
+        _psql(
+            root,
+            admin,
+            "postgres",
+            'drop database if exists :"db";',
+            variables={"db": database},
+        )
+    except (OSError, TransferError):
+        print(
+            f"The temporary database {database} could not be removed.", file=sys.stderr
+        )
 
 
 def import_state(root: Path, archive: Path) -> dict:
@@ -620,28 +730,33 @@ def import_state(root: Path, archive: Path) -> dict:
         print("This computer was marked as moved away; importing brings it back.")
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     _need_space(root, archive.stat().st_size, "opening the archive")
-    staging = root / PRIVATE_DIR / "import-staging" / stamp
-    staging.mkdir(parents=True, exist_ok=True)
     passphrase = _passphrase(confirm=False)
+    suffix = secrets.token_hex(8)
+    staging = root / PRIVATE_DIR / "import-staging" / f"{stamp}-{suffix}"
+    staging.mkdir(parents=True, mode=0o700)
     try:
         print("Opening and checking the archive...")
         with archive.open("rb") as raw:
             reader = io.BufferedReader(SealedReader(raw, passphrase), CHUNK_BYTES)
             with tarfile.open(fileobj=reader, mode="r|") as tar:
                 tar.extractall(staging, filter="data")
+            while reader.read(CHUNK_BYTES):
+                pass
         manifest = json.loads((staging / "manifest.json").read_text(encoding="utf-8"))
         _verify_manifest(root, manifest)
 
-        # Everything that can fail on this computer is checked before anything
-        # here is replaced: space for the database, and a database that starts
-        # with the archive's settings and accepts an administrator.
         _need_space(root, int(manifest.get("database_bytes") or 0), "the database")
         old_values = env_values(root / ENV_FILE)
         new_values = env_values(staging / "env")
         user, database = _database_names(new_values)
         password = new_values.get("POSTGRES_PASSWORD", "")
+        if not password or not (staging / "database.dump").is_file():
+            raise TransferError("The archive is missing database settings or its dump.")
         _compose_settings.update(
-            {key: new_values[key] for key in DATABASE_SETTINGS if new_values.get(key)}
+            POSTGRES_USER=user,
+            POSTGRES_DB=database,
+            POSTGRES_PASSWORD=password,
+            POSTGRES_PORT=new_values.get("POSTGRES_PORT") or "5432",
         )
         print("Starting this computer's database...")
         _start_database(root)
@@ -649,80 +764,57 @@ def import_state(root: Path, archive: Path) -> dict:
             root, [u for u in (old_values.get("POSTGRES_USER"), user, "postgres") if u]
         )
 
-        backup = root / PRIVATE_DIR / "backups" / f"before-import-{stamp}"
-        kept = _back_up_current(root, backup)
-        if kept:
-            print(f"This computer's previous state is kept in {backup}.")
-        shutil.copy2(staging / "env", root / ENV_FILE)
+        staged_database = f"prophet_import_{suffix}"
+        previous_database = f"prophet_before_import_{suffix}"
+        backup = root / PRIVATE_DIR / "backups" / f"before-import-{stamp}-{suffix}"
+        env_path = staging / "env"
         try:
-            (root / ENV_FILE).chmod(0o600)
-        except OSError:
-            pass
-        if (staging / DATA_DIR).exists():
-            shutil.move(str(staging / DATA_DIR), str(root / DATA_DIR))
-        private_staged = staging / "private"
-        if private_staged.is_dir():
-            for entry in private_staged.iterdir():
-                target = root / PRIVATE_DIR / entry.name
-                if target.exists():
-                    backup.mkdir(parents=True, exist_ok=True)
-                    shutil.move(str(target), str(backup / f"private-{entry.name}"))
-                shutil.move(str(entry), str(target))
-
-        print("Restoring the database...")
-        _psql(
-            root,
-            admin,
-            "postgres",
-            """
-            select format('create role %I login', :'user')
-            where not exists (select from pg_roles where rolname = :'user')
-            \\gexec
-            alter role :"user" password :'password';
-            drop database if exists :"db" with (force);
-            create database :"db" owner :"user";
-            """,
-            variables={"user": user, "password": password, "db": database},
-        )
-        with (staging / "database.dump").open("rb") as handle:
-            _compose(
+            env_path.chmod(0o600)
+            print("Restoring and checking a separate database...")
+            restored = _restore_staged_database(
                 root,
-                "exec",
-                "-T",
-                "db",
-                "pg_restore",
-                "--exit-on-error",
-                "--no-owner",
-                "--role",
-                user,
-                "-U",
+                staging / "database.dump",
                 admin,
-                "-d",
-                database,
-                stdin=handle,
+                user,
+                staged_database,
+                manifest.get("table_rows") or {},
             )
-        restored = _table_counts(root, user, database)
-        expected = manifest.get("table_rows") or {}
-        missing = {
-            name: (count, restored.get(name))
-            for name, count in expected.items()
-            if restored.get(name) != count
-        }
-        if missing:
-            sample = ", ".join(
-                f"{name} {want}->{got}"
-                for name, (want, got) in list(missing.items())[:5]
-            )
-            raise TransferError(
-                f"The restored database differs from the archive in {len(missing)} "
-                f"tables ({sample})."
-                + (
-                    f" This computer's previous state is kept in {backup}."
-                    if kept
-                    else ""
+            if old_values:
+                old_database = _database_names(old_values)[1]
+                _back_up_database(root, backup / "database.dump", admin, old_database)
+                if database != old_database:
+                    _back_up_database(
+                        root, backup / "replaced-database.dump", admin, database
+                    )
+            with _install_files(root, staging, backup):
+                _psql(
+                    root,
+                    admin,
+                    "postgres",
+                    """
+                    begin;
+                    select format('alter database %I rename to %I', :'target', :'previous')
+                    where exists (select from pg_database where datname = :'target')
+                    \\gexec
+                    alter database :"staged" rename to :"target";
+                    alter role :"user" login password :'password';
+                    commit;
+                    """,
+                    variables={
+                        "target": database,
+                        "previous": previous_database,
+                        "staged": staged_database,
+                        "user": user,
+                        "password": password,
+                    },
                 )
-            )
-        (root / PRIVATE_DIR / MOVED_MARKER).unlink(missing_ok=True)
+        except BaseException:
+            _discard_database(root, admin, staged_database)
+            raise
+        else:
+            _discard_database(root, admin, previous_database)
+            if backup.exists():
+                print(f"This computer's previous state is kept in {backup}.")
         print(
             f"Restored {len(restored)} tables and {sum(restored.values()):,} rows, "
             "matching the archive."
@@ -754,7 +846,7 @@ def main(argv: list[str] | None = None) -> int:
             export_state(args.root, args.to, mark_moved=not args.copy_only)
         else:
             import_state(args.root, args.archive)
-    except TransferError as exc:
+    except (OSError, ValueError, tarfile.TarError, TransferError) as exc:
         print(f"\n{exc}", file=sys.stderr)
         return 1
     return 0
