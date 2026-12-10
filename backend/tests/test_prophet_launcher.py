@@ -618,3 +618,49 @@ def test_a_failed_start_from_a_shortcut_waits_for_the_reader(monkeypatch):
     monkeypatch.setattr(prophet.sys, "stdin", None)
     assert prophet.main(["start", "--pause-on-error"]) == 1
     assert len(prompts) == 1
+
+
+def test_a_computer_whose_state_moved_away_does_not_start(
+    tmp_path, monkeypatch, capsys
+):
+    marker = tmp_path / "moved-away.json"
+    marker.write_text(
+        json.dumps(
+            {
+                "archive": "prophet-state-20261209T210000Z.prophet",
+                "exported_at": "2026-12-09T21:00:00+00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(prophet, "MOVED_MARKER", marker)
+    started = []
+    monkeypatch.setattr(prophet, "start", lambda **kwargs: started.append(kwargs))
+
+    assert prophet.main(["start", "--no-open"]) == 1
+    assert started == []
+    error = capsys.readouterr().err
+    assert "moved to another computer on 2026-12-09 21:00 UTC" in error
+    assert "import" in error and "--ignore-move" in error
+
+    assert prophet.main(["start", "--no-open", "--ignore-move"]) == 0
+    assert len(started) == 1
+
+
+def test_a_computer_without_the_mark_starts_as_before(tmp_path, monkeypatch):
+    monkeypatch.setattr(prophet, "MOVED_MARKER", tmp_path / "absent.json")
+    started = []
+    monkeypatch.setattr(prophet, "start", lambda **kwargs: started.append(kwargs))
+    assert prophet.main(["--no-open"]) == 0
+    assert started == [{"development": False, "open_browser": False}]
+
+
+def test_export_and_import_go_to_the_state_transfer(monkeypatch):
+    calls = []
+    monkeypatch.setattr(prophet, "move_state", lambda *args: calls.append(args) or 0)
+    assert prophet.main(["export", "--to", "out"]) == 0
+    assert prophet.main(["import", "archive.prophet"]) == 0
+    assert calls == [
+        ("export", None, prophet.Path("out"), False),
+        ("import", prophet.Path("archive.prophet"), None, False),
+    ]

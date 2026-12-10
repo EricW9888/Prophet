@@ -107,7 +107,8 @@ Then add at least one AI model in **Settings → Models**.
 
 [Running locally](docs/running-locally.md) covers the desktop shortcut,
 `status`, `restart` and `stop`, installing it as an app, search and video
-sources, and troubleshooting.
+sources, moving Prophet to another computer with `export` and `import`, and
+troubleshooting.
 
 ## How it is checked
 

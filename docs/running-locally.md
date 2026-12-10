@@ -119,6 +119,57 @@ Never commit any of these (the root `.gitignore` excludes them):
 The repository-policy check rejects them in CI, and Gitleaks scans the whole
 history.
 
+## Move Prophet to another computer
+
+Code comes from Git. Everything else moves as one encrypted archive: the
+database, `data/` (settings, keys, stored documents), `.env` and the private
+records in `.prophet-local`.
+
+On the computer Prophet is leaving:
+
+```bash
+python3 scripts/prophet.py export            # Windows: py -3.11 scripts\prophet.py export
+```
+
+Export stops Prophet, asks for a passphrase of at least 12 characters, and
+writes `prophet-state-<time>.prophet` to the Desktop (`--to <folder>` writes it
+elsewhere). The archive is sealed with AES-256-GCM under a key derived from the
+passphrase with scrypt. Copy it over a USB drive or your own network; it holds
+your keys and portfolio.
+
+Export also marks that computer as moved away, so Prophet does not start there
+by accident: two running copies would both read the mailbox, run watches and
+send alerts, and their records would part ways. `start --ignore-move` overrides
+the mark.
+
+On the other computer, with Prophet's prerequisites installed and the same or
+newer code checked out:
+
+```bash
+python3 scripts/prophet.py import ~/Desktop/prophet-state-<time>.prophet
+python3 scripts/prophet.py start
+```
+
+Import checks the whole archive before changing anything. It refuses a wrong
+passphrase, an archive cut off or altered in copying, and an archive whose
+database is newer than the checked-out code (`git pull` first). Whatever the
+computer already had is set aside under `.prophet-local/backups/before-import-<time>/`
+before it is replaced. The restored row counts must match the archive's for
+every table. Import clears that computer's moved-away mark.
+
+To come back, run export on the second computer and import on the first.
+`export --copy-only` writes an archive without stopping Prophet or marking the
+computer: a backup.
+
+Not moved:
+- local model servers and their model files, such as llama.cpp or Ollama;
+- launcher logs and caches;
+- agent context, which each computer syncs from its own repository.
+
+A local model connection that points at `127.0.0.1` reaches nothing on a
+computer without that server. It shows as failing, and work moves on to your
+other connections.
+
 ## Troubleshooting
 
 - **Database port in use:** set another loopback `POSTGRES_PORT` in `.env`.
