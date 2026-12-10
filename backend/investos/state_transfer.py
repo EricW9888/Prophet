@@ -238,6 +238,18 @@ def _database_names(values: dict[str, str]) -> tuple[str, str]:
     )
 
 
+# The database settings Compose runs with during an import: the archive's,
+# given to Compose directly, so the database can be started and checked before
+# any file on this computer is replaced, even on one with no .env yet.
+_compose_settings: dict[str, str] = {}
+DATABASE_SETTINGS = (
+    "POSTGRES_USER",
+    "POSTGRES_PASSWORD",
+    "POSTGRES_DB",
+    "POSTGRES_PORT",
+)
+
+
 def _compose(root: Path, *args: str, stdin=None, stdout=None, check=True):
     docker = shutil.which("docker")
     if not docker:
@@ -245,6 +257,7 @@ def _compose(root: Path, *args: str, stdin=None, stdout=None, check=True):
     result = subprocess.run(
         [docker, "compose", *args],
         cwd=root,
+        env={**os.environ, **_compose_settings} if _compose_settings else None,
         stdin=stdin,
         stdout=stdout if stdout is not None else subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -465,6 +478,11 @@ def export_state(root: Path, out_dir: Path, *, mark_moved: bool) -> Path:
     print("Reading the database...")
     _start_database(root)
     revision = _alembic_revision(root, user, database)
+    database_bytes = int(
+        _psql(
+            root, user, database, "select pg_database_size(current_database());"
+        ).strip()
+    )
     counts = _dump_with_counts(root, user, database, dump)
     manifest = {
         "format": FORMAT,
@@ -474,6 +492,7 @@ def export_state(root: Path, out_dir: Path, *, mark_moved: bool) -> Path:
         "alembic_revision": revision,
         "table_rows": counts,
         "database_dump_bytes": dump.stat().st_size,
+        "database_bytes": database_bytes,
         "moved": mark_moved,
     }
     try:
@@ -537,7 +556,6 @@ def _back_up_current(root: Path, backup: Path) -> bool:
     if env_path.exists():
         user, database = _database_names(env_values(env_path))
         try:
-            _start_database(root)
             exists = _psql(
                 root,
                 user,
@@ -575,6 +593,15 @@ def _back_up_current(root: Path, backup: Path) -> bool:
     return kept
 
 
+def _need_space(root: Path, needed: int, what: str) -> None:
+    free = shutil.disk_usage(root).free
+    if needed and free < needed:
+        raise TransferError(
+            f"Not enough free disk space for {what}: {needed / 1e9:.1f} GB needed, "
+            f"{free / 1e9:.1f} GB free. Nothing on this computer was changed."
+        )
+
+
 def _superuser(root: Path, candidates: list[str]) -> str:
     for user in candidates:
         if _psql(root, user, "postgres", "select 1;", check=False).strip() == "1":
@@ -592,6 +619,7 @@ def import_state(root: Path, archive: Path) -> dict:
     if (root / PRIVATE_DIR / MOVED_MARKER).exists():
         print("This computer was marked as moved away; importing brings it back.")
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    _need_space(root, archive.stat().st_size, "opening the archive")
     staging = root / PRIVATE_DIR / "import-staging" / stamp
     staging.mkdir(parents=True, exist_ok=True)
     passphrase = _passphrase(confirm=False)
@@ -604,15 +632,27 @@ def import_state(root: Path, archive: Path) -> dict:
         manifest = json.loads((staging / "manifest.json").read_text(encoding="utf-8"))
         _verify_manifest(root, manifest)
 
+        # Everything that can fail on this computer is checked before anything
+        # here is replaced: space for the database, and a database that starts
+        # with the archive's settings and accepts an administrator.
+        _need_space(root, int(manifest.get("database_bytes") or 0), "the database")
         old_values = env_values(root / ENV_FILE)
+        new_values = env_values(staging / "env")
+        user, database = _database_names(new_values)
+        password = new_values.get("POSTGRES_PASSWORD", "")
+        _compose_settings.update(
+            {key: new_values[key] for key in DATABASE_SETTINGS if new_values.get(key)}
+        )
+        print("Starting this computer's database...")
+        _start_database(root)
+        admin = _superuser(
+            root, [u for u in (old_values.get("POSTGRES_USER"), user, "postgres") if u]
+        )
+
         backup = root / PRIVATE_DIR / "backups" / f"before-import-{stamp}"
         kept = _back_up_current(root, backup)
         if kept:
             print(f"This computer's previous state is kept in {backup}.")
-
-        new_values = env_values(staging / "env")
-        user, database = _database_names(new_values)
-        password = new_values.get("POSTGRES_PASSWORD", "")
         shutil.copy2(staging / "env", root / ENV_FILE)
         try:
             (root / ENV_FILE).chmod(0o600)
@@ -630,10 +670,6 @@ def import_state(root: Path, archive: Path) -> dict:
                 shutil.move(str(entry), str(target))
 
         print("Restoring the database...")
-        _start_database(root)
-        admin = _superuser(
-            root, [u for u in (old_values.get("POSTGRES_USER"), user, "postgres") if u]
-        )
         _psql(
             root,
             admin,
@@ -693,12 +729,16 @@ def import_state(root: Path, archive: Path) -> dict:
         )
         return manifest
     finally:
+        _compose_settings.clear()
         shutil.rmtree(staging, ignore_errors=True)
 
 
-def main(argv: list[str] | None = None) -> int:
-    from investos.config import PROJECT_ROOT
+# Prophet's checkout. Not taken from investos.config: its settings need a
+# database password, and a computer receiving its first import has no .env yet.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     export = sub.add_parser("export")
