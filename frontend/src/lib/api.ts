@@ -1305,6 +1305,10 @@ export type ConnectionHealth = {
   working_on?: Array<{ job?: string | null; role?: string | null; started_at: string }>;
   /** The newest work it answered within a week. */
   last_work?: { job?: string | null; at: string } | null;
+  /** Relationships it proposed within a week that passed or failed Prophet's checks. */
+  relationship_checks?: { kept: number; rejected: number } | null;
+  /** Event, fact and claim quotes within a week found, or not, word for word in the source. */
+  quote_checks?: { found: number; missing: number } | null;
 };
 
 export type ModelAttemptSummary = {

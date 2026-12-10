@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import ConnectionCard, { useOpenCards } from "@/components/ConnectionCard";
 import ModelCatalogPicker from "@/components/ModelCatalogPicker";
-import { describeModelHealth, describeModelWork } from "@/components/ProviderStatusLine";
+import { describeModelChecks, describeModelHealth, describeModelWork } from "@/components/ProviderStatusLine";
 import SwitchTrack from "@/components/SwitchTrack";
 import { moved } from "@/components/SearchConnections";
 import { apiFetch, type ConnectionHealth, type ProviderHealth } from "@/lib/api";
@@ -185,7 +185,10 @@ export default function ModelConnections({
       statusTone: status.tone,
       statusDetail: testError === key && settingsSaved
         ? "The test request could not complete. Check again shortly."
-        : (status.tone === "positive" && record ? describeModelWork(record) : undefined) ?? ("detail" in status ? status.detail : undefined),
+        : [
+            (status.tone === "positive" && record ? describeModelWork(record) : undefined) ?? ("detail" in status ? status.detail : undefined),
+            record ? describeModelChecks(record) : undefined,
+          ].filter(Boolean).join(". ") || undefined,
       statusAction: canTest || testing === key ? (
         <button type="button" className="workspace-control" disabled={testing !== null} aria-label={`Test ${name}`} onClick={() => void testConnection(name)}>
           {testing === key ? "Testing…" : "Test"}

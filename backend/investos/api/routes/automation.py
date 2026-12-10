@@ -73,8 +73,47 @@ async def provider_health(session: AsyncSession = Depends(get_session)):
             )
         ).all()
     }
+
+    def total(kind, outcome):
+        return func.sum(ModelCall.checks[kind][outcome].as_integer())
+
+    checked = {
+        name: {
+            "relationship_checks": (
+                {"kept": int(kept), "rejected": int(rejected or 0)}
+                if kept is not None
+                else None
+            ),
+            "quote_checks": (
+                {"found": int(found), "missing": int(missing or 0)}
+                if found is not None
+                else None
+            ),
+        }
+        for name, kept, rejected, found, missing in (
+            await session.execute(
+                select(
+                    ModelCall.connection,
+                    total("relationships", "kept"),
+                    total("relationships", "rejected"),
+                    total("quotes", "found"),
+                    total("quotes", "missing"),
+                )
+                .where(
+                    ModelCall.checks.is_not(None),
+                    ModelCall.started_at >= datetime.now(UTC) - timedelta(days=7),
+                )
+                .group_by(ModelCall.connection)
+            )
+        ).all()
+    }
+    unchecked = {"relationship_checks": None, "quote_checks": None}
     for connection in connections:
         connection["last_work"] = last_work.get(connection["name"])
+        # Over a week: relationships it proposed that passed Prophet's checks
+        # (the quote is in the source, both names appear), and event, fact and
+        # claim quotes found word for word in the source.
+        connection.update(checked.get(connection["name"], unchecked))
     return {**overall_status(), "connections": connections}
 
 

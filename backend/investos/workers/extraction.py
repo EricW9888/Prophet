@@ -11,9 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from investos.config import settings
 from investos.core.dates import parse_explicit_calendar_datetime
 from investos.core.llm import (
+    answered_call,
     call_llm_json,
     compact_exception_message,
     model_route_available,
+    record_answer_checks,
 )
 from investos.core.prompting import compact_text
 from investos.core.storage import LocalStorage
@@ -652,7 +654,18 @@ class ExtractionWorker:
                 "missing_raw_content": True,
                 "processing": processing.summary(processing_state),
             }
+        # The model call that gave this window's answer; none when it fell back.
+        extraction_call = None
+        # Whether each event, fact and claim quote was found in the source.
+        quotes_found = {"found": 0, "missing": 0}
+
+        def bind_quote(*args, **kwargs):
+            passage = bind_source_passage(*args, **kwargs)
+            quotes_found["found" if passage["status"] == "bound" else "missing"] += 1
+            return passage
+
         try:
+            answered_call.set(None)
             extracted = await self._extract_structured_data(
                 evidence.display_title or "Untitled evidence",
                 text_content[window["input_start"] : window["end"]],
@@ -665,6 +678,7 @@ class ExtractionWorker:
                     },
                 },
             )
+            extraction_call = answered_call.get()
         except (LLMProviderCooldownError, LocalAdmissionTimeout) as exc:
             processing.record_provider_deferral(
                 processing_state, reason=compact_exception_message(exc)
@@ -862,7 +876,7 @@ class ExtractionWorker:
                 subject_id=object_subject_id,
                 metadata={
                     **audit_metadata,
-                    "source_passage": bind_source_passage(
+                    "source_passage": bind_quote(
                         payload,
                         event.description or event.title,
                         text_content,
@@ -910,7 +924,7 @@ class ExtractionWorker:
                     default_subject_name=subject_name,
                 )
             )
-            source_passage = bind_source_passage(
+            source_passage = bind_quote(
                 payload,
                 payload["statement"],
                 text_content,
@@ -1060,7 +1074,7 @@ class ExtractionWorker:
                 subject_id=object_subject_id,
                 metadata={
                     **audit_metadata,
-                    "source_passage": bind_source_passage(
+                    "source_passage": bind_quote(
                         payload,
                         claim.statement,
                         text_content,
@@ -1128,6 +1142,17 @@ class ExtractionWorker:
             extracted.get("relationships", []),
             source_window=window,
             source_document=text_content,
+        )
+        await record_answer_checks(
+            extraction_call,
+            {
+                "relationships": {
+                    "kept": relationship_result["created"]
+                    + relationship_result["existing"],
+                    "rejected": relationship_result["rejected"],
+                },
+                "quotes": quotes_found,
+            },
         )
         metadata = dict(evidence.metadata_json or {})
         prior_relationships = metadata.get("relationship_extraction") or {}

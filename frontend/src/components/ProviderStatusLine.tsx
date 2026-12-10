@@ -73,6 +73,22 @@ export function describeModelWork(health: Pick<ConnectionHealth, "working_on" | 
   // Calls recorded before jobs were named say only when.
   return [last.job ? `Last answered ${workLabel(last.job)}` : "Last answered", at].filter(Boolean).join(" ");
 }
+/** How much of a connection's work passed Prophet's own checks this week. */
+export function describeModelChecks(health: Pick<ConnectionHealth, "relationship_checks" | "quote_checks">): string | undefined {
+  const percent = (part: number, whole: number) => Math.round((part / whole) * 100);
+  const parts: string[] = [];
+  const quotes = health.quote_checks;
+  const quoted = quotes ? quotes.found + quotes.missing : 0;
+  if (quotes && quoted) {
+    parts.push(`This week ${percent(quotes.found, quoted)}% of its ${quoted.toLocaleString()} quotes were found word for word in the source`);
+  }
+  const relations = health.relationship_checks;
+  const proposed = relations ? relations.kept + relations.rejected : 0;
+  if (relations && proposed) {
+    parts.push(`${percent(relations.kept, proposed)}% of its ${proposed.toLocaleString()} proposed relationships passed Prophet's checks`);
+  }
+  return parts.length ? parts.join("; ") : undefined;
+}
 type ModelHealth = Pick<ConnectionHealth, "state" | "configuration_issue" | "failure_code" | "next_probe_at" | "trial_due" | "last_probe_kind" | "last_success_at" | "last_probe_success_at" | "rarely_answers" | "recent_attempt_count" | "recent_answered_count"> & { failure_detail?: { kind?: string; message?: string } | null };
 
 export function describeModelHealth(health: ModelHealth): { label: string; tone: StatusTone; detail?: string } {
