@@ -593,7 +593,7 @@ function GraphWorkspace() {
     if (linked) void fetchGraph("focused", false, { nodeType: linkedType!, nodeId: linkedId! });
     // Without a linked record, start where an investor starts: the largest
     // holding and what connects to it, like a local graph. "Your holdings"
-    // and "Everything" widen the view.
+    // and "Expanded view" widen the view.
     void loadInventory(inventory.signal).then((holdings) => {
       if (linked || inventory.signal.aborted) return;
       const first = holdings?.[0];
@@ -671,6 +671,7 @@ function GraphWorkspace() {
   const visibleGraph = graphView?.graph ?? null;
   const visibleNodeCount = visibleGraph?.nodes.length ?? 0;
   const visibleEdgeCount = visibleGraph?.edges.length ?? 0;
+  const recordsInView = showMap ? visibleNodeCount : graphView?.browseNodes.length ?? 0;
 
   // The bounded physics run must not block pan, navigation or the inspector.
   useEffect(() => {
@@ -1010,7 +1011,7 @@ function GraphWorkspace() {
                   className="workspace-control"
                   aria-pressed={graphMode === "all"}
                 >
-                  Everything
+                  Expanded view
                 </button>
               </div>
             </div>
@@ -1045,12 +1046,15 @@ function GraphWorkspace() {
             ) : null}
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium text-muted">
-                <span className="rounded-none bg-panel-muted px-3 py-1">
-                  {showMap ? visibleNodeCount : graphView?.browseNodes.length ?? 0} records
-                </span>
-                <span className="rounded-none bg-panel-muted px-3 py-1">
-                  {visibleEdgeCount} connections
-                </span>
+                {graphView && <span className="rounded-none bg-panel-muted px-3 py-1">
+                  {formatCount(recordsInView)} {recordsInView === 1 ? "record" : "records"} {showMap ? "on map" : "in list"}
+                </span>}
+                {showMap && graphView && <span className="rounded-none bg-panel-muted px-3 py-1">
+                  {formatCount(visibleEdgeCount)} connections on map
+                </span>}
+                {graphStats && <span>
+                  {formatCount(graphStats.active_knowledge_nodes)} active facts, claims, and events across Prophet
+                </span>}
                 {showMap && connectedGroupCount > 1 && <span title="Groups follow stored connections. Distance on the map does not imply relevance or a causal relationship.">{connectedGroupCount} separate groups</span>}
                 {(graphView?.filteredNodeCount ?? 0) > 0 || (graphView?.filteredEdgeCount ?? 0) > 0 ? (
                   <span className="text-muted">Filters exclude {graphView?.filteredNodeCount} records and {graphView?.filteredEdgeCount} connections</span>

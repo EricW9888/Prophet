@@ -480,8 +480,19 @@ class EvidenceProcessingService:
                 RawEvidence.public_time.is_(None)
                 & publisher_receipts.c.time_qualified.is_(True),
             )
+            official_release = (
+                dated_current_release
+                & (RawEvidence.source_item_type != "filing")
+                & RawEvidence.source_id.in_(
+                    select(Source.id).where(Source.source_type == "official")
+                )
+            )
             order = (
                 case((dated_current_release, 0), else_=1),
+                # A dated release from a public authority may still be the
+                # original after newer reporting about it has been captured.
+                # This affects only the existing publisher turn.
+                case((official_release, ready_key), else_=None).asc().nulls_last(),
                 followed_tier,
                 first_pass_priority.desc(),
                 *order[1:],

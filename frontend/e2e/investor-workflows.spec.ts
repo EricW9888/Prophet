@@ -26,6 +26,34 @@ const end = "2026-01-09T21:00:00Z";
 const longTitle = "An unusually long research headline for a tracked security with a detailed account of the underlying operating changes ".repeat(4).trim();
 const nearbyTitle = "Follow-up alert";
 
+test("Knowledge distinguishes the visible records from the stored inventory", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const root = { key: "entity:sample", id: "sample", node_type: "entity", label: "Example issuer", layer: "knowledge", is_root: true };
+  const extra = { key: "fact:sample-fact", id: "sample-fact", node_type: "fact", label: "Example fact", layer: "knowledge", is_root: false };
+  await useFixtureApi(page, url => {
+    if (url.pathname === "/api_proxy/graph/holding-subjects") return [];
+    if (url.pathname === "/api_proxy/graph/stats") return {
+      active_knowledge_nodes: 12345, raw_evidence: 30, source_items: 20,
+      fundamental_metrics: 6, market_setup_signals: 4, total_edges: 200,
+    };
+    if (url.pathname === "/api_proxy/graph/workspace") return {
+      root_key: root.key, depth: 2,
+      nodes: url.searchParams.get("scope") === "expanded" ? [root, extra] : [root],
+      edges: [],
+    };
+  });
+  await page.goto("/graph");
+  await expect(page.getByRole("button", { name: "Expanded view" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("2 records in list")).toBeVisible();
+  const inventory = page.getByText("12,345 active facts, claims, and events across Prophet");
+  await expect(inventory).toBeVisible();
+  await page.getByRole("button", { name: "Your holdings", exact: true }).click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  await expect(page.getByText("1 record on map")).toBeVisible();
+  await expect(inventory).toBeVisible();
+});
+
 test("publisher search finds earlier observations and opens the saved evidence in Chat", async ({ page }) => {
   const evidenceId = "22222222-2222-4222-8222-222222222222";
   const feed = {

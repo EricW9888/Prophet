@@ -1061,6 +1061,72 @@ async def test_unattended_extraction_interleaves_new_publisher_work_with_backlog
     assert attempts[4] == records[backfill]
 
 
+async def test_dated_official_release_keeps_a_publisher_turn_after_an_outage(
+    workflow_session, monkeypatch
+):
+    session = workflow_session
+    now = datetime.now(UTC)
+    monkeypatch.setattr(settings, "NEWS_FEED_URLS", [])
+    monkeypatch.setattr(settings, "NEWS_INTAKE_POLL_SECONDS", 300)
+    original = "https://authority.example.test/decision"
+    undated = "https://authority.example.test/announcement"
+    recap = "https://news.example.test/recap"
+    authority = PublisherFeed(
+        url="https://authority.example.test/feed", name="Public agency"
+    )
+    publisher = PublisherFeed(url="https://news.example.test/feed", name="News outlet")
+    session.add_all(
+        [
+            authority,
+            publisher,
+            Source(name="authority.example.test", source_type="official"),
+        ]
+    )
+    await session.flush()
+    service = NewsIntakeService(session)
+    await service._record(
+        authority,
+        [
+            item(title="Policy decision released", url=original),
+            {
+                **item(title="Undated agency announcement", url=undated),
+                "published_date": None,
+            },
+        ],
+        observed_at=now - timedelta(minutes=45),
+    )
+    await service._record(publisher, [item(url=recap)], observed_at=now)
+    monkeypatch.setattr(
+        IngestionService,
+        "fetch_url_document",
+        AsyncMock(
+            side_effect=lambda url: replace(
+                document(url), content=f"Retained original for {url}."
+            )
+        ),
+    )
+    await service.capture_pending()
+    records = {
+        row.url: row
+        for row in await session.scalars(
+            select(RawEvidence).where(RawEvidence.url.in_((original, recap)))
+        )
+    }
+    assert records[original].public_time is None
+    records[original].created_at = now - timedelta(minutes=44)
+    await session.flush()
+    queue = EvidenceProcessingService(session)
+    assert (
+        await queue.next_due_evidence(
+            model_available=False, prefer_recent_publisher=True
+        )
+        is None
+    )
+    assert (
+        await queue.next_due_evidence(prefer_recent_publisher=True, public_only=True)
+    ).id == records[original].id
+
+
 async def test_issuer_current_report_keeps_priority_during_a_filing_backlog(
     workflow_session, monkeypatch
 ):
