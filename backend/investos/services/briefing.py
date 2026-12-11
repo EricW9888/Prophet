@@ -688,6 +688,8 @@ async def refresh_briefing(session: AsyncSession) -> dict:
     """Rank the current candidates if they changed since the last ranking."""
     stories = await candidate_stories(session)
     holdings = await holdings_context(session)
+    # The inputs are plain data. End the read transaction before model I/O.
+    await session.rollback()
     numbered = [
         {
             "story": index,

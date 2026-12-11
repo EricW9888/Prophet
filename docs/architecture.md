@@ -490,6 +490,12 @@ target date use that date for later outcome assessment, with horizon-based
 review timing only as a fallback. Assessed outcomes update source-performance
 history while the original claim and its provenance remain unchanged.
 
+Feed attention prioritizes holdings and their documented relationships.
+A current critical event with primary evidence can earn attention before that
+relationship is known. A routine filing or an event that is still scheduled
+does not qualify through that route. The briefing ends its database read
+transaction before model ranking and review.
+
 ## Retrieval and Reasoning
 
 The primary interactive path is `POST /api/agent/turn`, with a persistent job
