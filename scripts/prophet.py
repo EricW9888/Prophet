@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import hmac
 import json
@@ -40,6 +41,8 @@ BACKEND_PORT = 8000
 FRONTEND_PORT = 3000
 CONTROL_PATH = PRIVATE_RUNTIME_DIR / "launcher-control.json"
 MOVED_MARKER = ROOT / ".prophet-local" / "moved-away.json"
+# The state-transfer command uses this status for a handled rejection.
+TRANSFER_REJECTED = 2
 
 
 class StartupError(RuntimeError):
@@ -582,23 +585,35 @@ def moved_away_notice(marker: Path | None = None) -> str | None:
 
 
 @contextmanager
-def launcher_operation(description: str):
-    """Prevent launches and transfers from crossing while state is changing."""
-    path = MOVED_MARKER.with_name("launcher-operation.lock")
+def launcher_operation():
+    """Serialize startup and state transfer for the lifetime of an open handle."""
+    reservation = MOVED_MARKER.with_name("launcher-operation.lock")
+    path = reservation.parent / "runtime" / reservation.name
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        handle = path.open("x", encoding="utf-8")
-    except FileExistsError as exc:
-        raise StartupError(
-            "A launch or state transfer owns this checkout. Wait for it to finish. "
-            f"If it was interrupted, inspect the checkout before removing {path}."
-        ) from exc
-    try:
-        with handle:
-            handle.write(f"{description} (process {os.getpid()})\n")
+    # Keep the file in place. Removing it can let contenders lock different files.
+    with path.open("a+b") as handle:
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno in (errno.EACCES, errno.EAGAIN):
+                raise StartupError(
+                    "A launch or state transfer owns this checkout. Wait for it to finish."
+                ) from exc
+            raise StartupError(f"Could not lock this checkout: {exc}") from exc
+        if reservation.exists():
+            raise StartupError(
+                "An earlier launch or state transfer left a reservation. "
+                f"Inspect the checkout before clearing {reservation}."
+            )
         yield
-    finally:
-        path.unlink(missing_ok=True)
 
 
 def move_state(
@@ -627,13 +642,25 @@ def move_state(
         if archive is None:
             raise StartupError("Name the archive to import: import <archive>.")
         arguments = ["import", str(archive.expanduser().resolve())]
+    # A killed transfer may leave files and the database at different stages.
+    reservation = MOVED_MARKER.with_name("launcher-operation.lock")
+    with reservation.open("x", encoding="utf-8") as handle:
+        handle.write(f"{command} (process {os.getpid()})\n")
+        handle.flush()
+        os.fsync(handle.fileno())
     result = subprocess.run(
         [str(backend_python), "-m", "investos.state_transfer", *arguments],
         cwd=BACKEND_DIR,
         check=False,
     )
-    if result.returncode != 0:
-        return result.returncode
+    if result.returncode not in (0, TRANSFER_REJECTED):
+        raise StartupError(
+            "The state transfer exited before reporting a result. "
+            f"Inspect the checkout before clearing {reservation}."
+        )
+    reservation.unlink()
+    if result.returncode == TRANSFER_REJECTED:
+        return 1
     if command == "export" and not copy_only:
         print(
             "\nThis computer is now marked as moved away, so Prophet will not start "
@@ -1539,13 +1566,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Prophet shortcut created: {path}")
             return 0
         if args.command in {"export", "import"}:
-            with launcher_operation(args.command):
+            with launcher_operation():
                 return move_state(args.command, args.archive, args.to, args.copy_only)
         if args.command == "stop":
             request_owned_stop()
             return 0
         with ExitStack() as operation:
-            operation.enter_context(launcher_operation(args.command))
+            operation.enter_context(launcher_operation())
             notice = None if args.ignore_move else moved_away_notice()
             if notice:
                 raise StartupError(notice)

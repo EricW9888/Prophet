@@ -141,6 +141,9 @@ The launcher waits for the backend and frontend to exit and prevents another
 launch throughout the transfer. Export marks the source as moved away before
 the archive is ready to copy. Leave it stopped while the destination is active
 so only one computer reads the mailbox, runs watches, and sends alerts.
+An interrupted ordinary startup can be retried. If a transfer is interrupted
+and the launcher reports a remaining reservation, inspect the database and
+files before clearing it or starting either copy.
 
 On the other computer, with Prophet's prerequisites installed and the same or
 newer code checked out:
