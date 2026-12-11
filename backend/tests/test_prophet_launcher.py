@@ -4,6 +4,7 @@ import importlib.util
 import ipaddress
 import json
 import socket
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -599,10 +600,11 @@ def test_the_start_hint_offers_a_shortcut_only_while_there_is_none(
     assert prophet.shortcut_hint() is None
 
 
-def test_a_failed_start_from_a_shortcut_waits_for_the_reader(monkeypatch):
+def test_a_failed_start_from_a_shortcut_waits_for_the_reader(tmp_path, monkeypatch):
     def fail(**kwargs):
         raise prophet.StartupError("Docker is not running.")
 
+    monkeypatch.setattr(prophet, "MOVED_MARKER", tmp_path / "moved-away.json")
     monkeypatch.setattr(prophet, "start", fail)
     prompts = []
     monkeypatch.setattr("builtins.input", lambda text="": prompts.append(text))
@@ -679,9 +681,69 @@ def test_start_and_restart_wait_for_a_state_transfer(tmp_path, monkeypatch, caps
     monkeypatch.setattr(
         prophet, "request_owned_stop", lambda: pytest.fail("Stopped during import")
     )
-    with prophet.launcher_operation("import"):
+    with prophet.launcher_operation():
         assert prophet.main(["start", "--ignore-move"]) == 1
         assert prophet.main(["restart"]) == 1
         assert prophet.main(["export"]) == 1
     assert "A launch or state transfer owns this checkout" in capsys.readouterr().err
     assert not (tmp_path / "launcher-operation.lock").exists()
+
+
+def test_start_can_follow_an_abrupt_launcher_exit(tmp_path, monkeypatch):
+    marker = tmp_path / "moved-away.json"
+    child = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import os, runpy, sys\n"
+            "from pathlib import Path\n"
+            "operation = runpy.run_path(sys.argv[1])['launcher_operation']\n"
+            "operation.__wrapped__.__globals__['MOVED_MARKER'] = Path(sys.argv[2])\n"
+            "with operation():\n"
+            "    os._exit(73)\n",
+            str(SCRIPT_PATH),
+            str(marker),
+        ],
+        timeout=30,
+    )
+    assert child.returncode == 73
+    monkeypatch.setattr(prophet, "MOVED_MARKER", marker)
+    started = []
+    monkeypatch.setattr(prophet, "start", lambda **kwargs: started.append(kwargs))
+
+    assert prophet.main(["start", "--no-open"]) == 0
+    assert len(started) == 1
+
+
+@pytest.mark.parametrize(("child_status", "expected_status"), [(0, 0), (2, 1), (73, 1)])
+def test_import_preserves_its_reservation_after_an_unknown_child_exit(
+    tmp_path, monkeypatch, capsys, child_status, expected_status
+):
+    monkeypatch.setattr(prophet, "MOVED_MARKER", tmp_path / "moved-away.json")
+    monkeypatch.setattr(prophet, "require_supported_python", lambda: None)
+    monkeypatch.setattr(prophet, "require_prerequisites", lambda: None)
+    monkeypatch.setattr(prophet, "request_owned_stop", lambda: None)
+    monkeypatch.setattr(prophet, "load_cache", dict)
+    monkeypatch.setattr(prophet, "save_cache", lambda _cache: None)
+    monkeypatch.setattr(
+        prophet, "ensure_backend_dependencies", lambda _cache: Path(sys.executable)
+    )
+    reservation = tmp_path / "launcher-operation.lock"
+
+    def run_transfer(command, **kwargs):
+        assert reservation.read_text(encoding="utf-8").startswith("import (process ")
+        return subprocess.CompletedProcess(command, child_status)
+
+    monkeypatch.setattr(prophet.subprocess, "run", run_transfer)
+    assert prophet.main(["import", str(tmp_path / "test.prophet")]) == expected_status
+    if child_status == 73:
+        assert reservation.is_file()
+        monkeypatch.setattr(
+            prophet,
+            "start",
+            lambda **kwargs: pytest.fail("Started after interrupted import"),
+        )
+        assert prophet.main(["start", "--ignore-move"]) == 1
+        assert "Inspect the checkout" in capsys.readouterr().err
+    else:
+        assert not reservation.exists()

@@ -848,7 +848,7 @@ def main(argv: list[str] | None = None) -> int:
             import_state(args.root, args.archive)
     except (OSError, ValueError, tarfile.TarError, TransferError) as exc:
         print(f"\n{exc}", file=sys.stderr)
-        return 1
+        return 2  # Tell the launcher this failure was handled.
     return 0
 
 
