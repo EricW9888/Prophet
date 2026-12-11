@@ -651,6 +651,112 @@ async def test_an_earlier_material_unheld_event_reaches_the_briefing_candidates(
     assert stories[0].evidence_id == str(evidence.id)
 
 
+async def test_attention_can_surface_a_confirmed_event_outside_the_current_portfolio(
+    workflow_session,
+):
+    session = workflow_session
+    now = datetime.now(UTC)
+    tag = uuid4().hex[:6].upper()
+    held = Entity(name=f"Held issuer {tag}", entity_type="company")
+    other = Entity(name=f"Unlinked supplier {tag}", entity_type="company")
+    source = Source(name=f"Synthetic filings {tag}", source_type="filing")
+    session.add_all([held, other, source])
+    await session.flush()
+    securities = [
+        Security(
+            entity_id=entity.id,
+            ticker=f"{prefix}{tag}",
+            asset_class="equity",
+            instrument_type="common_stock",
+        )
+        for prefix, entity in (("H", held), ("U", other))
+    ]
+    session.add_all(securities)
+    await session.flush()
+    session.add(
+        Position(
+            security_id=securities[0].id,
+            direction="long",
+            list_type="holding",
+            quantity=1,
+        )
+    )
+    cases = [
+        ("Signed a definitive supply agreement", "8-K", now - timedelta(hours=2)),
+        ("Routine monthly fund filing deadline", "NPORT-P", now - timedelta(hours=1)),
+        ("Annual meeting results filed", "8-K/A", now - timedelta(hours=1)),
+        ("Future results call confirmed", "8-K", now + timedelta(days=1)),
+        ("Uncited contract change", None, now - timedelta(hours=1)),
+    ]
+    events = {}
+    for text, form, event_time in cases:
+        event = Event(
+            title=text,
+            event_type="corporate",
+            event_time=event_time,
+            public_time=now - timedelta(hours=1),
+            importance="critical",
+            directness="primary",
+            tier="hard_fact",
+        )
+        session.add(event)
+        await session.flush()
+        events[text] = event.id
+        session.add(
+            Edge(
+                source_type="event",
+                source_id=event.id,
+                target_type="entity",
+                target_id=other.id,
+                relationship_type="mentions",
+            )
+        )
+        if form is None:
+            continue
+        evidence = RawEvidence(
+            source_id=source.id,
+            source_item_type="filing",
+            title=f"{form} - {other.name}",
+            url="https://www.sec.gov/Archives/edgar/data/1234567/000123456726000003/"
+            "0001234567-26-000003-index.htm",
+            metadata_json={"edgar_items": ["5.07" if form == "8-K/A" else "1.01"]},
+        )
+        session.add(evidence)
+        await session.flush()
+        item = SourceItem(
+            raw_evidence_id=evidence.id,
+            source_id=source.id,
+            processing_status="processed",
+            extracted_text=text,
+        )
+        session.add(item)
+        await session.flush()
+        session.add(
+            Edge(
+                source_type="event",
+                source_id=event.id,
+                target_type="source_item",
+                target_id=item.id,
+                relationship_type="extracted_from",
+            )
+        )
+    await session.flush()
+
+    attention = await get_timeline(
+        view="attention", item_type="event", limit=20, session=session
+    )
+    surfaced = {item.id: item for item in attention}
+    agreement = surfaced[events["Signed a definitive supply agreement"]]
+    assert agreement.subject_id == other.id
+    assert agreement.sources[0].raw_evidence_id
+    assert set(surfaced) & set(events.values()) == {agreement.id}
+
+    newest = await get_timeline(
+        view="all", item_type="event", limit=20, session=session
+    )
+    assert set(events.values()) <= {item.id for item in newest}
+
+
 async def test_exposure_lifts_your_larger_holding_and_one_document_gets_three_slots(
     workflow_session,
 ):

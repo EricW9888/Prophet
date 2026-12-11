@@ -218,8 +218,46 @@ def isolated(monkeypatch, tmp_path):
     return model
 
 
+async def test_the_briefing_releases_its_database_connection_before_model_work(
+    isolated, monkeypatch
+):
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from investos.config import settings
+
+    engine = create_async_engine(
+        settings.SQLALCHEMY_DATABASE_URI, pool_size=1, max_overflow=0, pool_timeout=1
+    )
+
+    async def candidates(session):
+        await session.execute(text("select 1"))
+        return _stories(2)
+
+    async def read_while_the_model_is_working():
+        async with engine.connect() as connection:
+            assert await connection.scalar(text("select 1")) == 1
+
+    async def rank(**_):
+        await read_while_the_model_is_working()
+        return isolated.return_value
+
+    async def review(proposals, *_args, **_kwargs):
+        await read_while_the_model_is_working()
+        return proposals
+
+    monkeypatch.setattr(briefing, "candidate_stories", candidates)
+    monkeypatch.setattr(briefing, "call_llm_json", rank)
+    monkeypatch.setattr(briefing, "review_ranking", review)
+    try:
+        async with async_sessionmaker(engine)() as session:
+            assert (await briefing.refresh_briefing(session))["status"] == "ranked"
+    finally:
+        await engine.dispose()
+
+
 async def test_a_ranking_is_stored_and_unchanged_candidates_skip_the_model(isolated):
-    assert (await briefing.refresh_briefing(None))["status"] == "ranked"
+    assert (await briefing.refresh_briefing(AsyncMock()))["status"] == "ranked"
     stored = briefing.read_briefing()
     assert stored.basis == "model"
     assert [story.key for story in stored.stories] == ["evidence:2"]
@@ -227,21 +265,21 @@ async def test_a_ranking_is_stored_and_unchanged_candidates_skip_the_model(isola
     prompt = isolated.await_args.kwargs["user_prompt"]
     assert '"weight_pct": 100.0' in prompt and "Synthetic statement 1" in prompt
 
-    assert (await briefing.refresh_briefing(None))["status"] == "unchanged"
+    assert (await briefing.refresh_briefing(AsyncMock()))["status"] == "unchanged"
     assert isolated.await_count == 1
 
 
 async def test_unsupported_new_ranking_keeps_the_last_completed_briefing(isolated):
     from investos.core.providers import StructuredGenerationError
 
-    await briefing.refresh_briefing(None)
+    await briefing.refresh_briefing(AsyncMock())
     saved = briefing.read_briefing()
     briefing.holdings_context.return_value[0]["day_change_pct"] = -4.0
     isolated.return_value = {"ranked": [{"story": 1, "statement": 20}]}
     with pytest.raises(
         StructuredGenerationError, match="briefing_has_no_supported_statements"
     ):
-        await briefing.refresh_briefing(None)
+        await briefing.refresh_briefing(AsyncMock())
     assert briefing.read_briefing() == saved
 
 
@@ -265,7 +303,7 @@ async def test_briefing_response_reports_refresh_state_without_replacing_cards(
     from investos.api.routes.briefing import router
     from investos.db import get_session
 
-    await briefing.refresh_briefing(None)
+    await briefing.refresh_briefing(AsyncMock())
     saved = briefing.read_briefing()
     app = FastAPI()
     app.include_router(router)
@@ -362,14 +400,14 @@ async def test_review_removes_unrelated_reporting_and_already_answered_check(
 async def test_incomplete_review_preserves_the_last_reviewed_briefing(isolated):
     from investos.core.providers import StructuredGenerationError
 
-    await briefing.refresh_briefing(None)
+    await briefing.refresh_briefing(AsyncMock())
     saved = briefing.read_briefing()
     briefing.holdings_context.return_value[0]["day_change_pct"] = -4.0
     briefing.review_ranking.side_effect = StructuredGenerationError(
         "briefing_review_incomplete"
     )
     with pytest.raises(StructuredGenerationError, match="briefing_review_incomplete"):
-        await briefing.refresh_briefing(None)
+        await briefing.refresh_briefing(AsyncMock())
     assert briefing.read_briefing() == saved
 
 
@@ -391,9 +429,9 @@ async def test_an_old_ranking_without_linked_statements_falls_back_to_feed(isola
 
 
 async def test_changed_market_reaction_invalidates_the_existing_ranking(isolated):
-    assert (await briefing.refresh_briefing(None))["status"] == "ranked"
+    assert (await briefing.refresh_briefing(AsyncMock()))["status"] == "ranked"
     briefing.holdings_context.return_value[0]["day_change_pct"] = -4.0
-    assert (await briefing.refresh_briefing(None))["status"] == "ranked"
+    assert (await briefing.refresh_briefing(AsyncMock()))["status"] == "ranked"
     assert isolated.await_count == 2
 
 
@@ -411,7 +449,7 @@ async def test_a_ranking_records_the_model_that_wrote_it(isolated, monkeypatch):
         }
 
     monkeypatch.setattr(briefing, "call_llm_json", answered_by_fallback)
-    assert (await briefing.refresh_briefing(None))["status"] == "ranked"
+    assert (await briefing.refresh_briefing(AsyncMock()))["status"] == "ranked"
     stored = briefing.read_briefing()
     assert (stored.connection, stored.provider, stored.model) == (
         "connection-1",

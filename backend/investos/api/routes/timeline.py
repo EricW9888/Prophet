@@ -19,6 +19,11 @@ from investos.models.knowledge_mutation import KnowledgeMutation
 from investos.models.portfolio import Position
 from investos.models.source import Source
 from investos.schemas.provenance import EvidenceSourceReferenceResponse
+from investos.services.edgar_intake import (
+    edgar_items_administrative,
+    is_edgar_current_report,
+    is_edgar_routine_filing,
+)
 from investos.services.evidence_provenance import build_evidence_source_reference
 from investos.services.followed_subjects import followed_companies
 from investos.services.knowledge_time import (
@@ -679,9 +684,7 @@ RELATIONSHIP_ROLES = ("relationship_subject", "relationship_object")
 
 async def _your_world(session: AsyncSession, followed: list) -> set:
     """The companies held or watched, and every company a cited relationship
-    joins to one of them. "Needs attention" is limited to these; discoveries
-    beyond them are ranked in Ideas (design pass 2026-12-02: an unrelated
-    shell company's routine deadline outranked news about holdings)."""
+    joins to one of them."""
     if not followed:
         return set()
     mine = aliased(Edge)
@@ -742,6 +745,41 @@ async def _subjects_by_node(session: AsyncSession, kind: str, node_ids: list) ->
     return subjects
 
 
+def _confirmed_market_event(now: datetime):
+    administrative_filing = and_(
+        is_edgar_current_report(RawEvidence.url, RawEvidence.title),
+        edgar_items_administrative(RawEvidence.metadata_json),
+    )
+    receipt = (
+        select(1)
+        .select_from(Edge)
+        .join(SourceItem, SourceItem.id == Edge.target_id)
+        .join(RawEvidence, RawEvidence.id == SourceItem.raw_evidence_id)
+        .where(
+            Edge.source_id == Event.id,
+            Edge.source_type == "event",
+            Edge.target_type == "source_item",
+            Edge.relationship_type == "extracted_from",
+            RawEvidence.url.is_not(None),
+            ~func.coalesce(
+                is_edgar_routine_filing(
+                    RawEvidence.source_item_type, RawEvidence.title
+                ),
+                False,
+            ),
+            ~func.coalesce(administrative_filing, False),
+        )
+        .exists()
+    )
+    return and_(
+        Event.importance == "critical",
+        Event.directness == "primary",
+        Event.tier == "hard_fact",
+        Event.event_time <= now,
+        receipt,
+    )
+
+
 @router.get("", response_model=list[TimelineItemResponse])
 async def get_timeline(
     limit: int = 50,
@@ -769,30 +807,27 @@ async def get_timeline(
             continue
         newest = select(model).where(model.is_deprecated.is_(False))
         if world:
-            # Other listed companies' news is not yours unless a relationship
-            # ties them to your world; the market, policy and economy are
-            # (2026-12-02: limiting attention to your world also dropped
-            # market-wide news with no link to a holding). An item stays when
-            # any subject is in your world, is not a listed issuer, or is a
-            # theme.
+            # Keep portfolio and broad market context. A confirmed critical
+            # event can also earn attention before a portfolio link is known.
             issuers = select(Security.entity_id).where(Security.entity_id.is_not(None))
-            newest = newest.where(
-                model.id.in_(
-                    select(Edge.source_id).where(
-                        Edge.source_type == kind,
-                        or_(
-                            and_(
-                                Edge.target_type == "entity",
-                                or_(
-                                    Edge.target_id.in_(world),
-                                    Edge.target_id.not_in(issuers),
-                                ),
+            relevant = model.id.in_(
+                select(Edge.source_id).where(
+                    Edge.source_type == kind,
+                    or_(
+                        and_(
+                            Edge.target_type == "entity",
+                            or_(
+                                Edge.target_id.in_(world),
+                                Edge.target_id.not_in(issuers),
                             ),
-                            Edge.target_type == "theme",
                         ),
-                    )
+                        Edge.target_type == "theme",
+                    ),
                 )
             )
+            if kind == "event":
+                relevant = or_(relevant, _confirmed_market_event(now))
+            newest = newest.where(relevant)
         about_followed = (
             select(Edge.source_id)
             .where(
