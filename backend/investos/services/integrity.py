@@ -13,12 +13,7 @@ from investos.config import settings
 from investos.core.dates import parse_explicit_calendar_datetime
 from investos.core.storage import LocalStorage
 from investos.models.conclusion import ConclusionRevision, ConclusionState
-from investos.models.coverage import (
-    CoverageMap,
-    MissingEvidenceClass,
-    Resolution,
-    UnresolvedQuestion,
-)
+from investos.models.coverage import CoverageMap, UnresolvedQuestion
 from investos.models.entity import Entity, Security
 from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.fundamental import FundamentalMetric
@@ -47,6 +42,7 @@ from investos.services.knowledge_time import (
     infer_expired_forecast_time,
     knowledge_available_at,
 )
+from investos.services.question_lifecycle import coverage_for_cleanup
 
 # Substrings that mark a "thesis" that is actually an echoed LLM prompt or a
 # deterministic fallback — never a real conclusion. Matching summaries are
@@ -505,6 +501,13 @@ class IntegrityService:
         dup_coverage_ids = await self._duplicate_canonical_losers(
             CoverageMap, CoverageMap.last_computed_at
         )
+        saved_coverage_ids = []
+        if dup_coverage_ids:
+            dup_coverage_ids, saved_coverage_ids = await coverage_for_cleanup(
+                self.session,
+                _matches_ids(CoverageMap.id, dup_coverage_ids),
+                dry_run=dry_run,
+            )
         dup_conclusion_ids = await self._duplicate_canonical_losers(
             ConclusionState, ConclusionState.last_updated_at
         )
@@ -634,7 +637,11 @@ class IntegrityService:
                     .values(status="obsolete")
                 )
             if dup_coverage_ids:
-                await self._cascade_delete_coverage(dup_coverage_ids)
+                await self.session.execute(
+                    delete(CoverageMap).where(
+                        _matches_ids(CoverageMap.id, dup_coverage_ids)
+                    )
+                )
             if dup_conclusion_ids:
                 await self._cascade_delete_conclusions(dup_conclusion_ids)
             if stale_holding_ids:
@@ -650,7 +657,10 @@ class IntegrityService:
             "dry_run": dry_run,
             "actions": actions,
             "total_repaired": sum(actions.values()),
-            "flags": {"negative_quantity_positions": negative_qty_count},
+            "flags": {
+                "negative_quantity_positions": negative_qty_count,
+                "duplicate_coverage_maps_with_saved_work": len(saved_coverage_ids),
+            },
             "samples": {
                 "orphan_edge_ids": [str(i) for i in orphan_edge_ids[:25]],
                 "corrupt_conclusion_ids": [str(i) for i in corrupt_conclusion_ids[:25]],
@@ -934,52 +944,6 @@ class IntegrityService:
                 subject_id=getattr(row, "subject_id", None),
                 metadata=metadata,
             )
-
-    async def _cascade_delete_coverage(self, cov_ids: list) -> None:
-        q_ids = (
-            (
-                await self.session.execute(
-                    select(UnresolvedQuestion.id).where(
-                        _matches_ids(UnresolvedQuestion.coverage_map_id, cov_ids)
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        c_ids = (
-            (
-                await self.session.execute(
-                    select(MissingEvidenceClass.id).where(
-                        _matches_ids(MissingEvidenceClass.coverage_map_id, cov_ids)
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        if q_ids or c_ids:
-            await self.session.execute(
-                delete(Resolution).where(
-                    or_(
-                        _matches_ids(Resolution.unresolved_question_id, q_ids),
-                        _matches_ids(Resolution.missing_evidence_class_id, c_ids),
-                    )
-                )
-            )
-        await self.session.execute(
-            delete(UnresolvedQuestion).where(
-                _matches_ids(UnresolvedQuestion.coverage_map_id, cov_ids)
-            )
-        )
-        await self.session.execute(
-            delete(MissingEvidenceClass).where(
-                _matches_ids(MissingEvidenceClass.coverage_map_id, cov_ids)
-            )
-        )
-        await self.session.execute(
-            delete(CoverageMap).where(_matches_ids(CoverageMap.id, cov_ids))
-        )
 
     async def _cascade_delete_conclusions(self, conc_ids: list) -> None:
         await self.session.execute(

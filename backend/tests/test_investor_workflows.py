@@ -23,6 +23,7 @@ from investos.db import get_session
 from investos.main import app
 from investos.models.catalog import SourceClaimRecord
 from investos.models.conclusion import ConclusionState
+from investos.models.coverage import CoverageMap, QuestionHistory, UnresolvedQuestion
 from investos.models.entity import Entity, Security
 from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.graph import Edge
@@ -1941,6 +1942,73 @@ async def test_extraction_files_a_known_company_name_on_the_company(
         == plain.id
     )
     assert plain.entity_type == "company"
+
+
+@pytest.mark.parametrize("maintenance", ["entity", "integrity"])
+async def test_maintenance_keeps_saved_questions_and_removes_empty_coverage(
+    workflow_session, monkeypatch, maintenance
+):
+    session = workflow_session
+    archived = Entity(name="Auto research: synthetic history", entity_type="company")
+    empty = Entity(name="Auto research: synthetic empty record", entity_type="company")
+    session.add_all([archived, empty])
+    await session.flush()
+    kept_map = CoverageMap(
+        subject_type="entity", subject_id=archived.id, evidence_class_coverage_json={}
+    )
+    empty_map = CoverageMap(
+        subject_type="entity", subject_id=empty.id, evidence_class_coverage_json={}
+    )
+    session.add_all([kept_map, empty_map])
+    await session.flush()
+    question = UnresolvedQuestion(
+        coverage_map_id=kept_map.id,
+        question_text="How many sensors did the synthetic manufacturer deliver?",
+        status="answered",
+    )
+    session.add(question)
+    await session.flush()
+    history = QuestionHistory(
+        question_id=question.id,
+        event_type="outcome",
+        detail_json={"status": "answered", "outcome": "source confirmed deliveries"},
+    )
+    session.add(history)
+    await session.flush()
+
+    if maintenance == "entity":
+        hygiene = EntityHygieneService(session)
+        monkeypatch.setattr(hygiene, "_write_audit", lambda summary: None)
+        preview = await hygiene.run(dry_run=True, merge_duplicate_entities=False)
+        summary = await hygiene.run(merge_duplicate_entities=False)
+        for report in (preview, summary):
+            assert (
+                next(row for row in report["flagged"] if row["id"] == str(archived.id))[
+                    "kept_reason"
+                ]
+                == "saved research"
+            )
+            assert str(empty.id) in {row["id"] for row in report["deleted"]}
+        assert await session.get(Entity, archived.id) is not None
+    else:
+        integrity = IntegrityService(session)
+        monkeypatch.setattr(integrity, "_write_repair_audit", lambda summary: None)
+        # Current installations enforce uniqueness. Supply the loser IDs a
+        # pre-index installation could surface so repair sees both shapes.
+        monkeypatch.setattr(
+            integrity,
+            "_duplicate_canonical_losers",
+            AsyncMock(side_effect=[[kept_map.id, empty_map.id], []] * 2),
+        )
+        preview = await integrity.repair_state(dry_run=True)
+        repaired = await integrity.repair_state()
+        for summary in (preview, repaired):
+            assert summary["actions"]["duplicate_coverage_maps_removed"] == 1
+            assert summary["flags"]["duplicate_coverage_maps_with_saved_work"] == 1
+    assert await session.get(CoverageMap, kept_map.id) is not None
+    assert await session.get(CoverageMap, empty_map.id) is None
+    assert await session.get(UnresolvedQuestion, question.id) is not None
+    assert await session.get(QuestionHistory, history.id) is not None
 
 
 async def test_hygiene_merges_only_the_same_kind_of_record(workflow_session):
