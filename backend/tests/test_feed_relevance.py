@@ -806,7 +806,7 @@ async def test_current_original_release_survives_the_market_candidate_limit(
     assert result["content"] == original.title
     assert result["content_kind"] == "bound_source_passage"
     assert result["published_date"] is None
-    assert datetime.fromisoformat(result["event_time"]) == original.event_time
+    assert result["event_date"] == original.event_time.date().isoformat()
     assert context["searched"] is False
     assert "statistics" not in search.await_args.kwargs["query"].lower()
 

@@ -136,7 +136,7 @@ async def government_release_context(
             "url": row.url,
             "content": node["source_passage"]["quote_selector"]["exact"],
             "published_date": row.public_time.isoformat() if row.public_time else None,
-            "event_time": row.event_time.isoformat(),
+            "event_date": row.event_time.date().isoformat(),
             "time_basis": "stored_event_date",
             "evidence_id": str(row.evidence_id),
             "content_kind": "bound_source_passage",
