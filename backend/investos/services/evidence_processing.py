@@ -44,6 +44,7 @@ from investos.services.source_text import source_text_coverage
 # A current report announcing a material event (results, an acquisition, a
 # leadership change) is read this much ahead of same-age work.
 MATERIAL_8K_ADVANCE = timedelta(hours=24)
+GOVERNMENT_PUBLICATION_URL = r"^https://([a-z0-9-]+\.)+gov(?::443)?([/?#]|$)"
 
 PUBLIC_SOURCE_TYPES = frozenset(
     {
@@ -442,11 +443,21 @@ class EvidenceProcessingService:
                 observation.metadata_json["intake_time_basis"].astext
                 == "publisher_feed_updated",
             )
+            current_page_date = RawEvidence.public_time.between(eligible_since, now)
+            agency_origin = and_(
+                observation.query.regexp_match(GOVERNMENT_PUBLICATION_URL, flags="i"),
+                observation.url.regexp_match(GOVERNMENT_PUBLICATION_URL, flags="i"),
+                RawEvidence.metadata_json["canonical_source_url"].astext.regexp_match(
+                    GOVERNMENT_PUBLICATION_URL, flags="i"
+                ),
+                or_(current_page_date, RawEvidence.public_time.is_(None) & feed_timing),
+            )
             publisher_receipts = (
                 select(
                     observation.evidence_id,
                     func.max(source_priority).label("priority"),
                     func.bool_or(feed_timing).label("time_qualified"),
+                    func.bool_or(agency_origin).label("agency_origin"),
                 )
                 .join(RawEvidence, RawEvidence.id == observation.evidence_id)
                 .where(
@@ -476,15 +487,18 @@ class EvidenceProcessingService:
             # A captured, time-qualified lead can earn a first read even when
             # the source omits machine-readable publication metadata.
             dated_current_release = (first_pass_priority >= 2) & or_(
-                RawEvidence.public_time.between(eligible_since, now),
+                current_page_date,
                 RawEvidence.public_time.is_(None)
                 & publisher_receipts.c.time_qualified.is_(True),
             )
             official_release = (
                 dated_current_release
                 & (RawEvidence.source_item_type != "filing")
-                & RawEvidence.source_id.in_(
-                    select(Source.id).where(Source.source_type == "official")
+                & or_(
+                    RawEvidence.source_id.in_(
+                        select(Source.id).where(Source.source_type == "official")
+                    ),
+                    publisher_receipts.c.agency_origin.is_(True),
                 )
             )
             order = (
