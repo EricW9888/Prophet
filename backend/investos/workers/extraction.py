@@ -2,11 +2,15 @@ import math
 import re
 from copy import deepcopy
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+
+if TYPE_CHECKING:
+    from investos.services.entity_hygiene import CanonicalCompanyIndex
 
 from investos.config import settings
 from investos.core.dates import parse_explicit_calendar_datetime
@@ -466,7 +470,7 @@ class ExtractionWorker:
         self.storage = storage or LocalStorage()
         self.edge_state = GraphEdgeStateService(session)
         self.background_subject_refresh = background_subject_refresh
-        self._listed_companies: list[dict] | None = None
+        self._listed_companies: CanonicalCompanyIndex | None = None
 
     async def process_evidence(self, evidence_id: UUID) -> dict[str, object] | None:
         evidence = (
@@ -2794,9 +2798,12 @@ class ExtractionWorker:
         from investos.services.entity_hygiene import EntityHygieneService
 
         if self._listed_companies is None:
-            self._listed_companies = await EntityHygieneService(
+            catalog = await EntityHygieneService(
                 self.session
             )._canonical_security_entities()
+            self._listed_companies = EntityHygieneService._index_canonical_companies(
+                catalog
+            )
         target = EntityHygieneService._duplicate_entity_target_name(
             name, self._listed_companies
         )
@@ -2807,8 +2814,9 @@ class ExtractionWorker:
         return target["entity_id"]
 
     def _is_listed(self, entity_id: UUID) -> bool:
-        return any(
-            entry["entity_id"] == entity_id for entry in self._listed_companies or []
+        return (
+            self._listed_companies is not None
+            and entity_id in self._listed_companies.entity_ids
         )
 
     async def _ensure_profile(

@@ -15,6 +15,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import desc, select, tuple_
 
 from investos.config import settings
+from investos.core.dates import parse_iso_datetime
 from investos.core.llm import compact_exception_message, model_route_available
 from investos.core.provider_health import (
     LLMProviderCooldownError,
@@ -206,8 +207,7 @@ class AutomationCoordinator:
         # whose interval exceeds typical uptime would never run. The last
         # completed run is kept on disk and each schedule resumes from it.
         self._completed_runs: dict[str, datetime] = {}
-        # What each job found on its last completed run, shown after a restart.
-        self._completed_results: dict[str, dict[str, str | None]] = {}
+        self._last_results: dict[str, dict[str, str | None]] = {}
         self._overdue_jobs_scheduled = 0
 
     @staticmethod
@@ -232,39 +232,46 @@ class AutomationCoordinator:
             except ValueError:
                 continue
             completed[str(name)] = stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)
-        self._completed_results = {
+        self._last_results = {
             str(name): {
                 "status": result.get("status"),
                 "detail": result.get("detail"),
                 "summary": result.get("summary"),
+                "last_run_at": result.get("last_run_at"),
             }
             for name, result in (raw.get("last_results") or {}).items()
-            if isinstance(result, dict) and str(name) in completed
+            if isinstance(result, dict)
+            and (
+                str(name) in completed or parse_iso_datetime(result.get("last_run_at"))
+            )
         }
         return completed
 
-    def _record_completed_run(
+    def _record_run_result(
         self,
         name: str,
         finished_at: datetime,
-        status: str | None = None,
+        status: str,
         detail: str | None = None,
         summary: str | None = None,
+        *,
+        started_at: datetime | None = None,
     ) -> None:
-        self._completed_runs[name] = finished_at
-        if status is not None:
-            self._completed_results[name] = {
-                "status": status,
-                "detail": detail,
-                "summary": summary,
-            }
+        if status in {"ok", "warning"}:
+            self._completed_runs[name] = finished_at
+        self._last_results[name] = {
+            "status": status,
+            "detail": detail,
+            "summary": summary,
+            "last_run_at": (started_at or finished_at).isoformat(),
+        }
         path = self._schedule_state_path()
         payload = {
             "completed_runs": {
                 job: stamp.isoformat()
                 for job, stamp in sorted(self._completed_runs.items())
             },
-            "last_results": dict(sorted(self._completed_results.items())),
+            "last_results": dict(sorted(self._last_results.items())),
         }
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -763,6 +770,7 @@ class AutomationCoordinator:
                 return
             if telemetry is not None:
                 telemetry.provider_deferred = False
+                telemetry.last_run_at = datetime.now(UTC)
             work = work_for.set(name)
             try:
                 result = func()
@@ -770,8 +778,8 @@ class AutomationCoordinator:
                     await result
             finally:
                 work_for.reset(work)
-            if telemetry is not None and telemetry.last_status in {"ok", "warning"}:
-                if not telemetry.summary:
+            if telemetry is not None:
+                if telemetry.last_status in {"ok", "warning"} and not telemetry.summary:
                     # Settings would fall back to the job's telemetry codes.
                     logger.warning(
                         "Background job %s finished without a sentence "
@@ -779,12 +787,13 @@ class AutomationCoordinator:
                         name,
                         telemetry.detail,
                     )
-                self._record_completed_run(
+                self._record_run_result(
                     name,
                     datetime.now(UTC),
                     telemetry.last_status,
                     telemetry.detail,
                     telemetry.summary,
+                    started_at=telemetry.last_run_at,
                 )
         finally:
             self._active_jobs.discard(name)
@@ -802,18 +811,19 @@ class AutomationCoordinator:
             name=name,
             interval_seconds=interval_seconds,
             enabled=enabled,
-            # Status shows the last recorded completion, not "not run yet",
-            # when the job last finished before this process started.
             last_run_at=self._completed_runs.get(name),
             last_status="disabled" if not enabled else "idle",
         )
-        # After a restart, show what the job found last time rather than a
-        # blank "idle" beside its last run time.
-        previous = self._completed_results.get(name)
+        previous = self._last_results.get(name)
         if enabled and previous and previous.get("status"):
-            self.telemetry[name].last_status = str(previous["status"])
-            self.telemetry[name].detail = previous.get("detail")
-            self.telemetry[name].summary = previous.get("summary")
+            telemetry = self.telemetry[name]
+            telemetry.last_status = str(previous["status"])
+            telemetry.last_run_at = (
+                parse_iso_datetime(previous.get("last_run_at")) or telemetry.last_run_at
+            )
+            telemetry.detail = previous.get("detail")
+            telemetry.summary = previous.get("summary")
+            telemetry.provider_deferred = telemetry.last_status == "deferred"
         if enabled:
             self._add_interval_job(name, func, interval_seconds)
 

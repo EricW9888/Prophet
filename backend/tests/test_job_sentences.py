@@ -146,7 +146,7 @@ async def test_a_running_job_shows_its_last_sentence_and_a_silent_run_is_logged(
     telemetry = JobTelemetry("synthetic_job", 60, last_status="ok")
     telemetry.summary = "Checked 3 feeds."
     coordinator.telemetry["synthetic_job"] = telemetry
-    monkeypatch.setattr(coordinator, "_record_completed_run", Mock())
+    monkeypatch.setattr(coordinator, "_record_run_result", Mock())
     monkeypatch.setattr(coordinator, "sync_runtime_jobs", Mock())
     seen_while_running = []
 

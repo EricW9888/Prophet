@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 
@@ -25,7 +26,7 @@ def _registered_first_run(coordinator: AutomationCoordinator, name: str) -> date
 def test_restart_resumes_a_daily_job_from_its_last_completed_run(monkeypatch, tmp_path):
     first = _coordinator(monkeypatch, tmp_path)
     finished = datetime.now(UTC) - timedelta(hours=23)
-    first._record_completed_run("database_backup", finished)
+    first._record_run_result("database_backup", finished, "ok")
 
     # A process restart: a new coordinator reads the saved state.
     restarted = _coordinator(monkeypatch, tmp_path)
@@ -77,6 +78,39 @@ async def test_only_a_completed_run_is_recorded(monkeypatch, tmp_path):
     saved = coordinator._load_completed_runs()
     assert "database_backup" in saved
     assert "integrity_audit" not in saved
+    coordinator._register_job("integrity_audit", Mock(), 3600, True)
+    assert coordinator.telemetry["integrity_audit"].last_status == "error"
+
+
+async def test_newer_failure_survives_restart_without_moving_the_schedule(
+    monkeypatch, tmp_path
+):
+    from investos.services import automation
+
+    monkeypatch.setattr(automation.AgentActionLogService, "append", Mock())
+    first = _coordinator(monkeypatch, tmp_path)
+    name = "entity_hygiene"
+    previous = datetime.now(UTC) - timedelta(hours=5)
+    first._record_run_result(name, previous, "ok", "Previous run succeeded")
+    first._register_job(name, Mock(), 21600, True)
+
+    async def fail():
+        first._record_job_failure(
+            job_name=name,
+            error=ValueError("Synthetic cleanup failure"),
+            summary="Cleanup could not complete.",
+        )
+
+    await first._dispatch_job(name, fail, trigger="manual")
+
+    restarted = _coordinator(monkeypatch, tmp_path)
+    restarted._completed_runs = restarted._load_completed_runs()
+    restarted._register_job(name, Mock(), 21600, True)
+    job = restarted.telemetry[name]
+    assert job.last_status == "error"
+    assert job.summary == "Cleanup could not complete."
+    assert job.last_run_at > previous
+    assert _registered_first_run(restarted, name) == previous + timedelta(hours=6)
 
 
 def test_unreadable_schedule_state_treats_jobs_as_overdue(monkeypatch, tmp_path):
@@ -91,7 +125,19 @@ def test_unreadable_schedule_state_treats_jobs_as_overdue(monkeypatch, tmp_path)
 def test_status_after_a_restart_shows_the_recorded_last_run(monkeypatch, tmp_path):
     first = _coordinator(monkeypatch, tmp_path)
     finished = datetime.now(UTC) - timedelta(hours=22)
-    first._record_completed_run("database_backup", finished)
+    path = first._schedule_state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "completed_runs": {"database_backup": finished.isoformat()},
+                "last_results": {
+                    "database_backup": {"status": "ok", "summary": "Saved a backup."}
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
 
     restarted = _coordinator(monkeypatch, tmp_path)
     restarted._completed_runs = restarted._load_completed_runs()
@@ -100,6 +146,7 @@ def test_status_after_a_restart_shows_the_recorded_last_run(monkeypatch, tmp_pat
 
     # Before the fix Status read "Not run yet" for a backup that ran 22 hours ago.
     assert restarted.telemetry["database_backup"].last_run_at == finished
+    assert restarted.telemetry["database_backup"].summary == "Saved a backup."
     assert restarted.telemetry["integrity_audit"].last_run_at is None
 
 
