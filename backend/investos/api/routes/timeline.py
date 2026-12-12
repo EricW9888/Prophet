@@ -19,11 +19,6 @@ from investos.models.knowledge_mutation import KnowledgeMutation
 from investos.models.portfolio import Position
 from investos.models.source import Source
 from investos.schemas.provenance import EvidenceSourceReferenceResponse
-from investos.services.edgar_intake import (
-    edgar_items_administrative,
-    is_edgar_current_report,
-    is_edgar_routine_filing,
-)
 from investos.services.evidence_provenance import build_evidence_source_reference
 from investos.services.followed_subjects import followed_companies
 from investos.services.knowledge_time import (
@@ -32,6 +27,10 @@ from investos.services.knowledge_time import (
     assess_knowledge_time,
     is_legacy_synthetic_event_time,
     supported_fact_event_time,
+)
+from investos.services.market_release_evidence import (
+    government_release_evidence,
+    market_event_evidence,
 )
 from investos.services.operating_state import OperatingStateService
 from investos.services.source_claim_policy import (
@@ -237,6 +236,8 @@ CONTRADICTION_BONUS = {
 def _fact_signal_score(
     item: Fact | Claim | Event,
     temporal: KnowledgeTemporalContext | None = None,
+    *,
+    directness: str | None = None,
 ) -> float:
     """One scale for every item the Feed ranks. An event has no contradiction
     role; its importance, directness and tier come from extraction (#482)."""
@@ -244,7 +245,7 @@ def _fact_signal_score(
     contradiction_role = getattr(item, "contradiction_role", "neutral")
     return round(
         (IMPORTANCE_SCORE.get(item.importance, 0.35) * 0.45)
-        + (DIRECTNESS_SCORE.get(item.directness, 0.35) * 0.25)
+        + (DIRECTNESS_SCORE.get(directness or item.directness, 0.35) * 0.25)
         + (NOVELTY_SCORE.get(novelty, 0.2) * 0.2)
         # Disagreement matters while the news is new: an old or background
         # item that contradicts consensus no longer leads the Feed.
@@ -746,38 +747,18 @@ async def _subjects_by_node(session: AsyncSession, kind: str, node_ids: list) ->
 
 
 def _confirmed_market_event(now: datetime):
-    administrative_filing = and_(
-        is_edgar_current_report(RawEvidence.url, RawEvidence.title),
-        edgar_items_administrative(RawEvidence.metadata_json),
-    )
-    receipt = (
-        select(1)
-        .select_from(Edge)
-        .join(SourceItem, SourceItem.id == Edge.target_id)
-        .join(RawEvidence, RawEvidence.id == SourceItem.raw_evidence_id)
-        .where(
-            Edge.source_id == Event.id,
-            Edge.source_type == "event",
-            Edge.target_type == "source_item",
-            Edge.relationship_type == "extracted_from",
-            RawEvidence.url.is_not(None),
-            ~func.coalesce(
-                is_edgar_routine_filing(
-                    RawEvidence.source_item_type, RawEvidence.title
-                ),
-                False,
-            ),
-            ~func.coalesce(administrative_filing, False),
-        )
-        .exists()
-    )
     return and_(
         Event.importance == "critical",
         Event.directness == "primary",
         Event.tier == "hard_fact",
         Event.event_time <= now,
-        receipt,
+        market_event_evidence().where(Edge.source_id == Event.id).exists(),
     )
+
+
+def _current_government_release(now: datetime):
+    receipts = government_release_evidence(now).subquery()
+    return Event.id.in_(select(receipts.c.event_id))
 
 
 @router.get("", response_model=list[TimelineItemResponse])
@@ -796,6 +777,7 @@ async def get_timeline(
         return []
     now = datetime.now(UTC)
     candidates = []
+    publisher_release_ids = set()
     followed = [entity.id for entity, _ in await followed_companies(session)]
     # With nothing followed yet, everything stays eligible.
     world = await _your_world(session, followed) if view == "attention" else set()
@@ -806,6 +788,18 @@ async def get_timeline(
         if item_type not in (None, kind):
             continue
         newest = select(model).where(model.is_deprecated.is_(False))
+        publisher_rows = []
+        if kind == "event" and view in {"attention", "briefing"}:
+            publisher_rows = await _load_timeline_candidates(
+                session,
+                newest.where(_current_government_release(now)),
+                model=model,
+                kind=kind,
+                view=view,
+                limit=limit,
+                now=now,
+            )
+            publisher_release_ids = {row.node.id for row in publisher_rows}
         if world:
             # Keep portfolio and broad market context. A confirmed critical
             # event can also earn attention before a portfolio link is known.
@@ -869,12 +863,12 @@ async def get_timeline(
             await _subjects_by_node(
                 session,
                 kind,
-                [row.node.id for row in followed_rows + general_rows],
+                [row.node.id for row in publisher_rows + followed_rows + general_rows],
             )
             if exposure
             else {}
         )
-        for row in followed_rows + general_rows:
+        for row in publisher_rows + followed_rows + general_rows:
             node = row.node
             if node.id in seen_nodes:
                 continue
@@ -888,7 +882,13 @@ async def get_timeline(
                 (
                     _event_signal_score(node)
                     if isinstance(node, Event) and not node.importance
-                    else _fact_signal_score(node, row.temporal)
+                    else _fact_signal_score(
+                        node,
+                        row.temporal,
+                        directness=(
+                            "primary" if node.id in publisher_release_ids else None
+                        ),
+                    )
                 )
                 + (
                     FOLLOWED_SUBJECT_BONUS
@@ -907,7 +907,10 @@ async def get_timeline(
     if view == "all":
         candidates.sort(key=lambda row: row[4].node.created_at, reverse=True)
     else:
-        candidates.sort(key=lambda row: (row[0], row[1]), reverse=True)
+        candidates.sort(
+            key=lambda row: (row[4].node.id in publisher_release_ids, row[0], row[1]),
+            reverse=True,
+        )
     items = []
     reads = _TimelineContextReads()
     seen: set[tuple[str, str, str | None, str | None]] = set()
@@ -955,7 +958,11 @@ async def get_timeline(
                     if event
                     else node.importance
                 ),
-                directness=(node.directness or "primary") if event else node.directness,
+                directness=(
+                    "primary"
+                    if node.id in publisher_release_ids
+                    else ((node.directness or "primary") if event else node.directness)
+                ),
                 novelty=temporal.novelty,
                 contradiction_role="neutral" if event else node.contradiction_role,
                 signal_score=score,

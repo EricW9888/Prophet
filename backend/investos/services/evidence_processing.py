@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -33,6 +34,7 @@ from investos.models.news import PublisherFeed
 from investos.models.source import Source
 from investos.models.watcher import ActiveWatcher, WatcherEvidenceEvaluation
 from investos.services.company_filings import FOLLOWED_FILINGS_FEED_URL
+from investos.services.corroboration import source_authority
 from investos.services.edgar_intake import (
     edgar_items_administrative,
     edgar_items_material,
@@ -44,7 +46,45 @@ from investos.services.source_text import source_text_coverage
 # A current report announcing a material event (results, an acquisition, a
 # leadership change) is read this much ahead of same-age work.
 MATERIAL_8K_ADVANCE = timedelta(hours=24)
-GOVERNMENT_PUBLICATION_URL = r"^https://([a-z0-9-]+\.)+gov(?::443)?([/?#]|$)"
+GOVERNMENT_PUBLISHER = (
+    r"^https://(?:[a-z0-9-]+\.)*([a-z0-9-]+\.gov)(?::443)?(?:[/?#]|$)"
+)
+
+
+def publisher_feed_timing(observation):
+    return or_(
+        observation.metadata_json["publication_basis"].astext
+        == "publisher_feed_metadata",
+        observation.metadata_json["intake_time_basis"].astext
+        == "publisher_feed_updated",
+    )
+
+
+def government_publisher_origin(observation, canonical_url):
+    """Match the original agency across the feed, entry and fetched document."""
+    publisher = func.substring(func.lower(canonical_url), GOVERNMENT_PUBLISHER)
+    return and_(
+        func.substring(func.lower(observation.query), GOVERNMENT_PUBLISHER)
+        == publisher,
+        func.substring(func.lower(observation.url), GOVERNMENT_PUBLISHER) == publisher,
+    )
+
+
+def government_publisher_receipt(evidence_id, canonical_url, *conditions):
+    observation = ResearchDiscoveryObservation
+    return (
+        select(1)
+        .where(
+            observation.provider == "publisher_feed",
+            observation.outcome == "ingested_evidence",
+            observation.evidence_id == evidence_id,
+            government_publisher_origin(observation, canonical_url),
+            *conditions,
+        )
+        .correlate_except(observation)
+        .exists()
+    )
+
 
 PUBLIC_SOURCE_TYPES = frozenset(
     {
@@ -135,6 +175,27 @@ class EvidenceProcessingService:
 
     def __init__(self, session: AsyncSession):
         self.session = session
+
+    async def has_government_publisher_receipt(self, evidence: RawEvidence) -> bool:
+        canonical_url = (evidence.metadata_json or {}).get("canonical_source_url")
+        if not isinstance(canonical_url, str) or not re.match(
+            GOVERNMENT_PUBLISHER, canonical_url, re.IGNORECASE
+        ):
+            return False
+        return bool(
+            await self.session.scalar(
+                select(government_publisher_receipt(evidence.id, canonical_url))
+            )
+        )
+
+    async def evidence_authority(
+        self, evidence: RawEvidence, source_type: str | None
+    ) -> str:
+        return source_authority(
+            source_type,
+            evidence.metadata_json,
+            original_publisher=await self.has_government_publisher_receipt(evidence),
+        )
 
     def queue_subject_refresh(
         self,
@@ -437,18 +498,12 @@ class EvidenceProcessingService:
                 (recently_captured & recently_observed, 1),
                 else_=0,
             )
-            feed_timing = or_(
-                observation.metadata_json["publication_basis"].astext
-                == "publisher_feed_metadata",
-                observation.metadata_json["intake_time_basis"].astext
-                == "publisher_feed_updated",
-            )
+            feed_timing = publisher_feed_timing(observation)
             current_page_date = RawEvidence.public_time.between(eligible_since, now)
             agency_origin = and_(
-                observation.query.regexp_match(GOVERNMENT_PUBLICATION_URL, flags="i"),
-                observation.url.regexp_match(GOVERNMENT_PUBLICATION_URL, flags="i"),
-                RawEvidence.metadata_json["canonical_source_url"].astext.regexp_match(
-                    GOVERNMENT_PUBLICATION_URL, flags="i"
+                government_publisher_origin(
+                    observation,
+                    RawEvidence.metadata_json["canonical_source_url"].astext,
                 ),
                 or_(current_page_date, RawEvidence.public_time.is_(None) & feed_timing),
             )

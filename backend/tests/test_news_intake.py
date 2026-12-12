@@ -1066,6 +1066,8 @@ async def test_unattended_extraction_interleaves_new_publisher_work_with_backlog
     [
         ("authority.example.test", "authority.example.test", "official", "original"),
         ("agency.example.gov", "agency.example.gov", "news", "original"),
+        ("data.example.gov", "agency.example.gov", "news", "original"),
+        ("different.gov", "agency.example.gov", "news", "recap"),
         ("agency.gov.example.test", "agency.gov.example.test", "news", "recap"),
         ("news.example.test", "agency.example.gov", "news", "recap"),
         ("agency.example.gov", "news.example.test", "news", "recap"),
@@ -1129,6 +1131,9 @@ async def test_dated_official_release_keeps_a_publisher_turn_after_an_outage(
     records[original].created_at = now - timedelta(minutes=44)
     await session.flush()
     queue = EvidenceProcessingService(session)
+    assert await queue.evidence_authority(records[original], source_type) == (
+        "primary" if expected == "original" else "secondary"
+    )
     assert (
         await queue.next_due_evidence(
             model_available=False, prefer_recent_publisher=True

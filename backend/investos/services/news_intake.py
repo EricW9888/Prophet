@@ -38,9 +38,11 @@ from investos.services.ingestion import (
     SourceContentUnavailable,
     _html_to_text,
 )
+from investos.services.market_release_evidence import government_release_context
 from investos.services.source_learning import SourceLearningService
 
 FEED_PROVIDER = "publisher_feed"
+RECENT_CONTEXT_LIMIT = 12
 NON_CURRENT_FEED_OUTCOMES = (
     "superseded_by_feed_update",
     "publication_unverified",
@@ -796,7 +798,7 @@ class NewsIntakeService:
         )
 
     async def recent_context(self, *, window_hours=24, as_of=None):
-        """Expose only recently checked publisher discoveries as provisional context."""
+        """Expose original passages and recently checked provisional discoveries."""
         now = as_of or datetime.now(UTC)
         earliest = now - timedelta(hours=window_hours)
         fresh_since = now - timedelta(seconds=settings.NEWS_INTAKE_POLL_SECONDS * 2)
@@ -853,8 +855,18 @@ class NewsIntakeService:
                     .limit(200)
                 )
             )
+        releases = (
+            await government_release_context(
+                self.session, now, limit=RECENT_CONTEXT_LIMIT
+            )
+            if settings.NEWS_INTAKE_ENABLED
+            else []
+        )
+        release_urls = {release["url"] for release in releases}
         results = []
         for row in rows:
+            if row.url in release_urls:
+                continue
             metadata = row.metadata_json or {}
             time_basis = _feed_time_basis(
                 parse_publication_datetime(metadata.get("published_date")),
@@ -880,7 +892,7 @@ class NewsIntakeService:
                     "feed_rank": row.result_rank,
                 }
             )
-            if len(results) == 12:
+            if len(results) == RECENT_CONTEXT_LIMIT:
                 break
         if not settings.NEWS_INTAKE_ENABLED:
             status = "intake_disabled"
@@ -888,22 +900,33 @@ class NewsIntakeService:
             status = "no_fresh_feed_checks"
         else:
             status = "provisional" if results else "no_recent_results"
-        return {
-            "results": results,
-            "checks": [
+        checks = [
+            {
+                "lane": "Publisher news",
+                "query": "; ".join(dict.fromkeys(f.name for f in fresh))
+                or "Publisher feeds",
+                "status": status,
+                "result_count": len(results),
+                "window_hours": window_hours,
+                "coverage": "bounded_publisher_feeds_not_exhaustive",
+                "fresh_feeds": len(fresh),
+                "enabled_feeds": len(feeds),
+            }
+        ]
+        if releases:
+            checks.append(
                 {
-                    "lane": "Publisher news",
-                    "query": "; ".join(dict.fromkeys(f.name for f in fresh))
-                    or "Publisher feeds",
-                    "status": status,
-                    "result_count": len(results),
-                    "window_hours": window_hours,
-                    "coverage": "bounded_publisher_feeds_not_exhaustive",
-                    "fresh_feeds": len(fresh),
+                    "lane": "Stored government releases",
+                    "query": "Original publisher passages retained by Prophet",
+                    "status": "retained",
+                    "result_count": len(releases),
+                    "window_hours": settings.NEWS_INTAKE_LOOKBACK_HOURS,
+                    "coverage": "stored_evidence_not_current_search",
+                    "fresh_feeds": 0,
                     "enabled_feeds": len(feeds),
                 }
-            ],
-        }
+            )
+        return {"results": releases + results, "checks": checks}
 
     async def status(self, *, offset=0, current_only=False, query=""):
         now = datetime.now(UTC)

@@ -76,7 +76,9 @@ def normalized_publisher_host(value: object) -> str | None:
     return host or None
 
 
-def source_authority(source_type: object, metadata: object = None) -> str:
+def source_authority(
+    source_type: object, metadata: object = None, *, original_publisher: bool = False
+) -> str:
     """Classify provenance conservatively, preferring explicit ingestion metadata."""
     payload = metadata if isinstance(metadata, dict) else {}
     explicit = (
@@ -94,7 +96,7 @@ def source_authority(source_type: object, metadata: object = None) -> str:
     if payload.get("is_primary_source") is True:
         return "primary"
     normalized_type = str(source_type or "").strip().casefold()
-    if normalized_type in {"filing", "official"}:
+    if normalized_type in {"filing", "official"} or original_publisher:
         return "primary"
     return "secondary"
 

@@ -267,8 +267,9 @@ Extraction wakes again after durable progress when another attempt is ready.
 The worker alternates oldest eligible work with a publisher first pass.
 On publisher turns a time-qualified official release can lead newer reporting.
 Direct U.S. government releases qualify when the feed, entry URL and captured
-canonical URL are on HTTPS `.gov` domains, including older evidence cataloged
-as news. This uses the saved receipt and leaves operator source trust intact.
+canonical URL are on the same registered HTTPS `.gov` domain. Extraction uses
+the same receipt to identify the original publisher, including for evidence
+cataloged as news. The publisher relationship leaves operator source trust intact.
 Other publisher releases and EDGAR current reports favor those discovered and
 captured within two feed polls. A release with a publication
 date inside the news lookback can take a priority turn during a followed-company
@@ -496,8 +497,15 @@ history while the original claim and its provenance remain unchanged.
 Feed attention prioritizes holdings and their documented relationships.
 A current critical event with primary evidence can earn attention before that
 relationship is known. A routine filing or an event that is still scheduled
-does not qualify through that route. The briefing ends its database read
-transaction before model ranking and review.
+does not qualify through that route. Feed and briefing also consider already
+extracted high-importance facts about recent government releases before applying
+their ordinary candidate limits. The event needs a passage bound to the same
+current publisher receipt. A partly read document can qualify through its stored
+event. The briefing ends its database read transaction before model ranking
+and review.
+Broad Chat research uses the same verified passages from retained releases.
+Their event dates and evidence links remain available during a search outage.
+Fresh feed checks retain their own coverage window.
 
 ## Retrieval and Reasoning
 
