@@ -5,7 +5,7 @@ import os
 import re
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, func, or_, select, text, update
+from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
@@ -13,7 +13,6 @@ from investos.models.conclusion import ConclusionRevision, ConclusionState
 from investos.models.coverage import (
     CoverageMap,
     MissingEvidenceClass,
-    Resolution,
     UnresolvedQuestion,
 )
 from investos.models.decision import DecisionJournal
@@ -42,6 +41,7 @@ from investos.services.artifact_hygiene import (
 )
 from investos.services.graph_edge_state import GraphEdgeStateService
 from investos.services.knowledge_audit import KnowledgeAuditService
+from investos.services.question_lifecycle import coverage_for_cleanup
 from investos.services.security_catalog import SecurityCatalogService
 
 
@@ -511,67 +511,13 @@ class EntityHygieneService:
                 removed[label] = 0
         return removed
 
-    async def _cascade_delete(self, entity_id) -> None:
+    async def _cascade_delete(self, entity_id, empty_coverage_ids) -> None:
         """Delete an entity and its auto-generated satellites in FK order."""
         await self._delete_investment_objects_for_entity(entity_id)
 
-        # Coverage maps -> resolutions -> questions/classes -> maps
-        cov_ids = (
-            (
-                await self.session.execute(
-                    select(CoverageMap.id).where(
-                        CoverageMap.subject_type == "entity",
-                        CoverageMap.subject_id == entity_id,
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        if cov_ids:
-            q_ids = (
-                (
-                    await self.session.execute(
-                        select(UnresolvedQuestion.id).where(
-                            UnresolvedQuestion.coverage_map_id.in_(cov_ids)
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            c_ids = (
-                (
-                    await self.session.execute(
-                        select(MissingEvidenceClass.id).where(
-                            MissingEvidenceClass.coverage_map_id.in_(cov_ids)
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            if q_ids or c_ids:
-                await self.session.execute(
-                    delete(Resolution).where(
-                        or_(
-                            Resolution.unresolved_question_id.in_(q_ids or [None]),
-                            Resolution.missing_evidence_class_id.in_(c_ids or [None]),
-                        )
-                    )
-                )
+        if empty_coverage_ids:
             await self.session.execute(
-                delete(UnresolvedQuestion).where(
-                    UnresolvedQuestion.coverage_map_id.in_(cov_ids)
-                )
-            )
-            await self.session.execute(
-                delete(MissingEvidenceClass).where(
-                    MissingEvidenceClass.coverage_map_id.in_(cov_ids)
-                )
-            )
-            await self.session.execute(
-                delete(CoverageMap).where(CoverageMap.id.in_(cov_ids))
+                delete(CoverageMap).where(CoverageMap.id.in_(empty_coverage_ids))
             )
 
         # Profiles (table 'dossiers') -> snapshots/deltas -> profiles
@@ -1420,9 +1366,21 @@ class EntityHygieneService:
                     )
                 reclassified.append(record)
             elif deletable:
+                empty_maps, saved_maps = await coverage_for_cleanup(
+                    self.session,
+                    and_(
+                        CoverageMap.subject_type == "entity",
+                        CoverageMap.subject_id == e.id,
+                    ),
+                    dry_run=dry_run,
+                )
+                if saved_maps:
+                    record["kept_reason"] = "saved research"
+                    flagged.append(record)
+                    continue
                 if not dry_run:
                     await self._record_entity_deletion(e, record)
-                    await self._cascade_delete(e.id)
+                    await self._cascade_delete(e.id, empty_maps)
                 deleted.append(record)
             else:
                 record["kept_reason"] = (
