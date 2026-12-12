@@ -538,9 +538,12 @@ class MarketDataService:
                 }
             return remembered.get(day)
 
-        def regular_session(timestamp: int) -> bool:
+        def regular_open(timestamp: int) -> datetime | None:
             # A same-date daily label alone is not a verified opening time.
-            return bool(session_start and session_end and timestamp == session_start)
+            period = session_period(timestamp)
+            if period and period["opens_at"].timestamp() == timestamp:
+                return period["opens_at"]
+            return None
 
         def completed_at(timestamp: int) -> datetime:
             day = datetime.fromtimestamp(timestamp, timezone).date()
@@ -562,11 +565,7 @@ class MarketDataService:
                 "open": (
                     self._finite_number(opens[index]) if index < len(opens) else None
                 ),
-                "session_open_at": (
-                    datetime.fromtimestamp(session_start, UTC)
-                    if regular_session(timestamp)
-                    else None
-                ),
+                "session_open_at": regular_open(timestamp),
                 "adjusted_close": (
                     self._finite_number(adjusted[index])
                     if index < len(adjusted)

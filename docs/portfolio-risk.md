@@ -157,8 +157,10 @@ next-session comparison. A warning can model a 25% reduction only if the
 next regular open followed detection by at least 15 minutes. Re-entry uses
 that session's close and costs are 10 basis points each way. Decision and
 outcome receipts have separate hashes. Prices and identity must align across
-the two captures. A revised reference close, changed corporate-action basis,
-or missing synchronized opening marks makes that case unavailable. Open-to-
+the two captures. A revised reference close, a changed provider adjustment,
+or missing synchronized opening marks makes that case unavailable. When the
+provider advances its session metadata, an already observed opening remains
+usable for the same instrument and matching daily bar. Open-to-
 close fills are paper reference marks with no bid/ask, liquidity, or tax
 model. Paper alerts record detection and a simulated response window.
 

@@ -86,12 +86,22 @@ async def test_completed_session_survives_rollover_restart_and_price_revision(
             assert after["retrieved_at"] != first["retrieved_at"]
             assert after["current_price"] == 90
             assert (
+                after["daily_observations"][-1]["session_open_at"]
+                == first["daily_observations"][-1]["session_open_at"]
+                == "2025-05-21T13:30:00+00:00"
+            )
+            assert (
                 after["daily_observations"][-1]["completion_observed_at"]
                 == first["retrieved_at"]
             )
             chart["indicators"]["quote"][0]["close"][-1] = 91
             revised = await service.fetch_signal_snapshot("SYN-SESSION")
             assert revised["current_price"] == 91
+
+            # A date match alone cannot prove the bar is labeled at the open.
+            chart["timestamp"] = [opens - 86400, opens + 60]
+            shifted = await service.fetch_signal_snapshot("SYN-SESSION")
+            assert shifted["daily_observations"][-1]["session_open_at"] is None
 
             # Three hours after the close the provider drops the day's bar:
             # its daily series is lagging, so the session is pending and the
