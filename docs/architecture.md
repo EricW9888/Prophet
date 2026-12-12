@@ -266,6 +266,9 @@ capture window. These followed-company filings lead ordinary extraction turns.
 Extraction wakes again after durable progress when another attempt is ready.
 The worker alternates oldest eligible work with a publisher first pass.
 On publisher turns a time-qualified official release can lead newer reporting.
+Direct U.S. government releases qualify when the feed, entry URL and captured
+canonical URL are on HTTPS `.gov` domains, including older evidence cataloged
+as news. This uses the saved receipt and leaves operator source trust intact.
 Other publisher releases and EDGAR current reports favor those discovered and
 captured within two feed polls. A release with a publication
 date inside the news lookback can take a priority turn during a followed-company

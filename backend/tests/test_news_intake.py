@@ -1061,25 +1061,35 @@ async def test_unattended_extraction_interleaves_new_publisher_work_with_backlog
     assert attempts[4] == records[backfill]
 
 
+@pytest.mark.parametrize(
+    ("feed_host", "release_host", "source_type", "expected"),
+    [
+        ("authority.example.test", "authority.example.test", "official", "original"),
+        ("agency.example.gov", "agency.example.gov", "news", "original"),
+        ("agency.gov.example.test", "agency.gov.example.test", "news", "recap"),
+        ("news.example.test", "agency.example.gov", "news", "recap"),
+        ("agency.example.gov", "news.example.test", "news", "recap"),
+    ],
+)
 async def test_dated_official_release_keeps_a_publisher_turn_after_an_outage(
-    workflow_session, monkeypatch
+    workflow_session, monkeypatch, feed_host, release_host, source_type, expected
 ):
     session = workflow_session
     now = datetime.now(UTC)
     monkeypatch.setattr(settings, "NEWS_FEED_URLS", [])
     monkeypatch.setattr(settings, "NEWS_INTAKE_POLL_SECONDS", 300)
-    original = "https://authority.example.test/decision"
-    undated = "https://authority.example.test/announcement"
-    recap = "https://news.example.test/recap"
-    authority = PublisherFeed(
-        url="https://authority.example.test/feed", name="Public agency"
+    original = f"https://{release_host}/decision"
+    undated = f"https://{release_host}/announcement"
+    recap = "https://reporting.example.test/recap"
+    authority = PublisherFeed(url=f"https://{feed_host}/feed", name="Public agency")
+    publisher = PublisherFeed(
+        url="https://reporting.example.test/feed", name="News outlet"
     )
-    publisher = PublisherFeed(url="https://news.example.test/feed", name="News outlet")
     session.add_all(
         [
             authority,
             publisher,
-            Source(name="authority.example.test", source_type="official"),
+            Source(name=release_host, source_type=source_type),
         ]
     )
     await session.flush()
@@ -1113,6 +1123,9 @@ async def test_dated_official_release_keeps_a_publisher_turn_after_an_outage(
         )
     }
     assert records[original].public_time is None
+    assert (
+        await session.get(Source, records[original].source_id)
+    ).source_type == source_type
     records[original].created_at = now - timedelta(minutes=44)
     await session.flush()
     queue = EvidenceProcessingService(session)
@@ -1124,7 +1137,7 @@ async def test_dated_official_release_keeps_a_publisher_turn_after_an_outage(
     )
     assert (
         await queue.next_due_evidence(prefer_recent_publisher=True, public_only=True)
-    ).id == records[original].id
+    ).id == records[original if expected == "original" else recap].id
 
 
 async def test_issuer_current_report_keeps_priority_during_a_filing_backlog(
