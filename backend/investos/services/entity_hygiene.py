@@ -3,7 +3,10 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections import defaultdict
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +46,15 @@ from investos.services.graph_edge_state import GraphEdgeStateService
 from investos.services.knowledge_audit import KnowledgeAuditService
 from investos.services.question_lifecycle import coverage_for_cleanup
 from investos.services.security_catalog import SecurityCatalogService
+
+
+@dataclass
+class CanonicalCompanyIndex:
+    tickers: set[str]
+    ticker_words: set[str]
+    by_name: dict[str, list[dict]]
+    by_ticker: dict[str, list[dict]]
+    entity_ids: set[UUID]
 
 
 class EntityHygieneService:
@@ -240,82 +252,92 @@ class EntityHygieneService:
         name: str | None, known_tickers: set[str]
     ) -> set[str]:
         """Return explicit uppercase ticker mentions; titlecase product names do not count."""
-        tickers = {ticker.upper() for ticker in known_tickers if ticker}
         mentions: set[str] = set()
         for token in re.findall(r"\b[A-Z]{1,8}(?:\.[A-Z]{1,4})?\b", name or ""):
             root = token.split(".", 1)[0]
-            if root in tickers:
+            if root in known_tickers:
                 mentions.add(root)
         return mentions
 
     @classmethod
-    def _entity_name_key(
-        cls, name: str | None, *, known_tickers: set[str] | None = None
-    ) -> str:
-        known = {ticker.casefold() for ticker in known_tickers or set()}
+    def _entity_name_key(cls, name: str | None, *, ticker_words: set[str]) -> str:
         without_parentheticals = re.sub(r"\([^)]*\)", " ", name or "")
         words = re.findall(r"[a-z0-9]+", without_parentheticals.casefold())
         useful = [
             word
             for word in words
             if word
-            and word not in known
+            and word not in ticker_words
             and word not in cls._ENTITY_NAME_STOPWORDS
             and not word.isdigit()
         ]
         return " ".join(useful)
 
     @classmethod
-    def _duplicate_entity_target_name(
-        cls,
-        candidate_name: str | None,
-        canonical_entries: list[dict],
-    ) -> dict | None:
-        """Choose a canonical security-backed entity only when the match is conservative."""
-        known_tickers = {
+    def _index_canonical_companies(
+        cls, canonical_entries: list[dict]
+    ) -> CanonicalCompanyIndex:
+        tickers = {
             str(entry.get("ticker") or "").upper()
             for entry in canonical_entries
             if entry.get("ticker")
         }
-        explicit_tickers = cls._explicit_ticker_mentions(candidate_name, known_tickers)
+        ticker_words = {ticker.casefold() for ticker in tickers}
+        by_name: dict[str, list[dict]] = defaultdict(list)
+        by_ticker: dict[str, list[dict]] = defaultdict(list)
+        for entry in canonical_entries:
+            name = cls._entity_name_key(
+                str(entry.get("name") or ""), ticker_words=ticker_words
+            )
+            if name:
+                by_name[name].append(entry)
+                if entry.get("ticker"):
+                    by_ticker[str(entry["ticker"]).upper()].append(entry)
+        return CanonicalCompanyIndex(
+            tickers,
+            ticker_words,
+            by_name,
+            by_ticker,
+            {entry["entity_id"] for entry in canonical_entries if "entity_id" in entry},
+        )
+
+    @classmethod
+    def _duplicate_entity_target_name(
+        cls,
+        candidate_name: str | None,
+        canonical_entries: list[dict] | CanonicalCompanyIndex,
+    ) -> dict | None:
+        """Choose a canonical security-backed entity only when the match is conservative."""
+        index = (
+            canonical_entries
+            if isinstance(canonical_entries, CanonicalCompanyIndex)
+            else cls._index_canonical_companies(canonical_entries)
+        )
+        explicit_tickers = cls._explicit_ticker_mentions(candidate_name, index.tickers)
         if len(explicit_tickers) > 1:
             return None
 
         candidate_key = cls._entity_name_key(
-            candidate_name, known_tickers=known_tickers
+            candidate_name, ticker_words=index.ticker_words
         )
+        explicit_ticker = next(iter(explicit_tickers), None)
+        # A ticker by itself can identify the issuer. A fund or product name
+        # containing the ticker must still match the issuer's normalized name.
+        if candidate_key:
+            candidates = index.by_name.get(candidate_key, [])
+        elif explicit_ticker and cls._is_bare_ticker(candidate_name, explicit_ticker):
+            candidates = index.by_ticker.get(explicit_ticker, [])
+        else:
+            return None
         scored: list[tuple[int, int, str, dict]] = []
-        for entry in canonical_entries:
+        for entry in candidates:
             ticker = str(entry.get("ticker") or "").upper()
-            canonical_key = cls._entity_name_key(
-                str(entry.get("name") or ""), known_tickers=known_tickers
-            )
-            if not canonical_key:
-                continue
-            score = 0
-            reason = ""
-            # A ticker in a name identifies the issuer only when nothing else
-            # is left but the issuer's own name ("MEMA · Memory Alpha Corp").
-            # "Tradr 2X Short MEMA Daily ETF" names a fund that trades the
-            # stock; merging it made the fund's filings the company's.
-            if (
-                explicit_tickers
-                and ticker in explicit_tickers
-                and (
-                    candidate_key == canonical_key
-                    or (
-                        candidate_key == ""
-                        and cls._is_bare_ticker(candidate_name, ticker)
-                    )
-                )
-            ):
+            if ticker == explicit_ticker:
                 score = 100
                 reason = f"explicit ticker {ticker}"
-            elif candidate_key and candidate_key == canonical_key:
+            else:
                 score = 90
                 reason = "normalized name match"
-            if score < 90:
-                continue
             holding_rank = 1 if entry.get("is_active_holding") else 0
             scored.append((score, holding_rank, reason, entry))
 
@@ -1202,6 +1224,7 @@ class EntityHygieneService:
         canonical_entries = await self._canonical_security_entities()
         if not canonical_entries:
             return []
+        company_index = self._index_canonical_companies(canonical_entries)
         securityless_entities = (
             (
                 await self.session.execute(
@@ -1232,7 +1255,7 @@ class EntityHygieneService:
                 }
             else:
                 target_record = self._duplicate_entity_target_name(
-                    entity.name, canonical_entries
+                    entity.name, company_index
                 )
             if target_record is None:
                 continue
