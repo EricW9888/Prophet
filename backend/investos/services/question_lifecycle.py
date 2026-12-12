@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from investos.models.coverage import CoverageMap, QuestionHistory, UnresolvedQuestion
 from investos.models.entity import Security
+from investos.models.evidence import EvidenceProcessingState, SourceItem
 from investos.models.portfolio import Position
 
 ACTIVE_QUESTION_STATUSES = (
@@ -280,9 +281,29 @@ class QuestionLifecycleService:
 
     @staticmethod
     def due_clause():
+        ready_source = (
+            select(SourceItem.id)
+            .join(
+                EvidenceProcessingState,
+                EvidenceProcessingState.raw_evidence_id == SourceItem.raw_evidence_id,
+            )
+            .where(
+                SourceItem.raw_evidence_id
+                == UnresolvedQuestion.originating_evidence_id,
+                SourceItem.processing_status.in_(
+                    ("processed", "processed_adjacent_context")
+                ),
+                EvidenceProcessingState.extraction_status == "completed",
+            )
+            .exists()
+        )
         return or_(
             UnresolvedQuestion.next_review_at.is_(None),
             UnresolvedQuestion.next_review_at <= datetime.now(UTC),
+            # The timer is a fallback while extraction is pending.
+            (UnresolvedQuestion.status == "awaiting_extraction")
+            & (UnresolvedQuestion.next_action == "assess_evidence")
+            & ready_source,
         )
 
     @staticmethod

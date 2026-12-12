@@ -929,18 +929,7 @@ class ResearchService:
             return False
 
         original_text = source_item.extracted_text or ""
-        evidence_text = (
-            original_text
-            if retained
-            else "\n\n".join(
-                part.strip()
-                for part in (
-                    source_item.summary or "",
-                    source_item.extracted_text or "",
-                )
-                if part and part.strip()
-            )
-        )[:12000]
+        evidence_text = original_text[:12000]
         if len(evidence_text) < 80:
             if retained:
                 lifecycle.record(
@@ -1034,10 +1023,11 @@ class ResearchService:
         outcome = assessment.get("outcome") or (
             "answered" if assessment.get("answered") else "insufficient_evidence"
         )
+        if outcome == "answered" and not assessment.get("answered"):
+            outcome = "insufficient_evidence"
         assessment_summary = str(assessment.get("summary") or "").strip()
-        if retained:
-            if outcome == "answered" and not assessment.get("answered"):
-                outcome = "insufficient_evidence"
+        passage = None
+        if outcome in {"answered", "partial_answer"}:
             passage = bind_source_passage(
                 assessment,
                 assessment_summary,
@@ -1045,14 +1035,13 @@ class ResearchService:
                 source_item=source_item,
                 window={"end": len(evidence_text)},
             )
-            if (
-                outcome in {"answered", "partial_answer"}
-                and passage["status"] != "bound"
-            ):
+            if passage["status"] != "bound":
                 outcome = "unbound_source_answer"
-            elif outcome in {"answered", "partial_answer"}:
+                assessment_summary = ""
+            else:
                 assessment_summary = passage["exact"]
                 passage["assertion_hash"] = text_digest(assessment_summary)
+        if retained:
             lifecycle.record(
                 question,
                 "retained_source_assessed",
@@ -1074,13 +1063,20 @@ class ResearchService:
                 await self.session.commit()
                 return False
         if not assessment.get("answered") or outcome != "answered":
+            uncertainty = (
+                None
+                if outcome == "unbound_source_answer"
+                else assessment.get("remaining_uncertainty")
+            )
             lifecycle.retry_research(
                 question,
                 outcome,
                 partial=outcome == "partial_answer",
                 evidence_id=str(evidence_id),
-                assessment_summary=str(assessment.get("summary") or ""),
-                remaining_uncertainty=assessment.get("remaining_uncertainty"),
+                assessment_summary=assessment_summary,
+                remaining_uncertainty=uncertainty,
+                source_passage=passage,
+                reason=passage.get("reason") if passage else None,
             )
             await self.session.commit()
             self._log_research_action(
@@ -1093,8 +1089,9 @@ class ResearchService:
                 metadata_json={
                     "question_id": str(question.id),
                     "evidence_id": str(evidence_id),
-                    "assessment_summary": str(assessment.get("summary") or ""),
-                    "remaining_uncertainty": assessment.get("remaining_uncertainty"),
+                    "assessment_summary": assessment_summary,
+                    "remaining_uncertainty": uncertainty,
+                    "outcome": outcome,
                 },
             )
             return False
@@ -1132,6 +1129,8 @@ class ResearchService:
             outcome="direct_answer",
             evidence_id=str(evidence_id),
             assessment_summary=assessment_summary,
+            remaining_uncertainty=assessment.get("remaining_uncertainty"),
+            source_passage=passage,
         )
         await self.session.commit()
         self._log_research_action(
