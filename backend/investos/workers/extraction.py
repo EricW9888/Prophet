@@ -33,7 +33,6 @@ from investos.services.artifact_hygiene import (
     normalize_subject_name,
 )
 from investos.services.claim_record_identity import source_already_claimed
-from investos.services.corroboration import source_authority
 from investos.services.evidence_processing import (
     PUBLIC_SOURCE_TYPES,
     EvidenceProcessingService,
@@ -495,7 +494,7 @@ class ExtractionWorker:
                 select(Source.source_type).where(Source.id == evidence.source_id)
             )
         ).scalar_one_or_none()
-        evidence_directness = source_authority(source_type, evidence.metadata_json)
+        evidence_directness = await processing.evidence_authority(evidence, source_type)
         if evidence.source_item_type == "conversation_turn" or (
             evidence.metadata_json or {}
         ).get("skip_extraction"):
@@ -1437,7 +1436,9 @@ class ExtractionWorker:
         source_type = await self.session.scalar(
             select(Source.source_type).where(Source.id == source_item.source_id)
         )
-        directness = source_authority(source_type, evidence.metadata_json)
+        directness = await EvidenceProcessingService(self.session).evidence_authority(
+            evidence, source_type
+        )
         audit = KnowledgeAuditService(self.session)
         pairs = []
         for payload in payloads:

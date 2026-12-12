@@ -10,14 +10,20 @@ from investos.api.routes.timeline import (
     get_timeline,
 )
 from investos.models.entity import Entity, Security
-from investos.models.evidence import RawEvidence, SourceItem
+from investos.models.evidence import (
+    RawEvidence,
+    ResearchDiscoveryObservation,
+    SourceItem,
+)
 from investos.models.graph import Edge
 from investos.models.knowledge import Event, Fact
+from investos.models.knowledge_mutation import KnowledgeMutation
 from investos.models.portfolio import Position
 from investos.models.source import Source
 from investos.services import briefing
 from investos.services.graph import GraphService
 from investos.services.portfolio_lookahead import PortfolioLookaheadService
+from investos.services.source_passages import bind_source_passage
 from tests.test_investor_workflows import workflow_session  # noqa: F401
 
 
@@ -542,9 +548,7 @@ async def test_briefing_supplies_the_bound_original_passage_for_an_unheld_issuer
 ):
     from datetime import UTC, datetime
 
-    from investos.models.knowledge_mutation import KnowledgeMutation
     from investos.services.briefing import candidate_stories
-    from investos.services.source_passages import bind_source_passage
 
     session = workflow_session
     issuer = Entity(name="Synthetic issuer", entity_type="company")
@@ -649,6 +653,131 @@ async def test_an_earlier_material_unheld_event_reaches_the_briefing_candidates(
     stories = await briefing.candidate_stories(session)
     assert stories[0].statements == [event.title]
     assert stories[0].evidence_id == str(evidence.id)
+
+
+async def test_current_original_release_survives_the_market_candidate_limit(
+    workflow_session,
+):
+    session = workflow_session
+    now = datetime.now(UTC)
+    source = Source(name="Synthetic public statistics desk", source_type="news")
+    session.add(source)
+    await session.flush()
+
+    async def add_release(
+        title, *, feed_host="feeds.example.gov", dated=True, future=False, bound=True
+    ):
+        published = now - timedelta(days=1)
+        url = f"https://statistics.example.gov/releases/{uuid4().hex}"
+        evidence = RawEvidence(
+            source_id=source.id,
+            source_item_type="news",
+            title=title,
+            url=url,
+            metadata_json={"canonical_source_url": url},
+        )
+        session.add(evidence)
+        await session.flush()
+        item = SourceItem(
+            raw_evidence_id=evidence.id,
+            source_id=source.id,
+            processing_status="extraction_pending",
+            extracted_text=title,
+        )
+        event = Event(
+            title=title,
+            event_type="macroeconomic_data_release",
+            event_time=now + timedelta(days=1) if future else published,
+            created_at=published,
+            importance="high",
+            directness="secondary",
+            tier="hard_fact",
+        )
+        session.add_all([item, event])
+        await session.flush()
+        session.add_all(
+            [
+                ResearchDiscoveryObservation(
+                    provider="publisher_feed",
+                    query=f"https://{feed_host}/feed",
+                    effective_query=f"https://{feed_host}/feed",
+                    search_title="Public statistics feed",
+                    result_rank=1,
+                    result_title=title,
+                    content_kind="feed_summary",
+                    url=url,
+                    outcome="ingested_evidence",
+                    evidence_id=evidence.id,
+                    observed_at=published,
+                    metadata_json=(
+                        {"publication_basis": "publisher_feed_metadata"}
+                        if dated
+                        else {}
+                    ),
+                ),
+                Edge(
+                    source_type="event",
+                    source_id=event.id,
+                    target_type="source_item",
+                    target_id=item.id,
+                    relationship_type="extracted_from",
+                ),
+            ]
+        )
+        if bound:
+            session.add(
+                KnowledgeMutation(
+                    node_id=event.id,
+                    node_type="event",
+                    change_type="created",
+                    source_type="source_item",
+                    source_id=item.id,
+                    metadata_json={
+                        "source_passage": bind_source_passage(
+                            {"supporting_quote": title}, title, title, source_item=item
+                        )
+                    },
+                )
+            )
+        return event, evidence
+
+    original, evidence = await add_release("Official report documents a fall in costs")
+    other_publisher, _ = await add_release(
+        "Another agency links to a report", feed_host="different.gov"
+    )
+    undated, _ = await add_release(
+        "Undated report from the statistics desk", dated=False
+    )
+    future, _ = await add_release("Report for a future release date", future=True)
+    unbound, _ = await add_release(
+        "The release does not support this claim", bound=False
+    )
+    session.add_all(
+        Event(
+            title=f"Unrelated high-volume headline {number}",
+            event_type="calendar",
+            event_time=now - timedelta(minutes=1),
+            public_time=now - timedelta(minutes=1),
+            importance="critical",
+            directness="secondary",
+        )
+        for number in range(
+            briefing.CANDIDATE_STORIES * briefing.STATEMENTS_PER_STORY + 1
+        )
+    )
+    await session.flush()
+
+    for view in ("attention", "briefing"):
+        rows = await get_timeline(limit=5, view=view, session=session)
+        assert rows[0].id == original.id
+        assert rows[0].directness == "primary"
+        assert rows[0].sources[0].raw_evidence_id == evidence.id
+        assert not {other_publisher.id, undated.id, future.id, unbound.id} & {
+            row.id for row in rows
+        }
+    stories = await briefing.candidate_stories(session)
+    assert stories[0].evidence_id == str(evidence.id)
+    assert stories[0].statements == [original.title]
 
 
 async def test_attention_can_surface_a_confirmed_event_outside_the_current_portfolio(
