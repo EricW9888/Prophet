@@ -223,14 +223,19 @@ def settle(case: dict, packet: dict, benchmark_bar: dict, policy: dict) -> dict:
                 **unavailable,
                 "reason": "Synchronized open and close marks are incomplete.",
             }
-        if previous["close"] != before["close"] or not math.isclose(
+        if not math.isclose(
             previous["adjusted_close"] / previous["close"],
             bar["adjusted_close"] / bar["close"],
             rel_tol=1e-5,
         ):
             return {
                 **unavailable,
-                "reason": "A price revision or corporate action changed the share basis.",
+                "reason": "The provider adjustment changed between sessions.",
+            }
+        if previous["close"] != before["close"]:
+            return {
+                **unavailable,
+                "reason": "The provider revised the decision session's closing price.",
             }
         quantity = position["quantity"]
         initial += quantity * before["close"]

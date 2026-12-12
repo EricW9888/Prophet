@@ -331,11 +331,25 @@ async def test_paper_trial_uses_live_entry_point_and_frozen_source_clock(monkeyp
                 revised["snapshots"]["SYN-A"]["daily_observations"][-1][
                     "adjusted_close"
                 ] *= 0.5
+                adjustment = settle(receipt, revised, outcome["benchmark_mark"], policy)
+                assert adjustment["status"] == "unavailable"
                 assert (
-                    settle(receipt, revised, outcome["benchmark_mark"], policy)[
-                        "status"
-                    ]
-                    == "unavailable"
+                    adjustment["reason"]
+                    == "The provider adjustment changed between sessions."
+                )
+
+                corrected = copy.deepcopy(newer["market_packet"])
+                previous = corrected["snapshots"]["SYN-A"]["daily_observations"][-2]
+                previous["adjusted_close"] = previous["close"] = (
+                    previous["close"] * 1.0005
+                )
+                correction = settle(
+                    receipt, corrected, outcome["benchmark_mark"], policy
+                )
+                assert correction["status"] == "unavailable"
+                assert (
+                    correction["reason"]
+                    == "The provider revised the decision session's closing price."
                 )
                 assert (await client.post(f"{PATH}/{trial_id}/stop")).json()["trial"][
                     "phase"
