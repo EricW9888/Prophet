@@ -45,6 +45,8 @@ async def test_processed_source_can_close_research_question(monkeypatch):
         originating_evidence_id=evidence_id,
     )
     source_item = SimpleNamespace(
+        id=uuid4(),
+        raw_evidence_id=evidence_id,
         summary="Memory Beta said HBM output is sold out through calendar 2027.",
         extracted_text=(
             "Management stated that committed customer demand covers planned HBM "
@@ -57,6 +59,7 @@ async def test_processed_source_can_close_research_question(monkeypatch):
         return {
             "answered": True,
             "summary": "Memory Beta says planned HBM capacity is committed through 2027.",
+            "supporting_quote": "committed customer demand covers planned HBM capacity through 2027",
             "remaining_uncertainty": "Yield and execution can still change realized supply.",
         }
 

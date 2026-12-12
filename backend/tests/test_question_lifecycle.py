@@ -83,6 +83,18 @@ async def test_backlog_pages_eligible_work_separately_from_retained_history(
     )
     assert historical["eligible_active"] == 24 and historical["historical"] == 25
 
+    service.transition(questions[1], status="answered", outcome="direct_answer")
+    service.transition(
+        questions[2],
+        status="partial_answer",
+        outcome="partial_answer",
+        next_action="research",
+    )
+    answered = await question_backlog(view="answered", offset=0, session=session)
+    assert answered["total"] == 1
+    assert answered["items"][0]["id"] == str(questions[1].id)
+    assert answered["historical"] == 25
+
 
 async def test_database_rejects_a_second_root_for_one_uncertainty(question_session):
     from sqlalchemy.exc import IntegrityError
@@ -278,6 +290,7 @@ async def test_partial_answer_and_provider_failure_have_durable_different_next_a
                 "answered": False,
                 "outcome": "partial_answer",
                 "summary": "The collaboration exists.",
+                "supporting_quote": "Management disclosed a collaboration.",
                 "remaining_uncertainty": "Capacity is undisclosed.",
             }
         ),
@@ -324,6 +337,41 @@ async def test_degraded_extraction_is_never_presented_as_an_answer(
     assert question.resolution_attempt_count == 0
 
 
+async def test_generated_summary_cannot_supply_the_answer(
+    question_session, monkeypatch
+):
+    session = question_session
+    coverage, _ = await tracked_scope(session)
+    lifecycle = QuestionLifecycleService(session)
+    question = await lifecycle.ensure_question(coverage, prompt(), [])
+    raw, item = await evidence(session)
+    item.summary = "Capacity is committed through 2027."
+    question.originating_evidence_id = raw.id
+    lifecycle.transition(
+        question,
+        status="awaiting_resolution",
+        outcome="source_fetched",
+        next_action="assess_evidence",
+    )
+    monkeypatch.setattr(
+        "investos.services.research.call_llm_json",
+        AsyncMock(
+            return_value={
+                "answered": True,
+                "outcome": "answered",
+                "summary": item.summary,
+                "supporting_quote": item.summary,
+            }
+        ),
+    )
+    assert not await ResearchService(session)._maybe_resolve_question(question, raw.id)
+    assert question.next_action == "research"
+    assert question.last_material_outcome == "unbound_source_answer"
+    assert not await session.scalar(
+        select(Resolution).where(Resolution.unresolved_question_id == question.id)
+    )
+
+
 async def test_successful_direct_answer_has_resolution_and_immutable_history(
     question_session, monkeypatch
 ):
@@ -332,7 +380,11 @@ async def test_successful_direct_answer_has_resolution_and_immutable_history(
     question = await QuestionLifecycleService(session).ensure_question(
         coverage, prompt(), []
     )
-    raw, _ = await evidence(session)
+    raw, item = await evidence(session)
+    item.extracted_text = (
+        "Management confirmed capacity is committed through 2027. "
+        "The company highlighted execution and yield risks."
+    )
     question.originating_evidence_id = raw.id
     QuestionLifecycleService(session).transition(
         question,
@@ -347,6 +399,7 @@ async def test_successful_direct_answer_has_resolution_and_immutable_history(
                 "answered": True,
                 "outcome": "answered",
                 "summary": "Capacity is committed through 2027.",
+                "supporting_quote": "Management confirmed capacity is committed through 2027.",
                 "remaining_uncertainty": "Execution risk remains.",
             }
         ),
@@ -359,6 +412,16 @@ async def test_successful_direct_answer_has_resolution_and_immutable_history(
     )
     assert resolution.resolving_evidence_ids == [raw.id]
     assert "Execution risk" in resolution.summary
+    history = await question_history(question.id, offset=0, session=session)
+    outcome = next(
+        row["detail"]
+        for row in history["items"]
+        if row["detail"].get("outcome") == "direct_answer"
+    )
+    assert (
+        outcome["source_passage"]["exact"]
+        == "Management confirmed capacity is committed through 2027."
+    )
 
 
 async def test_empty_search_budget_exhausts_and_only_explicit_owner_renewal_reopens(
@@ -649,6 +712,64 @@ async def test_audit_is_shown_the_newest_open_questions(question_session, monkey
     )
     shown = [row["id"] for row in seen["existing_uncertainties"]]
     assert shown == [str(newest.id)]
+
+
+async def test_question_wakes_when_its_own_source_finishes_extraction(
+    question_session, monkeypatch
+):
+    session = question_session
+    coverage, _ = await tracked_scope(session)
+    lifecycle = QuestionLifecycleService(session)
+    awaiting = await lifecycle.ensure_question(coverage, prompt(), [])
+    deferred = await lifecycle.ensure_question(
+        coverage, prompt(mechanism="A different pending assessment"), []
+    )
+    raw, item = await evidence(session, "extraction_pending", state="pending")
+    other, _ = await evidence(session, state="completed")
+    awaiting.originating_evidence_id = raw.id
+    deferred.originating_evidence_id = other.id
+    lifecycle.transition(
+        deferred,
+        status="awaiting_provider",
+        outcome="resolution_provider_unavailable",
+        next_action="assess_evidence",
+        delay_hours=24,
+    )
+    assessor = AsyncMock(
+        return_value={
+            "answered": True,
+            "outcome": "answered",
+            "summary": "Management disclosed a collaboration.",
+            "supporting_quote": "Management disclosed a collaboration.",
+        }
+    )
+    monkeypatch.setattr("investos.services.research.call_llm_json", assessor)
+    research = ResearchService(session)
+    automation = AutomationCoordinator()
+    assert not await research._maybe_resolve_question(awaiting, raw.id)
+    assert awaiting.status == "awaiting_extraction"
+    assert awaiting.next_review_at > datetime.now(UTC)
+    assert await automation._select_resolution_question(session) is None
+    assert (await lifecycle.snapshot())["eligible_due"] == 0
+
+    state = await session.scalar(
+        select(EvidenceProcessingState).where(
+            EvidenceProcessingState.raw_evidence_id == raw.id
+        )
+    )
+    state.extraction_status = "completed"
+    state.persisted_object_count = 1
+    assert await automation._select_resolution_question(session) is None
+    assessor.assert_not_called()
+
+    item.processing_status = "processed"
+    ready = await automation._select_resolution_question(session)
+    assert ready is awaiting
+    assert (await lifecycle.snapshot())["eligible_due"] == 1
+    assert await research._maybe_resolve_question(ready, ready.originating_evidence_id)
+    assert awaiting.status == "answered"
+    assessor.assert_awaited_once()
+    assert await automation._select_resolution_question(session) is None
 
 
 async def test_extraction_wait_has_an_explicit_end(question_session, monkeypatch):
