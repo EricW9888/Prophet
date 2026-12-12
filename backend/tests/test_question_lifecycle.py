@@ -83,6 +83,18 @@ async def test_backlog_pages_eligible_work_separately_from_retained_history(
     )
     assert historical["eligible_active"] == 24 and historical["historical"] == 25
 
+    service.transition(questions[1], status="answered", outcome="direct_answer")
+    service.transition(
+        questions[2],
+        status="partial_answer",
+        outcome="partial_answer",
+        next_action="research",
+    )
+    answered = await question_backlog(view="answered", offset=0, session=session)
+    assert answered["total"] == 1
+    assert answered["items"][0]["id"] == str(questions[1].id)
+    assert answered["historical"] == 25
+
 
 async def test_database_rejects_a_second_root_for_one_uncertainty(question_session):
     from sqlalchemy.exc import IntegrityError

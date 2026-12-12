@@ -11,10 +11,11 @@ type Question = {
   last_material_outcome: string; research_attempt_count: number;
   lead_evidence_id?: string | null;
 };
+type QuestionView = "active" | "answered" | "history";
 type Backlog = {
   historical: number; eligible_active: number; eligible_due: number;
   max_research_attempts: number; outcomes_last_24h: Record<string, number>;
-  total: number; offset: number;
+  view: QuestionView; total: number; offset: number;
   items: Question[];
 };
 type History = { total: number; items: Array<{ id: string; event_type: string; detail: Record<string, unknown>; created_at: string }> };
@@ -27,10 +28,12 @@ export default function QuestionBacklog() {
   const [history, setHistory] = useState<History | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [view, setView] = useState<"active" | "history">("active");
+  const [view, setView] = useState<QuestionView>("active");
   const [offset, setOffset] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const requestVersion = useRef(0);
+  const details = useRef<HTMLDetailsElement>(null);
+  const page = data?.view === view && data.offset === offset ? data : null;
   const load = useCallback(() => {
     const version = ++requestVersion.current;
     return apiFetch<Backlog>(`/automation/questions?view=${view}&offset=${offset}`).then(
@@ -48,6 +51,16 @@ export default function QuestionBacklog() {
     );
   }, [view, offset]);
   useEffect(() => { void load(); }, [load]);
+  function changeView(next: QuestionView) {
+    setView(next);
+    setOffset(0);
+    setSelected(null);
+    setHistory(null);
+  }
+  function showAnswers() {
+    if (details.current) details.current.open = true;
+    changeView("answered");
+  }
   async function show(id: string, more = false) {
     setBusy(true); setError(null);
     if (!more) { setSelected(id); setHistory(null); setReason(""); }
@@ -81,15 +94,19 @@ export default function QuestionBacklog() {
         <p><strong>{data.eligible_active}</strong><span className="block text-xs text-muted">Eligible active</span></p>
         <p><strong>{data.historical}</strong><span className="block text-xs text-muted">All retained questions</span></p>
       </div>
-      <p className="mb-3 text-xs text-muted">Last 24 hours: {Object.entries(data.outcomes_last_24h).map(([key, count]) => `${count} ${label(key)}`).join(" · ") || "No material outcomes recorded"}.</p>
-      <details><summary className="cursor-pointer text-xs text-sky-600">Inspect questions and history</summary>
+      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs">
+        <p className="text-muted">Last 24 hours: {Object.entries(data.outcomes_last_24h).map(([key, count]) => `${count} ${label(key)}`).join(" · ") || "No material outcomes recorded"}.</p>
+        <button onClick={showAnswers} className="text-sky-600">See answered questions</button>
+      </div>
+      <details ref={details}><summary className="cursor-pointer text-xs text-sky-600">Inspect questions and history</summary>
         <label className="mt-3 block text-xs">Question view
-          <select value={view} onChange={event => { setView(event.target.value as "active" | "history"); setOffset(0); setSelected(null); setHistory(null); }} className="ml-2 rounded border border-line bg-panel p-2">
-            <option value="active">Eligible active work</option><option value="history">Retained question history</option>
+          <select value={view} onChange={event => changeView(event.target.value as QuestionView)} className="ml-2 rounded border border-line bg-panel p-2">
+            <option value="active">Eligible active work</option><option value="answered">Answered questions</option><option value="history">Retained question history</option>
           </select>
         </label>
-        {data.items.length === 0 && <p className="mt-3 text-sm text-muted">No questions to inspect yet. Add a tracked subject or research evidence to begin.</p>}
-        <div className="mt-3 space-y-3">{data.items.map(question => <article key={question.id} className="min-w-0 border-t border-line pt-3">
+        {!page && !error && <p role="status" className="mt-3 text-sm text-muted">Loading questions…</p>}
+        {page?.items.length === 0 && <p className="mt-3 text-sm text-muted">{view === "answered" ? "No answered questions yet." : "No questions in this view yet."}</p>}
+        <div className="mt-3 space-y-3">{page?.items.map(question => <article key={question.id} className="min-w-0 border-t border-line pt-3">
           <p className="break-words text-sm">{question.question_text}</p>
           <p className="mt-1 text-xs text-muted">{label(question.status)} · {label(question.last_material_outcome)} · {question.research_attempt_count}/{data.max_research_attempts} research attempts</p>
           <p className="mt-1 text-xs text-muted">Owner: {label(question.owner)} · Next: {question.next_action ? label(question.next_action) : "No scheduled work"}{question.next_review_at ? ` · ${new Date(question.next_review_at).toLocaleString()}` : ""}</p>
@@ -100,7 +117,7 @@ export default function QuestionBacklog() {
             {history && <><ol className="max-h-64 space-y-2 overflow-auto text-xs">{history.items.map(item => <li key={item.id}>
               <p className="font-medium">{label(item.event_type)} · {new Date(item.created_at).toLocaleString()}</p>
               <p className="mt-1 break-words text-muted">{[item.detail.question_text, item.detail.assessment_summary, item.detail.remaining_uncertainty, item.detail.reason, item.detail.evidence_title].filter(value => typeof value === "string" && value).join(" · ") || label(String(item.detail.outcome ?? item.detail.action ?? "Recorded lifecycle event"))}</p>
-              {typeof item.detail.evidence_id === "string" && <Link href={`/sources/evidence/${item.detail.evidence_id}`} className="mt-1 inline-block text-sky-600">Inspect supporting source</Link>}
+              {typeof item.detail.evidence_id === "string" && <Link href={`/sources/evidence/${item.detail.evidence_id}`} className="mt-1 inline-block text-sky-600">Open evidence record</Link>}
               <details className="mt-1 text-muted"><summary className="cursor-pointer">Where this came from</summary>
                 <RecordFields value={item.detail} raw />
               </details>
@@ -115,11 +132,11 @@ export default function QuestionBacklog() {
             <p className="text-xs text-muted">Renewal schedules another research attempt. Retirement keeps the investigation in history.</p>
           </div>}
         </article>)}</div>
-        <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
-          <span>{data.total ? `${data.offset + 1}–${data.offset + data.items.length} of ${data.total}` : "0 questions"}</span>
+        {page && page.total > 0 && <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
+          <span>{`${page.offset + 1}–${page.offset + page.items.length} of ${page.total}`}</span>
           <button disabled={offset === 0} onClick={() => { setOffset(value => Math.max(0, value - 20)); setSelected(null); }} className="text-sky-600 disabled:opacity-50">Previous questions</button>
-          <button disabled={data.offset + data.items.length >= data.total} onClick={() => { setOffset(value => value + 20); setSelected(null); }} className="text-sky-600 disabled:opacity-50">Next questions</button>
-        </div>
+          <button disabled={page.offset + page.items.length >= page.total} onClick={() => { setOffset(value => value + 20); setSelected(null); }} className="text-sky-600 disabled:opacity-50">Next questions</button>
+        </div>}
       </details>
     </>}
   </section>;

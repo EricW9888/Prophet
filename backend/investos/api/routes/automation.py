@@ -255,7 +255,7 @@ async def probe_provider_health(request: Request):
 
 @router.get("/questions")
 async def question_backlog(
-    view: Literal["active", "history"] = "active",
+    view: Literal["active", "answered", "history"] = "active",
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_session),
 ):
@@ -278,9 +278,12 @@ async def question_backlog(
             .correlate(UnresolvedQuestion)
             .scalar_subquery()
         )
-        query = query.where(
-            UnresolvedQuestion.status.not_in(ACTIVE_QUESTION_STATUSES)
-        ).order_by(
+        status = (
+            UnresolvedQuestion.status == "answered"
+            if view == "answered"
+            else UnresolvedQuestion.status.not_in(ACTIVE_QUESTION_STATUSES)
+        )
+        query = query.where(status).order_by(
             func.coalesce(last_history, UnresolvedQuestion.created_at).desc(),
             UnresolvedQuestion.id,
         )
