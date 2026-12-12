@@ -9,7 +9,12 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
-from investos.models.coverage import CoverageMap, QuestionHistory, UnresolvedQuestion
+from investos.models.coverage import (
+    CoverageMap,
+    MissingEvidenceClass,
+    QuestionHistory,
+    UnresolvedQuestion,
+)
 from investos.models.entity import Security
 from investos.models.portfolio import Position
 
@@ -39,6 +44,28 @@ MAX_RESEARCH_ATTEMPTS = 3
 MAX_RESOLUTION_ATTEMPTS = 3
 RETRY_HOURS = 24
 MAX_EXTRACTION_WAIT_DAYS = 7
+
+
+async def coverage_for_cleanup(session, condition, *, dry_run):
+    """Separate empty maps from maps holding questions or evidence gaps."""
+    candidates = select(CoverageMap.id).where(condition).order_by(CoverageMap.id)
+    if not dry_run:
+        # Inserts into either child table take a key-share lock on the map.
+        # Read the children after taking the lock, including after any wait.
+        locked_ids = (await session.scalars(candidates.with_for_update())).all()
+        candidates = candidates.where(CoverageMap.id.in_(locked_ids))
+    has_saved_work = or_(
+        select(UnresolvedQuestion.id)
+        .where(UnresolvedQuestion.coverage_map_id == CoverageMap.id)
+        .exists(),
+        select(MissingEvidenceClass.id)
+        .where(MissingEvidenceClass.coverage_map_id == CoverageMap.id)
+        .exists(),
+    )
+    rows = (await session.execute(candidates.add_columns(has_saved_work))).all()
+    return [key for key, saved in rows if not saved], [
+        key for key, saved in rows if saved
+    ]
 
 
 class QuestionLifecycleService:
