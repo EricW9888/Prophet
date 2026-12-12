@@ -1,6 +1,7 @@
 """The Feed puts the owner's companies first without hiding critical news elsewhere."""
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 from investos.api.routes.timeline import (
@@ -9,6 +10,8 @@ from investos.api.routes.timeline import (
     _exposure_by_entity,
     get_timeline,
 )
+from investos.config import settings
+from investos.core.prompting import compact_fresh_research_context
 from investos.models.entity import Entity, Security
 from investos.models.evidence import (
     RawEvidence,
@@ -21,8 +24,10 @@ from investos.models.knowledge_mutation import KnowledgeMutation
 from investos.models.portfolio import Position
 from investos.models.source import Source
 from investos.services import briefing
+from investos.services.agent import AgentService
 from investos.services.graph import GraphService
 from investos.services.portfolio_lookahead import PortfolioLookaheadService
+from investos.services.research import ResearchSearchResult, ResearchService
 from investos.services.source_passages import bind_source_passage
 from tests.test_investor_workflows import workflow_session  # noqa: F401
 
@@ -657,9 +662,12 @@ async def test_an_earlier_material_unheld_event_reaches_the_briefing_candidates(
 
 async def test_current_original_release_survives_the_market_candidate_limit(
     workflow_session,
+    monkeypatch,
 ):
     session = workflow_session
     now = datetime.now(UTC)
+    monkeypatch.setattr(settings, "NEWS_INTAKE_ENABLED", True)
+    monkeypatch.setattr(settings, "NEWS_INTAKE_LOOKBACK_HOURS", 72)
     source = Source(name="Synthetic public statistics desk", source_type="news")
     session.add(source)
     await session.flush()
@@ -667,7 +675,7 @@ async def test_current_original_release_survives_the_market_candidate_limit(
     async def add_release(
         title, *, feed_host="feeds.example.gov", dated=True, future=False, bound=True
     ):
-        published = now - timedelta(days=1)
+        published = now - timedelta(hours=36)
         url = f"https://statistics.example.gov/releases/{uuid4().hex}"
         evidence = RawEvidence(
             source_id=source.id,
@@ -778,6 +786,29 @@ async def test_current_original_release_survives_the_market_candidate_limit(
     stories = await briefing.candidate_stories(session)
     assert stories[0].evidence_id == str(evidence.id)
     assert stories[0].statements == [original.title]
+
+    search = AsyncMock(
+        return_value=ResearchSearchResult(
+            False, "research_provider_limit_exceeded", "markets", []
+        )
+    )
+    monkeypatch.setattr(ResearchService, "search", search)
+    context = compact_fresh_research_context(
+        await AgentService(session)._research_loop_context(
+            message="What materially changed in markets recently?",
+            subject_name="Markets",
+            subject_type="theme",
+            question_research_plan={"coverage_scope": "market_wide"},
+        )
+    )
+    [result] = context["results"]
+    assert result["evidence_id"] == str(evidence.id)
+    assert result["content"] == original.title
+    assert result["content_kind"] == "bound_source_passage"
+    assert result["published_date"] is None
+    assert datetime.fromisoformat(result["event_time"]) == original.event_time
+    assert context["searched"] is False
+    assert "statistics" not in search.await_args.kwargs["query"].lower()
 
 
 async def test_attention_can_surface_a_confirmed_event_outside_the_current_portfolio(

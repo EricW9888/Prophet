@@ -9,30 +9,16 @@ from sqlalchemy import and_, case, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from investos.config import settings
 from investos.db import get_session
 from investos.models.catalog import SourceClaimRecord
 from investos.models.entity import Security
-from investos.models.evidence import (
-    RawEvidence,
-    ResearchDiscoveryObservation,
-    SourceItem,
-)
+from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.graph import Edge
 from investos.models.knowledge import Claim, Event, Fact
 from investos.models.knowledge_mutation import KnowledgeMutation
 from investos.models.portfolio import Position
 from investos.models.source import Source
 from investos.schemas.provenance import EvidenceSourceReferenceResponse
-from investos.services.edgar_intake import (
-    edgar_items_administrative,
-    is_edgar_current_report,
-    is_edgar_routine_filing,
-)
-from investos.services.evidence_processing import (
-    government_publisher_receipt,
-    publisher_feed_timing,
-)
 from investos.services.evidence_provenance import build_evidence_source_reference
 from investos.services.followed_subjects import followed_companies
 from investos.services.knowledge_time import (
@@ -41,6 +27,10 @@ from investos.services.knowledge_time import (
     assess_knowledge_time,
     is_legacy_synthetic_event_time,
     supported_fact_event_time,
+)
+from investos.services.market_release_evidence import (
+    government_release_evidence,
+    market_event_evidence,
 )
 from investos.services.operating_state import OperatingStateService
 from investos.services.source_claim_policy import (
@@ -756,77 +746,19 @@ async def _subjects_by_node(session: AsyncSession, kind: str, node_ids: list) ->
     return subjects
 
 
-def _market_event_receipt(*conditions):
-    administrative_filing = and_(
-        is_edgar_current_report(RawEvidence.url, RawEvidence.title),
-        edgar_items_administrative(RawEvidence.metadata_json),
-    )
-    return (
-        select(1)
-        .select_from(Edge)
-        .join(SourceItem, SourceItem.id == Edge.target_id)
-        .join(RawEvidence, RawEvidence.id == SourceItem.raw_evidence_id)
-        .where(
-            Edge.source_id == Event.id,
-            Edge.source_type == "event",
-            Edge.target_type == "source_item",
-            Edge.relationship_type == "extracted_from",
-            RawEvidence.url.is_not(None),
-            ~func.coalesce(
-                is_edgar_routine_filing(
-                    RawEvidence.source_item_type, RawEvidence.title
-                ),
-                False,
-            ),
-            ~func.coalesce(administrative_filing, False),
-            *conditions,
-        )
-        .exists()
-    )
-
-
 def _confirmed_market_event(now: datetime):
     return and_(
         Event.importance == "critical",
         Event.directness == "primary",
         Event.tier == "hard_fact",
         Event.event_time <= now,
-        _market_event_receipt(),
+        market_event_evidence().where(Edge.source_id == Event.id).exists(),
     )
 
 
 def _current_government_release(now: datetime):
-    observation = ResearchDiscoveryObservation
-    earliest = now - timedelta(hours=settings.NEWS_INTAKE_LOOKBACK_HOURS)
-    return and_(
-        Event.importance.in_(("critical", "high")),
-        Event.tier == "hard_fact",
-        Event.event_time.between(earliest, now),
-        _market_event_receipt(
-            RawEvidence.source_item_type != "filing",
-            select(1)
-            .where(
-                KnowledgeMutation.node_type == "event",
-                KnowledgeMutation.node_id == Event.id,
-                KnowledgeMutation.source_type == "source_item",
-                KnowledgeMutation.source_id == SourceItem.id,
-                KnowledgeMutation.metadata_json["source_passage"]["status"].astext
-                == "bound",
-            )
-            .correlate(Event, SourceItem)
-            .exists(),
-            government_publisher_receipt(
-                RawEvidence.id,
-                RawEvidence.metadata_json["canonical_source_url"].astext,
-                observation.observed_at.between(earliest, now),
-                or_(
-                    RawEvidence.public_time.between(earliest, now),
-                    RawEvidence.public_time.is_(None)
-                    & publisher_feed_timing(observation),
-                ),
-            ),
-        ),
-    )
+    receipts = government_release_evidence(now).subquery()
+    return Event.id.in_(select(receipts.c.event_id))
 
 
 @router.get("", response_model=list[TimelineItemResponse])

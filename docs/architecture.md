@@ -503,6 +503,9 @@ their ordinary candidate limits. The event needs a passage bound to the same
 current publisher receipt. A partly read document can qualify through its stored
 event. The briefing ends its database read transaction before model ranking
 and review.
+Broad Chat research uses the same verified passages from retained releases.
+Their event dates and evidence links remain available during a search outage.
+Fresh feed checks retain their own coverage window.
 
 ## Retrieval and Reasoning
 
