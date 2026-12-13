@@ -87,7 +87,7 @@ test.describe("Using Feed on a phone", () => {
     const filters = page.getByRole("region", { name: "Feed filters" });
     const scope = filters.getByLabel("Scope");
     await expect(scope).toHaveValue("all");
-    await expect(filters.getByLabel("View")).toHaveValue("all");
+    await expect(filters.getByLabel("View")).toHaveValue("attention");
     await expect(page.getByText(report.text)).toBeVisible();
 
     await scope.selectOption("holdings");
@@ -101,6 +101,8 @@ test.describe("Using Feed on a phone", () => {
     await expect(page.getByText(holding.text)).toBeVisible();
 
     await scope.selectOption("all");
+    await filters.getByLabel("View").selectOption("all");
+    await expect(page).toHaveURL(/\/timeline\?view=all$/);
     await page.getByRole("article").filter({ hasText: report.text }).getByRole("link", { name: "Open in Knowledge" }).click();
     await expect(page.getByRole("heading", { name: root.label })).toBeInViewport();
     await expect(page.getByText("The exact event receipt")).toBeVisible();

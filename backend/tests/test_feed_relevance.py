@@ -580,6 +580,14 @@ async def test_needs_attention_is_your_world_and_newest_is_everything(
     assert shell_text not in attention
     # Market-wide news stays, with or without a link to a holding.
     assert rates_text in attention
+    broad = {
+        item.text: item.signal_score
+        for item in await get_timeline(
+            limit=50, view="attention", scope="all", session=session
+        )
+    }
+    assert {held_text, shell_text, rates_text} <= broad.keys()
+    assert broad[shell_text] == broad[held_text]
     newest = {
         item.text for item in await get_timeline(limit=50, view="all", session=session)
     }

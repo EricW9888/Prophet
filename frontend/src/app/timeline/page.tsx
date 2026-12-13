@@ -108,7 +108,7 @@ export default function TimelinePage() {
 function FeedWorkspace() {
   const filters = useSearchParams();
   const view = filters.get("view");
-  const feedMode = view === "attention" || view === "history" ? view : "all";
+  const feedMode = view === "all" || view === "history" ? view : "attention";
   const scope = filters.get("scope") === "holdings" ? "holdings" : "all";
   const requestKey = `${feedMode}:${scope}`;
   const [feed, setFeed] = useState<{ key: string; items: TimelineItem[] } | null>(null);
@@ -130,7 +130,7 @@ function FeedWorkspace() {
   const [error, setError] = useState<string | null>(null);
   function changeFilter(name: "view" | "scope", value: string) {
     const params = new URLSearchParams(filters);
-    if (value === "all") params.delete(name);
+    if (value === (name === "view" ? "attention" : "all")) params.delete(name);
     else params.set(name, value);
     window.history.pushState(null, "", params.size ? `?${params}` : window.location.pathname);
   }
@@ -268,14 +268,14 @@ function FeedWorkspace() {
               <label className="flex items-center gap-2 text-sm">
                 <span className="text-muted">View</span>
                 <select className="workspace-control" value={feedMode} onChange={(event) => changeFilter("view", event.target.value)}>
-                  <option value="all">Newest</option>
                   <option value="attention">Needs attention</option>
+                  <option value="all">Newest</option>
                   <option value="history">History &amp; outcomes</option>
                 </select>
               </label>
             </div>
             <p className="text-xs text-muted">
-              {feedMode === "attention" ? "Current market developments, followed subjects and reviews that are due." : feedMode === "history" ? "Past events and how earlier claims turned out." : "Up to 50 recent records, ordered by when Prophet received them."}
+              {feedMode === "attention" ? "Current developments and reviews that are due, ranked for investment relevance." : feedMode === "history" ? "Past events and how earlier claims turned out." : "Up to 50 recent records, ordered by when Prophet received them."}
               {scope === "holdings" ? " Includes records directly linked to a current holding." : ""}
             </p>
           </section>

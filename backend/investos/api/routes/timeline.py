@@ -766,24 +766,35 @@ async def get_timeline(
     limit: int = 50,
     item_type: Optional[str] = None,  # fact|claim|event
     view: Literal["all", "attention", "history", "briefing"] = "all",
-    scope: Literal["all", "holdings"] = "all",
+    scope: Literal["all", "holdings"] | None = None,
     session: AsyncSession = Depends(get_session),
 ):
     """Returns a unified timeline of recent knowledge extracted from evidence.
 
     ``scope`` and ``view`` filter before ``limit``. A focused view can find
-    items beyond the first page of everything.
+    items beyond the first page of everything. Legacy attention requests
+    without a scope retain their followed-subject ranking.
     """
     if limit <= 0:
         return []
     now = datetime.now(UTC)
     candidates = []
     publisher_release_ids = set()
-    followed = [entity.id for entity, _ in await followed_companies(session)]
-    # With nothing followed yet, everything stays eligible.
-    world = await _your_world(session, followed) if view == "attention" else set()
+    broad_attention = view == "attention" and scope == "all"
+    followed = (
+        []
+        if broad_attention
+        else [entity.id for entity, _ in await followed_companies(session)]
+    )
+    world = (
+        await _your_world(session, followed)
+        if view == "attention" and scope is None
+        else set()
+    )
     exposure = (
-        await _exposure_by_entity(session) if view in {"attention", "history"} else {}
+        await _exposure_by_entity(session)
+        if view in {"attention", "history"} and not broad_attention
+        else {}
     )
     held_entities = (
         select(Security.entity_id)
