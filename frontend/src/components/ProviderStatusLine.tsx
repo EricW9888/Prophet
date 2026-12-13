@@ -144,7 +144,7 @@ export function providerStatusSentence(health: ProviderHealth): { paused: boolea
   return {
     paused: status.tone === "negative" && !alternateWorking,
     text: [
-      `Model · ${name} · ${status.label}`,
+      `Model routing · ${name} · ${status.label}`,
       status.detail,
       status.tone === "negative" && alternateWorking ? "Other connections can serve eligible work." : null,
     ].filter(Boolean).join(" · "),
@@ -176,7 +176,10 @@ export default function ProviderStatusLine({ compact = false }: { compact?: bool
         {display ? (
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <p className={`text-sm font-medium ${display.paused ? "text-caution" : "text-foreground"}`} role="status">{display.text}</p>
-            {compact ? <Link href="/activity#model-work" className="text-sm text-action hover:underline">Model work</Link> : null}
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-action">
+              <Link href="/settings?tab=models" className="hover:underline">Model connections{health?.connections?.length ? ` (${health.connections.length})` : ""}</Link>
+              <Link href="/activity#model-work" className="hover:underline">Model work</Link>
+            </div>
           </div>
         ) : null}
       </WorkspaceRead>

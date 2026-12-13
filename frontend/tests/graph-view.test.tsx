@@ -32,3 +32,27 @@ test("explicit type filters preserve root and remove dangling edges without hidi
   assert.equal(view.filteredNodeCount, 1);
   assert.equal(view.filteredEdgeCount, 1);
 });
+
+test("shared-source siblings can be hidden without removing original source and relationship links", () => {
+  const graph: GraphNeighborhood = {
+    root_key: "issuer", depth: 2,
+    nodes: [
+      ["issuer", "entity", "knowledge"], ["claim", "claim", "knowledge"],
+      ["event", "event", "knowledge"], ["document", "source_item", "source"],
+    ].map(([key, node_type, layer]) => ({ key, id: key, label: key, node_type, layer, is_root: key === "issuer", is_autonomous: false })),
+    edges: [
+      ["claim", "event", "shares_source_context"],
+      ["claim", "document", "shares_source_context"],
+      ["event", "issuer", "supports"],
+    ].map(([source_key, target_key, relationship_type], index) => ({
+      id: String(index), source_key, target_key, relationship_type, confidence: 1,
+    })),
+  };
+  const options = { includeSystem: false, nodeTypes: [], showUnconnected: false };
+  const view = filterGraphView(graph, options);
+  assert.deepEqual(view.graph.edges.map(edge => edge.id), ["1", "2"]);
+  assert.equal(view.sharedSourceLinkCount, 1);
+  assert.equal(view.filteredEdgeCount, 0);
+  assert.equal(view.browseNodes.length, 4);
+  assert.equal(filterGraphView(graph, { ...options, showSharedSourceLinks: true }).graph.edges.length, 3);
+});

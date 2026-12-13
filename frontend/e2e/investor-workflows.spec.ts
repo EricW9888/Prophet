@@ -31,7 +31,9 @@ test("Knowledge distinguishes the visible records from the stored inventory", as
   const root = { key: "entity:sample", id: "sample", node_type: "entity", label: "Example issuer", layer: "knowledge", is_root: true };
   const extra = { key: "fact:sample-fact", id: "sample-fact", node_type: "fact", label: "Example fact", layer: "knowledge", is_root: false };
   await useFixtureApi(page, url => {
-    if (url.pathname === "/api_proxy/graph/holding-subjects") return [];
+    if (url.pathname === "/api_proxy/graph/holding-subjects") return [
+      { position_id: "holding-position", entity_id: "holding-entity", ticker: "TEST", name: "A holding", has_profile: true },
+    ];
     if (url.pathname === "/api_proxy/graph/stats") return {
       active_knowledge_nodes: 12345, raw_evidence: 30, source_items: 20,
       fundamental_metrics: 6, market_setup_signals: 4, total_edges: 200,
@@ -43,6 +45,7 @@ test("Knowledge distinguishes the visible records from the stored inventory", as
     };
   });
   await page.goto("/graph");
+  await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Expanded view" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("2 records in list")).toBeVisible();
   const inventory = page.getByText("12,345 active facts, claims, and events across Prophet");
@@ -817,7 +820,13 @@ test("Review offers a challenge only when it has a usable target", async ({ page
 
 test("Today opens model work with answers, deferrals, failures and tests counted separately", async ({ page }) => {
   const mutations = await useFixtureApi(page, url => {
-    if (url.pathname === "/api_proxy/automation/provider-health") return { provider: "nvidia_nim", state: "healthy", last_success_at: end };
+    if (url.pathname === "/api_proxy/automation/provider-health") return {
+      provider: "nvidia_nim", state: "healthy", last_success_at: end,
+      connections: [
+        { name: "hosted", model: "synthetic-hosted", state: "healthy" },
+        { name: "local", model: "synthetic-local", state: "recovering" },
+      ],
+    };
     if (url.pathname === "/api_proxy/automation/model-calls") return {
       hours: 24,
       recent: [],
@@ -832,7 +841,9 @@ test("Today opens model work with answers, deferrals, failures and tests counted
     if (url.pathname === "/api_proxy/activity/agent") return [];
   });
   await page.goto("/today");
-  await expect(page.getByRole("region", { name: "Model provider", exact: true })).toContainText("Model · NVIDIA NIM · Available");
+  const routing = page.getByRole("region", { name: "Model provider", exact: true });
+  await expect(routing).toContainText("Model routing · NVIDIA NIM · Available");
+  await expect(routing.getByRole("link", { name: "Model connections (2)" })).toHaveAttribute("href", "/settings?tab=models");
   await page.getByRole("link", { name: "Model work" }).click();
   await expect(page).toHaveURL(/\/activity#model-work$/);
   const work = page.getByRole("region", { name: "Model work" });

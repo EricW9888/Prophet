@@ -52,7 +52,7 @@ export default function ProviderWorkSummary({ usage, operations }: { usage: Dash
     </details> : null}
     {health?.caller_timeout_count ? <details className="mt-2"><summary className="cursor-pointer">Requests that reached shorter time limits</summary><p className="mt-2">{health.caller_timeout_count} recorded across retained history. These requests failed at their own time limit; their errors remain in Activity.</p>{health.last_caller_timeout_at ? <p className="mt-1">Latest: {new Date(health.last_caller_timeout_at).toLocaleString()}{health.last_caller_timeout_seconds != null ? ` · ${health.last_caller_timeout_seconds}s request limit` : ""}.</p> : null}</details> : null}
     {health?.connections?.length ? <div className="mt-2 space-y-1">
-      <p>Extra connections:</p>
+      <p>Configured connections</p>
       {health.connections.map((c) => <div key={c.name} className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-medium">{c.name}</span>
         <span className="text-muted">{c.model} · {(c.state ?? "unknown").replaceAll("_", " ")}{c.median_latency_seconds != null ? ` · about ${Math.round(c.median_latency_seconds)}s per response` : ""}{c.failure_code ? ` · ${c.failure_code.replaceAll("_", " ")}` : ""}</span>

@@ -238,6 +238,7 @@ function GraphWorkspace() {
   const [showMap, setShowMap] = useState(() => Boolean(linkedFocus));
   const [showSystemNodes, setShowSystemNodes] = useState(false);
   const [showUnconnectedNodes, setShowUnconnectedNodes] = useState(false);
+  const [showSharedSourceLinks, setShowSharedSourceLinks] = useState(false);
   const [activeNodeTypes, setActiveNodeTypes] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -489,7 +490,7 @@ function GraphWorkspace() {
   );
 
   const loadInventory = useCallback(async (signal: AbortSignal) => {
-    const [holdings] = await Promise.allSettled([
+    await Promise.allSettled([
       apiFetch<NonNullable<typeof holdingSubjects>>("/graph/holding-subjects", { signal }).then((holdings) => {
         if (!signal.aborted) { setHoldingSubjects(holdings); setHoldingsError(false); }
         return holdings;
@@ -498,7 +499,6 @@ function GraphWorkspace() {
         if (!signal.aborted) setGraphStats(stats);
       }),
     ]);
-    return holdings.status === "fulfilled" ? holdings.value : null;
   }, []);
 
   useEffect(() => {
@@ -590,20 +590,12 @@ function GraphWorkspace() {
   useEffect(() => {
     const inventory = new AbortController();
     const linked = Boolean(linkedType && linkedId && /^[a-z_]+$/.test(linkedType));
-    if (linked) void fetchGraph("focused", false, { nodeType: linkedType!, nodeId: linkedId! });
-    // Without a linked record, start where an investor starts: the largest
-    // holding and what connects to it, like a local graph. "Your holdings"
-    // and "Expanded view" widen the view.
-    void loadInventory(inventory.signal).then((holdings) => {
-      if (linked || inventory.signal.aborted) return;
-      const first = holdings?.[0];
-      if (first) {
-        setShowMap(true);
-        void fetchGraph("focused", false, { nodeType: "entity", nodeId: first.entity_id });
-      } else {
-        void fetchGraph("all", false);
-      }
-    });
+    if (linked) {
+      void fetchGraph("focused", false, { nodeType: linkedType!, nodeId: linkedId! });
+    } else {
+      void fetchGraph("all", false);
+    }
+    void loadInventory(inventory.signal);
     return () => {
       graphRequestRef.current?.abort();
       inventory.abort();
@@ -666,8 +658,8 @@ function GraphWorkspace() {
   }, []);
 
   const graphView = useMemo(() => activeGraph ? filterGraphView(activeGraph, {
-    includeSystem: showSystemNodes, nodeTypes: activeNodeTypes, showUnconnected: showUnconnectedNodes,
-  }) : null, [activeGraph, activeNodeTypes, showSystemNodes, showUnconnectedNodes]);
+    includeSystem: showSystemNodes, nodeTypes: activeNodeTypes, showUnconnected: showUnconnectedNodes, showSharedSourceLinks,
+  }) : null, [activeGraph, activeNodeTypes, showSystemNodes, showUnconnectedNodes, showSharedSourceLinks]);
   const visibleGraph = graphView?.graph ?? null;
   const visibleNodeCount = visibleGraph?.nodes.length ?? 0;
   const visibleEdgeCount = visibleGraph?.edges.length ?? 0;
@@ -1055,7 +1047,8 @@ function GraphWorkspace() {
                 {graphStats && <span>
                   {formatCount(graphStats.active_knowledge_nodes)} active facts, claims, and events across Prophet
                 </span>}
-                {showMap && connectedGroupCount > 1 && <span title="Groups follow stored connections. Distance on the map does not imply relevance or a causal relationship.">{connectedGroupCount} separate groups</span>}
+                {graphMode === "focused" && <span>Focused on {activeGraph?.nodes.find(node => node.key === activeRootKey)?.label}</span>}
+                {showMap && connectedGroupCount > 1 && <span title="Groups follow the visible connections. Distance on the map does not imply relevance or a causal relationship.">{connectedGroupCount} separate groups</span>}
                 {(graphView?.filteredNodeCount ?? 0) > 0 || (graphView?.filteredEdgeCount ?? 0) > 0 ? (
                   <span className="text-muted">Filters exclude {graphView?.filteredNodeCount} records and {graphView?.filteredEdgeCount} connections</span>
                 ) : null}
@@ -1189,6 +1182,13 @@ function GraphWorkspace() {
               if (showMap && positioned) jumpToNode(positioned);
               else void openGraph(node.node_type, node.id).then(() => setShowMap(true));
             }} />
+            {showMap && graphView && graphView.sharedSourceLinkCount > 0 && <div className="mt-3 flex items-center gap-2 text-sm text-muted">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={showSharedSourceLinks} onChange={event => setShowSharedSourceLinks(event.target.checked)} />
+                Show shared-source links ({formatCount(graphView.sharedSourceLinkCount)})
+              </label>
+              <HintMarker label="Shared-source links">These records were extracted from the same document. Their direct links to the source and any independently recorded relationships are visible separately.</HintMarker>
+            </div>}
             {showMap && (graphView?.unconnectedCount ?? 0) > 0 ? <label className="mt-3 flex items-center gap-2 text-sm text-muted">
               <input type="checkbox" checked={showUnconnectedNodes} onChange={event => setShowUnconnectedNodes(event.target.checked)} />
               Show {graphView?.unconnectedCount} records without connections in this view
