@@ -387,6 +387,28 @@ const history: PortfolioHistory = {
   reasons: [],
 };
 
+test("the portfolio chart opens a readable receipt for the selected close", async ({ page }) => {
+  const receiptId = "12345678-1234-4234-8234-123456789011";
+  const sample = { ...history, receipt_id: receiptId };
+  const mutations = await useFixtureApi(page, url => {
+    if (url.pathname === "/api_proxy/risk/portfolio/history") return sample;
+    if (url.pathname === `/api_proxy/risk/portfolio/history/${receiptId}`) return { response: sample };
+    if (url.pathname === "/api_proxy/portfolio/overview") return { holdings: [], watchlist: [], considering: [], build_series: [] };
+    if (url.pathname === "/api_proxy/dashboard/summary") return { recent_transactions: [], holdings_count: 0, portfolio_data_review_total: 0 };
+  });
+  await page.goto("/");
+  const chart = page.getByRole("region", { name: "Portfolio performance" });
+  await chart.getByRole("slider").press("Home");
+  await chart.getByRole("link", { name: "Open calculation receipt" }).click();
+  await expect(page.getByRole("heading", { name: "Portfolio calculation receipt" })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("at")).toBe(start);
+  await expect(page.getByText("$1,000.00", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 of 1 holdings", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "View saved calculation inputs (JSON)" }))
+    .toHaveAttribute("href", `/api_proxy/risk/portfolio/history/${receiptId}`);
+  expect(mutations).toEqual([]);
+});
+
 for (const viewport of [{ width: 390, height: 820 }, { width: 1280, height: 860 }] satisfies ViewportSize[]) {
   test(`timeline preview keeps its target stable at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
@@ -917,6 +939,44 @@ test("Review offers a challenge only when it has a usable target", async ({ page
   await expect(page.getByRole("button", { name: "Run verification" })).toBeDisabled();
   await page.getByLabel("Subject", { exact: true }).selectOption(saved);
   await expect(page.getByRole("button", { name: "Run verification" })).toBeEnabled();
+  expect(mutations).toEqual([]);
+});
+
+test("Activity shows research results and their receipts without promoting raw prompts", async ({ page }) => {
+  const receiptId = "12345678-1234-4234-8234-123456789022";
+  const secondReceiptId = "12345678-1234-4234-8234-123456789023";
+  const prompt = "Synthetic internal prompt with task instructions for the research agent.";
+  const title = "Synthetic supplier disclosure";
+  const requests: string[] = [];
+  const event = {
+    timestamp: end, source: "research", action_type: "external_research", status: "ok",
+    summary: prompt, subject_name: null,
+    metadata: { query: prompt, title: prompt, page_title: title, evidence_id: receiptId, outcome: "knowledge_promoted" },
+  };
+  const mutations = await useFixtureApi(page, url => {
+    requests.push(url.pathname);
+    if (url.pathname === "/api_proxy/automation/provider-health") return { state: "healthy", caller_timeout_count: 2 };
+    if (url.pathname === "/api_proxy/automation/model-calls") return { hours: 24, models: [], recent: [] };
+    if (url.pathname === "/api_proxy/dashboard/summary") return { recent_research_actions: [{ summary: prompt }] };
+    if (url.pathname === "/api_proxy/activity/agent") return [
+      { ...event, id: "fake-log-entry-1" },
+      { ...event, id: "fake-log-entry-2", metadata: { ...event.metadata, evidence_id: secondReceiptId } },
+    ];
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/activity?view=model-work");
+  await expect(page.getByText("Connection diagnostics", { exact: true })).toBeVisible();
+  expect(requests).not.toContain("/api_proxy/dashboard/summary");
+  await page.getByRole("link", { name: "Work log", exact: true }).click();
+  const work = page.getByRole("region", { name: "Work log" });
+  await expect(work.getByText("Knowledge added", { exact: true })).toHaveCount(2);
+  await expect(work.getByText(title, { exact: true })).toHaveCount(2);
+  expect(await work.getByRole("link", { name: "Open evidence", exact: true }).evaluateAll(
+    (links) => links.map((link) => link.getAttribute("href")),
+  )).toEqual([`/sources/evidence/${receiptId}`, `/sources/evidence/${secondReceiptId}`]);
+  await expect(work.getByText(prompt, { exact: true })).toHaveCount(0);
+  await work.getByText(title, { exact: true }).first().click();
+  await expect(work.getByText("Prophet added information from the saved source to Knowledge.", { exact: true }).filter({ visible: true }).first()).toBeVisible();
   expect(mutations).toEqual([]);
 });
 

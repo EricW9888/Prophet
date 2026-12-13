@@ -1,4 +1,7 @@
 import { readableMachineText } from "@/lib/formatting";
+import { readableSourceTitle } from "@/lib/source-title";
+import { isRecordId } from "@/lib/workflows";
+import type { AgentActionLogItem } from "@/lib/api";
 
 export type Tone = "positive" | "caution" | "negative" | "neutral";
 
@@ -32,6 +35,49 @@ export function activityStatus(status: string): { label: string; tone: Tone } {
   if (known) return { label: known[0], tone: known[1] };
   const label = readableMachineText(status);
   return { label: label.charAt(0).toUpperCase() + label.slice(1), tone: /error|fail/.test(status) ? "negative" : "neutral" };
+}
+
+const RESEARCH_RESULTS: Record<string, { label: string; summary: string; tone: Tone }> = {
+  knowledge_promoted: { label: "Knowledge added", summary: "Prophet added information from the saved source to Knowledge.", tone: "positive" },
+  enriched: { label: "Source read", summary: "Prophet processed the saved source.", tone: "positive" },
+  fetched: { label: "Source saved", summary: "Prophet captured the source for inspection.", tone: "neutral" },
+  answered: { label: "Question answered", summary: "Prophet recorded an answer for the research question.", tone: "positive" },
+  partial_answer: { label: "Partial answer", summary: "Prophet answered part of the research question and left the rest open.", tone: "caution" },
+  insufficient_evidence: { label: "Question still open", summary: "The evidence was insufficient to answer the research question.", tone: "neutral" },
+  question_still_open: { label: "Question still open", summary: "The research question remains open after this attempt.", tone: "neutral" },
+  unbound_source_answer: { label: "Question still open", summary: "Prophet could not tie an answer to a retained source.", tone: "neutral" },
+  deferred: { label: "Waiting", summary: "Prophet deferred further processing.", tone: "caution" },
+  duplicate_recent_research: { label: "Already checked", summary: "Prophet found an earlier record for this research.", tone: "neutral" },
+  rejected_irrelevant: { label: "Source irrelevant", summary: "Prophet recorded that the source did not answer the research question.", tone: "neutral" },
+  rejected: { label: "Source rejected", summary: "Prophet rejected the source for this research.", tone: "caution" },
+  quarantined_uncertain: { label: "Source needs review", summary: "Prophet held the source for review because its relevance was uncertain.", tone: "caution" },
+  empty_result: { label: "No usable result", summary: "The research attempt produced no usable source content.", tone: "caution" },
+  no_result: { label: "No sources found", summary: "The search returned no sources.", tone: "neutral" },
+};
+
+function textField(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+export function researchActivity(item: Pick<AgentActionLogItem, "subject_name" | "metadata" | "status">) {
+  const metadata = item.metadata ?? {};
+  const evidence = textField(metadata.evidence_id);
+  const earlierEvidence = textField(metadata.duplicate_evidence_id);
+  const evidenceId = isRecordId(evidence) ? evidence : isRecordId(earlierEvidence) ? earlierEvidence : null;
+  const outcome = textField(metadata.outcome);
+  const title = readableSourceTitle(textField(metadata.page_title) ?? textField(metadata.search_title))
+    ?? textField(item.subject_name) ?? textField(metadata.subject_name) ?? textField(metadata.ticker)
+    ?? "Source research";
+  // Prefer the specific review or rejection when the ingestion record only says "rejected".
+  const result = outcome === "rejected" ? RESEARCH_RESULTS[item.status] ?? RESEARCH_RESULTS.rejected
+    : (outcome && RESEARCH_RESULTS[outcome]) || RESEARCH_RESULTS[item.status];
+  return {
+    title,
+    status: result ?? activityStatus(item.status),
+    summary: result?.summary ?? (evidenceId ? "A source record is available for this research." : null),
+    evidenceId,
+    evidenceLabel: evidenceId === earlierEvidence ? "Open earlier evidence" : "Open evidence",
+  };
 }
 
 const TRIGGER_WORDS: Record<string, string> = {

@@ -11,7 +11,7 @@ import ProviderStatusLine from "@/components/ProviderStatusLine";
 import WorkspaceState, { WorkspaceSkeleton } from "@/components/WorkspaceState";
 import AlertInbox from "@/components/AlertInbox";
 import { AgentActionLogItem, apiFetch } from "@/lib/api";
-import { activityStatus, activityTrigger, foldSteps, groupRepeats, isStep, stepsLine, type Repeated, type Tone } from "@/lib/activity-feed";
+import { activityStatus, activityTrigger, foldSteps, groupRepeats, isStep, researchActivity, stepsLine, type Repeated, type Tone } from "@/lib/activity-feed";
 import { formatUserLabel, readableMachineText } from "@/lib/formatting";
 import { activityAlertsHref, modelWorkHref } from "@/lib/workflows";
 import { actionLabel, jobLabel } from "@/lib/job-copy";
@@ -21,8 +21,10 @@ const STATUSES = ["all", "ok", "processed_with_errors", "deferred", "rejected", 
 type FeedItem = AgentActionLogItem & {
   displaySource: string;
   displayTitle: string;
-  displayStatus: string;
+  displayStatus: ReturnType<typeof activityStatus>;
   displaySummary: string;
+  evidenceId?: string | null;
+  evidenceLabel?: string;
   /** Other records of the same research question, merged into this row. */
   related?: FeedItem[];
 };
@@ -36,38 +38,6 @@ const TONE_DOT: Record<Tone, string> = {
 
 function timeOfDay(timestamp: string) {
   return new Date(timestamp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
-function cleanResearchTitle(title: string | null | undefined) {
-  return (title || "")
-    .replace("Research on: ", "")
-    .replace("Ad hoc portfolio research: ", "")
-    .trim();
-}
-
-function statusLabel(item: AgentActionLogItem) {
-  const normalized = item.status.toLowerCase();
-  if (normalized === "empty_result") return "No usable result";
-  if (normalized === "processed_with_errors") return "Partial success";
-  // "Routine" is reserved for the refreshes the routine filter hides (price, risk, backup).
-  if (normalized === "ok" && item.source === "automation") return "Completed";
-  if (normalized === "blocked") return "Blocked";
-  if (normalized.includes("error") || normalized.includes("failed")) return "Error";
-  return formatUserLabel(item.status);
-}
-
-function actionTitle(item: AgentActionLogItem) {
-  if (item.subject_name) return item.subject_name;
-  if (item.source === "research" && typeof item.metadata?.title === "string") {
-    return cleanResearchTitle(item.metadata.title);
-  }
-  if (item.source === "research" && typeof item.metadata?.query === "string") {
-    return String(item.metadata.query);
-  }
-  if (item.action_type === "research_loop" && typeof item.metadata?.question_id === "string") {
-    return "Research loop";
-  }
-  return actionLabel(item.action_type, item.source);
 }
 
 function isResearchMiss(item: AgentActionLogItem) {
@@ -92,26 +62,16 @@ function mergeRelatedActions(items: AgentActionLogItem[]): FeedItem[] {
       questionId(item) &&
       questionId(item) === questionId(next)
     ) {
-      const query =
-        (typeof item.metadata?.query === "string" && item.metadata.query) ||
-        (typeof next.metadata?.query === "string" && next.metadata.query) ||
-        cleanResearchTitle(typeof item.metadata?.title === "string" ? item.metadata.title : "") ||
-        cleanResearchTitle(typeof next.metadata?.title === "string" ? next.metadata.title : "") ||
-        "research question";
-      merged.push({
+      merged.push(displayed({
         ...item,
         id: `${item.id}:${next.id}`,
         source: "research",
         action_type: "research_attempt",
-        displaySource: "Research",
-        displayTitle: query,
-        displayStatus: "No usable result",
-        displaySummary: `A research pass for ${query} ran but did not return usable source content. The question is still open for a better query or source path.`,
         metadata: {
           ...item.metadata,
           paired_actions: [item.action_type, next.action_type],
         },
-      });
+      }));
       index += 1;
       continue;
     }
@@ -150,12 +110,15 @@ function partnerIndexes(items: AgentActionLogItem[], index: number, consumed: Se
 }
 
 function displayed(item: AgentActionLogItem): FeedItem {
+  const research = item.source === "research" ? researchActivity(item) : null;
   return {
     ...item,
     displaySource: jobLabel(item.source),
-    displayTitle: actionTitle(item),
-    displayStatus: statusLabel(item),
-    displaySummary: readableMachineText(item.summary),
+    displayTitle: research?.title ?? (item.subject_name || actionLabel(item.action_type, item.source)),
+    displayStatus: research?.status ?? activityStatus(item.status),
+    displaySummary: research ? research.summary ?? "" : readableMachineText(item.summary),
+    evidenceId: research?.evidenceId,
+    evidenceLabel: research?.evidenceLabel,
   };
 }
 
@@ -335,7 +298,7 @@ function ActivityLog({ sessionId }: { sessionId: string | null }) {
               <h2 className="mb-2 text-sm font-semibold text-foreground">{day}</h2>
               <ul className="divide-y divide-line border-y border-line">
                 {foldSteps(
-                  groupRepeats(dayItems, (item) => [item.source, item.action_type, item.status, item.displayTitle, item.displaySummary].join("|")).map((repeat) => ({ ...repeat, status: repeat.item.status, source: repeat.item.source, action_type: repeat.item.action_type })),
+                  groupRepeats(dayItems, (item) => JSON.stringify([item.source, item.action_type, item.status, item.displayTitle, item.displaySummary, item.evidenceId, questionId(item)])).map((repeat) => ({ ...repeat, status: repeat.item.status, source: repeat.item.source, action_type: repeat.item.action_type })),
                   (repeat) => repeat.count,
                 ).map((run) =>
                   run.kind === "result" ? (
@@ -363,7 +326,7 @@ function ActivityLog({ sessionId }: { sessionId: string | null }) {
 }
 
 function ActivityRow({ item, count, earliest }: Repeated<FeedItem>) {
-  const state = activityStatus(item.status);
+  const state = item.displayStatus;
   const trigger = activityTrigger(item.metadata?.automation_trigger);
   return (
     <li key={item.id} className="py-2">
@@ -379,12 +342,13 @@ function ActivityRow({ item, count, earliest }: Repeated<FeedItem>) {
           </span>
         </summary>
         <div className="mt-2 space-y-2 text-sm sm:pl-[5.5rem]">
-          <p className="leading-relaxed text-foreground">{item.displaySummary}</p>
-        {item.related?.map((other) => (
-          <p key={other.id} className="leading-relaxed text-muted">
-            {timeOfDay(other.timestamp)} · {activityStatus(other.status).label}: {other.displaySummary}
-          </p>
-        ))}
+          {item.displaySummary ? <p className="leading-relaxed text-foreground">{item.displaySummary}</p> : null}
+          {item.related?.map((other) => (
+            <p key={other.id} className="leading-relaxed text-muted">
+              {timeOfDay(other.timestamp)} · {other.displayStatus.label}{other.displaySummary ? ` · ${other.displaySummary}` : ""}
+              {other.evidenceId && other.evidenceId !== item.evidenceId ? <Link className="ml-2 text-action underline" href={`/sources/evidence/${other.evidenceId}`}>{other.evidenceLabel}</Link> : null}
+            </p>
+          ))}
           <p className="text-xs text-muted">
             {item.displaySource}
             {trigger ? ` · ran because ${trigger}` : ""}
@@ -400,6 +364,7 @@ function ActivityRow({ item, count, earliest }: Repeated<FeedItem>) {
           ) : null}
         </div>
       </details>
+      {item.evidenceId ? <Link className="ml-[5rem] inline-block py-1 text-xs font-medium text-action underline" href={`/sources/evidence/${item.evidenceId}`}>{item.evidenceLabel}</Link> : null}
     </li>
   );
 }

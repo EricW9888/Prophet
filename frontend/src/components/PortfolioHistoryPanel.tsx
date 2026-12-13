@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { differenceInCalendarDays, subMonths } from "date-fns";
-import { API_BASE, apiFetch, type PortfolioBuildPoint, type PortfolioHistory, type PortfolioOverview } from "@/lib/api";
+import { apiFetch, type PortfolioBuildPoint, type PortfolioHistory, type PortfolioOverview } from "@/lib/api";
 import { safeFormatSignedCurrency } from "@/lib/formatting";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { PORTFOLIO_HISTORY_REQUEST_TIMEOUT_MS } from "@/lib/request-timeouts";
@@ -90,7 +90,8 @@ export default function PortfolioHistoryPanel() {
             point.unavailable_tickers.length ? `Missing ${point.unavailable_tickers.join(", ")}` : "",
             point.retained_close_tickers?.length ? `Retained close for ${point.retained_close_tickers.join(", ")}` : "",
           ].filter(Boolean).join(" · "),
-          href: `${API_BASE}/risk/portfolio/history/${history.receipt_id}`, receiptLabel: "Open calculation receipt",
+          href: `/history/receipt/calculation/${history.receipt_id}?${new URLSearchParams({ at: point.at })}`,
+          receiptLabel: "Open calculation receipt", appReceipt: true,
         }))}
         events={history.events.map((event) => ({
           ...event, detail: event.detail ?? undefined,
