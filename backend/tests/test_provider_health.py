@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from types import SimpleNamespace
@@ -260,6 +260,64 @@ async def test_cancelled_probe_releases_its_lease_without_fabricating_success(
         "investos.core.llm.call_llm_json", AsyncMock(return_value={"ok": True})
     )
     assert (await probe_llm_provider())["state"] == "recovering"
+
+
+@pytest.mark.parametrize(
+    ("interrupt", "recorded_outcome"),
+    [
+        ("provider", "TimeoutError"),
+        ("admission", "LocalAdmissionTimeout"),
+        ("external", None),
+    ],
+)
+async def test_probe_records_its_own_deadlines_without_counting_user_cancellation(
+    monkeypatch, interrupt, recorded_outcome
+):
+    open_health()
+    make_probe_due()
+    check_request = {
+        "system_prompt": "Read this example text.",
+        "user_prompt": "Synthetic source",
+        "schema": {"type": "object"},
+        "role": "bulk",
+        "timeout_seconds": 10,
+    }
+
+    async def pending(**_):
+        if interrupt == "external":
+            asyncio.current_task().cancel()
+        else:
+            timer, _, _ = provider_health_module.current_deadline.get()
+            timer.reschedule(asyncio.get_running_loop().time())
+        with (
+            provider_health_module.observe_local_admission()
+            if interrupt == "admission"
+            else nullcontext()
+        ):
+            await asyncio.Future()
+
+    record = AsyncMock()
+    monkeypatch.setattr(
+        provider_health_module,
+        "_connection_check_request",
+        AsyncMock(return_value=check_request),
+    )
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", pending)
+    monkeypatch.setattr("investos.core.llm._record_model_call", record)
+    task = asyncio.create_task(
+        provider_health_module.probe_connection("connection-0", manual=True)
+    )
+    if recorded_outcome is None:
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        record.assert_not_awaited()
+        return
+    await task
+    record.assert_awaited_once()
+    args = record.await_args.args
+    assert args[1][0] == "connection-0"
+    assert args[2] == "health_check"
+    assert args[7] == recorded_outcome
 
 
 def test_restart_retains_failure_and_configuration_change_does_not_erase_it(

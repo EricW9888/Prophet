@@ -154,7 +154,7 @@ export default function AppNav({ active }: { active?: NavKey }) {
           </div>
 
           <AlertsMenu />
-          <WorkspaceWorkIndicator />
+          <WorkspaceWorkIndicator showActivityLink={pathname !== "/activity"} />
 
           <button
             type="button"

@@ -104,7 +104,9 @@ export default function TodayPage() {
       <AppNav />
       <main className="workspace-frame space-y-6 py-8">
         <PageHeader title="Today" />
-        <ProviderStatusLine compact />
+        <ProviderStatusLine compact>
+          <Link href="/activity#model-work" className="hover:underline">Model work</Link>
+        </ProviderStatusLine>
 
         <section aria-labelledby="today-account" className="flex flex-wrap items-baseline gap-x-6 gap-y-1 border-y border-line py-3">
           <h2 id="today-account" className="text-sm font-semibold">Estimated account value</h2>

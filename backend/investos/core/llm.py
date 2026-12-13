@@ -29,6 +29,7 @@ from investos.core.provider_health import (
     active_connection,
     current_deadline,
     exceeds_context_window,
+    expired_request_deadline_error,
     finish_probability,
     guarded_provider_call,
     hosted_runtime,
@@ -1198,6 +1199,11 @@ async def _with_failover(
                 result = await call(route, attempt_timeout)
             outcome = "ok"
             return result
+        except asyncio.CancelledError:
+            deadline_error = expired_request_deadline_error()
+            if deadline_error is not None:
+                outcome = deadline_error.__name__
+            raise
         except Exception as exc:
             outcome = _outcome_code(exc)
             if (

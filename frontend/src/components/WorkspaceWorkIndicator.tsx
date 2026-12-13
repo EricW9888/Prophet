@@ -9,7 +9,7 @@ import { useDismissableDisclosure } from "@/lib/disclosure";
 import { chatActivity, deferredBackgroundJobs, workspaceActivity } from "@/lib/work-status";
 import { jobLabel } from "@/lib/job-copy";
 
-export default function WorkspaceWorkIndicator() {
+export default function WorkspaceWorkIndicator({ showActivityLink = true }: { showActivityLink?: boolean }) {
   const work = useContext(WorkStatusContext);
   const disclosure = useRef<HTMLDetailsElement>(null);
   useDismissableDisclosure(disclosure);
@@ -42,7 +42,12 @@ export default function WorkspaceWorkIndicator() {
           {work.automationError ? "Last known · " : ""}{job.summary || (job.provider_deferred ? "Waiting for a model" : "Paused")}
         </span></span>
       </li>)}</ul> : null}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs"><Link href="/activity" className="text-action-strong underline" onClick={() => disclosure.current?.removeAttribute("open")}>Open activity</Link>{work.checkedAt ? <span className="text-muted">Last check {new Date(work.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span> : null}</div>
+      {showActivityLink || work.checkedAt ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs">
+          {showActivityLink ? <Link href="/activity" className="text-action-strong underline" onClick={() => disclosure.current?.removeAttribute("open")}>Open activity</Link> : null}
+          {work.checkedAt ? <span className="text-muted">Last check {new Date(work.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span> : null}
+        </div>
+      ) : null}
     </section>
   </details>;
 }

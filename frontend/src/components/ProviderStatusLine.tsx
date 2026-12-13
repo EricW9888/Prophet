@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 
 import type { ConnectionHealth, DashboardSummary, ProviderHealth } from "@/lib/api";
@@ -151,7 +151,7 @@ export function providerStatusSentence(health: ProviderHealth): { paused: boolea
   };
 }
 
-export default function ProviderStatusLine({ compact = false }: { compact?: boolean }) {
+export default function ProviderStatusLine({ compact = false, children }: { compact?: boolean; children?: ReactNode }) {
   const [health, setHealth] = useState<ProviderHealth | null>(null);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const { read, status } = useWorkspaceReads<"provider" | "summary">();
@@ -178,7 +178,7 @@ export default function ProviderStatusLine({ compact = false }: { compact?: bool
             <p className={`text-sm font-medium ${display.paused ? "text-caution" : "text-foreground"}`} role="status">{display.text}</p>
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-action">
               <Link href="/settings?tab=models" className="hover:underline">Model connections{health?.connections?.length ? ` (${health.connections.length})` : ""}</Link>
-              <Link href="/activity#model-work" className="hover:underline">Model work</Link>
+              {children}
             </div>
           </div>
         ) : null}
