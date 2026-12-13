@@ -133,6 +133,14 @@ current_deadline: ContextVar[list | None] = ContextVar(
 )
 
 
+def expired_request_deadline_error() -> type[TimeoutError] | None:
+    """Identify our deadline while its cancellation is still unwinding."""
+    state = current_deadline.get()
+    if state is None or not state[0].expired():
+        return None
+    return LocalAdmissionTimeout if _admission_interrupted.get() else TimeoutError
+
+
 @asynccontextmanager
 async def request_deadline(seconds):
     interrupted = _admission_interrupted.set(False)
@@ -144,7 +152,7 @@ async def request_deadline(seconds):
         async with deadline:
             yield
     except TimeoutError as exc:
-        if deadline.expired() and _admission_interrupted.get():
+        if expired_request_deadline_error() is LocalAdmissionTimeout:
             raise LocalAdmissionTimeout(
                 "Waited too long for a free place in Prophet's queue for the "
                 "model provider."

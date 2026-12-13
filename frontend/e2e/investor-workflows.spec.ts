@@ -846,6 +846,8 @@ test("Today opens model work with answers, deferrals, failures and tests counted
   await expect(routing.getByRole("link", { name: "Model connections (2)" })).toHaveAttribute("href", "/settings?tab=models");
   await page.getByRole("link", { name: "Model work" }).click();
   await expect(page).toHaveURL(/\/activity#model-work$/);
+  await expect(page.getByRole("region", { name: "Model provider", exact: true })
+    .getByRole("link", { name: "Model work", exact: true })).toHaveCount(0);
   const work = page.getByRole("region", { name: "Model work" });
   await expect(work).toContainText("3 work answers · 1 failed · 8 deferred · 1 of 2 tests passed");
   await expect(work).toContainText("Waited for the service to be available (8)");
