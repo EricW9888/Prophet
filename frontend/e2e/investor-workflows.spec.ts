@@ -942,6 +942,7 @@ test("Today opens model work with answers, deferrals, failures and tests counted
   const work = page.getByRole("region", { name: "Model work" });
   await expect(work).toContainText("3 work answers · 1 failed · 8 deferred · 1 of 2 tests passed");
   await expect(work).toContainText("Waited for the service to be available (8)");
+  await activityMenu.click();
   await sections.getByRole("link", { name: "Alerts", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Alerts", exact: true })).toBeInViewport();
   await expect(work).toHaveCount(0);
