@@ -140,6 +140,13 @@ this does not automatically rewrite accepted views or supersede earlier facts.
 The graph inspector labels unverified facts/claims explicitly; their stored
 tier classification and promotion eligibility remain available in record details.
 
+Explicit extraction dates must appear in the submitted source text, including
+dates used by the investment-object backfill. Forecast periods inferred from a
+paraphrase must agree with the period in its source quotation. Newly extracted
+events, facts and claims become actionable no earlier than the latest of their
+publication, ingestion and recording times. This keeps when something happened
+separate from when Prophet could act on its extracted record.
+
 `api/routes/ingestion.py` accepts notes, files, and URLs. Research discovery and
 extraction run through `services/research.py`, `workers/research.py`, and
 `workers/extraction.py`. The Sources routes and services manage provenance,

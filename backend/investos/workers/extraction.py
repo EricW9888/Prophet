@@ -661,6 +661,8 @@ class ExtractionWorker:
         extraction_call = None
         # Whether each event, fact and claim quote was found in the source.
         quotes_found = {"found": 0, "missing": 0}
+        submitted_text = text_content[window["input_start"] : window["end"]]
+        normalized_date_source = " ".join(submitted_text.split())
 
         def bind_quote(*args, **kwargs):
             passage = bind_source_passage(*args, **kwargs)
@@ -671,7 +673,7 @@ class ExtractionWorker:
             answered_call.set(None)
             extracted = await self._extract_structured_data(
                 evidence.display_title or "Untitled evidence",
-                text_content[window["input_start"] : window["end"]],
+                submitted_text,
                 public=public_prompt,
                 target_context={
                     **(evidence.metadata_json or {}),
@@ -841,6 +843,8 @@ class ExtractionWorker:
         }
         reason = f"Extracted from source evidence: {evidence.title or evidence.url or 'untitled evidence'}"
 
+        recorded_at = datetime.now(UTC)
+        available_at = self._extracted_knowledge_available_at(evidence, recorded_at)
         for payload in extracted["events"]:
             object_subject_type, object_subject_id, _object_subject_name = (
                 await self._resolve_knowledge_object_subject(
@@ -850,7 +854,9 @@ class ExtractionWorker:
                     default_subject_name=subject_name,
                 )
             )
-            event_time = self._event_time_from_payload(payload, evidence)
+            event_time = self._event_time_from_payload(
+                payload, evidence, normalized_date_source
+            )
             event = Event(
                 title=payload["title"],
                 description=payload["description"],
@@ -861,7 +867,8 @@ class ExtractionWorker:
                 event_time=event_time,
                 public_time=evidence.public_time,
                 ingest_time=evidence.ingest_time,
-                eligible_action_time=event_time,
+                created_at=recorded_at,
+                eligible_action_time=available_at,
                 target_horizon=payload.get("target_horizon", "strategic"),
                 horizon_reasoning=payload.get("horizon_reasoning"),
             )
@@ -936,12 +943,16 @@ class ExtractionWorker:
                 document_hash=progress["document_hash"],
             )
             event_time = supported_fact_event_time(
-                self._event_time_from_payload(payload, evidence),
+                self._event_time_from_payload(
+                    payload, evidence, normalized_date_source
+                ),
                 public_time=evidence.public_time,
                 ingest_time=evidence.ingest_time,
                 date_evidence=source_passage.get("exact"),
             )
-            valid_until = self._valid_until_from_payload(payload, evidence)
+            valid_until = self._valid_until_from_payload(
+                payload, evidence, normalized_date_source
+            )
             temporal = assess_knowledge_time(
                 payload["statement"],
                 event_time=event_time,
@@ -958,7 +969,8 @@ class ExtractionWorker:
                 event_time=event_time,
                 public_time=evidence.public_time,
                 ingest_time=evidence.ingest_time,
-                eligible_action_time=evidence.public_time or evidence.ingest_time,
+                created_at=recorded_at,
+                eligible_action_time=available_at,
                 tier=payload["tier"],
                 importance=payload["importance"],
                 directness=evidence_directness,
@@ -1026,8 +1038,12 @@ class ExtractionWorker:
                     default_subject_name=subject_name,
                 )
             )
-            event_time = self._event_time_from_payload(payload, evidence)
-            valid_until = self._valid_until_from_payload(payload, evidence)
+            event_time = self._event_time_from_payload(
+                payload, evidence, normalized_date_source
+            )
+            valid_until = self._valid_until_from_payload(
+                payload, evidence, normalized_date_source
+            )
             temporal = assess_knowledge_time(
                 payload["statement"],
                 event_time=event_time,
@@ -1046,7 +1062,8 @@ class ExtractionWorker:
                 event_time=event_time,
                 public_time=evidence.public_time,
                 ingest_time=evidence.ingest_time,
-                eligible_action_time=evidence.public_time or evidence.ingest_time,
+                created_at=recorded_at,
+                eligible_action_time=available_at,
                 tier=payload["tier"],
                 importance=payload["importance"],
                 directness=evidence_directness,
@@ -1202,7 +1219,9 @@ class ExtractionWorker:
                 unit=payload.get("unit"),
                 currency=payload.get("currency"),
                 period_label=payload.get("period_label"),
-                as_of=self._dated_value(payload.get("as_of_raw"), evidence),
+                as_of=self.dated_value(
+                    payload.get("as_of_raw"), evidence, normalized_date_source
+                ),
                 event_time=evidence.event_time,
                 public_time=evidence.public_time,
                 eligible_action_time=evidence.eligible_action_time,
@@ -1254,7 +1273,9 @@ class ExtractionWorker:
                 unit=payload.get("unit"),
                 currency=payload.get("currency"),
                 period_label=payload.get("period_label"),
-                as_of=self._dated_value(payload.get("as_of_raw"), evidence),
+                as_of=self.dated_value(
+                    payload.get("as_of_raw"), evidence, normalized_date_source
+                ),
                 event_time=evidence.event_time,
                 public_time=evidence.public_time,
                 eligible_action_time=evidence.eligible_action_time,
@@ -1396,7 +1417,7 @@ class ExtractionWorker:
         )
 
     @staticmethod
-    def _relationship_available_at(
+    def _extracted_knowledge_available_at(
         evidence: RawEvidence, recorded_at: datetime
     ) -> datetime:
         return knowledge_available_at(
@@ -1539,7 +1560,7 @@ class ExtractionWorker:
                 )
             existing = (await self.session.scalars(statement.limit(1))).first()
             if existing is not None:
-                available_at = self._relationship_available_at(
+                available_at = self._extracted_knowledge_available_at(
                     evidence, existing.created_at
                 )
                 if (
@@ -1567,8 +1588,8 @@ class ExtractionWorker:
                 continue
             raw_date = " ".join(str(payload.get("event_time_raw") or "").split())
             date_bound = bool(raw_date) and raw_date in normalized_text
-            event_time = (
-                self._event_time_from_payload(payload, evidence) if date_bound else None
+            event_time = self._event_time_from_payload(
+                payload, evidence, normalized_text
             )
             # A historical relationship assertion has no forecast review deadline.
             valid_until = None
@@ -1581,7 +1602,7 @@ class ExtractionWorker:
                 item_type="claim",
             )
             recorded_at = datetime.now(UTC)
-            available_at = self._relationship_available_at(evidence, recorded_at)
+            available_at = self._extracted_knowledge_available_at(evidence, recorded_at)
             claim = Claim(
                 statement=quote,
                 claim_type=f"relationship:{predicate}",
@@ -2375,7 +2396,7 @@ class ExtractionWorker:
             "Preserve the distinction between event, fact, and claim. "
             "For each event, fact and claim, provide supporting_quote as the smallest complete verbatim passage that preserves "
             "its attribution, negation, correction, conditions and time qualifiers. Never rewrite the quotation. "
-            "Include enough verbatim context to distinguish repeated wording within the supplied window; use null if unavailable. "
+            "Include enough verbatim context to distinguish repeated wording within the supplied window and preserve any forecast period; use null if unavailable. "
             "These quotations establish source location, not semantic verification. A correction, denial, quoted report or former role "
             "must not become an unqualified current fact. Keep corrections and the earlier assertion separately attributable. "
             "Summarize what the subject does, what changed, and the documented consequence. Keep the dates and measurement basis, "
@@ -2402,7 +2423,7 @@ class ExtractionWorker:
             "- 'tactical': Short-term noise, yesterday's news, Q3 guidance, current metrics. Decays quickly.\n"
             "- 'strategic': Multi-year targets, cycle views, major capital plans. Stable for 1-3 years.\n"
             "- 'visionary': Permanent thesis anchors, long-term projections (e.g. AGI 2040, Mars colony). These stay relevant forever regardless of age.\n"
-            "If an object has a specific target date (e.g. 'Revenue doubling by 2028'), provide it in valid_until_raw. "
+            "Copy the exact target date or period phrase from the source into valid_until_raw and copy the exact observation date into as_of_raw. "
             "For every event, fact, and claim, set event_time_raw to the actual underlying event or assertion date only when "
             "the evidence states or directly implies it (e.g. an earnings report on June 24, 2026); otherwise use null. "
             "A year, fiscal quarter, or other reporting period is not an event date. Keep the period in the statement and do not invent a day for it. "
@@ -2448,27 +2469,35 @@ class ExtractionWorker:
 
     @staticmethod
     def _event_time_from_payload(
-        payload: dict, evidence: RawEvidence
+        payload: dict, evidence: RawEvidence, normalized_source: str
     ) -> datetime | None:
         reference_time = (
             evidence.public_time or evidence.ingest_time or datetime.now(UTC)
         )
-        return parse_explicit_calendar_datetime(
-            payload.get("event_time_raw"),
-            reference_time=reference_time,
+        return ExtractionWorker._source_calendar_time(
+            payload.get("event_time_raw"), normalized_source, reference_time
         )
+
+    @staticmethod
+    def _source_calendar_time(
+        value: str | None, normalized_source: str, reference_time: datetime
+    ) -> datetime | None:
+        phrase = " ".join(value.split()) if isinstance(value, str) else ""
+        if not phrase or phrase not in normalized_source:
+            return None
+        return parse_explicit_calendar_datetime(phrase, reference_time=reference_time)
 
     @staticmethod
     def _valid_until_from_payload(
         payload: dict,
         evidence: RawEvidence,
+        normalized_source: str,
     ) -> datetime | None:
         reference_time = (
             evidence.public_time or evidence.ingest_time or datetime.now(UTC)
         )
-        explicit = parse_explicit_calendar_datetime(
-            payload.get("valid_until_raw"),
-            reference_time=reference_time,
+        explicit = ExtractionWorker._source_calendar_time(
+            payload.get("valid_until_raw"), normalized_source, reference_time
         )
         if explicit is not None:
             return explicit
@@ -2477,20 +2506,21 @@ class ExtractionWorker:
         # it says "expected" ("cooler than expected in October").
         if payload.get("claim_kind") in ("reported_fact", "assessment"):
             return None
-        # A forecast naming a calendar period keeps that period's end, future
-        # or past; before, only already-expired years were kept, so a future
-        # quarter lost its target (#236).
-        period_end = infer_forecast_period_end(
-            payload.get("statement"),
-            reference_time=reference_time,
-        )
-        if period_end is not None:
-            return period_end
-        # Fiscal periods have no calendar end in the text; a year already
-        # past still marks the forecast as due.
-        return infer_expired_forecast_time(
-            payload.get("statement"),
-            reference_time=reference_time,
+
+        def forecast_end(text: str) -> datetime | None:
+            return infer_forecast_period_end(
+                text, reference_time=reference_time
+            ) or infer_expired_forecast_time(text, reference_time=reference_time)
+
+        statement = " ".join((payload.get("statement") or "").split())
+        due_at = forecast_end(statement)
+        if due_at is None or statement in normalized_source:
+            return due_at
+        quote = " ".join((payload.get("supporting_quote") or "").split())
+        return (
+            due_at
+            if quote and quote in normalized_source and forecast_end(quote) == due_at
+            else None
         )
 
     def _fallback_structured_data(self, title: str, text_content: str) -> dict:
@@ -2528,17 +2558,17 @@ class ExtractionWorker:
         }
 
     @staticmethod
-    def _dated_value(value: str | None, evidence: RawEvidence) -> datetime | None:
+    def dated_value(
+        value: str | None, evidence: RawEvidence, normalized_source: str
+    ) -> datetime | None:
         if not value:
             return evidence.public_time or evidence.event_time
         reference_time = (
             evidence.public_time or evidence.ingest_time or datetime.now(UTC)
         )
-        return parse_explicit_calendar_datetime(value, reference_time=reference_time)
-
-    @staticmethod
-    def dated_value(value: str | None, evidence: RawEvidence) -> datetime | None:
-        return ExtractionWorker._dated_value(value, evidence)
+        return ExtractionWorker._source_calendar_time(
+            value, normalized_source, reference_time
+        )
 
     async def resolve_investment_object_subject(
         self,
