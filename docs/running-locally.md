@@ -26,8 +26,9 @@ python3 scripts/prophet.py doctor     # diagnose setup
 The same start command handles the first run and every later one:
 - it checks prerequisites and creates a private `.env`, with a generated local
   database password, when needed;
-- it reuses the configured PostgreSQL server, or starts the local Compose
-  service when none is listening;
+- it reuses the configured PostgreSQL server or starts the local Compose
+  database. If the selected local Docker Desktop engine is down, the launcher
+  asks Docker's CLI to start it and checks the engine before running Compose;
 - it installs lockfile-pinned dependencies and applies migrations;
 - it rebuilds changed frontend code, waits until Prophet is ready, and opens
   it.

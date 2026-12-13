@@ -386,6 +386,95 @@ def test_non_postgres_database_port_is_reported_before_compose(monkeypatch):
         prophet.ensure_database_ready(values)
 
 
+def test_docker_ready_does_not_restart_desktop(monkeypatch):
+    def run(args, **kwargs):
+        assert args == ["docker", "info"]
+        assert kwargs["timeout"] > 0
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(prophet.subprocess, "run", run)
+    prophet.ensure_docker_ready("docker")
+
+
+@pytest.mark.parametrize("initial_timeout", [False, True])
+def test_local_database_start_brings_up_docker_before_compose(
+    monkeypatch, initial_timeout
+):
+    monkeypatch.delenv("DOCKER_HOST", raising=False)
+    monkeypatch.setattr(
+        prophet,
+        "probe_database",
+        lambda _: prophet.DatabaseProbe("127.0.0.1", 5432, prophet.DatabaseState.DOWN),
+    )
+    monkeypatch.setattr(prophet, "command_path", lambda command: command)
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args[1:])
+        if args[1:] == ["info"] and len(calls) == 1:
+            if initial_timeout:
+                raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+            return subprocess.CompletedProcess(args, 1)
+        return subprocess.CompletedProcess(args, 0, stdout="desktop-linux\n")
+
+    def database_ready(docker):
+        calls.append(["wait for PostgreSQL"])
+
+    monkeypatch.setattr(prophet.subprocess, "run", run)
+    monkeypatch.setattr(prophet, "wait_for_database", database_ready)
+    prophet.ensure_database_ready({})
+    assert calls == [
+        ["info"],
+        ["context", "show"],
+        ["desktop", "start", "--timeout", "120"],
+        ["info"],
+        ["compose", "up", "-d", "db"],
+        ["wait for PostgreSQL"],
+    ]
+
+
+@pytest.mark.parametrize(
+    ("platform", "context", "host"),
+    [
+        ("win32", "team-engine", None),
+        ("win32", "default", "tcp://remote.example:2376"),
+        ("linux", "default", None),
+    ],
+)
+def test_docker_unavailable_does_not_switch_to_another_engine(
+    monkeypatch, platform, context, host
+):
+    monkeypatch.setattr(prophet.sys, "platform", platform)
+    if host is not None:
+        monkeypatch.setenv("DOCKER_HOST", host)
+    else:
+        monkeypatch.delenv("DOCKER_HOST", raising=False)
+
+    def run(args, **_):
+        if args[1:] == ["info"]:
+            return subprocess.CompletedProcess(args, 1)
+        assert args[1:] == ["context", "show"]
+        return subprocess.CompletedProcess(args, 0, stdout=context)
+
+    monkeypatch.setattr(prophet.subprocess, "run", run)
+    with pytest.raises(prophet.StartupError, match="selected engine is unavailable"):
+        prophet.ensure_docker_ready("docker")
+
+
+def test_desktop_command_success_still_requires_a_working_engine(monkeypatch):
+    monkeypatch.delenv("DOCKER_HOST", raising=False)
+    monkeypatch.setattr(prophet.sys, "platform", "win32")
+
+    def run(args, **_):
+        return subprocess.CompletedProcess(
+            args, 1 if args[1:] == ["info"] else 0, stdout="default\n"
+        )
+
+    monkeypatch.setattr(prophet.subprocess, "run", run)
+    with pytest.raises(prophet.StartupError, match="still did not respond"):
+        prophet.ensure_docker_ready("docker")
+
+
 def test_doctor_requires_a_database_or_docker_before_first_start(
     tmp_path: Path, monkeypatch, capsys
 ):
