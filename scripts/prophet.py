@@ -498,18 +498,77 @@ def installed_frontend_build() -> str | None:
         return None
 
 
+def docker_engine_ready(docker: str) -> bool:
+    try:
+        result = subprocess.run(
+            [docker, "info"],
+            cwd=ROOT,
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+    except subprocess.TimeoutExpired:
+        return False
+    return result.returncode == 0
+
+
 def ensure_docker_ready(docker: str) -> None:
-    result = subprocess.run(
-        [docker, "info"],
-        cwd=ROOT,
-        check=False,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+    if docker_engine_ready(docker):
+        return
+
+    unavailable = (
+        "Docker's selected engine is unavailable. "
+        "Start that engine or configure an existing PostgreSQL server, then retry."
     )
+    try:
+        context = subprocess.run(
+            [docker, "context", "show"],
+            cwd=ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise StartupError(unavailable) from exc
+    name = context.stdout.strip()
+    # On Windows, Desktop can also serve the default local named pipe.
+    desktop_context = name in {"desktop-linux", "desktop-windows"}
+    windows_default = sys.platform == "win32" and name == "default"
+    if (
+        context.returncode != 0
+        or os.environ.get("DOCKER_HOST")
+        or not (desktop_context or windows_default)
+    ):
+        raise StartupError(unavailable)
+
+    print("Starting Docker Desktop for PostgreSQL...", flush=True)
+    try:
+        result = subprocess.run(
+            [docker, "desktop", "start", "--timeout", "120"],
+            cwd=ROOT,
+            check=False,
+            timeout=125,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise StartupError(
+            "Docker Desktop did not finish starting within two minutes. "
+            "Check Docker Desktop, then retry Prophet."
+        ) from exc
+    if docker_engine_ready(docker):
+        return
     if result.returncode != 0:
         raise StartupError(
-            "Docker is installed but its engine is unavailable. Start Docker, then retry."
+            "Prophet could not start Docker Desktop. Open Docker Desktop, "
+            "check its startup status, then retry Prophet."
         )
+    raise StartupError(
+        "Docker Desktop reported that it started, but the selected engine "
+        "still did not respond. Check the Docker context, then retry Prophet."
+    )
 
 
 def wait_for_database(docker: str, timeout_seconds: int = 45) -> None:
