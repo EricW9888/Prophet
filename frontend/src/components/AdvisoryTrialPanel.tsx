@@ -3,9 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { API_BASE, apiFetch } from "@/lib/api";
-
-const path = "/risk/portfolio/advisory-trial";
+import { apiFetch } from "@/lib/api";
+import { advisoryTrialPath as path, observationLabel, observationOutcome, type AdvisoryObservation } from "@/lib/advisory-trial";
 
 type Protocol = {
   benchmark_ticker: string;
@@ -31,36 +30,17 @@ type Comparison = {
   turnover_pct: number;
 };
 
-type Observation = {
-  id: string;
-  detected_at: string;
-  decision: {
-    session: string;
-    reason: string;
-    candidate_alert: boolean;
-    benchmark_alert: boolean;
-    coverage: { covered_positions: number; total_positions: number };
-    weak_weight_pct: number | null;
-    return_window?: {
-      required_sessions: string[];
-      mismatches: { ticker: string; observed_sessions: string[] }[];
-    };
-  };
-  evidence: { id: string; title: string | null } | null;
-  outcome: { status: "scored" | "unavailable"; reason?: string; hold_return_pct?: number } | null;
-};
-
 type TrialState = {
   protocol: Protocol;
   trial: {
     id: string;
     phase: "collecting" | "settling" | "finished" | "stopped";
-    declaration: { declared_at: string; collect_until: string; policy: Protocol };
+    declaration: { declared_at: string; collect_until: string; score_until: string; policy: Protocol };
     declaration_hash: string;
     last_capture_detail?: string;
     last_checked_at?: string;
     missed_sessions?: string[];
-    observations: Observation[];
+    observations: AdvisoryObservation[];
     scored_sessions: number;
     adverse_sessions: number;
     comparisons: Record<"candidate" | "benchmark", Comparison>;
@@ -95,6 +75,14 @@ export default function AdvisoryTrialPanel() {
   const trial = state?.trial;
   const policy = trial?.declaration.policy ?? state?.protocol;
   const active = trial?.phase === "collecting" || trial?.phase === "settling";
+  const blocked = new Map<string, number>();
+  for (const { outcome } of trial?.observations ?? []) {
+    if (outcome?.status === "unavailable") {
+      const reason = outcome.reason ?? "Outcome unavailable.";
+      blocked.set(reason, (blocked.get(reason) ?? 0) + 1);
+    }
+  }
+  const unscorable = Array.from(blocked.values()).reduce((total, count) => total + count, 0);
 
   return (
     <section aria-labelledby="advisory-trial-title" className="space-y-4 rounded-xl border border-line bg-surface p-5 sm:p-6">
@@ -125,11 +113,23 @@ export default function AdvisoryTrialPanel() {
         <>
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <p className="font-medium capitalize">{trial.phase}</p>
-            <p className="text-muted">Observations through {new Date(trial.declaration.collect_until).toLocaleString()}</p>
+            <p className="text-muted">{trial.phase === "settling"
+              ? `Checking outcomes through ${new Date(trial.declaration.score_until).toLocaleString()}`
+              : `Observation deadline ${new Date(trial.declaration.collect_until).toLocaleString()}`}</p>
             {active && <button type="button" disabled={busy} onClick={() => void request(path + "/" + trial.id + "/stop", "POST")} className="rounded border border-line-strong px-3 py-2 text-sm disabled:opacity-50">Stop trial</button>}
           </div>
           <p className="text-sm text-muted">{trial.last_capture_detail ?? "Waiting for the next risk capture."} {trial.last_checked_at && "Last check " + new Date(trial.last_checked_at).toLocaleString() + "."}</p>
-          <p className="text-sm text-muted">{trial.observations.length} captured sessions, {trial.scored_sessions} scored, {trial.adverse_sessions} adverse outcomes, {trial.missed_sessions?.length ?? 0} observed benchmark sessions without a capture.</p>
+          <p className="text-sm text-muted">{trial.observations.length} captured · {trial.scored_sessions} scored · {unscorable} unscorable{trial.adverse_sessions > 0 ? ` · ${trial.adverse_sessions} adverse outcomes` : ""}{trial.missed_sessions?.length ? ` · ${trial.missed_sessions.length} benchmark sessions missed` : ""}</p>
+          {blocked.size > 0 ? (
+            <details className="text-sm">
+              <summary className="cursor-pointer font-medium">Why sessions could not be scored</summary>
+              <ul className="mt-2 space-y-1 text-muted">
+                {[...blocked.entries()].sort((a, b) => b[1] - a[1]).map(([reason, count]) => (
+                  <li key={reason}>{count} · {reason}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
           {trial.scored_sessions > 0 && (
             <div className="grid gap-3 sm:grid-cols-2">
               {(["candidate", "benchmark"] as const).map((name) => {
@@ -150,7 +150,7 @@ export default function AdvisoryTrialPanel() {
             // 2026-12-02: thirteen session cards filled the page).
             <ObservationList observations={[...trial.observations].reverse()} render={(caseRow) => (
                 <li key={caseRow.id} className="space-y-1 rounded border border-line p-3 text-sm">
-                  <p className="font-medium">{caseRow.decision.session} · {caseRow.decision.candidate_alert ? "Paper warning recorded" : caseRow.decision.benchmark_alert ? "Benchmark warning" : "Session observed"}</p>
+                  <p className="font-medium">{caseRow.decision.session} · {observationLabel(caseRow.decision)}</p>
                   <p className="text-muted">{caseRow.decision.reason} Priced holdings {caseRow.decision.coverage.covered_positions}/{caseRow.decision.coverage.total_positions}.</p>
                   {caseRow.decision.return_window && (
                     <details className="text-muted">
@@ -164,10 +164,10 @@ export default function AdvisoryTrialPanel() {
                     </details>
                   )}
                   {caseRow.decision.weak_weight_pct !== null && <p>{caseRow.decision.weak_weight_pct}% of invested value met the weakness rule.</p>}
-                  <p className="text-muted">{caseRow.outcome?.status === "scored" ? "Holding returned " + caseRow.outcome.hold_return_pct + "% through the next close." : caseRow.outcome?.reason ?? (active ? "Waiting for the next session outcome." : "Outcome unavailable when collection ended.")}</p>
+                  <p className="text-muted">{observationOutcome(caseRow.outcome, active)}</p>
                   <div className="flex flex-wrap gap-3">
                     {caseRow.evidence && <Link className="underline" href={"/sources/evidence/" + caseRow.evidence.id}>{caseRow.evidence.title ?? "Original evidence"}</Link>}
-                    <a className="underline" href={API_BASE + path + "/receipts/" + caseRow.id} target="_blank" rel="noreferrer">Open frozen observation</a>
+                    <Link className="underline" href={`/history/receipt/observation/${caseRow.id}`}>Open observation receipt</Link>
                   </div>
                 </li>
               )} />
@@ -178,7 +178,7 @@ export default function AdvisoryTrialPanel() {
   );
 }
 
-function ObservationList({ observations, render }: { observations: Observation[]; render: (row: Observation) => React.ReactNode }) {
+function ObservationList({ observations, render }: { observations: AdvisoryObservation[]; render: (row: AdvisoryObservation) => React.ReactNode }) {
   const [latest, ...earlier] = observations;
   return (
     <div className="space-y-2">

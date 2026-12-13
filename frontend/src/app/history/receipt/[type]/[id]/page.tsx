@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import AppNav from "@/components/AppNav";
 import PageHeader from "@/components/PageHeader";
+import { advisoryTrialHref, advisoryTrialPath, observationLabel, observationOutcome, type AdvisoryObservation } from "@/lib/advisory-trial";
 import { API_BASE, type PortfolioHistory, type PortfolioRiskState, type Transaction } from "@/lib/api";
 import { formatUserLabel, safeFormatCurrency } from "@/lib/formatting";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
@@ -16,6 +17,7 @@ const endpoints = {
   cash: "/portfolio/cash-entries/",
   calculation: "/risk/portfolio/history/",
   risk: "/risk/portfolio/packets/",
+  observation: advisoryTrialPath + "/receipts/",
 } as const;
 type ReceiptType = keyof typeof endpoints;
 const ledgerHeader = {
@@ -34,6 +36,10 @@ const receiptHeaders = {
   risk: {
     title: "Risk capture receipt",
     description: "See the holdings and price observations saved for this risk check.",
+  },
+  observation: {
+    title: "Paper trial observation",
+    description: "See the recorded decision, the next-session outcome, and the inputs behind them.",
   },
   cash: ledgerHeader,
   transaction: ledgerHeader,
@@ -75,6 +81,12 @@ type RiskReceipt = {
     }>;
   };
 };
+type ObservationReceipt = {
+  receipt: Pick<AdvisoryObservation, "decision" | "detected_at" | "evidence"> & {
+    market_packet: RiskReceipt["packet"];
+  };
+  outcome?: AdvisoryObservation["outcome"];
+};
 
 function time(value: string) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
@@ -113,7 +125,7 @@ function CalculationDetails({ history, id, at }: { history: PortfolioHistory; id
 }
 
 function RiskDetails({ data, id }: { data: RiskReceipt; id: string }) {
-  const { cutoff, portfolio_captured_at: holdingsTime, positions, snapshots } = data.packet;
+  const { cutoff, portfolio_captured_at: holdingsTime } = data.packet;
   const result = data.result;
   const exclusions = new Map(result?.excluded.map(({ security_id, reason }) => [security_id, reason]));
   return (
@@ -127,6 +139,15 @@ function RiskDetails({ data, id }: { data: RiskReceipt; id: string }) {
           <div><dt className="text-muted">Common closing session</dt><dd>{result.latest_session_date ?? "Mixed or unavailable"}</dd></div>
         </>}
       </dl>
+      <CaptureHoldings packet={data.packet} exclusions={exclusions} />
+      <a className="inline-block text-action underline" href={API_BASE + endpoints.risk + id} target="_blank" rel="noreferrer">View saved risk inputs (JSON)</a>
+    </div>
+  );
+}
+
+function CaptureHoldings({ packet, exclusions }: { packet: RiskReceipt["packet"]; exclusions?: ReadonlyMap<string | undefined, string> }) {
+  const { positions, snapshots } = packet;
+  return (
       <section className="space-y-3 border-t border-line pt-3">
         <h2 className="font-semibold">Holdings and saved prices</h2>
         {positions.length ? (
@@ -134,7 +155,7 @@ function RiskDetails({ data, id }: { data: RiskReceipt; id: string }) {
             {positions.map((position) => {
               const quote = snapshots[position.ticker];
               const close = quote?.daily_observations?.at(-1)?.close ?? quote?.current_price;
-              const excluded = exclusions.get(position.security_id);
+              const excluded = exclusions?.get(position.security_id);
               return (
                 <li key={position.security_id} className="space-y-2 py-3">
                   <h3 className="font-medium">{position.ticker}</h3>
@@ -154,14 +175,55 @@ function RiskDetails({ data, id }: { data: RiskReceipt; id: string }) {
           </ul>
         ) : <p>No positions were recorded in this capture.</p>}
       </section>
-      <a className="inline-block text-action underline" href={API_BASE + endpoints.risk + id} target="_blank" rel="noreferrer">View saved risk inputs (JSON)</a>
+  );
+}
+
+function ObservationDetails({ data, id }: { data: ObservationReceipt; id: string }) {
+  const { decision, detected_at: checkedAt, evidence, market_packet: packet } = data.receipt;
+  const { outcome } = data;
+  const window = decision.return_window;
+  return (
+    <div className="space-y-4">
+      <dl className="grid gap-3 sm:grid-cols-3">
+        <div><dt className="text-muted">Decision session</dt><dd>{decision.session}</dd></div>
+        <div><dt className="text-muted">Decision recorded</dt><dd>{time(checkedAt)}</dd></div>
+        <div><dt className="text-muted">Data cutoff</dt><dd>{time(packet.cutoff)}</dd></div>
+      </dl>
+      <section className="space-y-2 border-t border-line pt-3">
+        <h2 className="font-semibold">{observationLabel(decision)}</h2>
+        <p>{decision.reason}</p>
+        <p className="text-muted">Prices saved for {decision.coverage.covered_positions} of {decision.coverage.total_positions} holdings.</p>
+        {decision.coverage.issues?.map(issue => <p className="text-muted" key={issue}>{issue}</p>)}
+        {window ? (
+          <div className="text-muted">
+            <p>Benchmark closes {window.required_sessions.join(" and ")}</p>
+            <ul className="mt-1 space-y-1">
+              {window.mismatches.map(({ ticker, observed_sessions }) => (
+                <li key={ticker}>{ticker} · {observed_sessions.join(" and ") || "No verified closes"}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {evidence ? <Link className="inline-block text-action underline" href={`/sources/evidence/${evidence.id}`}>{evidence.title ?? "Open supporting evidence"}</Link> : null}
+      </section>
+      <section className="space-y-2 border-t border-line pt-3">
+        <h2 className="font-semibold">Next-session outcome</h2>
+        <p>{observationOutcome(outcome ?? null, false)}</p>
+        {outcome?.captured_at ? <p className="text-muted">Outcome prices captured {time(outcome.captured_at)}</p> : null}
+        {outcome?.paper_open_at && outcome.paper_reentry_at ? <p className="text-muted">Paper response window from {time(outcome.paper_open_at)} to {time(outcome.paper_reentry_at)}</p> : null}
+      </section>
+      <details className="space-y-2 border-t border-line pt-3">
+        <summary className="cursor-pointer font-medium">Inspect frozen holdings and prices</summary>
+        <CaptureHoldings packet={packet} />
+      </details>
+      <a className="inline-block text-action underline" href={API_BASE + endpoints.observation + id} target="_blank" rel="noreferrer">View saved observation (JSON)</a>
     </div>
   );
 }
 
 function ReceiptBody({ type, id }: { type: ReceiptType; id: string }) {
   const at = useSearchParams().get("at");
-  const [data, setData] = useState<StatementReceipt | CashReceipt | CalculationReceipt | RiskReceipt | Transaction | null>(null);
+  const [data, setData] = useState<StatementReceipt | CashReceipt | CalculationReceipt | RiskReceipt | ObservationReceipt | Transaction | null>(null);
   const { read, status } = useWorkspaceReads<"receipt">();
   useEffect(() => {
     const endpoint = endpoints[type] + id;
@@ -169,6 +231,8 @@ function ReceiptBody({ type, id }: { type: ReceiptType; id: string }) {
   }, [type, id, read]);
   if (status.receipt?.error) return <p role="alert" className="text-sm text-muted">{status.receipt.error}</p>;
   if (!data) return <p role="status" className="text-sm text-muted">Loading receipt…</p>;
+
+  if ("receipt" in data) return <ObservationDetails data={data} id={id} />;
 
   if ("packet" in data) return <RiskDetails data={data} id={id} />;
 
@@ -240,6 +304,7 @@ export default function PortfolioReceiptPage() {
   if (type === "risk") {
     back = fromHistory ? { href: "/history", text: "Return to history" } : { href: "/risk", text: "Return to risk" };
   }
+  if (type === "observation") back = { href: advisoryTrialHref, text: "Return to paper trial" };
   return <div className="min-h-screen bg-background text-foreground">
     <AppNav active="portfolio" />
     <main className="workspace-frame space-y-4 py-6">

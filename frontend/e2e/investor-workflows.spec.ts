@@ -455,6 +455,53 @@ test("Risk and History link to the saved inputs as a readable receipt", async ({
   expect(mutations).toEqual([]);
 });
 
+test("paper trial explains an unscorable session and opens the saved decision", async ({ page }) => {
+  const observationId = "12345678-1234-4234-8234-123456789013";
+  const trialPath = "/api_proxy/risk/portfolio/advisory-trial";
+  const receiptPath = `${trialPath}/receipts/${observationId}`;
+  const observation = {
+    id: observationId,
+    detected_at: end,
+    evidence: null,
+    decision: {
+      session: "2026-01-08", status: "unavailable",
+      reason: "Some holdings and the benchmark use different close dates for their latest return.",
+      coverage: { covered_positions: 1, total_positions: 1 },
+      return_window: { required_sessions: ["2026-01-07", "2026-01-08"], mismatches: [{ ticker: "TEST", observed_sessions: ["2026-01-06", "2026-01-08"] }] },
+    },
+    outcome: { status: "unavailable", reason: "Decision coverage was incomplete." },
+  };
+  const protocol = { duration_days: 30, benchmark_ticker: "SYNTH", weak_return_pct: -1 };
+  const mutations = await useFixtureApi(page, url => {
+    if (url.pathname === trialPath) return {
+      protocol, trial: { phase: "settling", declaration: { collect_until: start, score_until: end, policy: protocol },
+        observations: [observation], scored_sessions: 0, adverse_sessions: 0 },
+    };
+    if (url.pathname === receiptPath) return {
+      receipt: { ...observation, market_packet: {
+        cutoff: end, positions: [{ security_id: "observed", ticker: "TEST", quantity: 1 }], snapshots: {},
+      } }, outcome: observation.outcome,
+    };
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/shadow#early-warning-trial");
+  const trial = page.getByRole("region", { name: "Early warning paper trial", exact: true });
+  await expect(trial.getByText("1 captured · 0 scored · 1 unscorable")).toBeVisible();
+  await trial.getByText("Why sessions could not be scored", { exact: true }).click();
+  await expect(trial.getByText("1 · Decision coverage was incomplete.")).toBeVisible();
+  await trial.getByRole("link", { name: "Open observation receipt", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Paper trial observation" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Decision unavailable" })).toBeVisible();
+  await expect(page.getByText("TEST · 2026-01-06 and 2026-01-08", { exact: true })).toBeVisible();
+  await expect(page.getByText("Unscorable · Decision coverage was incomplete.", { exact: true })).toBeVisible();
+  await page.getByText("Inspect frozen holdings and prices", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "TEST", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "View saved observation (JSON)", exact: true })).toHaveAttribute("href", receiptPath);
+  await page.getByRole("link", { name: "Return to paper trial", exact: true }).click();
+  await expect(trial.getByRole("heading", { name: "Early warning paper trial" })).toBeVisible();
+  expect(mutations).toEqual([]);
+});
+
 for (const viewport of [{ width: 390, height: 820 }, { width: 1280, height: 860 }] satisfies ViewportSize[]) {
   test(`timeline preview keeps its target stable at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
