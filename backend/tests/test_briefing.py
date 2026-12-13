@@ -175,6 +175,75 @@ def test_receipt_without_a_bound_passage_keeps_the_next_check_without_an_impact(
     assert card.impact_basis is None and card.why_it_matters is None
 
 
+def test_relevance_can_explain_a_card_without_claiming_an_economic_consequence():
+    story = _stories(1)[0]
+    reason = "The regulator's proposed reporting deadline sets a date to reassess compliance costs."
+    [card] = briefing.apply_ranking(
+        [story],
+        [
+            {
+                "story": 1,
+                "statement": 1,
+                "kind": "context",
+                "relevance": {
+                    "basis": {"story": 1, "statement": 1},
+                    "explanation": reason,
+                },
+                "next_check": "When will the regulator publish the final deadline?",
+            }
+        ],
+    )
+    assert card.decision_relevance == reason
+    assert card.relevance_basis.evidence_id == story.evidence_id
+    assert card.relevance_basis.source_passage == "Original synthetic statement 1."
+    assert card.why_it_matters is None
+
+
+@pytest.mark.parametrize(
+    "basis", [{"story": 1, "statement": 1}, {"story": 2, "statement": 1}]
+)
+def test_relevance_cannot_use_an_unbound_passage_or_an_unrelated_document(basis):
+    stories = _stories(2)
+    stories[0].statement_context[0].source_passage = None
+    [card] = briefing.apply_ranking(
+        stories,
+        [
+            {
+                "story": 1,
+                "statement": 1,
+                "kind": "context",
+                "relevance": {"basis": basis, "explanation": "Unverified explanation."},
+            }
+        ],
+    )
+    assert card.decision_relevance is None
+    assert card.relevance_basis is None
+
+
+async def test_cached_cards_identify_the_document_host_instead_of_the_catalog():
+    from uuid import uuid4
+
+    evidence_id = uuid4()
+    story = _stories(1)[0].model_copy(
+        update={
+            "evidence_id": str(evidence_id),
+            "source_name": "Synthetic stock profile",
+            "url": "https://issuer.example.test/",
+        }
+    )
+    session = AsyncMock()
+    session.execute.return_value = [
+        (evidence_id, "https://www.news.example.test/article")
+    ]
+    result = await briefing._label_saved_publishers(
+        session, briefing.Briefing(stories=[story])
+    )
+    [card] = result.stories
+    assert card.source_name == "news.example.test"
+    assert card.url == "https://www.news.example.test/article"
+    assert story.source_name == "Synthetic stock profile"
+
+
 @pytest.fixture
 def isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(briefing, "_path", lambda: tmp_path / "briefing.json")
@@ -362,6 +431,10 @@ async def test_review_removes_unrelated_reporting_and_already_answered_check(
                     "card": 1,
                     "keep": True,
                     "keep_impact": False,
+                    "relevance": {
+                        "basis": {"story": 1, "statement": 1},
+                        "explanation": "The issuer's denial removes the reported plant approval from the investment case.",
+                    },
                     "related_reporting": [reporting, {"story": 4, "statement": 1}],
                     "next_check": None,
                 }
@@ -389,6 +462,8 @@ async def test_review_removes_unrelated_reporting_and_already_answered_check(
         now=datetime.now(UTC),
     )
     assert reviewed["impact"] is None
+    assert reviewed["relevance"]["basis"] == {"story": 1, "statement": 1}
+    assert "issuer's denial" in reviewed["relevance"]["explanation"]
     assert reviewed["next_check"] is None
     assert reviewed["related_reporting"] == [reporting]
     assert (
@@ -475,6 +550,7 @@ async def test_the_issuers_denial_beside_a_quoted_report_reaches_the_ranker(
 
     report = "Media reports claimed Synthco plans to build a plant in Ohio."
     denial = " Synthco has neither pursued nor decided on any such plant."
+    evidence_id, source_item_id = uuid4(), uuid4()
     item = SimpleNamespace(
         id=uuid4(),
         item_type="fact",
@@ -491,11 +567,24 @@ async def test_the_issuers_denial_beside_a_quoted_report_reaches_the_ranker(
         sources=[
             SimpleNamespace(
                 raw_evidence_id=uuid4(),
-                title="Synthco report",
-                source_name="sec.gov",
-                url="https://example.test/filing",
+                source_item_id=uuid4(),
+                title="Unrelated coverage",
+                source_name="Watchlist",
+                publication_host="other.example.test",
+                url="https://other.example.test/filing",
+                url_kind="evidence_item",
                 model_dump=lambda: {},
-            )
+            ),
+            SimpleNamespace(
+                raw_evidence_id=evidence_id,
+                source_item_id=source_item_id,
+                title="Synthco report",
+                source_name="Company profile",
+                publication_host="example.test",
+                url="https://example.test/filing",
+                url_kind="evidence_item",
+                model_dump=lambda: {},
+            ),
         ],
     )
 
@@ -506,12 +595,16 @@ async def test_the_issuers_denial_beside_a_quoted_report_reaches_the_ranker(
         for node in nodes:
             node["source_passage"] = {
                 "status": "bound",
+                "source_item_id": str(source_item_id),
+                "raw_evidence_id": str(evidence_id),
                 "quote_selector": {"exact": report, "prefix": "", "suffix": denial},
             }
 
     monkeypatch.setattr("investos.api.routes.timeline.get_timeline", timeline)
     monkeypatch.setattr(briefing.SourcePassageService, "attach", attach)
     [story] = await briefing.candidate_stories(None)
+    assert story.evidence_id == str(evidence_id)
+    assert story.source_name == "example.test"
     context = story.statement_context[0]
     assert context.source_passage == report
     assert context.source_context == f"{report}{denial}"

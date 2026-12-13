@@ -1478,7 +1478,7 @@ function GraphWorkspace() {
                             <div key={fact_id} className="space-y-1 border-l border-line pl-3">
                               <p className="text-sm leading-relaxed text-foreground">{statement}</p>
                               <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
-                                <span>{is_verified ? "Verified evidence" : "Unverified evidence"} · {citation.source_name}</span>
+                                <span>{is_verified ? "Verified evidence" : "Unverified evidence"} · {citation.publication_host ?? citation.source_name}</span>
                                 <button type="button" className="text-action underline" onClick={() => handleNodeClick({key: `fact:${fact_id}`, node_type: "fact", id: fact_id})}>Inspect evidence</button>
                               </div>
                             </div>
@@ -1574,7 +1574,7 @@ function GraphWorkspace() {
                         <h4 className="text-sm font-semibold">Why this appears</h4>
                         {selectedDetail.citations.filter(citation => !citation.is_system).slice(0, 1).map(citation => (
                           <p key={citation.raw_evidence_id} className="text-sm text-muted">
-                            {formatUserLabel(citation.origin_label ?? "Source catalog")} · {citation.source_name}
+                            {formatUserLabel(citation.origin_label ?? "Source catalog")} · {citation.publication_host ?? citation.source_name}
                             {citation.raw_evidence_id && <Link className="ml-2 text-action underline" href={`/sources/evidence/${citation.raw_evidence_id}`}>Evidence receipt</Link>}
                           </p>
                         ))}
@@ -1705,7 +1705,7 @@ function GraphWorkspace() {
                   ) : (
                     visibleCitations.map((citation) => (
                       <div key={citation.raw_evidence_id} className="min-w-0 rounded-lg border border-line p-3">
-                        <div className="text-xs font-semibold text-foreground">{citation.source_name}</div>
+                        <div className="text-xs font-semibold text-foreground">{citation.publication_host ?? citation.source_name}</div>
                         <div className="mt-2 flex flex-wrap gap-1.5">
                           <span className="rounded-none border border-line bg-slate-50 px-2 py-0.5 text-xs font-semibold text-muted dark:bg-slate-900">
                             {labelText(citation.source_type.replaceAll("_", " "))}
@@ -1729,7 +1729,7 @@ function GraphWorkspace() {
                           {citation.author ? <span>Author: {citation.author}</span> : null}
                           <SourceProvenanceLinks
                             evidenceId={citation.raw_evidence_id}
-                            sourceName={citation.source_name}
+                            sourceName={citation.publication_host ?? citation.source_name}
                             sourceType={citation.source_type}
                             url={citation.url}
                             urlKind={citation.url_kind}
@@ -1763,7 +1763,7 @@ function GraphWorkspace() {
                         <div className="mt-4 space-y-3">
                           {systemCitations.map((citation) => (
                             <div key={citation.raw_evidence_id} className="min-w-0 rounded-lg border border-amber-100 bg-amber-50/60 p-4 dark:border-amber-950 dark:bg-amber-950/10">
-                              <div className="text-sm font-semibold text-foreground">{citation.source_name}</div>
+                              <div className="text-sm font-semibold text-foreground">{citation.publication_host ?? citation.source_name}</div>
                               <div className="mt-2 flex flex-wrap gap-1.5">
                                 <span className="rounded-none border border-amber-200 bg-white/70 px-2 py-0.5 text-xs font-semibold text-caution dark:border-amber-900 dark:bg-amber-950/40">
                                   {labelText(citation.system_reason?.replaceAll("_", " ") ?? "system memory")}
@@ -1781,7 +1781,7 @@ function GraphWorkspace() {
                               <div className="mt-3">
                                 <SourceProvenanceLinks
                                   evidenceId={citation.raw_evidence_id}
-                                  sourceName={citation.source_name}
+                                  sourceName={citation.publication_host ?? citation.source_name}
                                   sourceType={citation.source_type}
                                   url={citation.url}
                                   urlKind={citation.url_kind}

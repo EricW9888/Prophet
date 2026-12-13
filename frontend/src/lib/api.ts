@@ -170,6 +170,8 @@ export type BriefingStory = {
   kind?: "danger" | "opportunity" | "context" | null;
   lead_statement?: string | null;
   lead_claim_kind?: string | null;
+  decision_relevance?: string | null;
+  relevance_basis?: BriefingReference | null;
   why_it_matters?: string | null;
   impact_basis?: BriefingReference | null;
   related_reporting?: BriefingReference[];
@@ -225,6 +227,7 @@ export type EvidenceSourceReference = {
   source_item_id?: string | null;
   source_id: string;
   source_name: string;
+  publication_host?: string | null;
   source_type: string;
   source_item_type?: string | null;
   origin_kind?: string | null;
@@ -274,6 +277,7 @@ export type GraphCitation = {
   source_item_id?: string | null;
   source_id: string;
   source_name: string;
+  publication_host?: string | null;
   source_type: string;
   source_item_type?: string | null;
   origin_kind?: string | null;

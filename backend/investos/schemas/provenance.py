@@ -9,6 +9,7 @@ class EvidenceSourceReferenceResponse(BaseModel):
     source_item_id: UUID | None = None
     source_id: UUID
     source_name: str
+    publication_host: str | None = None
     source_type: str
     source_item_type: str | None = None
     origin_kind: str = "catalog"
