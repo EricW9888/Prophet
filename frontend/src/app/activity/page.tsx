@@ -1,6 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
 import AppNav from "@/components/AppNav";
@@ -12,6 +13,7 @@ import AlertInbox from "@/components/AlertInbox";
 import { AgentActionLogItem, apiFetch } from "@/lib/api";
 import { activityStatus, activityTrigger, foldSteps, groupRepeats, isStep, stepsLine, type Repeated, type Tone } from "@/lib/activity-feed";
 import { formatUserLabel, readableMachineText } from "@/lib/formatting";
+import { activityAlertsHref, modelWorkHref } from "@/lib/workflows";
 import { actionLabel, jobLabel } from "@/lib/job-copy";
 
 const SOURCES = ["all", "automation", "chat", "research"] as const;
@@ -161,15 +163,52 @@ export default function ActivityPage() {
   return <Suspense fallback={<><AppNav active="activity" /><main className="workspace-frame py-8"><WorkspaceSkeleton label="Loading activity" rows={4} /></main></>}><ActivityWorkspace /></Suspense>;
 }
 
+const ACTIVITY_SECTIONS = [
+  { id: "log", label: "Work log", href: "/activity" },
+  { id: "alerts", label: "Alerts", href: activityAlertsHref },
+  { id: "model-work", label: "Model work", href: modelWorkHref },
+] as const;
+
+function subscribeToActivityHash(listener: () => void) {
+  window.addEventListener("hashchange", listener);
+  return () => window.removeEventListener("hashchange", listener);
+}
+
 function ActivityWorkspace() {
+  const params = useSearchParams();
+  const hash = useSyncExternalStore(subscribeToActivityHash, () => window.location.hash.slice(1), () => "");
+  const requested = params.get("view") ?? hash;
+  const section = ACTIVITY_SECTIONS.find(({ id }) => id === requested) ?? ACTIVITY_SECTIONS[0];
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <AppNav active="activity" />
+      <main className="workspace-frame py-8">
+        <PageHeader title="Activity" />
+        <nav aria-label="Activity sections" className="my-4 flex flex-wrap gap-2 border-b border-line pb-3">
+          {ACTIVITY_SECTIONS.map(({ id, label, href }) => (
+            <Link key={id} href={href} aria-current={section.id === id ? "page" : undefined}
+              className={`workspace-control ${section.id === id ? "border-action text-action" : ""}`} prefetch={false}>{label}</Link>
+          ))}
+        </nav>
+        {section.id === "alerts" ? <AlertInbox /> : section.id === "model-work" ? (
+          <div className="space-y-4">
+            <ModelAttemptHistory />
+            <ProviderStatusLine />
+          </div>
+        ) : <ActivityLog sessionId={params.get("session_id")} />}
+      </main>
+    </div>
+  );
+}
+
+function ActivityLog({ sessionId }: { sessionId: string | null }) {
   const [items, setItems] = useState<AgentActionLogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [source, setSource] = useState<(typeof SOURCES)[number]>("all");
   const [status, setStatus] = useState<(typeof STATUSES)[number]>("all");
   const [includeRoutine, setIncludeRoutine] = useState(false);
-  // A link from a chat session narrows the feed to that session's actions.
-  const sessionId = useSearchParams().get("session_id");
 
   useEffect(() => {
     let cancelled = false;
@@ -222,15 +261,11 @@ function ActivityWorkspace() {
   }, [normalizedItems]);
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <AppNav active="activity" />
-      <main className="workspace-frame py-8">
-        <PageHeader
-          eyebrow="System activity"
-          title="What Prophet did"
-          description="Catch up on research, actions and failures. Routine price, risk and backup refreshes are available when you need them."
-          actions={(
-            <>
+    <section aria-label="Work log">
+        {sessionId ? (
+          <p className="mb-3 text-sm text-muted">Showing activity from the linked chat. <Link href="/activity" className="text-action underline">Show all work</Link></p>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Activity source"
               value={source}
@@ -259,12 +294,7 @@ function ActivityWorkspace() {
               <input type="checkbox" checked={includeRoutine} onChange={(event) => setIncludeRoutine(event.target.checked)} />
               Include routine refreshes
             </label>
-            </>
-          )}
-        />
-        <AlertInbox />
-        <ProviderStatusLine />
-        <ModelAttemptHistory />
+        </div>
 
         {error && items.length > 0 ? (
           <WorkspaceState
@@ -328,8 +358,7 @@ function ActivityWorkspace() {
             </section>
           ))}
         </div>
-      </main>
-    </div>
+    </section>
   );
 }
 

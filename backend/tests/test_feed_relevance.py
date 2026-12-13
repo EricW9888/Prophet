@@ -442,6 +442,49 @@ async def test_the_newest_view_puts_the_latest_arrival_first(workflow_session):
     )
 
 
+async def test_feed_holdings_scope_applies_before_the_limit(workflow_session):
+    session = workflow_session
+    tag = uuid4().hex[:6].upper()
+    holdings = [
+        ("Open position", "holding", 1),
+        ("Watchlist position", "watchlist", 0),
+        ("Closed position", "holding", 0),
+    ]
+    facts = {}
+    for index, (name, list_type, quantity) in enumerate(holdings):
+        entity = Entity(name=f"{name} {tag}", entity_type="company")
+        session.add(entity)
+        await session.flush()
+        security = Security(
+            entity_id=entity.id,
+            ticker=f"{tag}{index}",
+            asset_class="equity",
+            instrument_type="common_stock",
+        )
+        session.add(security)
+        await session.flush()
+        session.add(
+            Position(
+                security_id=security.id,
+                direction="long",
+                list_type=list_type,
+                quantity=quantity,
+            )
+        )
+        fact = await _fact(session, f"Synthetic disclosure: {name}", entity)
+        fact.created_at = datetime.now(UTC) - timedelta(hours=len(holdings) - index)
+        facts[name] = fact.id
+    await session.flush()
+
+    newest = await get_timeline(limit=3, item_type="fact", session=session)
+    assert [item.id for item in newest] == list(reversed(facts.values()))
+
+    only_holdings = await get_timeline(
+        limit=1, item_type="fact", scope="holdings", session=session
+    )
+    assert [item.id for item in only_holdings] == [facts["Open position"]]
+
+
 async def test_needs_attention_is_your_world_and_newest_is_everything(
     workflow_session,
 ):

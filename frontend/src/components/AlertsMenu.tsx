@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { activityAlertsHref } from "@/lib/workflows";
 import { useContext, useRef } from "react";
 import { Bell } from "lucide-react";
 import { WorkStatusContext } from "@/components/WorkStatusProvider";
@@ -28,7 +29,7 @@ export default function AlertsMenu() {
       {work.alerts?.items.length
         ? <AlertList compact items={work.alerts.items} onOpen={(alert) => { close(); if (!alert.read) void work.markAlertsRead([alert.id]); }} />
         : <p className="mt-3 text-sm text-muted">{work.alerts ? "No alerts. When a watch or check needs you, it appears here and stays until you read it." : "Checking alerts…"}</p>}
-      <div className="mt-4 border-t border-line pt-3 text-xs"><Link href="/activity#alerts" className="text-action-strong underline" onClick={close}>All alerts</Link></div>
+      <div className="mt-4 border-t border-line pt-3 text-xs"><Link href={activityAlertsHref} className="text-action-strong underline" onClick={close}>All alerts</Link></div>
     </section>
   </details>;
 }
