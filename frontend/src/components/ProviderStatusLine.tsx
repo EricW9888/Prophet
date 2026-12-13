@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 
-import type { ConnectionHealth, DashboardSummary, ProviderHealth } from "@/lib/api";
+import type { ConnectionHealth, ProviderHealth } from "@/lib/api";
 import ProviderWorkSummary from "@/components/ProviderWorkSummary";
 import { WorkspaceRead } from "@/components/WorkspaceState";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
@@ -153,22 +153,15 @@ export function providerStatusSentence(health: ProviderHealth): { paused: boolea
 
 export default function ProviderStatusLine({ compact = false, children }: { compact?: boolean; children?: ReactNode }) {
   const [health, setHealth] = useState<ProviderHealth | null>(null);
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const { read, status } = useWorkspaceReads<"provider" | "summary">();
+  const { read, status } = useWorkspaceReads<"provider">();
   const refresh = useCallback((replace = true) => read<ProviderHealth>(
     "provider", "/automation/provider-health", setHealth, replace,
   ), [read]);
   useEffect(() => {
-    const load = () => {
-      void refresh(false);
-      if (!compact) {
-        void read<DashboardSummary>("summary", "/dashboard/summary", setSummary, false);
-      }
-    };
-    load();
-    const timer = window.setInterval(() => { if (!document.hidden) load(); }, 30000);
+    void refresh(false);
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh(false); }, 30000);
     return () => window.clearInterval(timer);
-  }, [compact, read, refresh]);
+  }, [refresh]);
   const display = health ? providerStatusSentence(health) : null;
   return (
     <section aria-label="Model provider" className={`border ${compact ? "px-3 py-2" : "mb-6 p-4"} ${display?.paused ? "border-caution" : "border-line"}`}>
@@ -183,7 +176,7 @@ export default function ProviderStatusLine({ compact = false, children }: { comp
           </div>
         ) : null}
       </WorkspaceRead>
-      {summary ? <div className="mt-3"><ProviderWorkSummary usage={summary.llm_usage} operations={summary.recent_research_actions} /></div> : null}
+      {!compact && health ? <ProviderWorkSummary health={health} /> : null}
     </section>
   );
 }
