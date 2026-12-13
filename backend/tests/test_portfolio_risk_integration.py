@@ -168,6 +168,9 @@ async def test_frozen_assessment_watch_delivery_and_rearm_use_real_stores(monkey
             assert state.watch["triggered_at"] is not None
             assert state.delivery[0]["status"] == "pending"
             frozen = await service.packet(state.assessment.id)
+            receipt = await service.packet(state.assessment.id, include_result=True)
+            assert receipt == {**frozen, "result": state.assessment.result}
+            assert "result" not in frozen
             assert (
                 digest(frozen["packet"])
                 == frozen["packet_hash"]

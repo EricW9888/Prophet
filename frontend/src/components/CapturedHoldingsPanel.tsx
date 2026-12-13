@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { API_BASE, type CapturedHoldingsValue } from "@/lib/api";
+import type { CapturedHoldingsValue } from "@/lib/api";
 import { safeFormatCurrency, safeFormatSignedCurrency } from "@/lib/formatting";
+import { riskCaptureReceiptHref } from "@/lib/workflows";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import CapturedValueChart from "./CapturedValueChart";
 import WorkspaceState from "./WorkspaceState";
@@ -46,7 +47,7 @@ export default function CapturedHoldingsPanel({ view = "history" }: { view?: "hi
         <CapturedValueChart label="Holdings value" calendarDates points={captures.flatMap((capture) => capture.price_session ? [{
           id: capture.assessment_id, at: capture.price_session, value: capture.value_usd,
           detail: `${capture.covered_positions}/${capture.total_positions} holdings priced · Captured ${new Date(capture.captured_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`,
-          href: `${API_BASE}/risk/portfolio/packets/${capture.assessment_id}`,
+          href: riskCaptureReceiptHref(capture.assessment_id, "history"), receiptLabel: "Open capture receipt", appReceipt: true,
         }] : [])} />
       </>
     ) : null}

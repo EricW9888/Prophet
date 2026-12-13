@@ -89,7 +89,7 @@ test("a partial portfolio capture breaks the line rather than plotting a false l
   assert.equal(path.match(/M/g)?.length, 2);
   assert.doesNotMatch(path, /L/);
   assert.equal(container.querySelectorAll("circle.recharts-line-dot").length, 2);
-  assert.equal(container.querySelector("a")?.getAttribute("href"), "/api_proxy/risk/portfolio/packets/receipt-22");
+  assert.equal(container.querySelector("a")?.getAttribute("href"), "/history/receipt/risk/receipt-22?from=history");
 });
 
 test("hover scrubs closing dates through missing values and clicks keep the selected receipt", async () => {
@@ -113,7 +113,7 @@ test("hover scrubs closing dates through missing values and clicks keep the sele
   await act(async () => plot.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 140 })));
   await act(async () => plot.dispatchEvent(new window.PointerEvent("pointerout", { bubbles: true, pointerType: "mouse" })));
   assert.match(readout(), /May 20.*\$3,000.00.*Captured Jun 15/);
-  assert.equal(container.querySelector("a")?.getAttribute("href"), "/api_proxy/risk/portfolio/packets/receipt-20");
+  assert.equal(container.querySelector("a")?.getAttribute("href"), "/history/receipt/risk/receipt-20?from=history");
 });
 
 test("the what-if applies a user selected shock and refuses an incomplete current basis", async () => {
