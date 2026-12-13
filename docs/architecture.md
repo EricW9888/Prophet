@@ -869,8 +869,9 @@ waiting for admission. A queued call denied admission is a deferral, not a new
 provider failure. Shared recovery uses one transport attempt, the configured
 generation timeout, and a lease covering that timeout. A successful connectivity
 probe enters `recovering`, retaining failure history. One real request receives
-a fenced lease; competing requests defer. Only successful real work marks the
-provider healthy and clears backoff. Probe and work success timestamps are
+a fenced lease that follows its queue and generation deadlines, including
+extensions when streamed tokens arrive. Competing requests defer. Only successful
+real work marks the provider healthy and clears backoff. Probe and work success timestamps are
 separate. Cancellation releases its trial lease; expiry permits a new fenced
 trial after a restart. This follows the standard
 [half-open circuit breaker](https://learn.microsoft.com/en-us/azure/architecture/patterns/circuit-breaker)

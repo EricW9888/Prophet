@@ -39,6 +39,7 @@ from investos.core.provider_health import (
     provider_retry_seconds,
     recent_attempts,
     refuses_for_window,
+    reschedule_request_deadline,
     retry_after_seconds,
     retryable_provider_failure,
     route_status,
@@ -109,7 +110,7 @@ def note_model_progress() -> None:
     state = current_deadline.get()
     if state is None or not _judged_by_progress(state[1]):
         return
-    state[0].reschedule(asyncio.get_running_loop().time() + state[1])
+    reschedule_request_deadline(state, state[1])
 
 
 async def _yield_to_interactive() -> None:
@@ -156,9 +157,8 @@ class AsyncRateLimiter:
         if state is not None and state[2]:
             state = None
         if state is not None:
-            state[0].reschedule(
-                asyncio.get_running_loop().time()
-                + settings.LLM_BACKGROUND_QUEUE_SECONDS
+            reschedule_request_deadline(
+                state, settings.LLM_BACKGROUND_QUEUE_SECONDS, phase_changed=True
             )
         with observe_local_admission():
             while True:
@@ -183,12 +183,12 @@ class AsyncRateLimiter:
                     if check:
                         check()
                     self._next_allowed = max(now, self._next_allowed) + self._interval
+                if state is not None:
+                    state[2] = True
+                    reschedule_request_deadline(state, state[1], phase_changed=True)
             except BaseException:
                 self._sem.release()
                 raise
-        if state is not None:
-            state[2] = True
-            state[0].reschedule(asyncio.get_running_loop().time() + state[1])
 
     def release(self) -> None:
         self._sem.release()
