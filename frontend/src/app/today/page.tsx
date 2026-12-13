@@ -2,6 +2,7 @@
 
 import { ownerDecisions } from "@/lib/waiting-for-you";
 import Link from "next/link";
+import { modelWorkHref } from "@/lib/workflows";
 import { useCallback, useEffect, useState } from "react";
 
 import AppNav from "@/components/AppNav";
@@ -79,11 +80,18 @@ export default function TodayPage() {
   }, [refresh]);
 
   const briefing = reads.stories;
-  // Stories marked not relevant leave at once; the server stops offering them.
   const [dismissed, setDismissed] = useState<string[]>([]);
+  const [dismissal, setDismissal] = useState<Record<string, "saving" | "error">>({});
   const stories = briefing?.stories.filter((story) => !dismissed.includes(story.key));
-  const feedback = (key: string, action: "dismissed") =>
-    apiFetch("/briefing/feedback", { method: "POST", body: JSON.stringify({ key, action }), headers: { "Content-Type": "application/json" } }).catch(() => undefined);
+  const dismissStory = async (key: string) => {
+    setDismissal((state) => ({ ...state, [key]: "saving" }));
+    try {
+      await apiFetch("/briefing/feedback", { method: "POST", body: JSON.stringify({ key, action: "dismissed" }) });
+      setDismissed((keys) => [...keys, key]);
+    } catch {
+      setDismissal((state) => ({ ...state, [key]: "error" }));
+    }
+  };
   // Track opens a watch for the story's follow-up question; the server checks
   // each new source about the company against it.
   const [tracking, setTracking] = useState<Record<string, "saving" | "tracked" | string>>({});
@@ -105,7 +113,7 @@ export default function TodayPage() {
       <main className="workspace-frame space-y-6 py-8">
         <PageHeader title="Today" />
         <ProviderStatusLine compact>
-          <Link href="/activity#model-work" className="hover:underline">Model work</Link>
+          <Link href={modelWorkHref} className="hover:underline">Model work</Link>
         </ProviderStatusLine>
 
         <section aria-labelledby="today-account" className="flex flex-wrap items-baseline gap-x-6 gap-y-1 border-y border-line py-3">
@@ -121,6 +129,10 @@ export default function TodayPage() {
           ) : status.overview?.error ? <span className="text-sm text-muted">Holdings change unavailable.</span> : null}
           <Link href="/" className="ml-auto text-sm font-medium text-action hover:underline">Portfolio</Link>
         </section>
+
+        <Link href="/verification" className="inline-block text-sm font-medium text-action hover:underline xl:hidden">
+          {reads.reviews?.total ? `${reads.reviews.total} investment ${reads.reviews.total === 1 ? "review" : "reviews"} pending` : "Review queue"}
+        </Link>
 
         <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
           <div className="min-w-0 space-y-6">
@@ -191,7 +203,10 @@ export default function TodayPage() {
                             </button>
                           )
                         ) : null}
-                        <button type="button" className="text-muted hover:text-foreground hover:underline" onClick={() => { setDismissed((keys) => [...keys, story.key]); void feedback(story.key, "dismissed"); }}>Not relevant</button>
+                        <button type="button" className="text-muted hover:text-foreground hover:underline disabled:opacity-60" disabled={dismissal[story.key] === "saving"} onClick={() => void dismissStory(story.key)}>
+                          {dismissal[story.key] === "saving" ? "Saving…" : "Not relevant"}
+                        </button>
+                        {dismissal[story.key] === "error" ? <span role="status" className="text-caution">Could not save feedback. Try again.</span> : null}
                         {tracking[story.key] && !["saving", "tracked"].includes(tracking[story.key]) ? <span className="text-caution">{tracking[story.key]}</span> : null}
                         {story.evidence_id ? <SourceProvenanceLinks evidenceId={story.evidence_id} sourceName={story.source_name ?? "Source"} url={story.url ?? null} urlKind={story.url ? "evidence_item" : "unavailable"} compact /> : null}
                       </div>

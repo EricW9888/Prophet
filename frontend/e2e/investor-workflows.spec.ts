@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Request, type ViewportSize } from "@playwright/test";
+import { devices, expect, test, type Page, type Request, type ViewportSize } from "@playwright/test";
 import type { PortfolioHistory } from "../src/lib/api";
 
 type FixtureResponse = (url: URL) => object | undefined;
@@ -46,15 +46,96 @@ test("Knowledge distinguishes the visible records from the stored inventory", as
   });
   await page.goto("/graph");
   await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "Expanded view" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Overview scope")).toHaveValue("all");
   await expect(page.getByText("2 records in list")).toBeVisible();
   const inventory = page.getByText("12,345 active facts, claims, and events across Prophet");
   await expect(inventory).toBeVisible();
-  await page.getByRole("button", { name: "Your holdings", exact: true }).click();
+  await page.getByLabel("Overview scope").selectOption("portfolio");
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Map", exact: true }).click();
   await expect(page.getByText("1 record on map")).toBeVisible();
   await expect(inventory).toBeVisible();
+});
+
+test.describe("Using Feed on a phone", () => {
+  const pixel = devices["Pixel 7"];
+  test.use({ viewport: pixel.viewport, deviceScaleFactor: pixel.deviceScaleFactor, isMobile: true, hasTouch: true });
+
+  test("opens broadly, narrows by holdings, and follows a record into Knowledge", async ({ page }) => {
+    const recordId = "33333333-3333-4333-8333-333333333333";
+    const heldId = "44444444-4444-4444-8444-444444444444";
+    const report = {
+      id: recordId, item_type: "event", text: "Synthetic market-wide release", temporal_status: "current",
+      display_time_label: "published", display_time: end, created_at: end, signal_score: 0.7,
+    };
+    const holding = { ...report, id: heldId, text: "Synthetic holding disclosure" };
+    const root = { key: `event:${recordId}`, id: recordId, node_type: "event", label: "Synthetic market-wide release", layer: "knowledge" };
+    const mutations = await useFixtureApi(page, url => {
+      if (url.pathname === "/api_proxy/timeline") {
+        if (url.searchParams.get("view") === "history") return [];
+        return url.searchParams.get("scope") === "holdings" ? [holding] : [report, holding];
+      }
+      if (url.pathname === "/api_proxy/timeline/knowledge-changes") return { changes: [] };
+      if (url.pathname === `/api_proxy/graph/neighborhood/event/${recordId}`) {
+        return { root_key: root.key, depth: 0, nodes: [root], edges: [] };
+      }
+      if (url.pathname === `/api_proxy/graph/nodes/event/${recordId}`) {
+        return { ...root, body: "The exact event receipt", properties: {}, citations: [], connections: [] };
+      }
+    });
+    await page.goto("/timeline");
+    const filters = page.getByRole("region", { name: "Feed filters" });
+    const scope = filters.getByLabel("Scope");
+    await expect(scope).toHaveValue("all");
+    await expect(filters.getByLabel("View")).toHaveValue("attention");
+    await expect(page.getByText(report.text)).toBeVisible();
+
+    await scope.selectOption("holdings");
+    await expect(page.getByText(report.text)).toHaveCount(0);
+    await expect(page.getByText(holding.text)).toBeVisible();
+    await page.reload();
+    await expect(scope).toHaveValue("holdings");
+    await filters.getByLabel("View").selectOption("history");
+    await expect(page.getByText("No records for your current holdings in this view.")).toBeVisible();
+    await page.goBack();
+    await expect(page.getByText(holding.text)).toBeVisible();
+
+    await scope.selectOption("all");
+    await filters.getByLabel("View").selectOption("all");
+    await expect(page).toHaveURL(/\/timeline\?view=all$/);
+    await page.getByRole("article").filter({ hasText: report.text }).getByRole("link", { name: "Open in Knowledge" }).click();
+    await expect(page.getByRole("heading", { name: root.label })).toBeInViewport();
+    await expect(page.getByText("The exact event receipt")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Record" })).toHaveAttribute("aria-pressed", "true");
+    await page.goBack();
+    await expect(scope).toHaveValue("all");
+    await expect(page.getByText(report.text)).toBeVisible();
+    expect(mutations).toEqual([]);
+  });
+});
+
+test("a failed Feed refresh keeps the open records in place", async ({ page }) => {
+  await page.clock.install();
+  let feedAvailable = true;
+  const text = "Synthetic policy change found in the feed";
+  await useFixtureApi(page, url => {
+    if (url.pathname === "/api_proxy/timeline" && feedAvailable) return [{
+      id: "feed-record", item_type: "event", text, temporal_status: "current",
+      display_time_label: "published", display_time: end, created_at: end, signal_score: 0.7,
+    }];
+    if (url.pathname === "/api_proxy/timeline/knowledge-changes") return { changes: [] };
+  });
+  await page.goto("/timeline");
+  const record = page.getByRole("article").filter({ hasText: text });
+  await expect(record).toBeVisible();
+  const before = await record.boundingBox();
+  feedAvailable = false;
+  await page.clock.fastForward(15_001);
+  await expect(page.getByText("Feed refresh failed. Showing the last loaded data.")).toBeVisible();
+  expect((await record.boundingBox())?.y).toBe(before?.y);
+  feedAvailable = true;
+  await page.getByRole("button", { name: "Retry Feed", exact: true }).click();
+  await expect(page.getByText("Feed refresh failed. Showing the last loaded data.")).toHaveCount(0);
 });
 
 test("publisher search finds earlier observations and opens the saved evidence in Chat", async ({ page }) => {
@@ -108,6 +189,27 @@ test("publisher search finds earlier observations and opens the saved evidence i
   await expect(pinned.getByRole("link")).toHaveText(record.title);
   await expect(pinned.getByRole("link")).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
   expect(mutations).toEqual([]);
+});
+
+test("Today keeps a story until relevance feedback is saved", async ({ page }) => {
+  let permitSave = false;
+  const title = "Synthetic development under review";
+  await useFixtureApi(page, url => {
+    if (url.pathname === "/api_proxy/briefing") return {
+      stories: [{ key: "test-story", subjects: [], statements: [title] }],
+    };
+  }, (request, url) => {
+    if (url.pathname !== "/api_proxy/briefing/feedback" || !permitSave) return;
+    expect(request.postDataJSON()).toEqual({ key: "test-story", action: "dismissed" });
+    return { ok: true };
+  });
+  await page.goto("/today");
+  const story = page.getByRole("listitem").filter({ hasText: title });
+  await story.getByRole("button", { name: "Not relevant" }).click();
+  await expect(story.getByText("Could not save feedback. Try again.")).toBeVisible();
+  permitSave = true;
+  await story.getByRole("button", { name: "Not relevant" }).click();
+  await expect(story).toHaveCount(0);
 });
 
 test("a failed Today refresh keeps the briefing and nearby content in place", async ({ page }) => {
@@ -842,6 +944,7 @@ test("Today opens model work with answers, deferrals, failures and tests counted
     };
     if (url.pathname === "/api_proxy/activity/agent") return [];
   });
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/today");
   const routing = page.getByRole("region", { name: "Model provider", exact: true });
   await expect(routing).toContainText("Model routing · NVIDIA NIM · Available");
@@ -851,8 +954,11 @@ test("Today opens model work with answers, deferrals, failures and tests counted
   await activityMenu.click();
   await expect(page.getByRole("link", { name: "Open activity", exact: true })).toBeVisible();
   await activityMenu.click();
-  await page.getByRole("link", { name: "Model work" }).click();
-  await expect(page).toHaveURL(/\/activity#model-work$/);
+  await routing.getByRole("link", { name: "Model work" }).click();
+  await expect(page).toHaveURL(/\/activity\?view=model-work$/);
+  const sections = page.getByRole("navigation", { name: "Activity sections" });
+  await expect(sections.getByRole("link", { name: "Model work" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Model work" })).toBeInViewport();
   await expect(page.getByRole("region", { name: "Model provider", exact: true })
     .getByRole("link", { name: "Model work", exact: true })).toHaveCount(0);
   await expect(activityMenu).toHaveCount(1);
@@ -862,6 +968,14 @@ test("Today opens model work with answers, deferrals, failures and tests counted
   const work = page.getByRole("region", { name: "Model work" });
   await expect(work).toContainText("3 work answers · 1 failed · 8 deferred · 1 of 2 tests passed");
   await expect(work).toContainText("Waited for the service to be available (8)");
+  await activityMenu.click();
+  await sections.getByRole("link", { name: "Alerts", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Alerts", exact: true })).toBeInViewport();
+  await expect(work).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Model work" })).toBeInViewport();
+  await page.goto("/activity#model-work");
+  await expect(page.getByRole("heading", { name: "Model work" })).toBeInViewport();
   expect(mutations).toEqual([]);
 });
 

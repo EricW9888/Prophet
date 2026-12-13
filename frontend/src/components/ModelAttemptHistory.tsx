@@ -5,6 +5,7 @@ import DeferredDisclosure from "@/components/DeferredDisclosure";
 import { failureWords } from "@/components/ProviderStatusLine";
 import { WorkspaceRead } from "@/components/WorkspaceState";
 import type { ModelAttemptSummary } from "@/lib/api";
+import { jobLabel } from "@/lib/job-copy";
 import { formatModelUsedLabel } from "@/lib/formatting";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 
@@ -51,6 +52,7 @@ export default function ModelAttemptHistory() {
         <h2 id="model-work-heading" className="text-sm font-semibold">Model work</h2>
         {history ? <span className="text-xs text-muted">Last {history.hours} hours</span> : null}
       </div>
+      <p className="text-xs text-muted">Answers count responses from the model. The Work log shows the results of Prophet’s work.</p>
       <WorkspaceRead name="model work" state={status.models} retry={() => void refresh()}
         placeholder={<p role="status" className="text-sm text-muted">Loading model work…</p>}>
         {history?.models.length ? (
@@ -84,10 +86,10 @@ export default function ModelAttemptHistory() {
             <ul className="divide-y divide-line">
               {history.recent.map((attempt, index) => (
                 <li key={`${attempt.started_at}:${index}`} className="py-2 text-sm">
-                  <p>{outcomeLabel(attempt.outcome, attempt.role === "health_check")} · {modelLabel(attempt)}</p>
+                  <p>{outcomeLabel(attempt.outcome, attempt.role === "health_check")}{attempt.job && attempt.role !== "health_check" ? ` · ${jobLabel(attempt.job)}` : ""}</p>
+                  <p className="break-words text-xs text-muted">{modelLabel(attempt)}</p>
                   <p className="break-words text-xs text-muted">
                     <time dateTime={attempt.started_at}>{timestamp(attempt.started_at)}</time> · {(attempt.duration_ms / 1000).toFixed(1)}s
-                    {attempt.caller ? ` · ${attempt.caller}` : ""}
                   </p>
                 </li>
               ))}

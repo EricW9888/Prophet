@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { modelWorkHref } from "@/lib/workflows";
 import { useCallback, useEffect, useState } from "react";
 
 import ConnectionCard, { useOpenCards } from "@/components/ConnectionCard";
@@ -333,7 +334,7 @@ export default function ModelConnections({
   return (
     <section aria-label="Model connections" className="space-y-3">
       <p className="text-xs leading-5 text-muted">
-        Prophet tries eligible connections in this order. Open <Link href="/activity#model-work" className="text-action underline">Model work</Link> to see which models actually answered and which requests failed.
+        Prophet tries eligible connections in this order. Open <Link href={modelWorkHref} className="text-action underline">Model work</Link> to see which models actually answered and which requests failed.
       </p>
       {cards.length ? <ol className="space-y-3">{cards}</ol> : <p className="text-sm text-muted">No model yet. Add one to let Prophet read, research and answer.</p>}
       <button type="button" className="workspace-control" onClick={() => onChange([...value, newConnection(value)])}>Add connection</button>

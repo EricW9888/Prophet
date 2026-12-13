@@ -1332,6 +1332,7 @@ export type ModelAttemptSummary = {
     started_at: string;
     duration_ms: number;
     caller: string | null;
+    job?: string | null;
     role: string | null;
     connection: string | null;
     provider: string;

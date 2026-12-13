@@ -1,167 +1,26 @@
 "use client";
 
-import { readableSourceTitle } from "@/lib/source-title";
 import { labelText } from "@/lib/formatting";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 
 import AppNav from "@/components/AppNav";
 import DeferredDisclosure from "@/components/DeferredDisclosure";
 import PageHeader from "@/components/PageHeader";
-import WorkspaceState, { WorkspaceSkeleton } from "@/components/WorkspaceState";
+import WorkspaceState, { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
 import { loadMonitorSnapshot } from "@/lib/monitor";
 import { feedDisplayTime, formatFeedCalendarDate, groupIntoStories } from "@/lib/feed-stories";
 import SourceProvenanceLinks from "@/components/SourceProvenanceLinks";
-import { apiFetch, TimelineItem, API_BASE, SourceRecord, GraphNodeDetail, GraphConnection, KnowledgeChangeSummary } from "@/lib/api";
+import { apiFetch, TimelineItem, API_BASE, SourceRecord, KnowledgeChangeSummary } from "@/lib/api";
 import { readableMachineText } from "@/lib/formatting";
-import { briefingResearchHref, isRecordId } from "@/lib/workflows";
-
-const HIDDEN_DETAIL_PROPERTY_KEYS = new Set([
-  "portfolio_significance",
-  "why_in_graph",
-  "linked_holdings",
-  "linked_companies",
-  "portfolio_mechanism",
-  "affected_holdings",
-  "next_test",
-]);
+import { briefingResearchHref, isRecordId, knowledgeRecordHref } from "@/lib/workflows";
 
 function formatDateTime(value?: string | null) {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleString();
-}
-
-function formatPropertyValue(key: string, value: unknown) {
-  if (Array.isArray(value)) return value.join(", ");
-  if (value == null || value === "") return "Not recorded";
-  if (key.endsWith("_time") && typeof value === "string") {
-    return formatDateTime(value) || value;
-  }
-  return String(value);
-}
-
-function propertyText(value: unknown): string | null {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    return trimmed ? trimmed : null;
-  }
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-  return null;
-}
-
-function propertyList(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.map((item) => String(item).trim()).filter(Boolean);
-}
-
-function NodeRelevancePanel({ node }: { node: GraphNodeDetail }) {
-  const significance = propertyText(node.properties?.portfolio_significance);
-  const reasoning = propertyText(node.relevance_reasoning) ?? propertyText(node.properties?.why_in_graph);
-  const mechanism = propertyText(node.properties?.portfolio_mechanism);
-  const affectedHoldings = propertyList(node.properties?.affected_holdings);
-  const linkedHoldings = propertyList(node.properties?.linked_holdings);
-  const linkedCompanies = propertyList(node.properties?.linked_companies);
-  const nextTest = propertyText(node.properties?.next_test);
-
-  if (
-    !significance &&
-    !reasoning &&
-    !mechanism &&
-    affectedHoldings.length === 0 &&
-    linkedHoldings.length === 0 &&
-    linkedCompanies.length === 0 &&
-    !nextTest
-  ) {
-    return null;
-  }
-
-  return (
-    <section className="space-y-3 rounded-lg border border-teal-200 bg-teal-50/70 p-4 dark:border-teal-900/60 dark:bg-teal-950/25">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="h-2 w-2 rounded-full bg-teal-500 dark:bg-teal-400" />
-        <h4 className="text-xs font-bold text-teal-700 dark:text-teal-300">Why this matters</h4>
-        {significance ? (
-          <span className="rounded-none border border-teal-300 bg-white/70 px-2 py-0.5 text-xs font-semibold text-teal-700 dark:border-teal-700 dark:bg-teal-900/50 dark:text-teal-200">
-            {labelText(significance)}
-          </span>
-        ) : null}
-      </div>
-
-      {reasoning ? (
-        <p className="text-sm leading-relaxed text-teal-950 dark:text-teal-100">{reasoning}</p>
-      ) : null}
-
-      {mechanism ? (
-        <div className="rounded-lg border border-teal-200 bg-white/70 px-3 py-2 dark:border-teal-800/70 dark:bg-teal-950/30">
-          <div className="mb-1 text-xs font-bold text-teal-700 dark:text-teal-300/90">
-            Portfolio mechanism
-          </div>
-          <p className="text-sm leading-relaxed text-teal-950 dark:text-teal-100">{mechanism}</p>
-        </div>
-      ) : null}
-
-      {nextTest ? (
-        <div className="rounded-lg border border-teal-200 bg-white/70 px-3 py-2 dark:border-teal-800/70 dark:bg-teal-950/30">
-          <div className="mb-1 text-xs font-bold text-teal-700 dark:text-teal-300/90">
-            Next useful test
-          </div>
-          <p className="text-sm leading-relaxed text-teal-950 dark:text-teal-100">{nextTest}</p>
-        </div>
-      ) : null}
-
-      {affectedHoldings.length > 0 || linkedHoldings.length > 0 || linkedCompanies.length > 0 ? (
-        <div className="grid gap-3">
-          {affectedHoldings.length > 0 ? (
-            <NodePillGroup label="Affected holdings" tone="teal" values={affectedHoldings} />
-          ) : null}
-          {linkedHoldings.length > 0 ? (
-            <NodePillGroup label="Linked holdings" tone="sky" values={linkedHoldings} />
-          ) : null}
-          {linkedCompanies.length > 0 ? (
-            <NodePillGroup label="Linked companies" tone="emerald" values={linkedCompanies} />
-          ) : null}
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
-function NodePillGroup({
-  label,
-  values,
-  tone,
-}: {
-  label: string;
-  values: string[];
-  tone: "teal" | "sky" | "emerald";
-}) {
-  const toneClass =
-    tone === "sky"
-      ? "border-sky-300 bg-sky-100 text-sky-700 dark:border-sky-400/30 dark:bg-sky-500/10 dark:text-sky-200"
-      : tone === "emerald"
-        ? "border-emerald-300 bg-emerald-100 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-500/10 dark:text-emerald-200"
-        : "border-teal-300 bg-white/70 text-teal-700 dark:border-teal-400/30 dark:bg-teal-500/10 dark:text-teal-100";
-
-  return (
-    <div>
-      <div className="mb-1 text-xs font-bold text-teal-700 dark:text-teal-300/90">
-        {labelText(label)}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {values.map((value) => (
-          <span key={`${label}:${value}`} className={`rounded-none border px-2 py-1 text-xs font-semibold tracking-wide ${toneClass}`}>
-            {value}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 function KnowledgeCount({
@@ -221,43 +80,6 @@ function isOpenableChange(change: { node_type: string; change_type: string }) {
   return OPENABLE_CHANGE_NODE_TYPES.has(change.node_type) && !change.change_type.startsWith("deleted");
 }
 
-function VisibleNodeProperties({ node }: { node: GraphNodeDetail }) {
-  const visibleProperties = Object.entries(node.properties || {}).filter(([key]) => !HIDDEN_DETAIL_PROPERTY_KEYS.has(key));
-
-  if (visibleProperties.length === 0 && node.relevance == null) {
-    return null;
-  }
-
-  return (
-    <section className="space-y-3">
-      <h4 className="text-xs font-bold text-muted">Operating context</h4>
-      <div className="grid grid-cols-1 gap-2">
-        {node.relevance != null ? (
-          <div className="rounded-lg border border-line bg-panel-muted px-3 py-2">
-            <div className="text-xs text-muted">Match relevance</div>
-            <div className="mt-2 flex items-center gap-2">
-              <div className="h-2 flex-1 overflow-hidden rounded-none bg-line">
-                <div className="h-full bg-muted" style={{ width: `${Math.round((node.relevance || 0) * 100)}%` }} />
-              </div>
-              <span className="text-xs font-mono font-bold text-action">
-                {Math.round((node.relevance || 0) * 100)}%
-              </span>
-            </div>
-          </div>
-        ) : null}
-        {visibleProperties.map(([key, value]) => (
-          <div key={key} className="rounded-lg border border-line bg-slate-50 px-3 py-2 dark:bg-slate-900">
-            <div className="text-xs text-muted">{labelText(key.replaceAll("_", " "))}</div>
-            <div className="mt-1 text-sm text-foreground">
-              {formatPropertyValue(key, value)}
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 // How new an item is, and how close its source is, in plain words.
 const NOVELTY_WORDS: Record<string, string> = {
   breaking: "new information",
@@ -276,14 +98,27 @@ const DIRECTNESS_WORDS: Record<string, string> = {
 const STORY_PREVIEW = 3;
 
 export default function TimelinePage() {
-  const [items, setItems] = useState<TimelineItem[]>([]);
-  const [feedMode, setFeedMode] = useState<"attention" | "history" | "all">("attention");
+  return (
+    <Suspense fallback={<><AppNav active="timeline" /><main className="workspace-frame py-8"><WorkspaceSkeleton label="Loading Feed" rows={4} /></main></>}>
+      <FeedWorkspace />
+    </Suspense>
+  );
+}
+
+function FeedWorkspace() {
+  const filters = useSearchParams();
+  const view = filters.get("view");
+  const feedMode = view === "all" || view === "history" ? view : "attention";
+  const scope = filters.get("scope") === "holdings" ? "holdings" : "all";
+  const requestKey = `${feedMode}:${scope}`;
+  const [feed, setFeed] = useState<{ key: string; items: TimelineItem[] } | null>(null);
+  const [feedFailure, setFeedFailure] = useState<{ key: string; message: string } | null>(null);
+  const [changesWarning, setChangesWarning] = useState<string | null>(null);
   const [expandedStories, setExpandedStories] = useState<Set<string>>(() => new Set());
-  // The server filters each view before its limit; the ref keeps the
-  // 15-second refresh on the view on screen.
-  const feedModeRef = useRef(feedMode);
   const [feedReload, setFeedReload] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const retry = () => setFeedReload((revision) => revision + 1);
+  const visibleItems = feed?.key === requestKey ? feed.items : null;
+  const feedError = feedFailure?.key === requestKey ? feedFailure.message : null;
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [urlTitle, setUrlTitle] = useState("");
@@ -293,72 +128,53 @@ export default function TimelinePage() {
   const [selectedSourceId, setSelectedSourceId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [feedError, setFeedError] = useState<string | null>(null);
-  const [feedLoaded, setFeedLoaded] = useState(false);
-  const hasLoadedFeed = useRef(false);
-  const refreshInFlight = useRef(false);
-  const [selectedNode, setSelectedNode] = useState<GraphNodeDetail | null>(null);
-  const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(null);
-  const [graphLoading, setGraphLoading] = useState(false);
-
-  async function openNode(nodeType: string, nodeId: string) {
-    setGraphLoading(true);
-    setSelectedNodeKey(`${nodeType}:${nodeId}`);
-    try {
-      const detail = await apiFetch<GraphNodeDetail>(`/graph/nodes/${nodeType}/${nodeId}`);
-      setSelectedNode(detail);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load node detail.");
-    } finally {
-      setGraphLoading(false);
-    }
+  function changeFilter(name: "view" | "scope", value: string) {
+    const params = new URLSearchParams(filters);
+    if (value === (name === "view" ? "attention" : "all")) params.delete(name);
+    else params.set(name, value);
+    window.history.pushState(null, "", params.size ? `?${params}` : window.location.pathname);
   }
 
-  const loadTimeline = useCallback(async (): Promise<void> => {
-    if (refreshInFlight.current) return;
-    refreshInFlight.current = true;
-    const mode = feedModeRef.current;
-    if (!hasLoadedFeed.current) {
-      setLoading(true);
+  useEffect(() => {
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    const query = new URLSearchParams({ limit: "50", view: feedMode, scope });
+    let refreshing = false;
+    async function refresh() {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const snapshot = await loadMonitorSnapshot(
+          () => apiFetch<TimelineItem[]>(`/timeline?${query}`, options),
+          () => apiFetch<KnowledgeChangeSummary>("/timeline/knowledge-changes?limit=12", options),
+          (items) => {
+            if (controller.signal.aborted) return;
+            setFeed({ key: requestKey, items });
+            setFeedFailure(null);
+          },
+        );
+        if (controller.signal.aborted) return;
+        if (snapshot.changes) setKnowledgeChanges(snapshot.changes);
+        setChangesWarning(snapshot.warning);
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setFeedFailure({ key: requestKey, message: err instanceof Error ? err.message : "Unable to load the feed." });
+        }
+      } finally {
+        refreshing = false;
+      }
     }
-    try {
-      const snapshot = await loadMonitorSnapshot(
-        () => apiFetch<TimelineItem[]>(`/timeline?limit=50&view=${mode}`),
-        () => apiFetch<KnowledgeChangeSummary>("/timeline/knowledge-changes?limit=12"),
-        (items) => {
-          // A view chosen while this request ran replaces it below.
-          if (mode !== feedModeRef.current) return;
-          setItems(items);
-          hasLoadedFeed.current = true;
-          setFeedLoaded(true);
-          setFeedError(null);
-          setLoading(false);
-        },
-      );
-      if (snapshot.changes) setKnowledgeChanges(snapshot.changes);
-      setFeedError(snapshot.warning);
-    } catch (err) {
-      setFeedError(err instanceof Error ? err.message : "Unable to load timeline.");
-    } finally {
-      refreshInFlight.current = false;
-      setLoading(false);
-    }
-    if (mode !== feedModeRef.current) setFeedReload((count) => count + 1);
-  }, []);
+    void refresh();
+    const interval = window.setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 15000);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+    };
+  }, [feedMode, scope, requestKey, feedReload]);
 
   useEffect(() => {
-    if (feedModeRef.current === feedMode) return;
-    feedModeRef.current = feedMode;
-    void loadTimeline();
-  }, [feedMode, loadTimeline]);
-
-  useEffect(() => {
-    if (feedReload) void loadTimeline();
-  }, [feedReload, loadTimeline]);
-
-  useEffect(() => {
-    void loadTimeline();
     void apiFetch<SourceRecord[]>("/sources")
       .then((data) => {
         setSources(data);
@@ -367,11 +183,7 @@ export default function TimelinePage() {
         }
       })
       .catch(() => undefined);
-    const interval = window.setInterval(() => {
-      if (!document.hidden) void loadTimeline();
-    }, 15000);
-    return () => window.clearInterval(interval);
-  }, [loadTimeline]);
+  }, []);
 
   async function handleNoteSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -394,7 +206,7 @@ export default function TimelinePage() {
       }
       setTitle("");
       setContent("");
-      await loadTimeline();
+      retry();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save note.");
     } finally {
@@ -402,7 +214,7 @@ export default function TimelinePage() {
     }
   }
 
-  const describeWhyItMatters = (item: TimelineItem) => {
+  const provenanceSummary = (item: TimelineItem) => {
     const parts = [
       item.importance ? `${item.importance} importance` : null,
       item.novelty ? NOVELTY_WORDS[item.novelty] ?? item.novelty : null,
@@ -411,7 +223,7 @@ export default function TimelinePage() {
         ? item.contradiction_role.replaceAll("_", " ")
         : null,
     ].filter(Boolean);
-    return parts.join(" · ") || "recent connected knowledge";
+    return parts.join(" · ");
   };
 
   const outcomeLabel = (status?: string | null) => {
@@ -433,45 +245,6 @@ export default function TimelinePage() {
     return "timeline priority";
   };
 
-  // The server returns only the chosen view's items (timeline.py, _in_view).
-  const visibleItems = items;
-
-  const connectedWeb = selectedNode?.connections.slice(0, 10) ?? [];
-  const groupedConnections = connectedWeb.reduce<Record<string, GraphConnection[]>>((groups, connection) => {
-    const key = connection.direction;
-    groups[key] = groups[key] ? [...groups[key], connection] : [connection];
-    return groups;
-  }, {});
-
-  const graphNodes = selectedNode
-    ? [
-        {
-          id: `${selectedNode.node_type}:${selectedNode.id}`,
-          label: selectedNode.label,
-          subtitle: selectedNode.tier ?? selectedNode.node_type,
-          x: 230,
-          y: 180,
-          kind: "center" as const,
-          nodeType: selectedNode.node_type,
-          nodeId: selectedNode.id,
-        },
-        ...connectedWeb.map((connection, index) => {
-          const angle = (Math.PI * 2 * index) / Math.max(connectedWeb.length, 1) - Math.PI / 2;
-          const radius = 135;
-          return {
-            id: `${connection.node_type}:${connection.node_id}`,
-            label: connection.label,
-            subtitle: `${connection.relationship_type} · ${connection.node_type}`,
-            x: 230 + Math.cos(angle) * radius,
-            y: 180 + Math.sin(angle) * radius,
-            kind: "connected" as const,
-            nodeType: connection.node_type,
-            nodeId: connection.node_id,
-          };
-        }),
-      ]
-    : [];
-
   return (
     <div className="min-h-screen bg-background text-foreground font-sans">
       <AppNav active="timeline" />
@@ -479,56 +252,39 @@ export default function TimelinePage() {
       <main className="workspace-frame grid grid-cols-1 gap-8 py-8 xl:grid-cols-[1.15fr_0.85fr]">
         <section className="space-y-8">
           <PageHeader
-            eyebrow="Monitoring"
-            title="Research feed"
-            description="What Prophet has learned, as dated facts, claims and events. Open one to see its sources and connections."
+            title="Feed"
+            description="Recent facts, claims and events Prophet has recorded. Open a record to trace its evidence and connections."
           />
 
-          <section className="border-y border-line py-3">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex w-full shrink-0 rounded border border-line bg-panel-muted p-1 sm:w-auto">
-                {([
-                  ["attention", "Needs attention"],
-                  ["history", "History & outcomes"],
-                  ["all", "Newest"],
-                ] as const).map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={feedMode === mode}
-                    onClick={() => setFeedMode(mode)}
-                    className={`flex-1 whitespace-nowrap rounded px-3 py-2 text-xs font-semibold sm:flex-none ${
-                      feedMode === mode
-                        ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950"
-                        : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <p className="min-w-0 text-xs leading-relaxed text-muted sm:max-w-md sm:text-right">
-                {feedMode === "attention" ? "Ranked by what matters now." : feedMode === "history" ? "Past events and how earlier claims turned out." : "Everything, newest first."}
-              </p>
+          <section aria-label="Feed filters" className="space-y-2">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <label className="flex items-center gap-2 text-sm">
+                <span className="text-muted">Scope</span>
+                <select className="workspace-control" value={scope} onChange={(event) => changeFilter("scope", event.target.value)}>
+                  <option value="all">All subjects</option>
+                  <option value="holdings">Holdings</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <span className="text-muted">View</span>
+                <select className="workspace-control" value={feedMode} onChange={(event) => changeFilter("view", event.target.value)}>
+                  <option value="attention">Needs attention</option>
+                  <option value="all">Newest</option>
+                  <option value="history">History &amp; outcomes</option>
+                </select>
+              </label>
             </div>
+            <p className="text-xs text-muted">
+              {feedMode === "attention" ? "Current developments and reviews that are due, ranked for investment relevance." : feedMode === "history" ? "Past events and how earlier claims turned out." : "Up to 50 recent records, ordered by when Prophet received them."}
+              {scope === "holdings" ? " Includes records directly linked to a current holding." : ""}
+            </p>
           </section>
 
-          {error ? <WorkspaceState kind="error" title="The requested action could not complete" description={error} compact /> : null}
-          {feedError && feedLoaded ? <WorkspaceState kind="degraded" title="Some Monitor information is unavailable" description={`${feedError} The last successfully loaded feed remains visible below.`} actionLabel="Retry refresh" onAction={() => void loadTimeline()} compact /> : null}
-          <section className="relative ml-3 space-y-4 border-l border-line py-4 md:ml-4">
-            {loading ? (
-              <div className="ml-6"><WorkspaceSkeleton label="Loading Monitor" rows={4} /></div>
-            ) : feedError && !feedLoaded ? (
-              <WorkspaceState kind="error" title="Monitor is unavailable" description={feedError} actionLabel="Retry" onAction={() => void loadTimeline()} className="ml-6" />
-            ) : visibleItems.length === 0 ? (
-              <div className="pl-6 text-sm text-muted">
-                {feedMode === "attention"
-                  ? "Nothing needs your attention right now."
-                  : feedMode === "history"
-                    ? "No historical or outcome-scored evidence is available in the loaded feed yet."
-                    : "No evidence has been processed yet."}
-              </div>
-            ) : (
+          <section className="relative ml-3 border-l border-line py-4 md:ml-4">
+            <WorkspaceRead name="Feed" state={{ ready: visibleItems !== null, error: feedError ?? undefined }} retry={retry}
+              placeholder={<div className="ml-6"><WorkspaceSkeleton label="Loading Feed" rows={4} /></div>}>
+            <div className="space-y-4">
+            {visibleItems?.length ? (
               groupIntoStories(visibleItems).map((story) => {
                 const lead = story.items[0];
                 const document = lead.sources?.[0];
@@ -573,8 +329,9 @@ export default function TimelinePage() {
                   ? "past target"
                   : item.temporal_status.replaceAll("_", " ");
                 const outcome = outcomeLabel(item.outcome_status);
+                const provenance = provenanceSummary(item);
                                         return (
-                          <li key={item.id} className={`p-4 ${selectedNodeKey === `${item.item_type}:${item.id}` ? "bg-panel-muted" : ""}`}>
+                          <li key={item.id} className="p-4">
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                       <span className="font-semibold text-foreground first-letter:uppercase">{item.item_type}</span>
                       {item.subject_name && story.subjects.length > 1 ? <><span>about <span className="text-action">{item.subject_name}</span></span><span aria-hidden="true">·</span></> : null}
@@ -584,12 +341,12 @@ export default function TimelinePage() {
                       ) : null}
                     </p>
                     <p className="mt-2 font-medium leading-relaxed text-foreground">{item.text}</p>
-                    <p className="mt-1 text-xs text-muted">{describeWhyItMatters(item)}</p>
+                    {provenance ? <p className="mt-1 text-xs text-muted">{provenance}</p> : null}
                     {outcome ? <p className="mt-2 text-sm text-caution">{outcome}</p> : null}
                     <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-                      <button type="button" onClick={() => void openNode(item.item_type, item.id)} className="text-xs font-medium text-action hover:underline">
-                        Inspect connections
-                      </button>
+                      <Link href={knowledgeRecordHref(item.item_type, item.id)} prefetch={false} className="text-xs font-medium text-action hover:underline">
+                        Open in Knowledge
+                      </Link>
                     </div>
                     <DeferredDisclosure className="mt-3 border-t border-line pt-2" title={<span className="text-xs text-muted">Details</span>}>
                       <dl className="grid gap-3 text-xs sm:grid-cols-2">
@@ -651,7 +408,13 @@ export default function TimelinePage() {
                   </article>
                 );
               })
+            ) : (
+              <div className="pl-6 text-sm text-muted">
+                {scope === "holdings" ? "No records for your current holdings in this view." : feedMode === "attention" ? "Nothing needs your attention right now." : feedMode === "history" ? "No past events or assessed claims are available in this view." : "No evidence has been processed yet."}
+              </div>
             )}
+            </div>
+            </WorkspaceRead>
           </section>
         </section>
 
@@ -669,6 +432,7 @@ export default function TimelinePage() {
                 </span>
               ) : null}
             </div>
+            {changesWarning ? <p className="mt-2 text-sm text-caution">Could not refresh the knowledge change log. <button type="button" className="text-action underline" onClick={retry}>Retry</button></p> : null}
             {knowledgeChanges ? (
               <div className="mt-4 space-y-4">
                 <div className="grid grid-cols-3 gap-2">
@@ -680,19 +444,7 @@ export default function TimelinePage() {
                   {knowledgeChanges.changes.slice(0, 6).map((change) => {
                     const openable = isOpenableChange(change);
                     return (
-                    <button
-                      key={`${change.change_id ?? "derived"}:${change.node_type}:${change.id}:${change.change_type}`}
-                      type="button"
-                      onClick={() => {
-                        if (openable) void openNode(change.node_type, change.id);
-                      }}
-                      disabled={!openable}
-                      className={`w-full rounded-lg border border-line bg-slate-50 px-3 py-2 text-left transition-colors dark:bg-slate-900/50 ${
-                        openable
-                          ? "hover:border-sky-300 hover:bg-sky-50 dark:hover:border-sky-800 dark:hover:bg-sky-950/20"
-                          : "cursor-default"
-                      }`}
-                    >
+                    <div key={`${change.change_id ?? "derived"}:${change.node_type}:${change.id}:${change.change_type}`} className="border border-line px-3 py-2">
                       <div className="mb-1 flex flex-wrap items-center gap-2">
                         <span className={`rounded-none border px-2 py-0.5 text-xs font-bold ${getChangeTone(change.change_type)}`}>
                           {labelText(change.change_type)}
@@ -713,196 +465,18 @@ export default function TimelinePage() {
                       {change.actor ? (
                         <p className="mt-1 text-xs text-muted">{labelText(change.actor.replaceAll("_", " "))}</p>
                       ) : null}
-                    </button>
+                      {openable ? <Link href={knowledgeRecordHref(change.node_type, change.id)} prefetch={false} className="mt-2 inline-block text-xs text-action hover:underline">Open in Knowledge</Link> : null}
+                    </div>
                   );
                   })}
                 </div>
               </div>
-            ) : (
-              <div className="mt-4 rounded-lg border border-dashed border-line-strong p-4 text-sm text-muted">
-                Loading knowledge ledger...
-              </div>
-            )}
+            ) : changesWarning ? null : <p role="status" className="mt-4 text-sm text-muted">Loading knowledge changes…</p>}
           </section>
           </DeferredDisclosure>
 
-          <section className="rounded-lg border border-line bg-panel p-6">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-bold text-muted">Selected item</h2>
-                <p className="mt-1 text-sm text-muted">Inspect how one fact, claim, event, or subject links to the rest of the system.</p>
-              </div>
-              {selectedNode ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedNode(null);
-                    setSelectedNodeKey(null);
-                  }}
-                  className="rounded-none border border-line-strong px-3 py-1 text-xs text-muted hover:border-slate-400 hover:text-slate-700 dark:hover:border-slate-500 dark:hover:text-slate-200"
-                >
-                  Clear
-                </button>
-              ) : null}
-            </div>
-
-            {!selectedNode && !graphLoading ? (
-              <div className="mt-5 rounded-lg border border-dashed border-line-strong p-5 text-sm text-muted">
-                Select a node from the feed to open its connected view.
-              </div>
-            ) : null}
-
-            {graphLoading ? (
-              <div className="mt-5 rounded-lg border border-line p-5 text-sm text-muted animate-pulse">
-                Loading connected node detail...
-              </div>
-            ) : null}
-
-            {selectedNode ? (
-              <div className="mt-5 space-y-5">
-                <div className="rounded-lg border border-line bg-panel-muted p-4">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="rounded-md border border-line px-2 py-0.5 text-xs font-semibold text-muted">
-                      {labelText(selectedNode.node_type)}
-                    </span>
-                    {selectedNode.tier ? (
-                      <span className="text-xs text-action">{selectedNode.tier}</span>
-                    ) : null}
-                  </div>
-                  <h3 className="mt-3 text-lg font-semibold text-foreground">{selectedNode.label}</h3>
-                  {selectedNode.body ? (
-                    <p className="mt-2 text-sm leading-relaxed text-muted">{selectedNode.body}</p>
-                  ) : null}
-                  {selectedNode.created_at ? (
-                    <p className="mt-3 text-xs font-mono text-muted">recorded {formatDateTime(selectedNode.created_at)}</p>
-                  ) : null}
-                </div>
-
-                <NodeRelevancePanel node={selectedNode} />
-                <VisibleNodeProperties node={selectedNode} />
-
-                <section className="space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <h4 className="text-xs font-bold text-muted">Connected web</h4>
-                    <span className="text-xs text-muted">{connectedWeb.length} visible links</span>
-                  </div>
-                  <div className="rounded-lg border border-line p-4">
-                    {connectedWeb.length === 0 ? (
-                      <p className="text-sm text-muted">No connected nodes have been recorded for this node yet.</p>
-                    ) : (
-                      <div className="space-y-4">
-                        <div className="overflow-hidden rounded-lg border border-line bg-slate-50 dark:bg-slate-900/50">
-                          <svg viewBox="0 0 460 360" className="h-[360px] w-full">
-                            {graphNodes.slice(1).map((node, index) => (
-                              <g key={`edge:${node.id}`}>
-                                <line
-                                  x1={230}
-                                  y1={180}
-                                  x2={node.x}
-                                  y2={node.y}
-                                  stroke="currentColor"
-                                  className="text-line-strong"
-                                  strokeWidth="1.5"
-                                  strokeDasharray={index % 2 === 0 ? "0" : "4 4"}
-                                />
-                              </g>
-                            ))}
-                            {graphNodes.map((node) => (
-                              <g key={node.id}>
-                                <circle
-                                  cx={node.x}
-                                  cy={node.y}
-                                  r={node.kind === "center" ? 34 : 22}
-                                  className={node.kind === "center" ? "fill-sky-500/90" : "fill-white dark:fill-slate-950"}
-                                  stroke="currentColor"
-                                  strokeWidth={node.kind === "center" ? 2 : 1.5}
-                                />
-                                <foreignObject
-                                  x={node.x - (node.kind === "center" ? 90 : 70)}
-                                  y={node.y + (node.kind === "center" ? 42 : 28)}
-                                  width={node.kind === "center" ? 180 : 140}
-                                  height={60}
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => void openNode(node.nodeType, node.nodeId)}
-                                    className="w-full rounded-lg bg-white/90 px-2 py-1 text-center text-xs text-slate-700 hover:text-action-strong dark:bg-slate-950/90 dark:text-slate-200"
-                                  >
-                                    <div className="truncate font-semibold">{node.label}</div>
-                                    <div className="truncate text-muted">{node.subtitle}</div>
-                                  </button>
-                                </foreignObject>
-                              </g>
-                            ))}
-                          </svg>
-                        </div>
-                        {(["incoming", "outgoing"] as const).map((direction) =>
-                          groupedConnections[direction]?.length ? (
-                            <div key={direction}>
-                              <div className="mb-2 text-xs text-muted">{labelText(direction)}</div>
-                              <div className="flex flex-wrap gap-2">
-                                {groupedConnections[direction].map((connection) => (
-                                  <button
-                                    key={`${direction}:${connection.edge_id}`}
-                                    type="button"
-                                    onClick={() => void openNode(connection.node_type, connection.node_id)}
-                                    className="rounded-none border border-line-strong bg-white px-3 py-2 text-left text-xs hover:border-sky-400 hover:text-action-strong dark:bg-slate-950 dark:hover:border-sky-600"
-                                  >
-                                    <span className="font-semibold">{connection.label}</span>
-                                    <span className="mx-1 text-muted">·</span>
-                                    <span className="text-muted">{connection.relationship_type}</span>
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          ) : null,
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </section>
-
-                <section className="space-y-3">
-                  <h4 className="text-xs font-bold text-muted">Source citations</h4>
-                  {selectedNode.citations.length === 0 ? (
-                    <div className="rounded-lg border border-line p-4 text-sm text-muted">
-                      No source citation is attached to this node yet.
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {selectedNode.citations.map((citation) => (
-                        <div key={citation.raw_evidence_id} className="rounded-lg border border-line p-4">
-                          <div className="flex items-center justify-between gap-3">
-                            <div>
-                              <div className="text-sm font-semibold text-foreground">{citation.source_name}</div>
-                              <div className="text-xs text-muted">{citation.source_type}</div>
-                            </div>
-                            <div className="text-xs font-mono text-muted">{formatDateTime(citation.created_at)}</div>
-                          </div>
-                          {citation.title ? (
-                            <p className="mt-3 text-sm text-foreground">{readableSourceTitle(citation.title)}</p>
-                          ) : null}
-                          <div className="mt-3 flex flex-wrap gap-3 text-xs text-muted">
-                            {citation.author ? <span>Author: {citation.author}</span> : null}
-                            <SourceProvenanceLinks
-                              evidenceId={citation.raw_evidence_id}
-                              sourceName={citation.source_name}
-                              sourceType={citation.source_type}
-                              url={citation.url}
-                              urlKind={citation.url_kind}
-                              showUnavailable
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              </div>
-            ) : null}
-          </section>
-
           <DeferredDisclosure title="Add a note or URL" className="border border-line bg-panel p-4" contentClassName="mt-3 space-y-6">
+          {error ? <WorkspaceState kind="error" title="Could not save the source" description={error} compact /> : null}
           <section className="rounded-lg border border-line bg-panel p-6">
             <h2 className="text-sm font-bold text-muted mb-4">Add research note</h2>
             <form onSubmit={handleNoteSubmit} className="space-y-4">
@@ -943,7 +517,7 @@ export default function TimelinePage() {
                   }
                   setUrlTitle("");
                   setUrlValue("");
-                  await loadTimeline();
+                  retry();
                 } catch (err) {
                   setError(err instanceof Error ? err.message : "Could not add the page.");
                 } finally {

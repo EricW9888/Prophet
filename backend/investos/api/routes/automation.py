@@ -217,6 +217,7 @@ async def model_calls(hours: int = 24, session: AsyncSession = Depends(get_sessi
                 "started_at": call.started_at,
                 "duration_ms": call.duration_ms,
                 "caller": call.caller,
+                "job": call.job,
                 "role": call.role,
                 "connection": call.connection,
                 "provider": call.provider,

@@ -766,28 +766,59 @@ async def get_timeline(
     limit: int = 50,
     item_type: Optional[str] = None,  # fact|claim|event
     view: Literal["all", "attention", "history", "briefing"] = "all",
+    scope: Literal["all", "holdings"] | None = None,
     session: AsyncSession = Depends(get_session),
 ):
     """Returns a unified timeline of recent knowledge extracted from evidence.
 
-    ``view`` filters before ``limit``, so a view is never limited to whatever
-    happened to rank in the first page of everything.
+    ``scope`` and ``view`` filter before ``limit``. A focused view can find
+    items beyond the first page of everything. Legacy attention requests
+    without a scope retain their followed-subject ranking.
     """
     if limit <= 0:
         return []
     now = datetime.now(UTC)
     candidates = []
     publisher_release_ids = set()
-    followed = [entity.id for entity, _ in await followed_companies(session)]
-    # With nothing followed yet, everything stays eligible.
-    world = await _your_world(session, followed) if view == "attention" else set()
+    broad_attention = view == "attention" and scope == "all"
+    followed = (
+        []
+        if broad_attention
+        else [entity.id for entity, _ in await followed_companies(session)]
+    )
+    world = (
+        await _your_world(session, followed)
+        if view == "attention" and scope is None
+        else set()
+    )
     exposure = (
-        await _exposure_by_entity(session) if view in {"attention", "history"} else {}
+        await _exposure_by_entity(session)
+        if view in {"attention", "history"} and not broad_attention
+        else {}
+    )
+    held_entities = (
+        select(Security.entity_id)
+        .join(Position, Position.security_id == Security.id)
+        .where(
+            Position.list_type == "holding",
+            Position.quantity != 0,
+            Security.entity_id.is_not(None),
+        )
     )
     for kind, model in (("event", Event), ("fact", Fact), ("claim", Claim)):
         if item_type not in (None, kind):
             continue
         newest = select(model).where(model.is_deprecated.is_(False))
+        if scope == "holdings":
+            newest = newest.where(
+                model.id.in_(
+                    select(Edge.source_id).where(
+                        Edge.source_type == kind,
+                        Edge.target_type == "entity",
+                        Edge.target_id.in_(held_entities),
+                    )
+                )
+            )
         publisher_rows = []
         if kind == "event" and view in {"attention", "briefing"}:
             publisher_rows = await _load_timeline_candidates(

@@ -235,7 +235,9 @@ function GraphWorkspace() {
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [graph, setGraph] = useState<GraphNeighborhood | null>(null);
   const [graphMode, setGraphMode] = useState<GraphMode>("all");
-  const [showMap, setShowMap] = useState(() => Boolean(linkedFocus));
+  const [display, setDisplay] = useState<"list" | "map" | "record">(() => linkedFocus ? "record" : "list");
+  const showMap = display === "map";
+  const showRecord = display === "record";
   const [showSystemNodes, setShowSystemNodes] = useState(false);
   const [showUnconnectedNodes, setShowUnconnectedNodes] = useState(false);
   const [showSharedSourceLinks, setShowSharedSourceLinks] = useState(false);
@@ -982,30 +984,21 @@ function GraphWorkspace() {
             <div className="flex min-w-0 flex-wrap items-center gap-3">
               <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Knowledge</h1>
               <HintMarker label="How to use the knowledge map">Scroll or pinch to zoom, drag the background to pan, and select a record or connection to inspect it. Search or browse the list for full names and center a record’s connections. The library searches stored knowledge; choosing a record opens the records connected to it. Overview labels prioritize subjects and your selection; hidden labels do not remove records.</HintMarker>
-              <div role="group" aria-label="View" className="inline-flex items-center gap-1"><span className="text-xs text-muted">View</span>
-                <button type="button" className="workspace-control" aria-pressed={!showMap} onClick={() => {setShowMap(false); if (graphMode === "focused") void loadGraph("all", showSystemNodes);}}>List</button>
-                <button type="button" className="workspace-control" aria-pressed={showMap} onClick={() => setShowMap(true)}>Map</button>
+              <div role="group" aria-label="View" className="inline-flex items-center gap-1">
+                <span className="text-xs text-muted">View</span>
+                <button type="button" className="workspace-control" aria-pressed={display === "list"} onClick={() => {setDisplay("list"); if (graphMode === "focused" || showRecord) void loadGraph("all", showSystemNodes);}}>List</button>
+                <button type="button" className="workspace-control" aria-pressed={showMap} onClick={() => setDisplay("map")}>Map</button>
+                {(showRecord || graphMode === "focused") && <button type="button" className="workspace-control" aria-pressed={showRecord} onClick={() => setDisplay("record")}>Record</button>}
               </div>
-              <div role="group" aria-label="Scope" className="inline-flex items-center gap-1"><span className="text-xs text-muted">Scope</span>
-                <button
-                  type="button"
-                  onClick={() => void loadGraph("portfolio", showSystemNodes)}
-                  disabled={loading}
-                  className="workspace-control"
-                  aria-pressed={graphMode === "portfolio"}
-                >
-                  Your holdings
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void loadGraph("all", showSystemNodes)}
-                  disabled={loading}
-                  className="workspace-control"
-                  aria-pressed={graphMode === "all"}
-                >
-                  Expanded view
-                </button>
-              </div>
+              {!showRecord && <label className="inline-flex items-center gap-2 text-sm">
+                <span className="text-muted">Overview scope</span>
+                <select className="workspace-control" value={graphMode} disabled={loading}
+                  onChange={event => void loadGraph(event.target.value === "portfolio" ? "portfolio" : "all", showSystemNodes)}>
+                  <option value="all">All subjects</option>
+                  <option value="portfolio">Holdings</option>
+                  {graphMode === "focused" && <option value="focused" disabled>Selected record</option>}
+                </select>
+              </label>}
             </div>
             <div className="flex max-w-full flex-wrap items-center gap-2">
               {showMap && <button
@@ -1031,7 +1024,7 @@ function GraphWorkspace() {
           </header>
 
         <div className="knowledge-split" style={inspector.style} data-inspector-open={inspector.open && showMap}>
-        <section className="min-w-0">
+        {!showRecord && <section className="min-w-0">
           <section className="min-w-0 rounded-lg border border-line bg-panel p-3 sm:p-6">
             {graphNotice ? (
               <WorkspaceState compact kind="degraded" className="mb-3" title="Could not switch views" description={`${graphNotice} The last loaded map is still available.`} />
@@ -1180,7 +1173,7 @@ function GraphWorkspace() {
               nodes={knowledgeQuery.trim().length >= 2 ? knowledgeResults.map(item => ({key:`${item.node_type}:${item.node_id}`,id:item.node_id,node_type:item.node_type,label:item.label,layer:item.layer,subtitle:item.subtitle,is_root:false,is_autonomous:false})) : graphView?.browseNodes ?? []} onSelect={(node) => {
               const positioned = displayedNodes.find(current => current.key === node.key);
               if (showMap && positioned) jumpToNode(positioned);
-              else void openGraph(node.node_type, node.id).then(() => setShowMap(true));
+              else void openGraph(node.node_type, node.id).then(() => setDisplay("map"));
             }} />
             {showMap && graphView && graphView.sharedSourceLinkCount > 0 && <div className="mt-3 flex items-center gap-2 text-sm text-muted">
               <label className="flex items-center gap-2">
@@ -1352,12 +1345,12 @@ function GraphWorkspace() {
             </div>}
           </section>
 
-        </section>
+        </section>}
 
         {inspector.open && showMap ? (
           <WorkspaceDivider side="right" controls="knowledge-inspector" label="Resize Knowledge inspector" width={inspector.width} defaultWidth={INSPECTOR_DEFAULT_WIDTH} onResize={inspector.setWidth} />
         ) : null}
-        <aside id="knowledge-inspector" aria-label="Knowledge inspector" hidden={!inspector.open || !showMap} className="min-w-0 space-y-3 self-start lg:sticky lg:top-[calc(var(--app-header-height)+1rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-2rem)] lg:overflow-y-auto">
+        <aside id="knowledge-inspector" aria-label="Knowledge inspector" hidden={!showRecord && (!inspector.open || !showMap)} className={`min-w-0 space-y-3 self-start ${showRecord ? "w-full max-w-4xl" : "lg:sticky lg:top-[calc(var(--app-header-height)+1rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-2rem)] lg:overflow-y-auto"}`}>
           {activeEdge ? (
             <section id="knowledge-connection-detail" className="min-w-0 rounded-lg border border-line bg-panel p-4 sm:p-6">
               <div className="flex items-center justify-between gap-3">
@@ -1438,8 +1431,10 @@ function GraphWorkspace() {
               </div>
             </div>
 
-            {detailLoading ? (
-              <div className="mt-5"><WorkspaceSkeleton label="Loading details" /></div>
+            {detailLoading || (showRecord && loading) ? (
+              <div className="mt-5"><WorkspaceSkeleton label="Loading record" /></div>
+            ) : showRecord && error ? (
+              <WorkspaceState kind="error" title="Record unavailable" description={error} />
             ) : detailError ? (
               <p role="alert" className="mt-4 text-sm text-rose-700 dark:text-rose-300">{detailError}</p>
             ) : selectedDetail ? (
@@ -1809,7 +1804,7 @@ function GraphWorkspace() {
             )}
           </section>
 
-          <section className="min-w-0 rounded-lg border border-line bg-panel p-4 sm:p-6">
+          {!showRecord && <section className="min-w-0 rounded-lg border border-line bg-panel p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-sm font-bold text-muted">
                 {labelText(knowledgeQuery.trim().length >= 2 ? "Knowledge search" : `Portfolio holdings${holdingSubjects ? ` (${holdingSubjects.length})` : ""}`)}
@@ -1835,7 +1830,7 @@ function GraphWorkspace() {
                   <button
                     key={item.key}
                     type="button"
-                    onClick={() => void openGraph(item.type, item.id).then(() => setShowMap(true))}
+                    onClick={() => void openGraph(item.type, item.id).then(() => setDisplay("map"))}
                     className="min-w-0 rounded-lg border border-line bg-slate-50 px-3 py-2 text-left text-xs text-slate-700 hover:border-sky-400 hover:bg-white dark:bg-slate-900 dark:text-slate-300 dark:hover:border-sky-600 dark:hover:bg-slate-950"
                   >
                     <span className="flex min-w-0 items-start justify-between gap-2">
@@ -1862,7 +1857,7 @@ function GraphWorkspace() {
                 <span className="py-1.5 text-xs text-muted">No matching knowledge</span>
               ) : null}
             </div>
-          </section>
+          </section>}
         </aside>
         </div>
       </main>

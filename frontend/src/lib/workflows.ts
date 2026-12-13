@@ -5,8 +5,15 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 export const isRecordId = (value: string | null | undefined): value is string => Boolean(value && uuidPattern.test(value));
 const subjectTypes = new Set(["entity", "position", "theme", "portfolio"]);
 
+export const activityAlertsHref = "/activity?view=alerts";
+export const modelWorkHref = "/activity?view=model-work";
+
 export const portfolioReviewHref = "/verification?domain=portfolio_data";
 export const receiptReviewHref = `${portfolioReviewHref}#receipt-identity-review`;
+
+export function knowledgeRecordHref(nodeType: string, nodeId: string) {
+  return `/graph?${new URLSearchParams({ node_type: nodeType, node_id: nodeId })}`;
+}
 
 export function researchHref(subject: ResearchSubject | null, question = "", evidenceId?: string | null) {
   const params = new URLSearchParams();
