@@ -289,7 +289,9 @@ async def test_reported_period_cannot_resurface_as_a_future_development(
     assert restored.stories[0].when == published.isoformat()
     assert restored.stories[0].upcoming.statement == schedule.statement
     assert restored.stories[0].upcoming.evidence_id == str(schedule_receipt.id)
-    assert restored.stories[1] == cards[1]
+    assert restored.stories[1] == cards[1].model_copy(
+        update={"source_name": "example.test", "url": schedule_receipt.url}
+    )
     assert stored.stories[0].when_label == "expected"
     detail = await GraphService(session).get_node_detail(
         node_type="fact", node_id=actual.id

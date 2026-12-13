@@ -173,6 +173,12 @@ export default function TodayPage() {
                         {when ? <span>{story.when_label} {when}</span> : null}
                       </p>
                       {lead ? <p className="mt-1 font-medium leading-relaxed text-foreground">{claimLabel ? <span className="text-muted">{claimLabel} · </span> : null}{lead}</p> : null}
+                      {story.decision_relevance && story.relevance_basis?.evidence_id ? (
+                        <p className="mt-1 text-sm leading-relaxed text-muted">
+                          <span className="font-medium text-foreground">Why it matters</span>{" "}{story.decision_relevance}{" "}
+                          <Link href={`/sources/evidence/${story.relevance_basis.evidence_id}`} prefetch={false} className="text-xs font-medium text-action hover:underline">Evidence for relevance</Link>
+                        </p>
+                      ) : null}
                       {story.why_it_matters ? (
                         <p className="mt-1 text-sm leading-relaxed text-muted">
                           <span className="font-medium text-foreground">What it could change</span>{" "}{story.why_it_matters}
@@ -210,9 +216,12 @@ export default function TodayPage() {
                         {tracking[story.key] && !["saving", "tracked"].includes(tracking[story.key]) ? <span className="text-caution">{tracking[story.key]}</span> : null}
                         {story.evidence_id ? <SourceProvenanceLinks evidenceId={story.evidence_id} sourceName={story.source_name ?? "Source"} url={story.url ?? null} urlKind={story.url ? "evidence_item" : "unavailable"} compact /> : null}
                       </div>
-                      {story.impact_basis || related.length ? (
+                      {story.relevance_basis || story.impact_basis || related.length ? (
                         <details className="mt-2 text-xs leading-relaxed text-muted">
                           <summary className="cursor-pointer font-medium text-action">Evidence and related reporting</summary>
+                          {story.relevance_basis?.source_passage && story.relevance_basis.source_passage !== story.impact_basis?.source_passage ? (
+                            <blockquote className="my-2 border-l-2 border-line pl-2">{story.relevance_basis.source_passage}</blockquote>
+                          ) : null}
                           {story.impact_basis ? (
                             <blockquote className="my-2 border-l-2 border-line pl-2">
                               {story.impact_basis.source_passage ?? story.impact_basis.statement}

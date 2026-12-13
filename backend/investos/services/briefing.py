@@ -27,9 +27,10 @@ from investos.core.dates import parse_iso_datetime
 from investos.core.llm import answered_by, call_llm_json
 from investos.core.prompting import hash_llm_request
 from investos.core.providers import StructuredGenerationError
-from investos.models.evidence import SourceItem
+from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.graph import Edge
 from investos.models.knowledge import Fact
+from investos.services.evidence_provenance import publication_host
 from investos.services.portfolio_lookahead import PortfolioLookaheadService
 from investos.services.source_passages import SourcePassageService
 
@@ -142,6 +143,15 @@ REVIEW_SCHEMA = {
                     "card": {"type": "integer"},
                     "keep": {"type": "boolean"},
                     "keep_impact": {"type": "boolean"},
+                    "relevance": {
+                        "type": ["object", "null"],
+                        "properties": {
+                            "basis": STATEMENT_REFERENCE,
+                            "explanation": {"type": "string"},
+                        },
+                        "required": ["basis", "explanation"],
+                        "additionalProperties": False,
+                    },
                     "related_reporting": {
                         "type": "array",
                         "items": STATEMENT_REFERENCE,
@@ -152,6 +162,7 @@ REVIEW_SCHEMA = {
                     "card",
                     "keep",
                     "keep_impact",
+                    "relevance",
                     "related_reporting",
                     "next_check",
                 ],
@@ -180,7 +191,14 @@ REVIEW_PROMPT = (
     "support for the economic mechanism and consequence. A quote can support the "
     "reported fact without supporting the impact. An unsupported price move, "
     "margin, market expectation, motive or generic re-rating is not a mechanism. "
-    "Keep a useful card even if the proposed impact has to be dropped. "
+    "Explain why a kept card deserves attention even if its proposed impact "
+    "has to be dropped. In relevance, point basis to the lead or a retained "
+    "related statement with an original source_passage. Explain in one sentence "
+    "which concrete investment decision, operating input, market constraint, or "
+    "assumption should be reassessed and how the quoted development bears on it. "
+    "Preserve the source's attribution and timing. Do not restate the headline, "
+    "predict an outcome, repeat the follow-up question, or infer market expectations. "
+    "Use null relevance where the supplied passages cannot support an explanation. "
     "Return a standalone next_check only when it would resolve a consequential "
     "unknown. Reject or revise questions answered in these sources and avoid "
     "invented milestone dates, product versions or implied approvals. "
@@ -240,6 +258,8 @@ class BriefingStory(BaseModel):
     kind: Literal["danger", "opportunity", "context"] | None = None
     lead_statement: str | None = None
     lead_claim_kind: str | None = None
+    decision_relevance: str | None = None
+    relevance_basis: BriefingReference | None = None
     why_it_matters: str | None = None
     impact_basis: BriefingReference | None = None
     related_reporting: list[BriefingReference] = Field(default_factory=list)
@@ -418,12 +438,31 @@ async def candidate_stories(session: AsyncSession) -> list[BriefingStory]:
     )
     dismissed = read_feedback().dismissed
     stories: dict[str, BriefingStory] = {}
-    passages = []
-    contexts = []
-    for item in items:
-        if not item.text.strip():
-            continue
-        source = item.sources[0] if item.sources else None
+    items = [item for item in items if item.text.strip()]
+    passages = [
+        {
+            "id": item.id,
+            "type": item.item_type,
+            "text": item.text,
+            "sources": [source.model_dump() for source in item.sources],
+        }
+        for item in items
+    ]
+    await SourcePassageService(session).attach(passages)
+    for item, node in zip(items, passages, strict=True):
+        passage = node.get("source_passage") or {}
+        bound_source = None
+        if passage.get("status") == "bound":
+            bound_source = next(
+                (
+                    source
+                    for source in item.sources
+                    if str(source.source_item_id) == passage.get("source_item_id")
+                    and str(source.raw_evidence_id) == passage.get("raw_evidence_id")
+                ),
+                None,
+            )
+        source = bound_source or (item.sources[0] if item.sources else None)
         key = f"evidence:{source.raw_evidence_id}" if source else f"item:{item.id}"
         if key in dismissed:
             continue
@@ -434,8 +473,16 @@ async def candidate_stories(session: AsyncSession) -> list[BriefingStory]:
             story = stories[key] = BriefingStory(
                 key=key,
                 title=(source.title if source else None),
-                source_name=(source.source_name if source else item.source_name),
-                url=(source.url if source else None),
+                source_name=(
+                    source.publication_host or source.source_name
+                    if source
+                    else item.source_name
+                ),
+                url=(
+                    source.url
+                    if source and source.url_kind == "evidence_item"
+                    else None
+                ),
                 evidence_id=(str(source.raw_evidence_id) if source else None),
                 when=item.display_time.isoformat() if item.display_time else None,
                 when_label=item.display_time_label,
@@ -458,25 +505,13 @@ async def candidate_stories(session: AsyncSession) -> list[BriefingStory]:
                 directness=item.directness,
             )
             story.statement_context.append(context)
-            contexts.append(context)
-            passages.append(
-                {
-                    "id": item.id,
-                    "type": item.item_type,
-                    "text": item.text,
-                    "source": source.model_dump() if source else None,
-                }
-            )
-    await SourcePassageService(session).attach(passages)
-    for context, node in zip(contexts, passages, strict=True):
-        passage = node.get("source_passage") or {}
-        if passage.get("status") == "bound":
-            selector = passage["quote_selector"]
-            context.source_passage = selector["exact"]
-            context.source_context = " ".join(
-                f"{selector.get('prefix') or ''}{selector['exact']}"
-                f"{selector.get('suffix') or ''}".split()
-            )
+            if bound_source is not None:
+                selector = passage["quote_selector"]
+                context.source_passage = selector["exact"]
+                context.source_context = " ".join(
+                    f"{selector.get('prefix') or ''}{selector['exact']}"
+                    f"{selector.get('suffix') or ''}".split()
+                )
     return list(stories.values())
 
 
@@ -548,25 +583,39 @@ def _statement_fingerprint(
     return " ".join(story.statements[statement_index].casefold().split()), subjects
 
 
+def _bound_basis(
+    stories: list[BriefingStory], group: set[tuple[int, int]], value: dict
+) -> BriefingReference | None:
+    key = _statement_key(stories, value.get("basis"))
+    if key is None or key not in group:
+        return None
+    basis = _reference(stories, key)
+    return basis if basis.evidence_id and basis.source_passage else None
+
+
 def _conditional_impact(
     stories: list[BriefingStory], group: set[tuple[int, int]], value: object
 ) -> tuple[str | None, BriefingReference | None]:
     if not isinstance(value, dict):
         return None, None
-    key = _statement_key(stories, value.get("basis"))
-    if key is None or key not in group:
-        return None, None
-    basis = _reference(stories, key)
+    basis = _bound_basis(stories, group, value)
     condition = _clause(value.get("condition"), "if").rstrip(",")
     consequence = _clause(value.get("consequence"), "then")
-    if (
-        not basis.evidence_id
-        or not basis.source_passage
-        or not condition
-        or not consequence
-    ):
+    if basis is None or not condition or not consequence:
         return None, None
     return f"If {condition}, {consequence}", basis
+
+
+def _decision_relevance(
+    stories: list[BriefingStory], group: set[tuple[int, int]], value: object
+) -> tuple[str | None, BriefingReference | None]:
+    if not isinstance(value, dict):
+        return None, None
+    basis = _bound_basis(stories, group, value)
+    explanation = value.get("explanation")
+    if basis is None or not isinstance(explanation, str) or not explanation.strip():
+        return None, None
+    return explanation.strip(), basis
 
 
 def _clause(value: object, conjunction: str) -> str:
@@ -600,6 +649,9 @@ def apply_ranking(
         index, statement = primary
         candidate = stories[index]
         why, impact_basis = _conditional_impact(stories, group, entry.get("impact"))
+        relevance, relevance_basis = _decision_relevance(
+            stories, group, entry.get("relevance")
+        )
         related_reporting: dict[str, BriefingReference] = {}
         for key in related:
             reference = _reference(stories, key)
@@ -609,6 +661,8 @@ def apply_ranking(
             update={
                 "kind": entry.get("kind"),
                 "lead_statement": candidate.statements[statement],
+                "decision_relevance": relevance,
+                "relevance_basis": relevance_basis,
                 "why_it_matters": why,
                 "impact_basis": impact_basis,
                 "related_reporting": list(related_reporting.values()),
@@ -678,6 +732,7 @@ async def review_ranking(
                         if decision.get("keep_impact") is True
                         else None
                     ),
+                    "relevance": decision.get("relevance"),
                     "next_check": decision.get("next_check"),
                 }
             )
@@ -776,7 +831,64 @@ async def refresh_briefing(session: AsyncSession) -> dict:
             provider=provider,
         )
     )
-    return {"status": "ranked", "stories": len(ranked), "candidates": len(stories)}
+    return {
+        "status": "ranked",
+        "stories": len(ranked),
+        "candidates": len(stories),
+        "with_decision_relevance": sum(
+            bool(story.decision_relevance) for story in ranked
+        ),
+        "with_supported_impact": sum(bool(story.impact_basis) for story in ranked),
+    }
+
+
+async def _label_saved_publishers(
+    session: AsyncSession, briefing: Briefing
+) -> Briefing:
+    ids = set()
+    for story in briefing.stories:
+        for item in (
+            story,
+            story.relevance_basis,
+            story.impact_basis,
+            *story.related_reporting,
+        ):
+            if item and item.evidence_id:
+                try:
+                    ids.add(UUID(item.evidence_id))
+                except ValueError:
+                    continue
+    if not ids:
+        return briefing
+    urls = {
+        str(evidence_id): url
+        for evidence_id, url in await session.execute(
+            select(RawEvidence.id, RawEvidence.url).where(RawEvidence.id.in_(ids))
+        )
+    }
+    labels = {key: host for key, url in urls.items() if (host := publication_host(url))}
+    stories = []
+    for story in briefing.stories:
+        updates = {
+            "source_name": labels.get(story.evidence_id, story.source_name),
+            "url": urls.get(story.evidence_id, story.url),
+            "related_reporting": [
+                (
+                    ref.model_copy(update={"source_name": labels[ref.evidence_id]})
+                    if ref.evidence_id in labels
+                    else ref
+                )
+                for ref in story.related_reporting
+            ],
+        }
+        for field in ("relevance_basis", "impact_basis"):
+            ref = getattr(story, field)
+            if ref and ref.evidence_id in labels:
+                updates[field] = ref.model_copy(
+                    update={"source_name": labels[ref.evidence_id]}
+                )
+        stories.append(story.model_copy(update=updates))
+    return briefing.model_copy(update={"stories": stories})
 
 
 async def _add_stored_dates(session: AsyncSession, briefing: Briefing) -> Briefing:
@@ -864,6 +976,7 @@ async def current_briefing(session: AsyncSession) -> Briefing:
         and stored.generated_at
         and all(story.lead_statement in story.statements for story in stored.stories)
     ):
+        stored = await _label_saved_publishers(session, stored)
         return _without_dismissed(await _add_stored_dates(session, stored))
     stories = await candidate_stories(session)
     return _without_dismissed(

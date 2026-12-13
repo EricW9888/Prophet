@@ -94,11 +94,19 @@ async def test_briefing_ranking_reports_in_words(coordinator, monkeypatch):
     coordinator.telemetry["briefing_refresh"] = JobTelemetry("briefing_refresh", 900)
     monkeypatch.setattr(
         "investos.services.briefing.refresh_briefing",
-        AsyncMock(return_value={"status": "ranked", "stories": 8, "candidates": 20}),
+        AsyncMock(
+            return_value={
+                "status": "ranked",
+                "stories": 8,
+                "candidates": 20,
+                "with_decision_relevance": 3,
+            }
+        ),
     )
     await coordinator._run_briefing_refresh()
     assert coordinator.telemetry["briefing_refresh"].summary == (
-        "Ranked 8 stories from 20 candidates for What matters now."
+        "Ranked 8 stories from 20 candidates for What matters now. "
+        "3 had a cited reason for appearing."
     )
 
 

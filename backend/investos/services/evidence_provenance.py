@@ -1,11 +1,23 @@
 from __future__ import annotations
 
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from investos.models.evidence import RawEvidence
 from investos.models.source import Source
 from investos.schemas.provenance import EvidenceSourceReferenceResponse
 from investos.services.source import SourceService
+
+
+def publication_host(url: str | None) -> str | None:
+    if not url:
+        return None
+    try:
+        address = urlsplit(url)
+        host = address.hostname if address.scheme in {"http", "https"} else None
+    except ValueError:
+        return None
+    return host.removeprefix("www.") if host else None
 
 
 def build_evidence_source_reference(
@@ -34,6 +46,7 @@ def build_evidence_source_reference(
         source_item_id=source_item_id,
         source_id=source.id,
         source_name=source.name,
+        publication_host=publication_host(item_url),
         source_type=source.source_type,
         source_item_type=raw_evidence.source_item_type,
         origin_kind=origin["origin_kind"],

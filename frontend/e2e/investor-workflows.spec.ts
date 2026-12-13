@@ -496,6 +496,7 @@ test("Today hands off a saved source through the first question and follow-up", 
   const sessionId = "22222222-2222-4222-8222-222222222222";
   const record = { id: evidenceId, title: "Synthetic licensing change from the regulator" };
   const selectedStatement = "The regulator revised the license timetable.";
+  const relevance = "The revised license timetable determines when suppliers can begin shipping under the new rule.";
   const implication = "If the license takes effect later, the supplier may have to delay shipments.";
   const nextCheck = "When does the regulator expect the new license to take effect?";
   const posts: Array<{ message: string; evidence_id?: string; session_id?: string }> = [];
@@ -525,6 +526,8 @@ test("Today hands off a saved source through the first question and follow-up", 
         statements: ["An unrelated announcement leads the report.", selectedStatement],
         lead_statement: selectedStatement,
         lead_claim_kind: "reported_fact",
+        decision_relevance: relevance,
+        relevance_basis: { evidence_id: relatedId, statement: selectedStatement, source_name: "Second regulator" },
         why_it_matters: implication,
         impact_basis: {
           evidence_id: evidenceId, statement: selectedStatement, source_name: "Regulator",
@@ -563,6 +566,8 @@ test("Today hands off a saved source through the first question and follow-up", 
   await page.goto("/today");
   const briefing = page.getByRole("region", { name: "What matters now" });
   await expect(briefing.getByText(selectedStatement)).toBeVisible();
+  await expect(briefing.getByText(relevance, { exact: false })).toBeVisible();
+  await expect(briefing.getByRole("link", { name: "Evidence for relevance" })).toHaveAttribute("href", `/sources/evidence/${relatedId}`);
   await expect(briefing.getByText(implication, { exact: false })).toBeVisible();
   await expect(briefing.getByText(nextCheck)).toBeVisible();
   await expect(briefing.getByText("The issuer reports on January 12, 2026.")).toBeVisible();

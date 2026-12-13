@@ -306,7 +306,7 @@ function FeedWorkspace() {
                         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                           <SourceProvenanceLinks
                             evidenceId={document.raw_evidence_id}
-                            sourceName={document.source_name}
+                            sourceName={document.publication_host ?? document.source_name}
                             sourceType={document.source_type}
                             url={document.url}
                             urlKind={document.url_kind}
@@ -379,11 +379,11 @@ function FeedWorkspace() {
                             <dt className="font-semibold text-muted">Sources</dt>
                             {sources.slice(0, 3).map((source) => (
                               <dd key={source.raw_evidence_id} className="mt-2 min-w-0">
-                                <span className="font-medium text-foreground">{source.source_name}</span>
+                                <span className="font-medium text-foreground">{source.publication_host ?? source.source_name}</span>
                                 <span className="text-muted"> · {readableMachineText(source.origin_label) || source.source_type.replaceAll("_", " ")}</span>
                                 <SourceProvenanceLinks
                                   evidenceId={source.raw_evidence_id}
-                                  sourceName={source.source_name}
+                                  sourceName={source.publication_host ?? source.source_name}
                                   sourceType={source.source_type}
                                   url={source.url}
                                   urlKind={source.url_kind}

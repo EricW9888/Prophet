@@ -40,12 +40,16 @@ def test_a_research_capture_is_named_by_its_page(monkeypatch):
             "origin_detail": None,
         },
     )
+    source = _source()
+    source.name = "Synthetic issuer research"
     with_page = build_evidence_source_reference(
         source_item_id=None,
         raw_evidence=_evidence({"page_title": "Synthetic Co beats estimates"}),
-        source=_source(),
+        source=source,
     )
     assert with_page.title == "Synthetic Co beats estimates"
+    assert with_page.source_name == "Synthetic issuer research"
+    assert with_page.publication_host == "synthetic.test"
     # Captures from before page titles were kept keep the evidence title.
     legacy = build_evidence_source_reference(
         source_item_id=None, raw_evidence=_evidence({}), source=_source()

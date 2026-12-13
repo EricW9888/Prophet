@@ -46,7 +46,7 @@ export function groupIntoStories(items: TimelineItem[]): FeedStory[] {
       story = {
         key,
         title: readableSourceTitle(source?.title?.trim() || null),
-        sourceName: source?.source_name ?? item.source_name ?? null,
+        sourceName: source?.publication_host ?? source?.source_name ?? item.source_name ?? null,
         url: source?.url ?? null,
         subjects: [],
         items: [],
