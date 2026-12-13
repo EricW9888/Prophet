@@ -844,10 +844,17 @@ test("Today opens model work with answers, deferrals, failures and tests counted
   const routing = page.getByRole("region", { name: "Model provider", exact: true });
   await expect(routing).toContainText("Model routing · NVIDIA NIM · Available");
   await expect(routing.getByRole("link", { name: "Model connections (2)" })).toHaveAttribute("href", "/settings?tab=models");
+  const activityMenu = page.locator("summary[aria-label^='Workspace activity:']");
+  await activityMenu.click();
+  await expect(page.getByRole("link", { name: "Open activity", exact: true })).toBeVisible();
+  await activityMenu.click();
   await page.getByRole("link", { name: "Model work" }).click();
   await expect(page).toHaveURL(/\/activity#model-work$/);
   await expect(page.getByRole("region", { name: "Model provider", exact: true })
     .getByRole("link", { name: "Model work", exact: true })).toHaveCount(0);
+  await activityMenu.click();
+  await expect(page.getByRole("region", { name: "Workspace activity", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open activity", exact: true })).toHaveCount(0);
   const work = page.getByRole("region", { name: "Model work" });
   await expect(work).toContainText("3 work answers · 1 failed · 8 deferred · 1 of 2 tests passed");
   await expect(work).toContainText("Waited for the service to be available (8)");
