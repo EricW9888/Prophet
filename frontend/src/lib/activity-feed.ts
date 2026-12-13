@@ -89,11 +89,17 @@ const TRIGGER_WORDS: Record<string, string> = {
   evidence_backlog: "evidence was waiting",
   subject_refresh_ready: "a company's new evidence was ready",
   question_actionable: "a research question became ready",
+  research_loop: "a research question was queued",
+  chat_auto_research_gap: "a Chat question needed more evidence",
+  market_setup_assessment_followup: "a market idea needed a follow-up",
+  source_claim_assessment_followup: "a source claim needed a follow-up",
 };
 
 /** Why a job ran, as the end of the sentence "Ran because …". */
-export function activityTrigger(trigger: unknown): string | null {
-  if (typeof trigger !== "string" || !trigger) return null;
+export function activityTrigger(trigger: unknown, researchTrigger?: unknown): string | null {
+  if (typeof trigger !== "string" || !trigger) {
+    return typeof researchTrigger === "string" ? TRIGGER_WORDS[researchTrigger] ?? null : null;
+  }
   const key = trigger.startsWith("signal:") ? trigger.slice(7) : trigger;
   return TRIGGER_WORDS[key] ?? readableMachineText(key);
 }

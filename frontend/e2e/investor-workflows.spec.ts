@@ -951,7 +951,7 @@ test("Activity shows research results and their receipts without promoting raw p
   const event = {
     timestamp: end, source: "research", action_type: "external_research", status: "ok",
     summary: prompt, subject_name: null,
-    metadata: { query: prompt, title: prompt, page_title: title, evidence_id: receiptId, outcome: "knowledge_promoted" },
+    metadata: { query: prompt, title: prompt, page_title: title, evidence_id: receiptId, outcome: "knowledge_promoted", trigger: "chat_auto_research_gap" },
   };
   const mutations = await useFixtureApi(page, url => {
     requests.push(url.pathname);
@@ -974,9 +974,12 @@ test("Activity shows research results and their receipts without promoting raw p
   expect(await work.getByRole("link", { name: "Open evidence", exact: true }).evaluateAll(
     (links) => links.map((link) => link.getAttribute("href")),
   )).toEqual([`/sources/evidence/${receiptId}`, `/sources/evidence/${secondReceiptId}`]);
-  await expect(work.getByText(prompt, { exact: true })).toHaveCount(0);
+  await expect(work.getByText(prompt, { exact: true }).filter({ visible: true })).toHaveCount(0);
   await work.getByText(title, { exact: true }).first().click();
+  await expect(work.getByText(/ran because a Chat question needed more evidence/).filter({ visible: true }).first()).toBeVisible();
   await expect(work.getByText("Prophet added information from the saved source to Knowledge.", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await work.getByText("Technical details", { exact: true }).filter({ visible: true }).first().click();
+  await expect(work.getByText(prompt, { exact: true }).filter({ visible: true })).toHaveCount(1);
   expect(mutations).toEqual([]);
 });
 

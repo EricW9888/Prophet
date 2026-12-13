@@ -327,7 +327,8 @@ function ActivityLog({ sessionId }: { sessionId: string | null }) {
 
 function ActivityRow({ item, count, earliest }: Repeated<FeedItem>) {
   const state = item.displayStatus;
-  const trigger = activityTrigger(item.metadata?.automation_trigger);
+  const raw = item.source === "research" ? item.summary : null;
+  const trigger = activityTrigger(item.metadata?.automation_trigger, item.source === "research" ? item.metadata?.trigger : null);
   return (
     <li key={item.id} className="py-2">
       <details>
@@ -354,12 +355,15 @@ function ActivityRow({ item, count, earliest }: Repeated<FeedItem>) {
             {trigger ? ` · ran because ${trigger}` : ""}
             {count > 1 ? ` · happened ${count} times between ${timeOfDay(earliest)} and ${timeOfDay(item.timestamp)}` : ""}
           </p>
-          {Object.keys(item.metadata || {}).length > 0 ? (
+          {raw || Object.keys(item.metadata || {}).length > 0 ? (
             <details>
               <summary className="cursor-pointer text-xs text-action">Technical details</summary>
-              <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs leading-relaxed text-muted">
-                {JSON.stringify(item.metadata, null, 2)}
-              </pre>
+              {raw ? <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-muted">{raw}</p> : null}
+              {item.metadata && Object.keys(item.metadata).length > 0 ? (
+                <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs leading-relaxed text-muted">
+                  {JSON.stringify(item.metadata, null, 2)}
+                </pre>
+              ) : null}
             </details>
           ) : null}
         </div>
