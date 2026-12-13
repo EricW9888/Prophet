@@ -820,6 +820,8 @@ test("Review offers a challenge only when it has a usable target", async ({ page
 
 test("Today opens model work with answers, deferrals, failures and tests counted separately", async ({ page }) => {
   const mutations = await useFixtureApi(page, url => {
+    if (url.pathname === "/api_proxy/agent/turn-jobs") return { jobs: [] };
+    if (url.pathname === "/api_proxy/automation/status") return { automation_enabled: true, jobs: [] };
     if (url.pathname === "/api_proxy/automation/provider-health") return {
       provider: "nvidia_nim", state: "healthy", last_success_at: end,
       connections: [
@@ -844,7 +846,8 @@ test("Today opens model work with answers, deferrals, failures and tests counted
   const routing = page.getByRole("region", { name: "Model provider", exact: true });
   await expect(routing).toContainText("Model routing · NVIDIA NIM · Available");
   await expect(routing.getByRole("link", { name: "Model connections (2)" })).toHaveAttribute("href", "/settings?tab=models");
-  const activityMenu = page.locator("summary[aria-label^='Workspace activity:']");
+  const activityMenu = page.getByLabel("Workspace activity: Standing by", { exact: true });
+  await expect(activityMenu).toHaveCount(1);
   await activityMenu.click();
   await expect(page.getByRole("link", { name: "Open activity", exact: true })).toBeVisible();
   await activityMenu.click();
@@ -852,6 +855,7 @@ test("Today opens model work with answers, deferrals, failures and tests counted
   await expect(page).toHaveURL(/\/activity#model-work$/);
   await expect(page.getByRole("region", { name: "Model provider", exact: true })
     .getByRole("link", { name: "Model work", exact: true })).toHaveCount(0);
+  await expect(activityMenu).toHaveCount(1);
   await activityMenu.click();
   await expect(page.getByRole("region", { name: "Workspace activity", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open activity", exact: true })).toHaveCount(0);
