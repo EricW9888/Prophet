@@ -41,7 +41,7 @@ test("risk review shows matching price and volume plus a frozen input receipt", 
   assert.match(container.textContent!, /5.00%/);
   assert.match(container.textContent!, /3.00×/);
   assert.match(container.textContent!, /cash not included/);
-  assert.match(container.querySelector("a")!.getAttribute("href")!, /\/risk\/portfolio\/packets\/synthetic-assessment$/);
+  assert.equal(container.querySelector("a")!.getAttribute("href"), "/history/receipt/risk/synthetic-assessment");
   const arm = [...container.querySelectorAll("button")].find(item => item.textContent === "Set budget and turn on alert")!;
   assert.equal(arm.disabled, true);
 });

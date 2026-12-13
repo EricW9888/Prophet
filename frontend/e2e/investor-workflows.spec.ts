@@ -409,6 +409,52 @@ test("the portfolio chart opens a readable receipt for the selected close", asyn
   expect(mutations).toEqual([]);
 });
 
+test("Risk and History link to the saved inputs as a readable receipt", async ({ page }) => {
+  const receiptId = "12345678-1234-4234-8234-123456789012";
+  const riskInputPath = `/api_proxy/risk/portfolio/packets/${receiptId}`;
+  const mutations = await useFixtureApi(page, url => {
+    if (url.pathname === "/api_proxy/risk/portfolio") return {
+      assessment: { id: receiptId, result: { status: "insufficient_data", issues: [], excluded: [], limitations: [] } },
+      checked_at: end, last_refresh_at: end, automation_enabled: true, market_data_enabled: true, delivery: [],
+    };
+    if (url.pathname === "/api_proxy/risk/portfolio/value-history") return [{
+      assessment_id: receiptId, captured_at: end, price_session: "2026-01-09",
+      value_usd: null, covered_positions: 1, total_positions: 2,
+    }];
+    if (url.pathname === riskInputPath && url.searchParams.get("include_result") === "true") return { packet: {
+      cutoff: end,
+      portfolio_captured_at: start,
+      positions: [
+        { security_id: "priced", ticker: "SYNTH", direction: "long", quantity: 4 },
+        { security_id: "unpriced", ticker: "MISSING", quantity: 1 },
+      ],
+      snapshots: { SYNTH: { as_of: end, available_at: end, currency: "EUR", current_price: 12.25, daily_observations: [{ close: 12 }, { close: 12.25001 }] } },
+    }, result: {
+      covered_positions: 1, total_positions: 2, covered_value: 49, latest_session_date: "2026-01-09",
+      excluded: [{ security_id: "unpriced", reason: "no completed available bars" }],
+    } };
+  });
+  await page.goto("/risk");
+  const risk = page.getByRole("region", { name: "Could a bad day exceed your loss budget?" });
+  await risk.getByText("How this is worked out", { exact: true }).click();
+  await risk.getByRole("link", { name: "Open risk capture receipt" }).click();
+  await expect(page.getByRole("heading", { name: "Risk capture receipt" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "SYNTH" })).toContainText("12.25001 EUR");
+  await expect(page.getByRole("listitem").filter({ hasText: "MISSING" })).toContainText("Latest saved closeUnavailable");
+  await expect(page.getByText("Excluded from the check · no completed available bars")).toBeVisible();
+  await expect(page.getByText("1 of 2", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "View saved risk inputs (JSON)" })).toHaveAttribute("href", riskInputPath);
+  await expect(page.getByRole("link", { name: "Return to risk" })).toHaveAttribute("href", "/risk");
+
+  await page.goto("/history");
+  await page.getByRole("main").getByText("Broker statements and recorded valuation history", { exact: true }).click();
+  await page.getByRole("link", { name: "Open capture receipt" }).click();
+  await expect(page.getByRole("heading", { name: "Risk capture receipt" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "View saved risk inputs (JSON)" })).toHaveAttribute("href", riskInputPath);
+  await expect(page.getByRole("link", { name: "Return to history" })).toHaveAttribute("href", "/history");
+  expect(mutations).toEqual([]);
+});
+
 for (const viewport of [{ width: 390, height: 820 }, { width: 1280, height: 860 }] satisfies ViewportSize[]) {
   test(`timeline preview keeps its target stable at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);

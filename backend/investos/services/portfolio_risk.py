@@ -890,8 +890,13 @@ class PortfolioRiskService:
         await self.session.commit()
         return await self.state()
 
-    async def packet(self, assessment_id: UUID) -> dict | None:
+    async def packet(
+        self, assessment_id: UUID, *, include_result: bool = False
+    ) -> dict | None:
         row = await self.session.get(ScenarioAnalysis, assessment_id)
         if row is None or row.name != SCENARIO_NAME:
             return None
-        return row.shock_parameters_json
+        packet = row.shock_parameters_json
+        if include_result:
+            return {**packet, "result": row.portfolio_impact_json}
+        return packet

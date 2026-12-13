@@ -66,9 +66,13 @@ async def configure_portfolio_risk(
 
 @router.get("/portfolio/packets/{assessment_id}")
 async def get_portfolio_risk_packet(
-    assessment_id: UUID, session: AsyncSession = Depends(get_session)
+    assessment_id: UUID,
+    include_result: bool = False,
+    session: AsyncSession = Depends(get_session),
 ):
-    packet = await PortfolioRiskService(session).packet(assessment_id)
+    packet = await PortfolioRiskService(session).packet(
+        assessment_id, include_result=include_result
+    )
     if packet is None:
         raise HTTPException(status_code=404, detail="Risk assessment not found")
     return packet

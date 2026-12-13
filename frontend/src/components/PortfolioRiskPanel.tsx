@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 import { API_BASE, apiFetch, PortfolioRiskState } from "@/lib/api";
+import { riskCaptureReceiptHref } from "@/lib/workflows";
 import PortfolioDataReviewNotice from "@/components/PortfolioDataReviewNotice";
 
 const money = (value: number | null | undefined) => value == null ? "Unavailable" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
@@ -149,7 +150,7 @@ export default function PortfolioRiskPanel() {
                 <p className="font-medium">{watch.enabled ? `On · ${money(watch.policy.loss_budget)} budget` : watch.status === "triggered" ? `Went off · ${money(watch.policy.loss_budget)} budget · rearm after review` : `Off · ${money(watch.policy.loss_budget)} budget`}</p>
                 <p>{watch.detail ?? "Waiting for the next check."}</p>
                 <p className="text-muted">Last evaluated: {date(watch.last_checked_at)}.{watch.triggered_at ? ` Went off: ${date(watch.triggered_at)}.` : ""}</p>
-                {watch.assessment?.assessment_id && watch.assessment.assessment_id !== assessment?.id && <a href={`${API_BASE}/risk/portfolio/packets/${watch.assessment.assessment_id}`} className="underline">Inspect the check this alert used</a>}
+                {watch.assessment?.assessment_id && watch.assessment.assessment_id !== assessment?.id && <Link href={riskCaptureReceiptHref(watch.assessment.assessment_id)} className="underline">Inspect the check this alert used</Link>}
                 <p className="text-muted">{state.delivery.length ? state.delivery.map(item => `${item.status}${item.delivered_at ? ` ${date(item.delivered_at)}` : ""}`).join(" · ") : "No push delivery recorded. Device notifications require opt-in in Settings."}</p>
               </div>
             ) : <p className="text-sm text-muted">Choose the most you would accept losing in one day. Prophet tells you once when a bad day would cost more. It places no orders.</p>}
@@ -169,7 +170,7 @@ export default function PortfolioRiskPanel() {
             <p className="mt-3">Prophet takes the holdings you have today and replays the daily price moves they actually had together.{result?.status === "ready" ? ` “A bad day” is ${basis(result)}.` : ""} It shows how much your holdings fall together; it does not predict the next drop.</p>
             <p className="mt-2">Last check: {date(state.last_refresh_at)}. Prices through: {result?.latest_session_date ? session(result.latest_session_date) : "mixed or unavailable"}. Data captured: {date(result?.cutoff)}.</p>
             {result && <ul className="mt-3 list-disc pl-5 space-y-1">{result.limitations.map(item => <li key={item}>{item}</li>)}</ul>}
-            {assessment && <a href={`${API_BASE}/risk/portfolio/packets/${assessment.id}`} target="_blank" rel="noreferrer" className="inline-block mt-3 underline">Inspect this check&apos;s frozen inputs</a>}
+            {assessment && <Link href={riskCaptureReceiptHref(assessment.id)} className="inline-block mt-3 underline">Open risk capture receipt</Link>}
           </details>
         </>
       )}

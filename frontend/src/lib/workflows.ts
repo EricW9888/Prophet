@@ -11,6 +11,10 @@ export const modelWorkHref = "/activity?view=model-work";
 export const portfolioReviewHref = "/verification?domain=portfolio_data";
 export const receiptReviewHref = `${portfolioReviewHref}#receipt-identity-review`;
 
+export function riskCaptureReceiptHref(id: string, from?: "history") {
+  return `/history/receipt/risk/${encodeURIComponent(id)}${from === "history" ? "?from=history" : ""}`;
+}
+
 export function knowledgeRecordHref(nodeType: string, nodeId: string) {
   return `/graph?${new URLSearchParams({ node_type: nodeType, node_id: nodeId })}`;
 }
