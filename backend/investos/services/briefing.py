@@ -976,9 +976,8 @@ async def current_briefing(session: AsyncSession) -> Briefing:
         and stored.generated_at
         and all(story.lead_statement in story.statements for story in stored.stories)
     ):
-        stored = _without_dismissed(stored)
         stored = await _label_saved_publishers(session, stored)
-        return await _add_stored_dates(session, stored)
+        return _without_dismissed(await _add_stored_dates(session, stored))
     stories = await candidate_stories(session)
     return _without_dismissed(
         await _add_stored_dates(

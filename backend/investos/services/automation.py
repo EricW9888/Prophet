@@ -2374,7 +2374,8 @@ class AutomationCoordinator:
                 telemetry.summary = {
                     "ranked": (
                         f"Ranked {_counted(result.get('stories', 0), 'story', 'stories')} "
-                        f"from {result.get('candidates', 0)} candidates for What matters now."
+                        f"from {result.get('candidates', 0)} candidates for What matters now. "
+                        f"{result.get('with_decision_relevance', 0)} had a cited reason for appearing."
                     ),
                     "unchanged": "No new stories since the last ranking.",
                     "empty": "No stories to rank yet.",
