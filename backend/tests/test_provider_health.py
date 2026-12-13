@@ -382,7 +382,7 @@ def test_structured_failure_clears_only_after_real_work_recovers():
         ProviderHealthStore.public_status()["failure_detail"]["kind"]
         == "truncated_output"
     )
-    revision = ProviderHealthStore.claim_work(key, provider)
+    revision, _ = ProviderHealthStore.claim_work(key, provider, budget=120)
     ProviderHealthStore.succeeded(key, provider, revision)
     assert ProviderHealthStore.public_status()["failure_detail"] is None
 
@@ -728,17 +728,97 @@ def test_expired_trial_lease_is_fenced_after_restart():
     make_probe_due()
     key, provider, token = ProviderHealthStore.claim_probe()
     ProviderHealthStore.complete_probe(key, token)
-    old_revision = ProviderHealthStore.claim_work(key, provider)
+    old_revision, _ = ProviderHealthStore.claim_work(key, provider, budget=120)
     registry = ProviderHealthStore._read()
     registry.records[key].lease_until = datetime.now(UTC) - timedelta(seconds=1)
     ProviderHealthStore._write(registry)
-    new_revision = ProviderHealthStore().claim_work(key, provider)
+    new_revision, _ = ProviderHealthStore.claim_work(key, provider, budget=120)
     ProviderHealthStore.succeeded(key, provider, old_revision)
     ProviderHealthStore.release_trial(key, old_revision)
     assert ProviderHealthStore.read().state == "recovering"
     assert ProviderHealthStore.read().lease_until > datetime.now(UTC)
     ProviderHealthStore.succeeded(key, provider, new_revision)
     assert ProviderHealthStore.read().state == "healthy"
+
+
+@pytest.mark.parametrize("admission", [False, True])
+async def test_recovering_connection_keeps_its_only_slot_during_long_work(
+    monkeypatch, admission
+):
+    from investos.core.llm import AsyncRateLimiter, note_model_progress
+
+    class Clock(datetime):
+        current = datetime.now(UTC)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current
+
+    monkeypatch.setattr(provider_health_module, "datetime", Clock)
+    monkeypatch.setattr(settings, "LLM_TIMEOUT_SECONDS", 120)
+    monkeypatch.setattr(settings, "LLM_BACKGROUND_QUEUE_SECONDS", 1800)
+    open_health()
+    make_probe_due()
+    limiter = AsyncRateLimiter(rate_per_minute=0, max_concurrency=1)
+    queued = admission
+    if queued:
+        await limiter.acquire()
+    entered = asyncio.Event()
+    generating = asyncio.Event()
+    progress = asyncio.Event()
+    progressed = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def generate():
+        generating.set()
+        await progress.wait()
+        note_model_progress()
+        progressed.set()
+        await finish.wait()
+
+    async def read_document(**_):
+        entered.set()
+        if admission:
+            async with limiter.admission():
+                await generate()
+        else:
+            await generate()
+        return {"ok": True}
+
+    monkeypatch.setattr("investos.core.llm._call_nvidia_json", read_document)
+    request = asyncio.create_task(
+        call_llm_json(
+            "instructions", "document", {"type": "object"}, timeout_seconds=300
+        )
+    )
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        generation_start = Clock.current
+        Clock.current += timedelta(seconds=200)
+        with pytest.raises(LLMProviderCooldownError):
+            ProviderHealthStore.require_available()
+        if admission:
+            limiter.release()
+            queued = False
+            generation_start = Clock.current
+        await asyncio.wait_for(generating.wait(), 2)
+        original_lease = ProviderHealthStore.read().lease_until
+        assert original_lease == generation_start + timedelta(seconds=330)
+        Clock.current = generation_start + timedelta(seconds=295)
+        progress.set()
+        await asyncio.wait_for(progressed.wait(), 2)
+        Clock.current += timedelta(seconds=60)
+        assert Clock.current > original_lease
+        with pytest.raises(LLMProviderCooldownError):
+            ProviderHealthStore.require_available()
+    finally:
+        finish.set()
+        progress.set()
+        if queued:
+            limiter.release()
+        await request
+    assert ProviderHealthStore.public_status()["state"] == "healthy"
+    assert ProviderHealthStore.read().lease_until is None
 
 
 async def test_dependent_automation_defers_but_deterministic_job_runs(monkeypatch):

@@ -10,6 +10,7 @@ import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from functools import wraps
@@ -33,8 +34,20 @@ from investos.core.service_errors import service_explanation
 logger = logging.getLogger(__name__)
 _call_depth = ContextVar("provider_call_depth", default=0)
 _probe_call = ContextVar("provider_probe_call", default=False)
-_recovery_owner = ContextVar("provider_recovery_owner", default=None)
 _admission_interrupted = ContextVar("provider_admission_interrupted", default=False)
+RECOVERY_LEASE_GRACE_SECONDS = 30
+
+
+@dataclass
+class RecoveryOwner:
+    key: str
+    revision: int
+    lease_until: datetime
+
+
+_recovery_owner: ContextVar[RecoveryOwner | None] = ContextVar(
+    "provider_recovery_owner", default=None
+)
 
 
 class LLMProviderCooldownError(RuntimeError):
@@ -139,6 +152,21 @@ def expired_request_deadline_error() -> type[TimeoutError] | None:
     if state is None or not state[0].expired():
         return None
     return LocalAdmissionTimeout if _admission_interrupted.get() else TimeoutError
+
+
+def reschedule_request_deadline(state, seconds, *, phase_changed=False):
+    state[0].reschedule(asyncio.get_running_loop().time() + seconds)
+    owner = _recovery_owner.get()
+    if owner is None:
+        return
+    deadline = datetime.now(UTC) + timedelta(seconds=seconds)
+    # Streaming may call this for each token. The grace period lets the
+    # existing lease absorb those updates without a storage write per token.
+    if not phase_changed and deadline <= owner.lease_until:
+        return
+    lease_until = deadline + timedelta(seconds=RECOVERY_LEASE_GRACE_SECONDS)
+    ProviderHealthStore.move_trial_lease(owner, lease_until)
+    owner.lease_until = lease_until
 
 
 @asynccontextmanager
@@ -569,11 +597,12 @@ class ProviderHealthStore:
     def require_available(cls, provider=None, model=None):
         record = cls.read(provider, model)
         key, _ = cls.configuration(provider, model)
+        owner = _recovery_owner.get()
         trial_busy = (
             record.state == "recovering"
             and record.lease_until is not None
             and record.lease_until > datetime.now(UTC)
-            and _recovery_owner.get() != (key, record.revision)
+            and (owner is None or (owner.key, owner.revision) != (key, record.revision))
         )
         closed = record.state in {"open", "probing"} and not cls.trial_due(record)
         if closed or trial_busy:
@@ -603,7 +632,7 @@ class ProviderHealthStore:
         return f"{head}; its next request is its trial."
 
     @classmethod
-    def claim_work(cls, key, provider, model=None):
+    def claim_work(cls, key, provider, model=None, *, budget):
         """Admit one real request as a recovering connection's trial."""
         with cls._lock:
             cls.require_available(provider, model)
@@ -615,10 +644,27 @@ class ProviderHealthStore:
                 record.state = "recovering"
                 record.revision += 1
                 record.lease_until = datetime.now(UTC) + timedelta(
-                    seconds=max(1, settings.LLM_TIMEOUT_SECONDS) + 30
+                    seconds=budget + RECOVERY_LEASE_GRACE_SECONDS
                 )
                 cls._write(registry)
-            return record.revision
+                return record.revision, record.lease_until
+            return record.revision, None
+
+    @classmethod
+    def move_trial_lease(cls, owner, lease_until):
+        with cls._lock:
+            registry = cls._read()
+            record = registry.records.get(owner.key)
+            if (
+                record is None
+                or record.state != "recovering"
+                or record.revision != owner.revision
+            ):
+                raise LLMProviderCooldownError(
+                    "This model request no longer owns the recovery trial."
+                )
+            record.lease_until = lease_until
+            cls._write(registry)
 
     @classmethod
     def release_trial(cls, key, revision):
@@ -816,7 +862,7 @@ class ProviderHealthStore:
                     settings.LLM_TIMEOUT_SECONDS,
                     settings.EXTRACTION_LLM_TIMEOUT_SECONDS,
                 )
-                + 30
+                + RECOVERY_LEASE_GRACE_SECONDS
             )
             cls._write(registry)
             return key, provider, record.probe_token
@@ -1014,12 +1060,18 @@ def guarded_provider_call(function):
         shared_budget = settings.LLM_TIMEOUT_SECONDS or settings.CODEX_TIMEOUT_SECONDS
         if math.isfinite(budget) and 0 < budget < shared_budget:
             ProviderHealthStore.short_limit_check(key, provider, budget)
-        revision = ProviderHealthStore.claim_work(key, provider, model)
-        owner = _recovery_owner.set((key, revision))
-        depth = _call_depth.set(1)
         deadline_budget = (
             budget if math.isfinite(budget) and budget > 0 else shared_budget
         )
+        revision, lease_until = ProviderHealthStore.claim_work(
+            key, provider, model, budget=deadline_budget
+        )
+        owner = _recovery_owner.set(
+            RecoveryOwner(key, revision, lease_until)
+            if lease_until is not None
+            else None
+        )
+        depth = _call_depth.set(1)
         started = time.monotonic()
         try:
             async with request_deadline(deadline_budget):
