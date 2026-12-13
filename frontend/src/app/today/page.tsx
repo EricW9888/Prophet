@@ -130,11 +130,9 @@ export default function TodayPage() {
           <Link href="/" className="ml-auto text-sm font-medium text-action hover:underline">Portfolio</Link>
         </section>
 
-        {reads.reviews && reads.reviews.total > 0 ? (
-          <Link href="/verification" className="inline-block text-sm font-medium text-action hover:underline xl:hidden">
-            {reads.reviews.total} investment {reads.reviews.total === 1 ? "review" : "reviews"} pending
-          </Link>
-        ) : null}
+        <Link href="/verification" className="inline-block text-sm font-medium text-action hover:underline xl:hidden">
+          {reads.reviews?.total ? `${reads.reviews.total} investment ${reads.reviews.total === 1 ? "review" : "reviews"} pending` : "Review queue"}
+        </Link>
 
         <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
           <div className="min-w-0 space-y-6">

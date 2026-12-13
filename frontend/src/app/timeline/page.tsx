@@ -8,7 +8,7 @@ import Link from "next/link";
 import AppNav from "@/components/AppNav";
 import DeferredDisclosure from "@/components/DeferredDisclosure";
 import PageHeader from "@/components/PageHeader";
-import WorkspaceState, { WorkspaceSkeleton } from "@/components/WorkspaceState";
+import WorkspaceState, { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
 import { loadMonitorSnapshot } from "@/lib/monitor";
 import { feedDisplayTime, formatFeedCalendarDate, groupIntoStories } from "@/lib/feed-stories";
 import SourceProvenanceLinks from "@/components/SourceProvenanceLinks";
@@ -280,17 +280,11 @@ function FeedWorkspace() {
             </p>
           </section>
 
-          {visibleItems && feedError ? <WorkspaceState kind="degraded" title="Feed refresh failed" description="Showing the previous results for these filters." actionLabel="Retry" onAction={retry} compact /> : null}
-          <section className="relative ml-3 space-y-4 border-l border-line py-4 md:ml-4">
-            {!visibleItems && feedError ? (
-              <WorkspaceState kind="error" title="Feed unavailable" description={feedError} actionLabel="Retry" onAction={retry} className="ml-6" />
-            ) : !visibleItems ? (
-              <div className="ml-6"><WorkspaceSkeleton label="Loading Feed" rows={4} /></div>
-            ) : visibleItems.length === 0 ? (
-              <div className="pl-6 text-sm text-muted">
-                {scope === "holdings" ? "No records for your current holdings in this view." : feedMode === "attention" ? "Nothing needs your attention right now." : feedMode === "history" ? "No past events or assessed claims are available in this view." : "No evidence has been processed yet."}
-              </div>
-            ) : (
+          <section className="relative ml-3 border-l border-line py-4 md:ml-4">
+            <WorkspaceRead name="Feed" state={{ ready: visibleItems !== null, error: feedError ?? undefined }} retry={retry}
+              placeholder={<div className="ml-6"><WorkspaceSkeleton label="Loading Feed" rows={4} /></div>}>
+            <div className="space-y-4">
+            {visibleItems?.length ? (
               groupIntoStories(visibleItems).map((story) => {
                 const lead = story.items[0];
                 const document = lead.sources?.[0];
@@ -414,7 +408,13 @@ function FeedWorkspace() {
                   </article>
                 );
               })
+            ) : (
+              <div className="pl-6 text-sm text-muted">
+                {scope === "holdings" ? "No records for your current holdings in this view." : feedMode === "attention" ? "Nothing needs your attention right now." : feedMode === "history" ? "No past events or assessed claims are available in this view." : "No evidence has been processed yet."}
+              </div>
             )}
+            </div>
+            </WorkspaceRead>
           </section>
         </section>
 

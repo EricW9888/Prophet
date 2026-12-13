@@ -114,6 +114,30 @@ test.describe("Using Feed on a phone", () => {
   });
 });
 
+test("a failed Feed refresh keeps the open records in place", async ({ page }) => {
+  await page.clock.install();
+  let feedAvailable = true;
+  const text = "Synthetic policy change found in the feed";
+  await useFixtureApi(page, url => {
+    if (url.pathname === "/api_proxy/timeline" && feedAvailable) return [{
+      id: "feed-record", item_type: "event", text, temporal_status: "current",
+      display_time_label: "published", display_time: end, created_at: end, signal_score: 0.7,
+    }];
+    if (url.pathname === "/api_proxy/timeline/knowledge-changes") return { changes: [] };
+  });
+  await page.goto("/timeline");
+  const record = page.getByRole("article").filter({ hasText: text });
+  await expect(record).toBeVisible();
+  const before = await record.boundingBox();
+  feedAvailable = false;
+  await page.clock.fastForward(15_001);
+  await expect(page.getByText("Feed refresh failed. Showing the last loaded data.")).toBeVisible();
+  expect((await record.boundingBox())?.y).toBe(before?.y);
+  feedAvailable = true;
+  await page.getByRole("button", { name: "Retry Feed", exact: true }).click();
+  await expect(page.getByText("Feed refresh failed. Showing the last loaded data.")).toHaveCount(0);
+});
+
 test("publisher search finds earlier observations and opens the saved evidence in Chat", async ({ page }) => {
   const evidenceId = "22222222-2222-4222-8222-222222222222";
   const feed = {
