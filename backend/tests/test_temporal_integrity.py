@@ -60,11 +60,14 @@ def test_extraction_event_time_uses_stated_event_date_not_publication_time():
     event_time = ExtractionWorker._event_time_from_payload(
         {"event_time_raw": "June 24, 2026"},
         evidence,
+        "The hearing is on June 24, 2026.",
     )
 
     assert event_time == datetime(2026, 6, 24, 20, tzinfo=UTC)
     assert (
-        ExtractionWorker._event_time_from_payload({"event_time_raw": None}, evidence)
+        ExtractionWorker._event_time_from_payload(
+            {"event_time_raw": None}, evidence, ""
+        )
         is None
     )
 
@@ -266,7 +269,9 @@ def test_only_a_forecast_gets_an_inferred_target():
 
     def target(kind, raw=None):
         payload = {"statement": statement, "claim_kind": kind, "valid_until_raw": raw}
-        found = ExtractionWorker._valid_until_from_payload(payload, evidence)
+        found = ExtractionWorker._valid_until_from_payload(
+            payload, evidence, f"{statement} The deadline is 2027-03-31."
+        )
         return found.date().isoformat() if found else None
 
     assert target("reported_fact") is None
@@ -276,3 +281,20 @@ def test_only_a_forecast_gets_an_inferred_target():
     assert target("forecast") == "2026-10-31"
     # A date the source states outranks the kind.
     assert target("reported_fact", "2027-03-31") == "2027-03-31"
+    assert target("reported_fact", "2027-04-01") is None
+    quote = "Management expects the plant to open in Q3 2027."
+    payload = {
+        "statement": "The plant is expected to start operations in Q3 2027.",
+        "claim_kind": "forecast",
+        "supporting_quote": quote,
+    }
+    result = ExtractionWorker._valid_until_from_payload(payload, evidence, quote)
+    assert result.date().isoformat() == "2027-09-30"
+    assert (
+        ExtractionWorker._valid_until_from_payload(
+            {**payload, "statement": payload["statement"].replace("Q3", "Q2")},
+            evidence,
+            quote,
+        )
+        is None
+    )

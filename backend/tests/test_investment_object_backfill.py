@@ -246,10 +246,12 @@ def test_dated_value_preserves_explicit_source_date():
         },
     )()
 
-    value = ExtractionWorker.dated_value("2026-06-30", evidence)
+    source_text = "The company's position at 2026-06-30."
+    value = ExtractionWorker.dated_value("2026-06-30", evidence, source_text)
 
     assert value is not None
     assert value.date().isoformat() == "2026-06-30"
+    assert ExtractionWorker.dated_value("2026-06-29", evidence, source_text) is None
 
 
 def test_undated_evidence_requires_an_explicit_object_date():
@@ -261,13 +263,18 @@ def test_undated_evidence_requires_an_explicit_object_date():
 
     assert (
         InvestmentObjectBackfillService._has_source_date(
-            {"as_of_raw": "2026-06-30"}, evidence
+            {"as_of_raw": "2026-06-30"}, evidence, "Results at 2026-06-30."
         )
         is True
     )
     assert (
-        InvestmentObjectBackfillService._has_source_date({"as_of_raw": None}, evidence)
+        InvestmentObjectBackfillService._has_source_date(
+            {"as_of_raw": None}, evidence, "Results."
+        )
         is False
+    )
+    assert not InvestmentObjectBackfillService._has_source_date(
+        {"as_of_raw": "2026-06-30"}, evidence, "Results at 2026-06-29."
     )
 
 

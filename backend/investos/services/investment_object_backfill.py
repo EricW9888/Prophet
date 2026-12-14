@@ -189,10 +189,12 @@ class InvestmentObjectBackfillService:
                 continue
 
             result["model_calls"] += 1
+            submitted_text = text[window["input_start"] : window["end"]]
+            normalized_date_source = " ".join(submitted_text.split())
             try:
                 extracted = await self.extraction.extract_investment_objects(
                     evidence.title or "Untitled evidence",
-                    text[window["input_start"] : window["end"]],
+                    submitted_text,
                     public=await self.extraction.evidence_is_public(evidence),
                 )
             except Exception as exc:
@@ -243,14 +245,18 @@ class InvestmentObjectBackfillService:
             for payload in extracted.get("fundamental_metrics", []):
                 if not self._qualified_metric(payload, clean_confidence):
                     result["skipped_quality_gate"] += 1
-                elif not self._has_source_date(payload, evidence):
+                elif not self._has_source_date(
+                    payload, evidence, normalized_date_source
+                ):
                     result["skipped_undated"] += 1
                 else:
                     metrics.append(payload)
             for payload in extracted.get("market_setup_signals", []):
                 if not self._qualified_signal(payload, clean_confidence):
                     result["skipped_quality_gate"] += 1
-                elif not self._has_source_date(payload, evidence):
+                elif not self._has_source_date(
+                    payload, evidence, normalized_date_source
+                ):
                     result["skipped_undated"] += 1
                 else:
                     signals.append(payload)
@@ -286,6 +292,7 @@ class InvestmentObjectBackfillService:
                 source=source,
                 subject=subject,
                 payloads=metrics,
+                normalized_date_source=normalized_date_source,
                 result=result,
             )
             created_signals = await self._persist_signals(
@@ -294,6 +301,7 @@ class InvestmentObjectBackfillService:
                 source=source,
                 subject=subject,
                 payloads=signals,
+                normalized_date_source=normalized_date_source,
                 result=result,
             )
             duplicates_removed = await self._remove_exact_signal_duplicates(evidence.id)
@@ -434,11 +442,25 @@ class InvestmentObjectBackfillService:
         return signal is not None
 
     async def _persist_metrics(
-        self, *, evidence, source_item, source, subject, payloads, result
+        self,
+        *,
+        evidence,
+        source_item,
+        source,
+        subject,
+        payloads,
+        normalized_date_source,
+        result,
     ) -> int:
         created = 0
         for payload in payloads:
             object_subject = await self._resolve_payload_subject(payload, subject)
+            as_of = (
+                self.extraction.dated_value(
+                    payload.get("as_of_raw"), evidence, normalized_date_source
+                )
+                or evidence.public_time
+            )
             family = payload.get(
                 "metric_family"
             ) or self.fundamentals._family_from_metric(payload["metric_name"])
@@ -460,10 +482,7 @@ class InvestmentObjectBackfillService:
                         == self.fundamentals._text(payload.get("unit")),
                         FundamentalMetric.currency
                         == self.fundamentals._text(payload.get("currency")),
-                        FundamentalMetric.as_of
-                        == self.extraction.dated_value(
-                            payload.get("as_of_raw"), evidence
-                        ),
+                        FundamentalMetric.as_of == as_of,
                         FundamentalMetric.direction
                         == self.fundamentals._text(payload.get("direction")),
                         or_(
@@ -493,7 +512,7 @@ class InvestmentObjectBackfillService:
                 unit=payload.get("unit"),
                 currency=payload.get("currency"),
                 period_label=payload.get("period_label"),
-                as_of=self.extraction.dated_value(payload.get("as_of_raw"), evidence),
+                as_of=as_of,
                 event_time=evidence.event_time,
                 public_time=evidence.public_time,
                 eligible_action_time=evidence.eligible_action_time,
@@ -524,11 +543,22 @@ class InvestmentObjectBackfillService:
         return created
 
     async def _persist_signals(
-        self, *, evidence, source_item, source, subject, payloads, result
+        self,
+        *,
+        evidence,
+        source_item,
+        source,
+        subject,
+        payloads,
+        normalized_date_source,
+        result,
     ) -> int:
         created = 0
         for payload in payloads:
             object_subject = await self._resolve_payload_subject(payload, subject)
+            as_of = self.extraction.dated_value(
+                payload.get("as_of_raw"), evidence, normalized_date_source
+            )
             family = payload.get("signal_family") or "market_setup"
             existing = (
                 await self.session.execute(
@@ -552,10 +582,7 @@ class InvestmentObjectBackfillService:
                         == self.market_setup._upper(payload.get("currency")),
                         MarketSetupSignal.period_label
                         == self.market_setup._text(payload.get("period_label")),
-                        MarketSetupSignal.as_of
-                        == self.extraction.dated_value(
-                            payload.get("as_of_raw"), evidence
-                        ),
+                        MarketSetupSignal.as_of == as_of,
                         MarketSetupSignal.direction
                         == self.market_setup._text(payload.get("direction")),
                         or_(
@@ -593,7 +620,7 @@ class InvestmentObjectBackfillService:
                 unit=payload.get("unit"),
                 currency=payload.get("currency"),
                 period_label=payload.get("period_label"),
-                as_of=self.extraction.dated_value(payload.get("as_of_raw"), evidence),
+                as_of=as_of,
                 event_time=evidence.event_time,
                 public_time=evidence.public_time,
                 eligible_action_time=evidence.eligible_action_time,
@@ -725,11 +752,16 @@ class InvestmentObjectBackfillService:
         )
 
     @staticmethod
-    def _has_source_date(payload: dict[str, Any], evidence: RawEvidence) -> bool:
+    def _has_source_date(
+        payload: dict[str, Any], evidence: RawEvidence, normalized_date_source: str
+    ) -> bool:
         if evidence.public_time is not None or evidence.event_time is not None:
             return True
         return (
-            ExtractionWorker.dated_value(payload.get("as_of_raw"), evidence) is not None
+            ExtractionWorker.dated_value(
+                payload.get("as_of_raw"), evidence, normalized_date_source
+            )
+            is not None
         )
 
     @staticmethod
