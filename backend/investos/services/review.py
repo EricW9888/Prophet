@@ -150,9 +150,10 @@ class ReviewService:
     def _queue_statement(
         self, domain: ReviewDomain | None = None, exclude_item_type: str | None = None
     ):
-        # A checkpoint of a paper run Prophet started itself is Prophet's work,
-        # not the owner's decision: it stays reviewable but ranks after what
-        # needs him, whatever priority the run's own model gave it.
+        # Prophet's own work is not the owner's decision: a checkpoint of a
+        # paper run Prophet started itself, and a source claim, which Prophet's
+        # scheduled assessment settles and retries. Both stay reviewable but
+        # rank after what needs him, whatever priority they were given.
         initiated_by = ShadowExperiment.initial_portfolio_state_json[
             ("experiment_context", "initiated_by")
         ].astext
@@ -165,11 +166,14 @@ class ReviewService:
             )
             .exists()
         )
+        prophets_own_work = or_(
+            prophets_own_run, ReviewQueueItem.item_type == "source_claim_record"
+        )
         return (
             select(ReviewQueueItem)
             .where(*self._queue_conditions(domain, exclude_item_type))
             .order_by(
-                prophets_own_run,
+                prophets_own_work,
                 desc(ReviewQueueItem.priority_score),
                 desc(ReviewQueueItem.created_at),
                 ReviewQueueItem.id,

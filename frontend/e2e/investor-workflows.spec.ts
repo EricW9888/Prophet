@@ -724,7 +724,7 @@ test("Today hands off a saved source through the first question and follow-up", 
   await expect(send).toBeEnabled();
 });
 
-test("a claim from Today opens its full text and the exact source receipt in Review", async ({ page }) => {
+test("a claim Prophet is checking stays off Today and opens with its full text and source receipt in Review", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const itemId = "33333333-3333-4333-8333-333333333333";
   const evidenceId = "44444444-4444-4444-8444-444444444444";
@@ -749,7 +749,10 @@ test("a claim from Today opens its full text and the exact source receipt in Rev
     };
   });
   await page.goto("/today");
-  await page.getByRole("link", { name: "Review claim" }).click();
+  await expect(page.getByRole("heading", { name: "Waiting for you" })).toBeVisible();
+  await expect(page.getByText("1 investment review pending")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Review claim" })).toHaveCount(0);
+  await page.goto(`/verification?item_id=${itemId}`);
   const concern = page.getByRole("region", { name: "Linked concern" });
   await expect(concern.getByRole("region", { name: "Claim to assess" })).toContainText(statement);
   await expect(concern.getByRole("link", { name: "Open source receipt" })).toHaveAttribute("href", `/sources/evidence/${evidenceId}`);
