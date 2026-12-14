@@ -307,14 +307,14 @@ export default function ShadowPage() {
           actions={showLaunch ? undefined : <a href="#launch-experiment" className="workspace-control bg-foreground text-background hover:bg-foreground/90">New simulation</a>}
         />
 
-        <nav aria-label="Simulation views" className="flex flex-wrap gap-x-6 gap-y-1 border-b border-line text-sm">
+        <nav aria-label="Simulation views" className="flex gap-x-6 overflow-x-auto border-b border-line text-sm">
           {[
             { href: "#active-runs", label: "Active runs", count: activeRuns.length, current: !showFinished && !showTrial && !showLaunch },
             { href: "#finished-runs", label: "Finished runs", count: finishedRuns.length, current: showFinished },
             { href: "#early-warning-trial", label: "Early-warning trial", count: null, current: showTrial },
           ].map(({ href, label, count, current }) => (
             <a key={href} href={href} aria-current={current ? "location" : undefined}
-              className={`border-b-2 px-1 py-2 font-medium hover:text-foreground ${current ? "border-action text-foreground" : "border-transparent text-muted"}`}>
+              className={`shrink-0 whitespace-nowrap border-b-2 px-1 py-2 font-medium hover:text-foreground ${current ? "border-action text-foreground" : "border-transparent text-muted"}`}>
               {label}{loadedOnce && count != null && <span className="ml-2 tabular-nums text-muted">{count}</span>}
             </a>
           ))}
