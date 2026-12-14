@@ -1,6 +1,6 @@
 "use client";
 
-import { labelText } from "@/lib/formatting";
+import { labelText, withoutRecordIds } from "@/lib/formatting";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
@@ -256,10 +256,16 @@ function VerificationWorkspace() {
                         {reviewPriority(item.priority_score)}
                       </span>
                     </div>
-                    {item.review_domain === "portfolio_data" && <p className="mt-2 text-sm text-muted">{item.trigger_reason}</p>}
-                    <div className="mt-2 border border-line bg-panel-muted px-3 py-2 text-sm text-foreground">
-                      Next step: {item.next_action}
-                    </div>
+                    {item.review_domain === "portfolio_data" ? (
+                      <p className="mt-2 text-sm text-muted">{item.trigger_reason}</p>
+                    ) : item.why_now_summary ? (
+                      <p className={`mt-2 break-words text-sm leading-6 text-foreground ${expandedSignals[item.id] ? "" : "line-clamp-3"}`}>
+                        {withoutRecordIds(item.why_now_summary)}
+                      </p>
+                    ) : null}
+                    <p className="mt-2 text-sm text-muted">
+                      <span className="font-medium text-foreground">Next step:</span> {item.next_action}
+                    </p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       {item.signal_tags.map((tag) => (
                         <span
@@ -281,13 +287,10 @@ function VerificationWorkspace() {
                       }
                       className="mt-3 text-xs font-medium text-action hover:underline"
                     >
-                      {expandedSignals[item.id] ? "Hide rationale and signals" : "View rationale and signals"}
+                      {expandedSignals[item.id] ? "Show less" : "Show more"}
                     </button>
                     {expandedSignals[item.id] ? (
                       <div className="mt-3 space-y-3 border-t border-line pt-3">
-                        <p className="break-words text-sm leading-6 text-foreground">
-                          {item.why_now_summary}
-                        </p>
                         <div className="flex flex-wrap gap-2 text-xs text-muted">
                           <span>What raised it:</span>
                           <span>contradicting evidence {item.contradiction_pressure.toFixed(1)}</span>
@@ -335,11 +338,11 @@ function VerificationWorkspace() {
           ) : null}
           {loaded ? (
             <>
-          <section className="rounded-lg border border-line bg-panel p-6">
+          <section>
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="mt-1 text-sm text-muted">
-                  Investment reviews cover evidence and views. Portfolio data reviews cover receipts, posting holds and reconciliation. Priority is ordered within the selected view.
+                  Decisions that need you, most important first. Investment covers views and their evidence; portfolio data covers receipts and records to confirm.
                 </p>
               </div>
               <button disabled={loading || loadingMore} onClick={() => void refreshQueue()} className="rounded-lg border border-line-strong px-3 py-2 text-sm disabled:opacity-50">
