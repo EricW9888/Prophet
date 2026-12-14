@@ -1176,12 +1176,26 @@ class SourceService:
         from investos.services.research import ResearchService
 
         title = self._source_claim_followup_title(record, claim)
+        # Research names the subject in the search; a company name, not a bare
+        # ticker, which engines confuse with any common abbreviation it spells.
+        ticker = self._ticker_token(record.ticker)
+        subject_name = (
+            await self.session.scalar(
+                select(Entity.name)
+                .join(Security, Security.entity_id == Entity.id)
+                .where(func.upper(Security.ticker) == ticker)
+                .limit(1)
+            )
+            if ticker
+            else None
+        )
         result = await ResearchService(self.session).run_ad_hoc_request(
             query=query,
             title=title,
             source_item_type="source_claim_followup",
             metadata_json={
                 "trigger": "source_claim_assessment_followup",
+                "subject_name": subject_name,
                 "source_claim_record_id": str(record.id),
                 "source_id": str(record.source_id),
                 "claim_id": str(claim.id),
@@ -1994,20 +2008,14 @@ class SourceService:
 
     @staticmethod
     def _source_claim_followup_query(record: SourceClaimRecord, claim: Claim) -> str:
-        ticker = SourceService._ticker_token(getattr(record, "ticker", None))
-        subject = ticker or "the subject"
-        date = getattr(record, "claim_time", None)
-        date_text = (
-            date.date().isoformat() if isinstance(date, datetime) else "the claim date"
-        )
-        statement = (
-            _bounded_excerpt(getattr(claim, "statement", None), 220)
-            or "the source claim"
-        )
-        return (
-            f'Find later primary or high-quality evidence after {date_text} that tests whether "{statement}" '
-            f"was correct for {subject}; include direct outcome, timing, mechanism, and magnitude evidence."
-        )
+        """What a search engine is asked: the claim itself. Research puts the
+        subject's name in front.
+
+        Not an instruction ("Find later primary evidence that tests whether
+        ..."): engines given that returned sign-in pages and unrelated forums.
+        Assessment keeps only evidence dated after the claim.
+        """
+        return _bounded_excerpt(getattr(claim, "statement", None), 220) or ""
 
     @staticmethod
     def _evidence_summary(

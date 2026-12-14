@@ -918,7 +918,7 @@ def test_source_claim_auto_assessment_notes_preserve_source_claim_and_evidence()
     assert f"fact:{evidence_id}" in notes
 
 
-def test_source_claim_followup_query_names_claim_timing_and_direct_evidence_need():
+def test_source_claim_followup_query_searches_for_the_claim_itself():
     record = SimpleNamespace(
         ticker="MEMB",
         claim_time=datetime(2026, 1, 10, tzinfo=timezone.utc),
@@ -927,10 +927,9 @@ def test_source_claim_followup_query_names_claim_timing_and_direct_evidence_need
 
     query = SourceService._source_claim_followup_query(record, claim)
 
-    assert "after 2026-01-10" in query
-    assert "HBM demand will tighten NAND supply" in query
-    assert "for MEMB" in query
-    assert "direct outcome, timing, mechanism, and magnitude" in query
+    assert query == "HBM demand will tighten NAND supply by Q2."
+    # Search engines given instructions returned sign-in pages and forums.
+    assert "Find later" not in query
 
 
 @pytest.mark.asyncio
@@ -954,7 +953,11 @@ async def test_source_claim_followup_research_uses_existing_research_path(monkey
         fake_run_ad_hoc_request,
     )
 
-    service = SourceService(session=object())
+    class CompanyNames:
+        async def scalar(self, statement):
+            return "Memory Example Corp"
+
+    service = SourceService(session=CompanyNames())
     record = SimpleNamespace(
         id=uuid4(),
         source_id=uuid4(),
@@ -982,6 +985,8 @@ async def test_source_claim_followup_research_uses_existing_research_path(monkey
     assert captured["metadata_json"]["source_claim_record_id"] == str(record.id)
     assert captured["metadata_json"]["claim_id"] == str(claim.id)
     assert captured["metadata_json"]["ticker"] == "MEMA"
+    # The search names the company, which a bare ticker leaves ambiguous.
+    assert captured["metadata_json"]["subject_name"] == "Memory Example Corp"
 
 
 @pytest.mark.asyncio

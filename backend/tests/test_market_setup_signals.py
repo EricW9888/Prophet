@@ -140,9 +140,9 @@ def test_market_setup_assessment_retry_gate_and_query_are_signal_specific():
     assert MarketSetupSignalService._assessment_retry_ready(signal, now=now) is True
 
     query = MarketSetupSignalService._outcome_followup_query(signal)
-    assert "CHPX" in query
     assert "AI revenue" in query
-    assert "mechanism, timing, magnitude" in query
+    # A search engine gets the setup, not instructions to a reader.
+    assert "Find later" not in query and "Verify" not in query
 
 
 async def test_market_setup_with_outcome_evidence_stays_due_during_provider_deferral(

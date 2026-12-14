@@ -568,12 +568,20 @@ class MarketSetupSignalService:
     ) -> dict[str, Any]:
         from investos.services.research import ResearchService
 
+        subject_name = (
+            await self.session.scalar(
+                select(Entity.name).where(Entity.id == signal.subject_id)
+            )
+            if signal.subject_type == "entity" and signal.subject_id
+            else None
+        )
         result = await ResearchService(self.session).run_ad_hoc_request(
             query=query,
             title=self._outcome_followup_title(signal),
             source_item_type="market_setup_outcome_followup",
             metadata_json={
                 "trigger": "market_setup_assessment_followup",
+                "subject_name": subject_name,
                 "market_setup_signal_id": str(signal.id),
                 "signal_name": signal.signal_name,
                 "signal_family": signal.signal_family,
@@ -1050,24 +1058,20 @@ class MarketSetupSignalService:
 
     @classmethod
     def _outcome_followup_query(cls, signal: MarketSetupSignal) -> str:
-        subject = cls._outcome_subject_label(signal, limit=90)
-        setup = cls._bounded_text(
-            signal.setup_context or signal.value_text or signal.signal_name,
-            260,
-        )
-        reference_time = (
-            signal.event_time or signal.public_time or signal.as_of or signal.created_at
-        )
-        date_text = (
-            reference_time.date().isoformat()
-            if isinstance(reference_time, datetime)
-            else "the setup date"
-        )
+        """What a search engine is asked: the setup itself. Research puts the
+        subject's name in front (``subject_name`` below; a short ticker can
+        also be a common abbreviation, and engines match that instead).
+
+        Not an instruction. Engines given "Find later primary evidence that
+        tests whether ..." returned sign-in pages and unrelated forums. The
+        assessment keeps only evidence dated after the setup, so no date words.
+        """
         return (
-            f'Find later primary or high-quality evidence after {date_text} that directly tests whether "{setup}" '
-            f"materialized for {subject or 'the subject'}. Verify the stated mechanism, timing, magnitude, "
-            "reported outcome, and subsequent market or estimate reaction; separate direct outcome evidence "
-            "from adjacent commentary."
+            cls._bounded_text(
+                signal.setup_context or signal.value_text or signal.signal_name,
+                220,
+            )
+            or ""
         )
 
     @classmethod
