@@ -30,6 +30,18 @@ from investos.services.shadow import ShadowService
 from investos.services.shadow_metrics import calculate_shadow_metrics, result_metrics
 
 
+@pytest.fixture(autouse=True)
+def no_index_prices(monkeypatch):
+    """Checkpoints look up the benchmark; these tests give it no prices."""
+
+    async def chart(self, ticker, **_kwargs):
+        return {"series": [], "adjusted_series": []}
+
+    monkeypatch.setattr(
+        "investos.services.market_data.MarketDataService.fetch_chart_series", chart
+    )
+
+
 def observations(values, *, intervals=None, flow=0.0):
     timestamp = datetime(2026, 7, 1, tzinfo=UTC)
     result = []
@@ -448,3 +460,51 @@ async def test_real_checkpoints_persist_path_metrics_and_learning_provenance(
         experiment.final_portfolio_state_json["run_details"]["performance_observations"]
         == stored
     )
+
+
+async def test_a_paper_run_is_measured_against_holding_the_index(monkeypatch):
+    """The benchmark's return runs from the last close known at the start to
+    the latest finished trading day, and the checkpoint summary names it."""
+    from datetime import UTC, datetime
+
+    from investos.services.runtime_settings import RuntimeSettingsStore
+    from investos.services.shadow import ShadowService
+
+    runtime = RuntimeSettingsStore.load()
+    runtime.portfolio.default_benchmark_ticker = "SYNIDX"
+    runtime.market_data.enabled = True
+    runtime.market_data.provider = "yahoo_finance"
+    monkeypatch.setattr(RuntimeSettingsStore, "load", lambda: runtime)
+
+    async def chart(self, ticker, **_kwargs):
+        assert ticker == "SYNIDX"
+        closes = [(1, 100.0), (2, 104.0), (3, 110.0), (4, 117.0), (5, 999.0)]
+        return {
+            "series": [],
+            "adjusted_series": [
+                (datetime(2026, 3, day, 21, tzinfo=UTC), price) for day, price in closes
+            ],
+        }
+
+    monkeypatch.setattr(
+        "investos.services.market_data.MarketDataService.fetch_chart_series", chart
+    )
+    service = ShadowService(None)
+    index = await service._index_return(
+        start=datetime(2026, 3, 3, 15, tzinfo=UTC),
+        now=datetime(2026, 3, 5, 14, tzinfo=UTC),
+    )
+    # Started before the March 3 close: measured from March 2 (104) to the
+    # latest finished day, March 4 (117). March 5 has not closed.
+    assert index["ticker"] == "SYNIDX"
+    assert index["return"] == pytest.approx(117.0 / 104.0 - 1.0, abs=1e-6)
+    summary = service._checkpoint_summary(
+        step_index=1,
+        target_steps=3,
+        actual_return=0.01,
+        shadow_return=0.02,
+        alpha=0.01,
+        index=index,
+        run_log=[],
+    )
+    assert "SYNIDX held +12.50%" in summary

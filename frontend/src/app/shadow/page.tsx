@@ -1388,18 +1388,27 @@ function ShadowComparisonChart({ experiment }: { experiment: ShadowExperiment })
 
   const shadow = experiment.result.shadow_return;
   const actual = experiment.result.actual_return;
-  const maxAbs = Math.max(Math.abs(shadow), Math.abs(actual), Math.abs(experiment.result.alpha), 0.01);
+  const index = experiment.result.performance_metrics_json?.index;
+  const held = typeof index?.return === "number" ? index.return : null;
+  const indexLabel = index?.ticker === "SPY" ? "S&P 500, held" : `${index?.ticker ?? "Index"}, held`;
+  const maxAbs = Math.max(Math.abs(shadow), Math.abs(actual), Math.abs(experiment.result.alpha), Math.abs(held ?? 0), 0.01);
 
   return (
     <div className="rounded-lg border border-line p-4">
       <div className="flex items-start justify-between gap-3">
         <p className="text-xs text-muted">Paper run against your portfolio</p>
       </div>
-      <div className="mt-4 grid gap-4 md:grid-cols-3">
+      <div className={`mt-4 grid gap-4 ${held === null ? "md:grid-cols-3" : "md:grid-cols-4"}`}>
         <ComparisonBar label="Paper run" value={shadow} maxAbs={maxAbs} tone="sky" />
         <ComparisonBar label="Your portfolio" value={actual} maxAbs={maxAbs} tone="slate" />
-        <ComparisonBar label="Alpha" value={experiment.result.alpha} maxAbs={maxAbs} tone={experiment.result.alpha >= 0 ? "emerald" : "rose"} />
+        {held === null ? null : <ComparisonBar label={indexLabel} value={held} maxAbs={maxAbs} tone="slate" />}
+        <ComparisonBar label="Paper run minus your portfolio" value={experiment.result.alpha} maxAbs={maxAbs} tone={experiment.result.alpha >= 0 ? "emerald" : "rose"} />
       </div>
+      {held !== null && index?.from && index?.to ? (
+        <p className="mt-2 text-xs text-muted">
+          {indexLabel.replace(", held", "")} from the {formatDate(index.from)} close to the {formatDate(index.to)} close: what simply holding the index returned over the same days.
+        </p>
+      ) : null}
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <Metric label="Observed max drawdown" value={experiment.result.max_drawdown == null ? "Unavailable" : formatPct(experiment.result.max_drawdown)} />
         <Metric label="Sharpe per observed interval" value={experiment.result.sharpe_ratio == null ? "Unavailable" : experiment.result.sharpe_ratio.toFixed(2)} />

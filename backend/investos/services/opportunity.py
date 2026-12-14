@@ -36,7 +36,7 @@ from investos.schemas.opportunity import (
 )
 from investos.schemas.shadow import ShadowExperimentCreate
 from investos.services.followed_subjects import followed_companies
-from investos.services.market_data import MarketDataService
+from investos.services.market_data import MarketDataService, settled_closes
 from investos.services.market_release_evidence import new_market_events_about
 from investos.services.research import ResearchService
 from investos.services.runtime_settings import RuntimeSettingsStore
@@ -1146,19 +1146,7 @@ class OpportunityDiscoveryService:
         *,
         as_of: datetime,
     ) -> dict[date, tuple[datetime, float]]:
-        source = list(chart.get("adjusted_series") or [])
-        prices: dict[date, tuple[datetime, float]] = {}
-        for timestamp, raw_price in source:
-            if not isinstance(timestamp, datetime) or timestamp.date() >= as_of.date():
-                continue
-            try:
-                price = float(raw_price)
-            except (TypeError, ValueError):
-                continue
-            if price <= 0:
-                continue
-            prices[timestamp.date()] = (timestamp, price)
-        return prices
+        return settled_closes(chart, as_of=as_of)
 
     @staticmethod
     def _outcome_label(

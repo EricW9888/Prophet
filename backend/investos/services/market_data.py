@@ -95,6 +95,24 @@ def _to_decimal(value: float | int | Decimal | None) -> Decimal:
     return Decimal(str(value))
 
 
+def settled_closes(
+    chart: dict[str, object], *, as_of: datetime
+) -> dict[date, tuple[datetime, float]]:
+    """Adjusted daily closes from trading days that finished before ``as_of``."""
+    prices: dict[date, tuple[datetime, float]] = {}
+    for timestamp, raw_price in list(chart.get("adjusted_series") or []):
+        if not isinstance(timestamp, datetime) or timestamp.date() >= as_of.date():
+            continue
+        try:
+            price = float(raw_price)
+        except (TypeError, ValueError):
+            continue
+        if price <= 0:
+            continue
+        prices[timestamp.date()] = (timestamp, price)
+    return prices
+
+
 class MarketDataService:
     CHART_URL_TEMPLATE = "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}"
 

@@ -1779,6 +1779,13 @@ async def test_archived_paper_runs_keep_their_history_and_active_runs_stay_visib
 async def test_cash_only_shadow_uses_its_own_starting_value_and_cannot_learn_from_late_start(
     workflow_session, monkeypatch, legacy_cash_basis
 ):
+    async def no_index_prices(self, ticker, **_kwargs):
+        return {"series": [], "adjusted_series": []}
+
+    monkeypatch.setattr(
+        "investos.services.market_data.MarketDataService.fetch_chart_series",
+        no_index_prices,
+    )
     session = workflow_session
     entity = Entity(name="Synthetic baseline issuer", entity_type="company")
     session.add(entity)
