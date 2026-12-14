@@ -2623,3 +2623,16 @@ export async function correctTransaction(
     body: JSON.stringify(payload),
   });
 }
+
+export type GraphSubjectList = {
+  total: number;
+  kinds: Array<{ kind: string; count: number }>;
+  items: Array<{
+    node_type: string;
+    node_id: string;
+    label: string;
+    kind: string;
+    connections: number;
+    last_connected_at: string | null;
+  }>;
+};

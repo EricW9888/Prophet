@@ -23,6 +23,7 @@ from investos.schemas.graph import (
     GraphRelationResponse,
     GraphSearchResultResponse,
     GraphStatsResponse,
+    GraphSubjectListResponse,
     SubjectAliasCreate,
     SubjectAliasResponse,
     SubjectAliasSubjectOption,
@@ -148,6 +149,19 @@ async def get_graph_stats(
         ),
         active_knowledge_nodes=active_knowledge_nodes,
         total_knowledge_nodes=active_knowledge_nodes + deprecated_knowledge_nodes,
+    )
+
+
+@router.get("/subjects", response_model=GraphSubjectListResponse)
+async def list_graph_subjects(
+    kind: str | None = None,
+    sort: Literal["connected", "recent", "name"] = "connected",
+    offset: int = 0,
+    limit: int = 20,
+    session: AsyncSession = Depends(get_session),
+):
+    return await GraphService(session).list_subjects(
+        kind=kind, sort=sort, offset=offset, limit=limit
     )
 
 
