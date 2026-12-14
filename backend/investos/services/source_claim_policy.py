@@ -3,6 +3,11 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from sqlalchemy import Float, Interval, case, cast, func
+
+from investos.models.catalog import SourceClaimRecord
+from investos.models.knowledge import Claim
+
 SOURCE_CLAIM_REVIEW_HORIZON_DAYS = {
     "tactical": 7,
     "strategic": 30,
@@ -78,6 +83,42 @@ def source_claim_due_at(record: Any, claim: Any | None = None) -> datetime | Non
             as_utc(getattr(claim, "created_at", None)),
         )
         if value is not None
+    )
+
+
+def source_claim_due_at_sql():
+    """Apply the same time policy inside candidate queries, before LIMIT."""
+    record = SourceClaimRecord
+    claim = Claim
+    default_days = case(
+        SOURCE_CLAIM_REVIEW_HORIZON_DAYS,
+        value=func.lower(func.btrim(claim.target_horizon)),
+        else_=SOURCE_CLAIM_DEFAULT_REVIEW_DAYS,
+    )
+
+    def elapsed_days(days):
+        return func.make_interval(
+            0, 0, 0, 0, 0, 0, cast(days, Float) * 86400, type_=Interval()
+        )
+
+    target = func.coalesce(
+        claim.valid_until,
+        case(
+            (
+                record.horizon_days > 0,
+                record.claim_time + elapsed_days(record.horizon_days),
+            )
+        ),
+        claim.stale_after,
+        func.coalesce(record.claim_time, claim.public_time, claim.created_at)
+        + elapsed_days(default_days),
+    )
+    return func.greatest(
+        target,
+        record.claim_time,
+        claim.public_time,
+        claim.ingest_time,
+        claim.created_at,
     )
 
 

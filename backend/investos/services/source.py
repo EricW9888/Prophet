@@ -5,7 +5,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, delete, desc, func, or_, select, update
+from sqlalchemy import and_, delete, desc, func, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -46,6 +46,7 @@ from investos.services.source_assessment_state import (
 )
 from investos.services.source_claim_policy import (
     source_claim_due_at,
+    source_claim_due_at_sql,
     source_claim_priority,
 )
 
@@ -824,37 +825,24 @@ class SourceService:
                         SourceClaimRecord.next_assessment_at <= now,
                     ),
                     representative_claim_record(),
+                    source_claim_due_at_sql() <= now,
                 )
                 .order_by(
                     SourceClaimRecord.claim_time.asc(),
+                    SourceClaimRecord.id,
                 )
                 .limit(fresh_scan_limit)
             )
         ).all()
-        retry_rows = (
-            await self.session.execute(
-                select(SourceClaimRecord, Claim)
-                .join(Claim, SourceClaimRecord.claim_id == Claim.id)
-                .where(
-                    SourceClaimRecord.assessment == "pending",
-                    SourceClaimRecord.assessment_attempt_count > 0,
-                    SourceClaimRecord.next_assessment_at <= now,
-                    representative_claim_record(),
-                )
-                .order_by(
-                    SourceClaimRecord.next_assessment_at.asc(),
-                    SourceClaimRecord.claim_time.asc(),
-                )
-                .limit(retry_scan_limit)
-            )
-        ).all()
-        rows = [*fresh_rows, *retry_rows]
         due_rows: list[tuple[SourceClaimRecord, Claim, datetime]] = []
-        for record, claim in rows:
+        for record, claim in fresh_rows:
             due_at = source_claim_due_at(record, claim)
-            if due_at is None or due_at > now:
-                continue
-            due_rows.append((record, claim, due_at))
+            if due_at is not None and due_at <= now:
+                due_rows.append((record, claim, due_at))
+        retries, retries_scanned = await self._scan_due_claim_retries(
+            now, retry_scan_limit
+        )
+        due_rows.extend(retries)
         portfolio_relevance = await self._portfolio_claim_relevance(due_rows)
         due_candidates: list[tuple[SourceClaimRecord, Claim, float]] = []
         for record, claim, due_at in due_rows:
@@ -939,7 +927,7 @@ class SourceService:
                 results.append(result)
         failed = sum(1 for result in results if result.get("assessment_failed"))
         return {
-            "scanned": len(rows),
+            "scanned": len(fresh_rows) + retries_scanned,
             "due": len(due_pairs),
             "eligible": len(due_candidates),
             "portfolio_relevant_eligible": portfolio_relevant_eligible,
@@ -953,6 +941,42 @@ class SourceService:
             "research_started": research_started,
             "results": results,
         }
+
+    async def _scan_due_claim_retries(
+        self, now: datetime, limit: int
+    ) -> tuple[list[tuple[SourceClaimRecord, Claim, datetime]], int]:
+        record = SourceClaimRecord
+        order = (record.next_assessment_at, record.claim_time, record.id)
+        query = (
+            select(record, Claim)
+            .join(Claim, record.claim_id == Claim.id)
+            .where(
+                record.assessment == "pending",
+                record.assessment_attempt_count > 0,
+                record.next_assessment_at <= now,
+                representative_claim_record(),
+            )
+            .order_by(*order)
+        )
+        due = []
+        scanned = 0
+        page_query = query
+        # Page in retry order. The join-based time filter can force PostgreSQL
+        # to deduplicate the entire retry backlog before returning the first row.
+        while len(due) < limit:
+            page = (await self.session.execute(page_query.limit(limit))).all()
+            scanned += len(page)
+            for candidate, claim in page:
+                due_at = source_claim_due_at(candidate, claim)
+                if due_at is not None and due_at <= now:
+                    due.append((candidate, claim, due_at))
+            if len(due) >= limit or len(page) < limit:
+                break
+            last = page[-1][0]
+            page_query = query.where(
+                tuple_(*order) > (last.next_assessment_at, last.claim_time, last.id)
+            )
+        return due[:limit], scanned
 
     async def _portfolio_claim_relevance(
         self,
