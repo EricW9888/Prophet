@@ -37,6 +37,7 @@ from investos.schemas.opportunity import (
 from investos.schemas.shadow import ShadowExperimentCreate
 from investos.services.followed_subjects import followed_companies
 from investos.services.market_data import MarketDataService
+from investos.services.market_release_evidence import new_market_events_about
 from investos.services.research import ResearchService
 from investos.services.runtime_settings import RuntimeSettingsStore
 from investos.services.security_catalog import SecurityCatalogService
@@ -1285,6 +1286,17 @@ class OpportunityDiscoveryService:
             return list(rows)
 
         now = run.captured_at
+        # Among equal priorities, a company with new material news since it was
+        # last read goes first, then the longest unread. The final key spreads
+        # ties across the alphabet instead of walking it from A.
+        new_events = new_market_events_about(
+            OpportunityUniverseMember.entity_id,
+            since=func.coalesce(
+                OpportunityUniverseMember.last_inspected_at,
+                now - timedelta(hours=self.runtime.revisit_hours),
+            ),
+            now=now,
+        )
         rows = (
             await self.session.execute(
                 select(OpportunityUniverseMember, Security, Entity)
@@ -1300,8 +1312,9 @@ class OpportunityDiscoveryService:
                 )
                 .order_by(
                     OpportunityUniverseMember.priority.desc(),
+                    new_events.desc(),
                     OpportunityUniverseMember.last_inspected_at.asc().nullsfirst(),
-                    Security.ticker,
+                    func.md5(Security.ticker),
                 )
                 .limit(self.runtime.max_subjects_per_run)
             )

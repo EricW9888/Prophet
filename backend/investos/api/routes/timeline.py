@@ -29,8 +29,8 @@ from investos.services.knowledge_time import (
     supported_fact_event_time,
 )
 from investos.services.market_release_evidence import (
+    confirmed_market_event,
     government_release_evidence,
-    market_event_evidence,
 )
 from investos.services.operating_state import OperatingStateService
 from investos.services.source_claim_policy import (
@@ -746,16 +746,6 @@ async def _subjects_by_node(session: AsyncSession, kind: str, node_ids: list) ->
     return subjects
 
 
-def _confirmed_market_event(now: datetime):
-    return and_(
-        Event.importance == "critical",
-        Event.directness == "primary",
-        Event.tier == "hard_fact",
-        Event.event_time <= now,
-        market_event_evidence().where(Edge.source_id == Event.id).exists(),
-    )
-
-
 def _current_government_release(now: datetime):
     receipts = government_release_evidence(now).subquery()
     return Event.id.in_(select(receipts.c.event_id))
@@ -851,7 +841,7 @@ async def get_timeline(
                 )
             )
             if kind == "event":
-                relevant = or_(relevant, _confirmed_market_event(now))
+                relevant = or_(relevant, confirmed_market_event(now))
             newest = newest.where(relevant)
         about_followed = (
             select(Edge.source_id)

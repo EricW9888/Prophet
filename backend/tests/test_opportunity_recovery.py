@@ -187,9 +187,11 @@ async def test_deferred_scan_resumes_its_plan_and_evaluates_all_completed_subjec
     assert second["status"] == "completed" and second["remaining_member_ids"] == []
     assert second["planned_count"] == 2 and second["failed_count"] == 0
     assert second["inspected_count"] == (1 if interruption == "pause" else 2)
-    assert calls.count("SYNREC1") == 1
+    # The subject read before the interruption is not read again.
+    first_read = calls[0]
+    assert calls.count(first_read) == 1
     assert evaluations == [
-        {"SYNREC1"} if interruption == "pause" else {"SYNREC1", "SYNREC2"}
+        {first_read} if interruption == "pause" else {"SYNREC1", "SYNREC2"}
     ]
     assert run.active_key is None and second["completed_at"] is not None
 
@@ -219,3 +221,46 @@ async def test_cancelled_inspection_preserves_the_unfinished_subject(
         )
     assert run.remaining_member_ids_json == [member.id]
     assert run.inspected_count == run.failed_count == 0
+
+
+async def test_discovery_reads_companies_with_new_received_news_first(
+    workflow_session, monkeypatch
+):
+    """Equal priorities are not read A to Z: a company with a confirmed event
+    Prophet received goes first, and Prophet's own research does not count."""
+    from tests.discovery_news import material_event
+
+    session = workflow_session
+    runtime = RuntimeSettingsStore.load()
+    runtime.opportunity_discovery.universe_scope = "manual"
+    runtime.opportunity_discovery.max_subjects_per_run = 1
+    monkeypatch.setattr(RuntimeSettingsStore, "load", lambda: runtime)
+    entities = {}
+    for ticker in ("SYNORDA", "SYNORDM", "SYNORDZ"):
+        security = await SecurityCatalogService(session).resolve_or_create_equity(
+            ticker=ticker, entity_name=f"Synthetic order {ticker}"
+        )
+        entities[ticker] = security.entity_id
+        session.add(
+            OpportunityUniverseMember(
+                security_id=security.id,
+                entity_id=security.entity_id,
+                enabled=True,
+                priority=0.5,
+                source="manual",
+            )
+        )
+    await session.flush()
+    await material_event(session, entities["SYNORDZ"])
+    for _ in range(2):
+        await material_event(session, entities["SYNORDM"], researched=True)
+    now = datetime.now(UTC)
+    run = OpportunityDiscoveryRun(
+        status="running", captured_at=now, started_at=now, heartbeat_at=now
+    )
+    session.add(run)
+    await session.commit()
+
+    members = await OpportunityDiscoveryService(session)._run_members(run)
+
+    assert [security.ticker for _, security, _ in members] == ["SYNORDZ"]
