@@ -84,3 +84,25 @@ test("a connection's checked work reads as the share that held up", () => {
   assert.equal(describeModelChecks({ relationship_checks: null, quote_checks: null }), undefined);
   assert.equal(describeModelChecks({ relationship_checks: { kept: 0, rejected: 0 } }), undefined);
 });
+
+test("with several models the line counts those taking work and names the last to answer", () => {
+  const line = providerStatusSentence({
+    provider: "nvidia_nim", state: "healthy",
+    connections: [
+      { name: "a", model: "example/first-model", state: "open", available: false, last_success_at: "2026-12-14T08:00:00Z" },
+      { name: "b", model: "example/second-model", state: "healthy", available: true, last_success_at: "2026-12-14T08:30:00Z" },
+      { name: "c", model: "third-model", state: "healthy", available: true, last_success_at: null },
+    ],
+  });
+  assert.equal(line.paused, false);
+  assert.match(line.text, /^Models · 2 of 3 taking work · Last answer .+ from second-model$/);
+  const none = providerStatusSentence({
+    provider: "nvidia_nim", state: "open",
+    connections: [
+      { name: "a", model: "m1", state: "open", available: false },
+      { name: "b", model: "m2", state: "open", available: false },
+    ],
+  });
+  assert.equal(none.paused, true);
+  assert.equal(none.text, "Models · 0 of 2 taking work");
+});
