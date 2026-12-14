@@ -164,6 +164,7 @@ async def test_market_setup_with_outcome_evidence_stays_due_during_provider_defe
         actual_context=None,
         price_reaction=None,
         raw_evidence_id=None,
+        source_item_id=None,
         investment_relevance=None,
         next_test=None,
         outcome_status="unscored",
