@@ -2910,3 +2910,23 @@ async def test_another_bad_request_still_stops_at_the_connection(
     with pytest.raises(httpx.HTTPStatusError):
         await call_llm_json("system", "user", {"type": "object"})
     assert len(calls) == 1
+
+
+def test_a_cooling_connection_is_named_by_its_model_not_the_shared_adapter():
+    record = provider_health_module.ProviderHealthRecord(
+        provider="nvidia_nim",
+        state="open",
+        failure_code="http_429",
+        next_probe_at=datetime.now(UTC) + timedelta(minutes=5),
+    )
+    store = provider_health_module.ProviderHealthStore
+    # Outside a connection's call there is only the adapter to name.
+    assert store.waiting_reason(record).startswith("nvidia_nim is not taking work")
+    connection = SimpleNamespace(provider="openai_compatible", model="example-flash")
+    token = provider_health_module.active_connection.set(connection)
+    try:
+        assert store.waiting_reason(record).startswith(
+            "example-flash is not taking work (http_429)"
+        )
+    finally:
+        provider_health_module.active_connection.reset(token)

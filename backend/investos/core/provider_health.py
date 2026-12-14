@@ -609,6 +609,20 @@ class ProviderHealthStore:
             raise LLMProviderCooldownError(cls.waiting_reason(record))
         return record.revision
 
+    @staticmethod
+    def route_label(record) -> str:
+        """The model a person knows the route by. Every OpenAI-compatible
+        connection (Gemini, Z.ai, NIM) shares the "nvidia_nim" adapter, so the
+        adapter's name told a Z.ai refusal apart from nothing (2026-12-14)."""
+        connection = active_connection.get()
+        if connection is not None and _connection_provider(connection) == (
+            record.provider
+        ):
+            return str(getattr(connection, "model", "") or "").strip() or (
+                record.provider
+            )
+        return record.provider
+
     @classmethod
     def waiting_reason(cls, record, now=None) -> str:
         """Why work cannot go to this connection now, and what happens next.
@@ -616,7 +630,7 @@ class ProviderHealthStore:
         different situations; each is described as it is."""
         now = now or datetime.now(UTC)
         cause = record.failure_code or record.state
-        head = f"{record.provider} is not taking work ({cause})"
+        head = f"{cls.route_label(record)} is not taking work ({cause})"
         if record.failure_code in cls.NEEDS_PERSON:
             return (
                 f"{head}; it is not retried on its own. After its key or access "
