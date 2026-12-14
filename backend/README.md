@@ -110,6 +110,22 @@ role/cause boundaries and subject kinds. The report hashes the selected corpus.
 Small synthetic cases are an initial screen; they do not qualify a model
 for long evidence packets, autonomous actions or investment conclusions.
 
+To compare model connections on real documents, export a JSON list of
+`{"id", "title", "text"}` objects, read-only, and send each one through the
+document reader's own request once per connection named in Settings:
+
+```bash
+backend/.venv/Scripts/python.exe scripts/compare_extraction_models.py --documents docs.json --connection connection-2 --connection connection-5 --output .prophet-local/runtime/model-compare.json
+```
+
+Each answer is scored with the check Prophet applies when it saves extraction
+results: whether each supporting quote is found, once, in the submitted text.
+The report also records how many items each answer proposed, and how long it
+took. Only the named connection is tried, with no fallback, and a connection
+that is cooling down is waited for. Nothing is saved: model calls stay out of
+the ledger, and cooldowns go to a temporary copy. The calls still use each
+provider's real quota, which the running instance shares.
+
 ## Retained-source relationship recovery
 
 New extraction retains source-attributed relationships automatically. Existing
