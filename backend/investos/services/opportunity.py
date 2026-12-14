@@ -652,10 +652,7 @@ class OpportunityDiscoveryService:
 
         try:
             if "outcome_evaluation" not in (run.limits_json or {}):
-                outcome_summary = await self.evaluate_due_outcomes(
-                    now=run.captured_at,
-                    limit=self.runtime.max_subjects_per_run,
-                )
+                outcome_summary = await self.evaluate_due_outcomes(now=run.captured_at)
                 run.limits_json = {
                     **(run.limits_json or {}),
                     "outcome_evaluation": outcome_summary,
@@ -917,15 +914,18 @@ class OpportunityDiscoveryService:
         now: datetime | None = None,
         limit: int | None = None,
     ) -> dict[str, Any]:
-        """Anchor and evaluate immutable candidate observations without look-ahead."""
+        """Anchor and evaluate immutable candidate observations without look-ahead.
+
+        Each pending idea is priced at most once per day: closes settle once a
+        day, and a price check is one market-data request, so every idea is
+        marked against the latest close rather than a few ideas per run.
+        """
 
         as_of = now or datetime.now(UTC)
         if as_of.tzinfo is None:
             as_of = as_of.replace(tzinfo=UTC)
-        batch_limit = max(
-            1,
-            min(int(limit or self.runtime.max_subjects_per_run), 100),
-        )
+        batch_limit = max(1, min(int(limit or 100), 100))
+        start_of_day = datetime(as_of.year, as_of.month, as_of.day, tzinfo=UTC)
         if not self.runtime_settings.market_data.enabled:
             return {
                 "attempted": 0,
@@ -951,7 +951,14 @@ class OpportunityDiscoveryService:
             (
                 await self.session.execute(
                     select(OpportunityCandidateObservation)
-                    .where(OpportunityCandidateObservation.status == "pending")
+                    .where(
+                        OpportunityCandidateObservation.status == "pending",
+                        or_(
+                            OpportunityCandidateObservation.last_attempt_at.is_(None),
+                            OpportunityCandidateObservation.last_attempt_at
+                            < start_of_day,
+                        ),
+                    )
                     .order_by(
                         OpportunityCandidateObservation.last_attempt_at.asc().nullsfirst(),
                         OpportunityCandidateObservation.due_at.asc(),

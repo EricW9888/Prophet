@@ -832,6 +832,120 @@ async def test_point_in_time_outcome_uses_fixed_shared_closes_and_controls(
         )
 
 
+async def test_every_pending_idea_is_marked_once_a_day(monkeypatch) -> None:
+    """Price checks are cheap: all pending ideas are marked each day, not a few per run."""
+    entity, security, member = await _seed_universe_member()
+    run_id = None
+    captured_at = datetime(2026, 1, 5, 16, tzinfo=UTC)
+    try:
+        async with async_session_maker() as session:
+            run = OpportunityDiscoveryRun(
+                status="completed",
+                captured_at=captured_at,
+                started_at=captured_at,
+                completed_at=captured_at,
+                heartbeat_at=captured_at,
+            )
+            session.add(run)
+            await session.flush()
+            run_id = run.id
+            service = OpportunityDiscoveryService(session)
+            # More ideas than research subjects per run.
+            count = service.runtime.max_subjects_per_run + 2
+            for index in range(count):
+                await service._upsert_candidate(
+                    run=run,
+                    security=await session.get(Security, security.id),
+                    entity=await session.get(Entity, entity.id),
+                    profile={
+                        "name": f"Daily mark {index}",
+                        "family_key": f"daily-mark-{uuid4()}",
+                        "priority_score": 0.5,
+                        "signal_stage": "early",
+                        "why_now": "A dated source changed.",
+                        "investable_thesis": "Outperform the benchmark.",
+                        "portfolio_transmission": "Observe only.",
+                        "expected_edge": "Early evidence.",
+                        "expected_relative_direction": "outperform",
+                        "falsification_tests": ["Relative return negative."],
+                        "assumptions": [],
+                        "uncertainties": [],
+                        "evidence_refs": ["evidence:dated"],
+                        "evidence_snapshot": [],
+                        "policy": "Observe only.",
+                        "operator_prompt": "Observe only.",
+                        "horizon": "medium_term",
+                        "horizon_days": 60,
+                    },
+                )
+            await session.flush()
+
+            async def chart(ticker, **_kwargs):
+                return {
+                    "series": [],
+                    "adjusted_series": [
+                        (datetime(2026, 1, day, 21, tzinfo=UTC), 100.0 + day)
+                        for day in (5, 6, 7, 8)
+                    ],
+                }
+
+            monkeypatch.setattr(service.market_data, "fetch_chart_series", chart)
+            market_data = SimpleNamespace(enabled=True, provider="yahoo_finance")
+            monkeypatch.setattr(
+                service,
+                "runtime_settings",
+                SimpleNamespace(
+                    market_data=market_data,
+                    portfolio=service.runtime_settings.portfolio,
+                    opportunity_discovery=service.runtime,
+                ),
+            )
+            ids = {
+                observation.id
+                for observation in (
+                    await session.execute(
+                        select(OpportunityCandidateObservation)
+                        .join(OpportunityCandidate)
+                        .where(OpportunityCandidate.security_id == security.id)
+                    )
+                ).scalars()
+            }
+            assert len(ids) == count
+
+            morning = datetime(2026, 1, 9, 12, tzinfo=UTC)
+            first = await service.evaluate_due_outcomes(now=morning)
+            assert first["attempted"] >= count
+            marked = (
+                (
+                    await session.execute(
+                        select(OpportunityCandidateObservation).where(
+                            OpportunityCandidateObservation.id.in_(ids)
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert all(o.latest_mark_time is not None for o in marked)
+
+            # A later run the same day finds nothing new to price.
+            again = await service.evaluate_due_outcomes(
+                now=morning + timedelta(hours=6)
+            )
+            assert again["attempted"] == 0
+            next_day = await service.evaluate_due_outcomes(
+                now=morning + timedelta(days=1)
+            )
+            assert next_day["attempted"] >= count
+    finally:
+        await _cleanup_catalog(
+            entity_id=entity.id,
+            security_id=security.id,
+            member_id=member.id,
+            run_ids=[run_id] if run_id else None,
+        )
+
+
 async def test_outcome_direction_control_can_support_or_challenge_either_side() -> None:
     label = OpportunityDiscoveryService._outcome_label
 
