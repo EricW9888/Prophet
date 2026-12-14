@@ -42,6 +42,29 @@ EDGAR_INDEX_PATH = re.compile(
 )
 
 
+_PASSWORD_INPUT = re.compile(
+    r"<input\b[^>]*\btype\s*=\s*[\"']?password\b", re.IGNORECASE
+)
+
+
+def _redirected_to_sign_in(requested_url: str, response) -> bool:
+    """Whether a fetch ended on a sign-in form instead of the page asked for.
+
+    Both must hold: the request was redirected, and the page it landed on asks
+    for a password. A login box in an article's header is not a redirect, so
+    the article is kept. (A research capture saved Google's sign-in page.)
+    """
+    if response.media_type not in {"text/html", "application/xhtml+xml"}:
+        return False
+    requested, landed = urlsplit(requested_url), urlsplit(response.url)
+    if (requested.hostname, requested.path.rstrip("/")) == (
+        landed.hostname,
+        landed.path.rstrip("/"),
+    ):
+        return False
+    return bool(_PASSWORD_INPUT.search(response.text()))
+
+
 class SourceContentUnavailable(ValueError):
     """The located source has no usable representation for this reader."""
 
@@ -236,6 +259,10 @@ class IngestionService:
             return replace(document, url=url)
         if video_id := YouTubeService.video_id_for_url(response.url):
             return await YouTubeService.fetch_caption_document(url, video_id)
+        if _redirected_to_sign_in(url, response):
+            raise SourceContentUnavailable(
+                "The page sent the reader to a sign-in form instead of its content."
+            )
         edgar_index = _edgar_index_match(response.url)
         exhibits: list[tuple[str, str, str]] = []
         accepted = None

@@ -382,3 +382,38 @@ async def test_a_filing_without_its_own_date_takes_the_sec_acceptance_time():
     )
     result = await service.fetch_url_document(index)
     assert result.public_time == datetime(2026, 12, 1, 11, 3, 49, tzinfo=UTC)
+
+
+async def test_a_redirect_to_a_sign_in_form_is_not_captured_as_the_page():
+    service = IngestionService(None)
+    sign_in = (
+        "<html><title>Sign in - Accounts</title><form><input type=email name=identifier>"
+        '<input type="password" name="hiddenPassword"></form></html>'
+    )
+    service._fetch_public_document = AsyncMock(
+        return_value=html_document(
+            "https://accounts.example.test/signin?continue=x", sign_in
+        )
+    )
+    with pytest.raises(SourceContentUnavailable, match="sign-in form") as raised:
+        await service.fetch_url_document("https://example.test/find-your-phone")
+    assert raised.value.retryable is False
+
+    # An article with a login box in its header was not redirected: it is kept.
+    article = '<main><p>Quarterly revenue rose.</p></main><form><input type="password"></form>'
+    service._fetch_public_document = AsyncMock(
+        return_value=html_document("https://example.test/news/a/", article)
+    )
+    document = await service.fetch_url_document("https://example.test/news/a")
+    assert "Quarterly revenue rose." in document.content
+
+    # A redirect to a page that asks for no password is an ordinary move.
+    service._fetch_public_document = AsyncMock(
+        return_value=html_document(
+            "https://example.test/news/b", "<p>Moved article.</p>"
+        )
+    )
+    assert (
+        "Moved article."
+        in (await service.fetch_url_document("https://example.test/b")).content
+    )
