@@ -286,6 +286,11 @@ paper accounts are local simulations. Their fill, timing, liquidity, fee,
 corporate-action, and market-impact models are intentionally simpler than a real
 venue. A profitable simulated result is not evidence that the same trade was
 executable or would have produced the same return.
+The paper broker fills market day orders for long positions only: a sale is
+capped at the shares the paper account holds, and a purchase at its cash and
+per-order limits. Fills use the reference price plus a fixed slippage (5 basis
+points by default) and a fixed fee per order. Shorting, margin, options, limit
+and stop orders, partial fills and order-book depth are not modelled.
 Simulate puts completed, failed, skipped, and superseded runs in Finished runs
 automatically. Earlier archived runs appear there too, with their receipts and
 direct links. Paper accounts and runs still in progress appear in Active runs.
