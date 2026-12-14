@@ -730,6 +730,9 @@ export type OpportunityCandidateObservation = {
   candidate_return_pct?: number | null;
   benchmark_return_pct?: number | null;
   excess_return_pct?: number | null;
+  latest_mark_time?: string | null;
+  latest_candidate_return_pct?: number | null;
+  latest_benchmark_return_pct?: number | null;
   cash_return_pct: number;
   result_label?: "supported" | "challenged" | "inconclusive" | "direction_unrecorded" | string | null;
   attempt_count: number;

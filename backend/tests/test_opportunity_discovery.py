@@ -781,11 +781,11 @@ async def test_point_in_time_outcome_uses_fixed_shared_closes_and_controls(
 
             async def chart(ticker, **_kwargs):
                 prices = (
-                    [100.0, 100.0, 120.0, 30.0, 999.0]
+                    [100.0, 100.0, 110.0, 120.0, 30.0, 999.0]
                     if ticker == security.ticker
-                    else [100.0, 100.0, 105.0, 106.0, 107.0]
+                    else [100.0, 100.0, 102.0, 105.0, 106.0, 107.0]
                 )
-                dates = [5, 6, 12, 13, 14]
+                dates = [5, 6, 9, 12, 13, 14]
                 return {
                     "series": [],
                     "adjusted_series": [
@@ -804,6 +804,10 @@ async def test_point_in_time_outcome_uses_fixed_shared_closes_and_controls(
             assert observation.candidate_start_time.date().isoformat() == "2026-01-06"
             assert observation.candidate_start_price == pytest.approx(100.0)
             assert observation.candidate_end_price is None
+            # Before it is due, the idea shows its result so far.
+            assert observation.latest_mark_time.date().isoformat() == "2026-01-09"
+            assert observation.latest_candidate_return_pct == pytest.approx(10.0)
+            assert observation.latest_benchmark_return_pct == pytest.approx(2.0)
 
             evaluated = await service._evaluate_observation(
                 observation,

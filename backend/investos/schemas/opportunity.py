@@ -137,6 +137,9 @@ class OpportunityCandidateObservationResponse(BaseModel):
     candidate_return_pct: float | None
     benchmark_return_pct: float | None
     excess_return_pct: float | None
+    latest_mark_time: datetime | None = None
+    latest_candidate_return_pct: float | None = None
+    latest_benchmark_return_pct: float | None = None
     cash_return_pct: float
     result_label: str | None
     attempt_count: int
