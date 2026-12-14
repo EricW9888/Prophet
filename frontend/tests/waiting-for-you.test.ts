@@ -4,7 +4,7 @@ import test from "node:test";
 import type { ReviewQueueItem, ShadowExperiment } from "../src/lib/api";
 import { ownerDecisions } from "../src/lib/waiting-for-you";
 
-const item = (id: string, experiment_id: string | null = null) => ({ id, experiment_id }) as unknown as ReviewQueueItem;
+const item = (id: string, experiment_id: string | null = null, item_type = "entity") => ({ id, experiment_id, item_type }) as unknown as ReviewQueueItem;
 const run = (id: string, initiated_by: string) => ({ id, initiated_by }) as unknown as ShadowExperiment;
 
 test("checkpoints of runs Prophet started stay out of Today's list; the owner's own stay in", () => {
@@ -15,4 +15,9 @@ test("checkpoints of runs Prophet started stay out of Today's list; the owner's 
 
 test("without the experiment list nothing is hidden", () => {
   assert.deepEqual(ownerDecisions([item("a", "x"), item("b")], null, 3).map((entry) => entry.id), ["a", "b"]);
+});
+
+test("source claims Prophet is still assessing stay in Review, not Today's list", () => {
+  const items = [item("claim-1", null, "source_claim_record"), item("claim-2", null, "source_claim_record"), item("holding"), item("theme", null, "theme")];
+  assert.deepEqual(ownerDecisions(items, [], 3).map((entry) => entry.id), ["holding", "theme"]);
 });

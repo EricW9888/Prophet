@@ -2,10 +2,10 @@ import type { ReviewQueueItem, ShadowExperiment } from "./api";
 
 /**
  * The review items that are the owner's to decide, most important first.
- * A checkpoint of a paper run Prophet started itself (an operating loop or
- * autonomous discovery) is Prophet's work: it stays in Review and Simulate,
- * not in Today's short list (2026-12-06: two of Today's three slots asked the
- * owner to supervise Prophet's own paper trades).
+ * Prophet's own work stays in Review, not in Today's short list:
+ * - a checkpoint of a paper run Prophet started itself (an operating loop or
+ *   autonomous discovery), which also stays in Simulate;
+ * - a source claim, which Prophet's scheduled assessment settles and retries.
  */
 export function ownerDecisions(
   items: ReviewQueueItem[],
@@ -17,5 +17,8 @@ export function ownerDecisions(
       .filter((experiment) => experiment.initiated_by && experiment.initiated_by !== "user")
       .map((experiment) => experiment.id),
   );
-  return items.filter((item) => !(item.experiment_id && startedByProphet.has(item.experiment_id))).slice(0, limit);
+  return items
+    .filter((item) => item.item_type !== "source_claim_record")
+    .filter((item) => !(item.experiment_id && startedByProphet.has(item.experiment_id)))
+    .slice(0, limit);
 }

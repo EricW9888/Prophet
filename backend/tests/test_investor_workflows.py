@@ -1122,16 +1122,19 @@ async def test_review_ranks_paper_runs_prophet_started_after_owner_items(
         )
 
     prophets_item = queued("shadow_experiment", prophets.id, 100090)
+    # Prophet's scheduled assessment settles source claims itself.
+    claim_item = queued("source_claim_record", uuid4(), 100080)
     owners_item = queued("shadow_experiment", owners.id, 100050)
     legacy_item = queued("shadow_experiment", legacy.id, 100045)
     holding_item = queued("entity", uuid4(), 100040)
-    session.add_all([prophets_item, owners_item, legacy_item, holding_item])
+    session.add_all([prophets_item, claim_item, owners_item, legacy_item, holding_item])
     await session.flush()
 
     ranked = [item.id for item in await service.list_queue(limit=200)]
     mine = [owners_item.id, legacy_item.id, holding_item.id]
     assert [item_id for item_id in ranked if item_id in mine] == mine
-    assert ranked.index(prophets_item.id) > max(ranked.index(i) for i in mine)
+    for prophets_work in (prophets_item.id, claim_item.id):
+        assert ranked.index(prophets_work) > max(ranked.index(i) for i in mine)
 
 
 async def test_legacy_ownership_migration_preserves_rows_and_classifies_only_known_formats(
