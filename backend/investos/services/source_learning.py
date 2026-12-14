@@ -247,14 +247,15 @@ class SourceLearningService:
             source, evaluation, subject_name, subject_type, evidence_count
         )
 
-        promote = bool(evaluation["should_promote_to_trusted"])
-        if source.source_type in {"official", "filing"} and evidence_count >= 1:
-            promote = True
+        reviewed = bool(evaluation["should_promote_to_trusted"])
+        official = source.source_type in {"official", "filing"} and evidence_count >= 1
+        promote = reviewed or official
         if evidence_count < 2 and source.source_type not in {"official", "filing"}:
             promote = False
         source.apply_learned_trust(
             promote,
             reason=evaluation["trust_reasoning"],
+            basis="official_source" if official and not reviewed else "document_review",
         )
         await self.session.commit()
         await self.session.refresh(source)

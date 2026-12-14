@@ -99,6 +99,8 @@ class SourceResponse(BaseModel):
     description: Optional[str] = None
     is_trusted: bool
     trust_origin: str = "discovered"
+    trust_basis: Optional[str] = None
+    trust_basis_note: Optional[str] = None
     trust_review_status: str = "current"
     trust_review_reason: Optional[str] = None
     trust_reviewed_at: Optional[datetime] = None

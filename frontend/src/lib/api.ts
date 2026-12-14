@@ -1609,6 +1609,9 @@ export type SourceRecord = {
   trust_review_status: "current" | "change_recommended" | string;
   trust_review_reason?: string | null;
   trust_reviewed_at?: string | null;
+  /** What Prophet's own trust rests on: outcome_record, official_source or document_review. */
+  trust_basis?: string | null;
+  trust_basis_note?: string | null;
   origin?: SourceOrigin | null;
   evidence_count: number;
   trust_profile?: {

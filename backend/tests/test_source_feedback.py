@@ -12,7 +12,7 @@ from investos.models.catalog import (
     SourceTrustProfile,
     SourceValueProfile,
 )
-from investos.models.evidence import RawEvidence
+from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.knowledge import Claim, Fact
 from investos.models.source import Source, SourceQualitySegment
 from investos.schemas.source import (
@@ -1226,3 +1226,94 @@ def test_the_source_response_does_not_declare_unmeasured_trust_fields():
     # A declared field is serialized as null even when the service omits it.
     assert "correction_quality" not in SourceTrustSummary.model_fields
     assert "calibration" not in SourceTrustSummary.model_fields
+
+
+def _source_evaluation(*, source_type, promote):
+    return {
+        "source_type": source_type,
+        "specialization_domains": [],
+        "known_weaknesses": [],
+        "factual_reliability": "high",
+        "calibration": "unknown",
+        "correction_quality": "unknown",
+        "noise_ratio": "low",
+        "trust_trajectory": "stable",
+        "idea_generation_value": "medium",
+        "timing_value": "medium",
+        "portfolio_relevance_value": "medium",
+        "specificity": "specific",
+        "originality": "occasional_original",
+        "quality_score": 0.7,
+        "originality_score": 0.5,
+        "timing_usefulness": 0.5,
+        "should_promote_to_trusted": promote,
+        "trust_reasoning": f"Review of documents: promote={promote}.",
+    }
+
+
+@pytest.mark.parametrize(
+    ("source_type", "promote", "basis"),
+    [
+        ("official", False, "official_source"),
+        ("official", True, "document_review"),
+        ("news", True, "document_review"),
+    ],
+)
+async def test_prophet_records_what_its_trust_in_a_source_rests_on(
+    workflow_session, monkeypatch, source_type, promote, basis
+):
+    session = workflow_session
+    raw, item = await source_records(session)
+    source = await session.get(Source, raw.source_id)
+    raw.is_processed = True
+    item.processing_status = "processed"
+    item.summary = "Attributable completed source summary."
+    second = RawEvidence(
+        source_id=source.id, source_item_type="news", title="Second", is_processed=True
+    )
+    session.add(second)
+    await session.flush()
+    session.add(
+        SourceItem(
+            source_id=source.id,
+            raw_evidence_id=second.id,
+            processing_status="processed",
+            summary="Another completed summary.",
+        )
+    )
+    await session.flush()
+    service = SourceLearningService(session)
+    monkeypatch.setattr(
+        service,
+        "_evaluate_source",
+        AsyncMock(
+            return_value=_source_evaluation(source_type=source_type, promote=promote)
+        ),
+    )
+
+    assert (await service.learn_from_source(source_id=source.id))["learned"]
+
+    assert source.is_trusted and source.trust_origin == "learned"
+    assert source.trust_basis == basis
+    assert source.trust_basis_note == f"Review of documents: promote={promote}."
+    listed = next(
+        row
+        for row in await SourceService(session).list_sources()
+        if row["id"] == source.id
+    )
+    assert listed["trust_basis"] == basis
+
+
+def test_an_outcome_record_is_named_as_the_basis_and_cleared_on_demotion():
+    source = Source(name="Example Research", source_type="analyst", is_trusted=False)
+
+    source.apply_learned_trust(
+        True,
+        reason="Outcome history: 12 assessed claims, 71% weighted accuracy.",
+        basis="outcome_record",
+    )
+    assert source.trust_basis == "outcome_record"
+    assert "12 assessed claims" in (source.trust_basis_note or "")
+
+    source.apply_learned_trust(False, reason="Later claims did not hold up.")
+    assert source.trust_basis is None and source.trust_basis_note is None
