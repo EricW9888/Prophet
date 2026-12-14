@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import asyncio
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
+import httpx
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,7 +13,7 @@ from investos.models.conclusion import ConclusionState
 from investos.models.decision import DecisionJournal, DecisionReview
 from investos.models.entity import Entity, Security
 from investos.models.lesson import Lesson
-from investos.models.portfolio import Position
+from investos.models.portfolio import Position, Transaction
 from investos.models.reasoning import EvidencePacket
 from investos.schemas.decision import (
     DecisionJournalCreate,
@@ -18,12 +22,199 @@ from investos.schemas.decision import (
     DecisionReviewResponse,
 )
 from investos.schemas.lesson import LessonResponse
+from investos.services.market_data import MarketDataService, close_to_close_return
 from investos.services.retrieval import RetrievalService
+from investos.services.runtime_settings import RuntimeSettingsStore
+
+TRADE_ACTIONS = ("buy", "sell")
+# Daily closes settle once a day, so one fetch per ticker per day serves every
+# view of the journal. Keyed by (ticker, day, earliest start).
+_CHART_CACHE: dict[tuple[str, date, date], dict[str, object]] = {}
+_CHART_FETCHES = 6
 
 
 class DecisionService:
     def __init__(self, session: AsyncSession):
         self.session = session
+
+    async def trade_journal(self, *, now: datetime | None = None) -> dict[str, Any]:
+        """Each recorded buy and sale, and how it has done against the index since.
+
+        A buy is ahead when the stock has beaten the owner's benchmark since the
+        trade; a sale is ahead when the stock has lagged it since. Both are
+        measured close to close on adjusted prices over the same days.
+        """
+        now = now or datetime.now(UTC)
+        rows = (
+            await self.session.execute(
+                select(Transaction, Security.ticker)
+                .join(Position, Position.id == Transaction.position_id)
+                .join(Security, Security.id == Position.security_id)
+                .where(
+                    Transaction.action.in_(TRADE_ACTIONS),
+                    Transaction.status == "settled",
+                    Transaction.superseded_by_id.is_(None),
+                )
+                .order_by(desc(Transaction.executed_at))
+            )
+        ).all()
+        notes = await self._trade_notes([trade.id for trade, _ in rows])
+        runtime = RuntimeSettingsStore.load()
+        benchmark = runtime.portfolio.default_benchmark_ticker.strip().upper()
+        prices_on = runtime.market_data.enabled and (
+            runtime.market_data.provider == "yahoo_finance"
+        )
+        charts: dict[str, dict[str, object] | None] = {}
+        if prices_on and rows and benchmark:
+            earliest = min(trade.executed_at for trade, _ in rows)
+            tickers = sorted({str(ticker).upper() for _, ticker in rows if ticker})
+            charts = await self._daily_charts(
+                [benchmark, *tickers], start=earliest, now=now
+            )
+        index_chart = charts.get(benchmark)
+        trades = []
+        for trade, ticker in rows:
+            item: dict[str, Any] = {
+                "transaction_id": trade.id,
+                "executed_at": trade.executed_at,
+                "action": trade.action,
+                "ticker": ticker,
+                "quantity": float(trade.quantity),
+                "price": None if trade.price is None else float(trade.price),
+                "why": notes.get(trade.id),
+                "stock_return": None,
+                "index_return": None,
+                "edge": None,
+                "measured_from": None,
+                "measured_to": None,
+                "unavailable": None,
+            }
+            stock_chart = charts.get(str(ticker or "").upper())
+            if not prices_on or not benchmark:
+                item["unavailable"] = "market_data_off"
+            elif stock_chart is None or index_chart is None:
+                item["unavailable"] = "no_price_history"
+            else:
+                stock = close_to_close_return(
+                    stock_chart, start=trade.executed_at, as_of=now
+                )
+                index = close_to_close_return(
+                    index_chart, start=trade.executed_at, as_of=now
+                )
+                if stock is None or index is None:
+                    item["unavailable"] = "no_close_since_trade"
+                else:
+                    gap = float(stock["return"]) - float(index["return"])
+                    item.update(
+                        stock_return=stock["return"],
+                        index_return=index["return"],
+                        edge=round(gap if trade.action == "buy" else -gap, 6),
+                        measured_from=stock["from"],
+                        measured_to=stock["to"],
+                    )
+            trades.append(item)
+        compared = [item for item in trades if item["edge"] is not None]
+        return {
+            "benchmark": benchmark or None,
+            "generated_at": now,
+            "trades": trades,
+            "compared": len(compared),
+            "ahead": sum(1 for item in compared if item["edge"] > 0),
+        }
+
+    async def set_trade_why(
+        self, transaction_id: UUID, why: str | None
+    ) -> dict[str, Any] | None:
+        """Record, replace or clear the owner's reason for one trade."""
+        trade = (
+            await self.session.execute(
+                select(Transaction).where(
+                    Transaction.id == transaction_id,
+                    Transaction.action.in_(TRADE_ACTIONS),
+                )
+            )
+        ).scalar_one_or_none()
+        if trade is None:
+            return None
+        text = (why or "").strip()
+        existing = list(
+            (
+                await self.session.execute(
+                    select(DecisionJournal).where(
+                        DecisionJournal.transaction_ids.any(transaction_id)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for entry in existing[1:]:
+            await self.session.delete(entry)
+        entry = existing[0] if existing else None
+        if not text:
+            if entry is not None:
+                await self.session.delete(entry)
+        elif entry is None:
+            self.session.add(
+                DecisionJournal(
+                    position_id=trade.position_id,
+                    decision_type=trade.action,
+                    rationale=text,
+                    transaction_ids=[trade.id],
+                )
+            )
+        else:
+            entry.rationale = text
+        await self.session.commit()
+        return {"transaction_id": trade.id, "why": text or None}
+
+    async def _trade_notes(self, transaction_ids: list[UUID]) -> dict[UUID, str]:
+        if not transaction_ids:
+            return {}
+        wanted = set(transaction_ids)
+        notes: dict[UUID, str] = {}
+        for entry in (
+            (
+                await self.session.execute(
+                    select(DecisionJournal)
+                    .where(DecisionJournal.transaction_ids.is_not(None))
+                    .order_by(DecisionJournal.created_at)
+                )
+            )
+            .scalars()
+            .all()
+        ):
+            for transaction_id in entry.transaction_ids or []:
+                if transaction_id in wanted:
+                    notes[transaction_id] = entry.rationale
+        return notes
+
+    async def _daily_charts(
+        self, tickers: list[str], *, start: datetime, now: datetime
+    ) -> dict[str, dict[str, object] | None]:
+        period_start = start - timedelta(days=10)
+        period_end = datetime(now.year, now.month, now.day, tzinfo=UTC)
+        market = MarketDataService(self.session)
+        gate = asyncio.Semaphore(_CHART_FETCHES)
+
+        async def one(ticker: str) -> dict[str, object] | None:
+            key = (ticker, now.date(), period_start.date())
+            if key in _CHART_CACHE:
+                return _CHART_CACHE[key]
+            async with gate:
+                try:
+                    chart = await market.fetch_chart_series(
+                        ticker, period_start=period_start, period_end=period_end
+                    )
+                except (httpx.HTTPError, ValueError):
+                    return None
+            for stale in [k for k in _CHART_CACHE if k[0] == ticker]:
+                del _CHART_CACHE[stale]
+            _CHART_CACHE[key] = chart
+            return chart
+
+        fetched = await asyncio.gather(*(one(ticker) for ticker in tickers))
+        return dict(zip(tickers, fetched))
 
     async def list_decisions(self) -> list[DecisionJournalResponse]:
         decisions = list(

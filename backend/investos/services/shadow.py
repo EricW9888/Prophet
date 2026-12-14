@@ -50,7 +50,7 @@ from investos.services.manual_paper_equity import (
     record_manual_equity,
     supersede_manual_equity,
 )
-from investos.services.market_data import MarketDataService, settled_closes
+from investos.services.market_data import MarketDataService, close_to_close_return
 from investos.services.market_setup import MarketSetupSignalService
 from investos.services.paper_broker import (
     LocalPaperBroker,
@@ -2962,18 +2962,10 @@ class ShadowService:
             )
         except (httpx.HTTPError, ValueError):
             return {"ticker": ticker, "unavailable": "price_data_unavailable"}
-        closes = sorted(settled_closes(chart, as_of=now).values())
-        before = [close for close in closes if close[0] <= start]
-        baseline = before[-1] if before else (closes[0] if closes else None)
-        if baseline is None or closes[-1][0] <= baseline[0]:
+        measured = close_to_close_return(chart, start=start, as_of=now)
+        if measured is None:
             return {"ticker": ticker, "unavailable": "no_settled_close_since_start"}
-        (from_time, from_price), (to_time, to_price) = baseline, closes[-1]
-        return {
-            "ticker": ticker,
-            "return": round(to_price / from_price - 1.0, 6),
-            "from": from_time.isoformat(),
-            "to": to_time.isoformat(),
-        }
+        return {"ticker": ticker, **measured}
 
     async def _defer_checkpoint(
         self,
