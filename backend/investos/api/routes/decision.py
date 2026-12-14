@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -7,6 +9,7 @@ from investos.schemas.decision import (
     DecisionJournalResponse,
     DecisionReviewCreate,
     DecisionReviewResponse,
+    TradeWhyUpdate,
 )
 from investos.services.decision import DecisionService
 from investos.services.outcome_summary import OutcomeSummaryService
@@ -23,6 +26,24 @@ async def list_decisions(session: AsyncSession = Depends(get_session)):
 async def outcome_summary(session: AsyncSession = Depends(get_session)):
     """What the learning loop has scored so far: counts, rates, latest results."""
     return await OutcomeSummaryService(session).summary()
+
+
+@router.get("/trades")
+async def trade_journal(session: AsyncSession = Depends(get_session)):
+    """Each recorded buy and sale against the benchmark since, with its reason."""
+    return await DecisionService(session).trade_journal()
+
+
+@router.put("/trades/{transaction_id}/why")
+async def set_trade_why(
+    transaction_id: UUID,
+    payload: TradeWhyUpdate,
+    session: AsyncSession = Depends(get_session),
+):
+    result = await DecisionService(session).set_trade_why(transaction_id, payload.why)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Trade not found.")
+    return result
 
 
 @router.post("", response_model=DecisionJournalResponse)

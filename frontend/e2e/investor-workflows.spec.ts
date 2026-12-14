@@ -1219,3 +1219,40 @@ test("Models and Web search have direct settings pages and keep an unsaved edit"
   expect(reads).not.toContain("/api_proxy/risk/summary");
   expect(mutations).toEqual([]);
 });
+
+test("Decisions measures each trade against the index and keeps the owner's reason with it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const trades = [
+    { transaction_id: "sale-1", executed_at: "2026-03-03T15:00:00Z", action: "sell", ticker: "SYNA", quantity: 2, price: 52, why: null,
+      stock_return: 0.269, index_return: 0.125, edge: -0.144, measured_from: "2026-03-02", measured_to: "2026-03-04", unavailable: null },
+    { transaction_id: "buy-1", executed_at: "2026-03-02T15:00:00Z", action: "buy", ticker: "SYNA", quantity: 1, price: 51, why: "Capacity was sold out.",
+      stock_return: 0.32, index_return: 0.17, edge: 0.15, measured_from: "2026-03-01", measured_to: "2026-03-04", unavailable: null },
+  ];
+  const saved: unknown[] = [];
+  const mutations = await useFixtureApi(page, url => {
+    if (url.pathname === "/api_proxy/decisions/trades") return { benchmark: "SYNIDX", generated_at: end, trades, compared: 2, ahead: 1 };
+    if (url.pathname === "/api_proxy/decisions/outcomes") return {
+      market_setups: { counts: {}, scored: 0, awaiting: 0, held_rate: null, recent: [] },
+      source_claims: { counts: {}, scored: 0, awaiting: 0, overdue: 0, correct_rate: null, recent: [] },
+      shadow_experiments: {},
+    };
+  }, (request, url) => {
+    if (request.method() === "PUT" && url.pathname === "/api_proxy/decisions/trades/sale-1/why") {
+      saved.push(request.postDataJSON());
+      return { transaction_id: "sale-1", why: "Trimmed before earnings." };
+    }
+  });
+  await page.goto("/decisions");
+  await expect(page.getByRole("heading", { name: "Your trades against SYNIDX" })).toBeVisible();
+  await expect(page.getByText("1 of 2 trades are ahead of simply holding SYNIDX since. Buys: 1 of 1. Sales: 0 of 1.")).toBeVisible();
+  await expect(page.getByText("14.4 pts behind")).toBeVisible();
+  await expect(page.getByText("Since the sale: SYNA +26.9%, SYNIDX +12.5%.")).toBeVisible();
+  await expect(page.getByText("Capacity was sold out.")).toBeVisible();
+  await page.getByRole("button", { name: "Add why: Sell SYNA" }).click();
+  await page.getByLabel("Why: Sell SYNA").fill("Trimmed before earnings.");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Trimmed before earnings.")).toBeVisible();
+  expect(saved).toEqual([{ why: "Trimmed before earnings." }]);
+  expect(mutations).toEqual(["/api_proxy/decisions/trades/sale-1/why"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

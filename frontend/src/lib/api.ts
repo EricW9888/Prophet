@@ -2411,6 +2411,32 @@ export type DecisionReview = {
   reviewed_at: string;
 };
 
+/** One recorded buy or sale, measured against simply holding the benchmark since. */
+export type JournalTrade = {
+  transaction_id: string;
+  executed_at: string;
+  action: "buy" | "sell";
+  ticker: string | null;
+  quantity: number;
+  price: number | null;
+  why: string | null;
+  stock_return: number | null;
+  index_return: number | null;
+  /** Positive when the decision is ahead of the benchmark: a buy that beat it, a sale whose stock lagged it. */
+  edge: number | null;
+  measured_from: string | null;
+  measured_to: string | null;
+  unavailable: "market_data_off" | "no_price_history" | "no_close_since_trade" | null;
+};
+
+export type TradeJournal = {
+  benchmark: string | null;
+  generated_at: string;
+  trades: JournalTrade[];
+  compared: number;
+  ahead: number;
+};
+
 export type DecisionJournal = {
   id: string;
   position_id?: string | null;

@@ -113,6 +113,27 @@ def settled_closes(
     return prices
 
 
+def close_to_close_return(
+    chart: dict[str, object], *, start: datetime, as_of: datetime
+) -> dict[str, object] | None:
+    """Return from the last settled close at or before ``start`` to the latest one.
+
+    Adjusted closes, so splits and dividends do not distort it. None when no
+    close has settled since ``start``.
+    """
+    closes = sorted(settled_closes(chart, as_of=as_of).values())
+    before = [close for close in closes if close[0] <= start]
+    baseline = before[-1] if before else (closes[0] if closes else None)
+    if baseline is None or closes[-1][0] <= baseline[0]:
+        return None
+    (from_time, from_price), (to_time, to_price) = baseline, closes[-1]
+    return {
+        "return": round(to_price / from_price - 1.0, 6),
+        "from": from_time.isoformat(),
+        "to": to_time.isoformat(),
+    }
+
+
 class MarketDataService:
     CHART_URL_TEMPLATE = "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}"
 

@@ -48,3 +48,9 @@ class DecisionJournalResponse(BaseModel):
     expected_return: Optional[float] = None
     created_at: datetime
     reviews: list[DecisionReviewResponse] = []
+
+
+class TradeWhyUpdate(BaseModel):
+    """The owner's reason for a trade; empty clears it."""
+
+    why: Optional[str] = None
