@@ -135,6 +135,26 @@ class GraphSearchResultResponse(BaseModel):
     created_at: Optional[datetime] = None
 
 
+class GraphSubjectListItem(BaseModel):
+    node_type: str
+    node_id: UUID
+    label: str
+    kind: str
+    connections: int
+    last_connected_at: Optional[datetime] = None
+
+
+class GraphSubjectKindCount(BaseModel):
+    kind: str
+    count: int
+
+
+class GraphSubjectListResponse(BaseModel):
+    total: int
+    kinds: list[GraphSubjectKindCount]
+    items: list[GraphSubjectListItem]
+
+
 class GraphRelationResponse(BaseModel):
     node_a_key: str
     node_b_key: str

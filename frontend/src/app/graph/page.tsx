@@ -14,6 +14,7 @@ import { GraphEdgeGlyph, GraphNodeGlyph, getNodeStyle } from "@/components/Graph
 import { GraphConnectionSelect } from "@/components/GraphConnectionSelect";
 import RecordFields from "@/components/RecordFields";
 import GraphNodeNavigator from "@/components/GraphNodeNavigator";
+import KnowledgeSubjectList from "@/components/KnowledgeSubjectList";
 import BusinessMapSummary from "@/components/BusinessMapSummary";
 import GraphMetricSummary from "@/components/GraphMetricSummary";
 import HintMarker from "@/components/HintMarker";
@@ -1031,8 +1032,8 @@ function GraphWorkspace() {
             ) : null}
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium text-muted">
-                {graphView && <span className="rounded-none bg-panel-muted px-3 py-1">
-                  {formatCount(recordsInView)} {recordsInView === 1 ? "record" : "records"} {showMap ? "on map" : "in list"}
+                {showMap && graphView && <span className="rounded-none bg-panel-muted px-3 py-1">
+                  {formatCount(recordsInView)} {recordsInView === 1 ? "record" : "records"} on map
                 </span>}
                 {showMap && graphView && <span className="rounded-none bg-panel-muted px-3 py-1">
                   {formatCount(visibleEdgeCount)} connections on map
@@ -1111,7 +1112,7 @@ function GraphWorkspace() {
               </div>}
             </div>
 
-            <div role="group" aria-label="Filter records by type" className="mt-3 flex flex-wrap items-start gap-x-3 gap-y-2">
+            {showMap && <div role="group" aria-label="Filter records by type" className="mt-3 flex flex-wrap items-start gap-x-3 gap-y-2">
               <span className="text-xs font-medium text-muted">Show</span>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1166,9 +1167,10 @@ function GraphWorkspace() {
                   <span>Show Prophet’s notes</span>
                 </label>
               </div>
-            </div>
+            </div>}
             {!activeGraph && !showMap ? (error ? <WorkspaceState kind="error" title="Knowledge unavailable" description={error} /> : <WorkspaceSkeleton label="Loading knowledge" rows={4} />) : null}
             <GraphNodeNavigator key={showMap ? "map" : "library"} library={!showMap}
+              browse={<KnowledgeSubjectList onOpen={(nodeType, nodeId) => void openGraph(nodeType, nodeId).then(() => setDisplay("map"))} />}
               search={{value:knowledgeQuery,onChange:setKnowledgeQuery,remote:knowledgeQuery.trim().length >= 2,status:knowledgeSearching ? "Searching all stored knowledge…" : knowledgeSearchError ?? (!activeGraph ? (loading ? "Loading stored knowledge…" : "The loaded view is unavailable. Search is still available.") : undefined)}}
               nodes={knowledgeQuery.trim().length >= 2 ? knowledgeResults.map(item => ({key:`${item.node_type}:${item.node_id}`,id:item.node_id,node_type:item.node_type,label:item.label,layer:item.layer,subtitle:item.subtitle,is_root:false,is_autonomous:false})) : graphView?.browseNodes ?? []} onSelect={(node) => {
               const positioned = displayedNodes.find(current => current.key === node.key);
