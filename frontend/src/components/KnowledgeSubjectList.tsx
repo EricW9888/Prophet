@@ -38,16 +38,16 @@ export default function KnowledgeSubjectList({ onOpen }: { onOpen: (nodeType: st
   const all = list?.kinds.reduce((sum, entry) => sum + entry.count, 0) ?? 0;
   return <div className="mt-3">
     <div className="flex flex-wrap items-center gap-2">
-      <label className="inline-flex items-center gap-2 text-sm text-muted">
+      <label className="flex w-full min-w-0 items-center gap-2 text-sm text-muted sm:w-auto">
         Kind
-        <select className="workspace-control" value={kind} onChange={event => { setKind(event.target.value); setOffset(0); }}>
+        <select className="workspace-control min-w-0 flex-1 sm:flex-none" value={kind} onChange={event => { setKind(event.target.value); setOffset(0); }}>
           <option value="">All subjects{list ? ` · ${all.toLocaleString()}` : ""}</option>
           {list?.kinds.map(entry => <option key={entry.kind} value={entry.kind}>{formatUserLabel(entry.kind)} · {entry.count.toLocaleString()}</option>)}
         </select>
       </label>
-      <label className="inline-flex items-center gap-2 text-sm text-muted">
+      <label className="flex w-full min-w-0 items-center gap-2 text-sm text-muted sm:w-auto">
         Sort
-        <select className="workspace-control" value={sort} onChange={event => { setSort(event.target.value as Sort); setOffset(0); }}>
+        <select className="workspace-control min-w-0 flex-1 sm:flex-none" value={sort} onChange={event => { setSort(event.target.value as Sort); setOffset(0); }}>
           <option value="connected">Most connected</option>
           <option value="recent">Recently connected</option>
           <option value="name">Name A–Z</option>
