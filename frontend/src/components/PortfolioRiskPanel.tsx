@@ -83,7 +83,7 @@ export default function PortfolioRiskPanel() {
   const drivers = [...(result?.positions ?? [])].sort((a, b) => (a.worst_session_impact ?? 0) - (b.worst_session_impact ?? 0));
 
   return (
-    <section aria-labelledby="portfolio-risk-title" className="rounded-xl border border-line bg-surface p-5 sm:p-6 space-y-5">
+    <section aria-labelledby="portfolio-risk-title" className="space-y-5 sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-3xl">
           <p className="text-xs text-muted">Your holdings · bad-day check</p>
