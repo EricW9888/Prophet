@@ -43,16 +43,30 @@ test("Knowledge distinguishes the visible records from the stored inventory", as
       nodes: url.searchParams.get("scope") === "expanded" ? [root, extra] : [root],
       edges: [],
     };
+    if (url.pathname === "/api_proxy/graph/subjects") return {
+      total: 2,
+      kinds: [{ kind: "company", count: 1 }, { kind: "person", count: 1 }],
+      items: [
+        { node_type: "entity", node_id: "sample", label: "Example issuer", kind: "company", connections: 1234, last_connected_at: end },
+        { node_type: "entity", node_id: "person", label: "Example person", kind: "person", connections: 0, last_connected_at: null },
+      ],
+    };
   });
   await page.goto("/graph");
   await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByLabel("Overview scope")).toHaveValue("all");
-  await expect(page.getByText("2 records in list")).toBeVisible();
+  // The map's scope does not change the list, so it is offered only with the map.
+  await expect(page.getByLabel("Overview scope")).toHaveCount(0);
+  // The list covers every stored subject, with connections counted in full.
+  await expect(page.getByText(/^2 subjects\./)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Example issuer.*Company · 1,234 connections/ })).toBeVisible();
+  await expect(page.getByLabel("Kind")).toContainText("All subjects · 2");
   const inventory = page.getByText("12,345 active facts, claims, and events across Prophet");
   await expect(inventory).toBeVisible();
-  await page.getByLabel("Overview scope").selectOption("portfolio");
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Map", exact: true }).click();
+  await expect(page.getByLabel("Overview scope")).toHaveValue("all");
+  await expect(page.getByText("2 records on map")).toBeVisible();
+  await page.getByLabel("Overview scope").selectOption("portfolio");
   await expect(page.getByText("1 record on map")).toBeVisible();
   await expect(inventory).toBeVisible();
 });

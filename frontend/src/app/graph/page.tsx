@@ -991,7 +991,7 @@ function GraphWorkspace() {
                 <button type="button" className="workspace-control" aria-pressed={showMap} onClick={() => setDisplay("map")}>Map</button>
                 {(showRecord || graphMode === "focused") && <button type="button" className="workspace-control" aria-pressed={showRecord} onClick={() => setDisplay("record")}>Record</button>}
               </div>
-              {!showRecord && <label className="inline-flex items-center gap-2 text-sm">
+              {showMap && <label className="inline-flex items-center gap-2 text-sm">
                 <span className="text-muted">Overview scope</span>
                 <select className="workspace-control" value={graphMode} disabled={loading}
                   onChange={event => void loadGraph(event.target.value === "portfolio" ? "portfolio" : "all", showSystemNodes)}>
