@@ -287,6 +287,8 @@ class SourceService:
                     "trust_review_status": source.trust_review_status,
                     "trust_review_reason": source.trust_review_reason,
                     "trust_reviewed_at": source.trust_reviewed_at,
+                    "trust_basis": source.trust_basis,
+                    "trust_basis_note": source.trust_basis_note,
                     "origin": self._source_origin_summary(source),
                     "evidence_count": int(evidence_counts.get(source.id, 0)),
                     "trust_profile": (
@@ -1396,6 +1398,8 @@ class SourceService:
             "trust_review_status": row.trust_review_status,
             "trust_review_reason": row.trust_review_reason,
             "trust_reviewed_at": row.trust_reviewed_at,
+            "trust_basis": row.trust_basis,
+            "trust_basis_note": row.trust_basis_note,
             "origin": self._source_origin_summary(row),
             "evidence_count": 0,
             "trust_profile": None,
@@ -2465,6 +2469,7 @@ class SourceService:
         source.apply_learned_trust(
             float(history.accuracy_rate or 0.0) >= 0.55,
             reason=performance_note,
+            basis="outcome_record",
         )
 
     @staticmethod

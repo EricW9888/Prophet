@@ -83,6 +83,15 @@ const emptyDisclosureForm: DisclosureForm = {
   summary: "",
 };
 
+
+/** What Prophet's own trust in a source rests on, in the card's words. */
+export function learnedTrustLabel(basis: string | null | undefined): string {
+  if (basis === "outcome_record") return "trusted by Prophet on its outcome record";
+  if (basis === "official_source") return "trusted by Prophet as an official source";
+  if (basis === "document_review") return "trusted by Prophet from a review of its documents";
+  return "trusted by Prophet";
+}
+
 export default function SourcesWorkspace() {
   const [sources, setSources] = useState<SourceRecord[]>([]);
   const [recentEvidence, setRecentEvidence] = useState<SourceEvidenceSummary[]>([]);
@@ -549,7 +558,7 @@ export default function SourcesWorkspace() {
           {learnedTrustedSources.length > 0 ? (
             <SourceSection
               title="Trusted by Prophet"
-              subtitle="Prophet trusted these because their information held up. It may change this as more outcomes come in; it never changes your own choices."
+              subtitle="Each says what Prophet's trust rests on: an outcome record (its claims checked against what happened later), being an official site or filing, or Prophet's review of its documents. Outcomes can change it later; Prophet never changes your own choices."
               sources={learnedTrustedSources}
               empty="Prophet has not trusted any sources yet."
               onToggleTrusted={toggleTrusted}
@@ -813,7 +822,7 @@ function SourceSection({
                     <span className="text-xs text-muted first-letter:uppercase">{source.source_type.replaceAll("_", " ")}</span>
                     <span className="text-xs text-muted">· {source.evidence_count} {source.evidence_count === 1 ? "document" : "documents"}</span>
                     <span className="text-xs text-muted">· reliability {reliability ?? "not rated yet"}</span>
-                    {source.trust_origin === "learned" ? <span className="text-xs text-muted">· {source.is_trusted ? "trusted by Prophet" : "assessed by Prophet"}</span> : null}
+                    {source.trust_origin === "learned" ? <span className="text-xs text-muted">· {source.is_trusted ? learnedTrustLabel(source.trust_basis) : "assessed by Prophet"}</span> : null}
                   </p>
                   {source.trust_review_status === "change_recommended" ? (
                     <p className="mt-1 text-sm text-caution">
@@ -836,7 +845,8 @@ function SourceSection({
                     </StatusPill>
                     <OriginPill kind={origin.origin_kind}>{origin.origin_label}</OriginPill>
                   </p>
-                  {source.description ? <p className="text-muted">{source.description}</p> : null}
+                  {source.trust_origin === "learned" && source.is_trusted && source.trust_basis_note ? <p className="text-muted">Why Prophet trusts it: {source.trust_basis_note}</p> : null}
+                  {source.description && source.description !== source.trust_basis_note ? <p className="text-muted">{source.description}</p> : null}
                   {origin.origin_detail ? <p className="text-xs text-muted">Origin: {origin.origin_detail}</p> : null}
                   {source.url ? (
                     <a href={source.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 truncate text-action">

@@ -30,6 +30,10 @@ class Source(Base):
         String, default="current", server_default="current"
     )
     trust_review_reason: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    # What Prophet's own trust decision rests on: outcome_record,
+    # official_source or document_review, with the decision's own words.
+    trust_basis: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    trust_basis_note: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     trust_reviewed_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -48,7 +52,9 @@ class Source(Base):
         self.trust_review_reason = None
         self.trust_reviewed_at = utcnow()
 
-    def apply_learned_trust(self, trusted: bool, *, reason: str) -> None:
+    def apply_learned_trust(
+        self, trusted: bool, *, reason: str, basis: str | None = None
+    ) -> None:
         """Apply learned trust without silently replacing an operator decision."""
 
         self.trust_reviewed_at = utcnow()
@@ -63,6 +69,8 @@ class Source(Base):
 
         self.is_trusted = trusted
         self.trust_origin = "learned"
+        self.trust_basis = basis if trusted else None
+        self.trust_basis_note = reason if trusted else None
         self.trust_review_status = "current"
         self.trust_review_reason = None
 
