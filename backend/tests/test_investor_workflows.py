@@ -1090,6 +1090,50 @@ async def test_queue_pagination_and_lookup_keep_lower_priorities_reachable(
     assert await service.queued_item(uuid4()) is None
 
 
+async def test_review_ranks_paper_runs_prophet_started_after_owner_items(
+    workflow_session,
+):
+    session = workflow_session
+    service = ReviewService(session)
+    now = datetime.now(UTC)
+
+    def run(initiated_by):
+        context = {"initiated_by": initiated_by} if initiated_by else {}
+        return ShadowExperiment(
+            name=f"Synthetic paper run by {initiated_by}",
+            policy_description="Compare a paper allocation",
+            start_point=now - timedelta(days=1),
+            end_point=now + timedelta(days=1),
+            run_status="running",
+            initial_portfolio_state_json={"experiment_context": context},
+        )
+
+    prophets, owners, legacy = run("shadow_investor"), run("user"), run(None)
+    session.add_all([prophets, owners, legacy])
+    await session.flush()
+
+    def queued(item_type, item_id, priority):
+        return ReviewQueueItem(
+            item_type=item_type,
+            item_id=item_id,
+            priority_score=priority,
+            trigger_reason="Synthetic ranked concern",
+            created_at=now,
+        )
+
+    prophets_item = queued("shadow_experiment", prophets.id, 100090)
+    owners_item = queued("shadow_experiment", owners.id, 100050)
+    legacy_item = queued("shadow_experiment", legacy.id, 100045)
+    holding_item = queued("entity", uuid4(), 100040)
+    session.add_all([prophets_item, owners_item, legacy_item, holding_item])
+    await session.flush()
+
+    ranked = [item.id for item in await service.list_queue(limit=200)]
+    mine = [owners_item.id, legacy_item.id, holding_item.id]
+    assert [item_id for item_id in ranked if item_id in mine] == mine
+    assert ranked.index(prophets_item.id) > max(ranked.index(i) for i in mine)
+
+
 async def test_legacy_ownership_migration_preserves_rows_and_classifies_only_known_formats(
     workflow_session,
 ):
