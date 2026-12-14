@@ -1110,6 +1110,7 @@ export type ShadowExperiment = {
       sharpe_reason?: string | null;
       annualization?: string;
       cash_comparator_return?: number;
+      index?: { ticker?: string; return?: number | null; from?: string; to?: string; unavailable?: string };
     };
     reasoning: string;
   } | null;

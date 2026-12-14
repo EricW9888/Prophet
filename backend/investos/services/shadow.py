@@ -11,6 +11,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import array as pg_array
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -49,7 +50,7 @@ from investos.services.manual_paper_equity import (
     record_manual_equity,
     supersede_manual_equity,
 )
-from investos.services.market_data import MarketDataService
+from investos.services.market_data import MarketDataService, settled_closes
 from investos.services.market_setup import MarketSetupSignalService
 from investos.services.paper_broker import (
     LocalPaperBroker,
@@ -2415,12 +2416,14 @@ class ShadowService:
                 current_total=actual_total_value,
                 starting_total=actual_start_total,
             )
+            index = await self._index_return(start=experiment.start_point, now=now)
             checkpoint_log.append(
                 {
                     "step_index": step_number,
                     "captured_at": now.isoformat(),
                     "actual_return": round(actual_return, 6),
                     "shadow_return": round(shadow_return, 6),
+                    "index_return": index.get("return"),
                     "alpha": round(shadow_return - actual_return, 6),
                     "buying_power": round(buying_power, 2),
                     "guidance_mode": guidance.get("guidance_mode"),
@@ -2443,6 +2446,7 @@ class ShadowService:
                         actual_return=actual_return,
                         shadow_return=shadow_return,
                         alpha=shadow_return - actual_return,
+                        index=index,
                         run_log=run_log,
                     ),
                     "shadow_total_value": round(shadow_total_value, 2),
@@ -2470,6 +2474,7 @@ class ShadowService:
                 if invalidated_reason
                 else calculate_shadow_metrics(performance_observations)
             )
+            metrics["index"] = index
             decision_history.append(
                 {
                     "step_index": step_number,
@@ -2909,6 +2914,7 @@ class ShadowService:
         shadow_return: float,
         alpha: float,
         run_log: list[dict[str, Any]],
+        index: dict[str, Any] | None = None,
     ) -> str:
         top_actions = (
             ", ".join(
@@ -2921,11 +2927,53 @@ class ShadowService:
             )
             or "no material actions"
         )
+        held_index = (
+            f", {index['ticker']} held {index['return']:+.2%}"
+            if index and index.get("return") is not None
+            else ""
+        )
         return (
             f"Checkpoint {step_index} of {target_steps}: shadow return {shadow_return:+.2%}, "
-            f"real portfolio {actual_return:+.2%}, alpha {alpha:+.2%}. "
+            f"real portfolio {actual_return:+.2%}{held_index}, alpha {alpha:+.2%}. "
             f"Most material actions this step: {top_actions}."
         )
+
+    async def _index_return(self, *, start: datetime, now: datetime) -> dict[str, Any]:
+        """What simply holding the owner's benchmark returned since ``start``.
+
+        From the last settled close at or before the start (the price known
+        when the run began) to the latest settled close, so a paper run can be
+        judged against the index over the same days.
+        """
+        runtime = RuntimeSettingsStore.load()
+        ticker = runtime.portfolio.default_benchmark_ticker.strip().upper()
+        if not ticker:
+            return {"unavailable": "no_benchmark_configured"}
+        if not (
+            runtime.market_data.enabled
+            and runtime.market_data.provider == "yahoo_finance"
+        ):
+            return {"ticker": ticker, "unavailable": "market_data_disabled"}
+        try:
+            chart = await MarketDataService(self.session).fetch_chart_series(
+                ticker,
+                period_start=start - timedelta(days=10),
+                period_end=datetime(now.year, now.month, now.day, tzinfo=UTC),
+            )
+        except (httpx.HTTPError, ValueError):
+            return {"ticker": ticker, "unavailable": "price_data_unavailable"}
+        closes = sorted(settled_closes(chart, as_of=now).values())
+        before = [close for close in closes if close[0] <= start]
+        baseline = before[-1] if before else (closes[0] if closes else None)
+        if baseline is None or closes[-1][0] <= baseline[0]:
+            return {"ticker": ticker, "unavailable": "no_settled_close_since_start"}
+        (from_time, from_price), (to_time, to_price) = baseline, closes[-1]
+        return {
+            "ticker": ticker,
+            "return": round(to_price / from_price - 1.0, 6),
+            "from": from_time.isoformat(),
+            "to": to_time.isoformat(),
+        }
 
     async def _defer_checkpoint(
         self,

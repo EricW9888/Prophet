@@ -33,6 +33,18 @@ from investos.services.shadow import ShadowService
 from investos.services.shadow_lifecycle import lifecycle_counts, lifecycle_state
 
 
+@pytest.fixture(autouse=True)
+def no_index_prices(monkeypatch):
+    """Checkpoints look up the benchmark; these tests give it no prices."""
+
+    async def chart(self, ticker, **_kwargs):
+        return {"series": [], "adjusted_series": []}
+
+    monkeypatch.setattr(
+        "investos.services.market_data.MarketDataService.fetch_chart_series", chart
+    )
+
+
 @pytest.fixture
 async def session():
     engine = create_async_engine(settings.SQLALCHEMY_DATABASE_URI, poolclass=NullPool)
