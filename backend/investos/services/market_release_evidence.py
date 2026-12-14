@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from investos.config import settings
 from investos.models.evidence import (
@@ -50,6 +51,77 @@ def market_event_evidence():
             ~func.coalesce(administrative_filing, False),
         )
     )
+
+
+# Material Prophet wrote itself rather than received: its own chat turns and
+# the owner's order confirmations. Anything Prophet fetched after deciding
+# what to look for carries a research operation_id.
+PROPHET_AUTHORED_TYPES = ("conversation_turn", "email_order_confirmation")
+
+
+def confirmed_market_event(now: datetime):
+    """A dated, primary, hard-fact critical event backed by a market release."""
+    return and_(
+        Event.importance == "critical",
+        Event.directness == "primary",
+        Event.tier == "hard_fact",
+        Event.event_time <= now,
+        market_event_evidence().where(Edge.source_id == Event.id).exists(),
+    )
+
+
+def _received_event_mentions(*, since, now: datetime):
+    """Company mentions of confirmed market events Prophet received.
+
+    Material its own research fetched is left out, so researching a company
+    cannot move it up a queue.
+    """
+    mention = aliased(Edge)
+    received = (
+        market_event_evidence()
+        .where(
+            Edge.source_id == Event.id,
+            ~RawEvidence.metadata_json.has_key("operation_id"),
+            RawEvidence.source_item_type.not_in(PROPHET_AUTHORED_TYPES),
+        )
+        .exists()
+    )
+    query = (
+        select(mention.target_id.label("entity_id"), Event.id.label("event_id"))
+        .select_from(mention)
+        .join(Event, Event.id == mention.source_id)
+        .where(
+            mention.source_type == "event",
+            mention.target_type == "entity",
+            mention.relationship_type == "mentions",
+            Event.created_at > since,
+            Event.importance == "critical",
+            Event.directness == "primary",
+            Event.tier == "hard_fact",
+            Event.event_time <= now,
+            received,
+        )
+    )
+    return mention, query
+
+
+def new_market_events_about(entity_id, *, since, now: datetime):
+    """Confirmed market events Prophet received about one company since ``since``."""
+    mention, query = _received_event_mentions(since=since, now=now)
+    return (
+        query.where(mention.target_id == entity_id)
+        .with_only_columns(func.count(func.distinct(Event.id)))
+        .scalar_subquery()
+    )
+
+
+async def companies_with_new_market_events(
+    session: AsyncSession, *, since: datetime, now: datetime
+) -> set:
+    """Entity ids with a confirmed market event Prophet received since ``since``."""
+    _, query = _received_event_mentions(since=since, now=now)
+    subquery = query.subquery()
+    return set(await session.scalars(select(subquery.c.entity_id).distinct()))
 
 
 def government_release_evidence(now: datetime):

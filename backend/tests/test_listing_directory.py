@@ -157,17 +157,22 @@ async def test_materialization_is_bounded_preserves_pauses_and_captures_listing_
     session.add(existing)
     await session.commit()
     service = ListingDirectoryService(session)
-    result = await service.materialize(limit=2)
-    assert (result["materialized"], result["linked_existing"]) == (1, 1)
+    result = await service.materialize(limit=3)
+    assert (result["materialized"], result["linked_existing"]) == (2, 1)
+    # Two admitted companies still wait to be read, which fills a batch of two.
+    assert (await service.materialize(limit=2))["materialized"] == 0
     await session.refresh(existing)
     assert existing.enabled is False and existing.priority == 0.91
     assert security.entity.name == "Owner canonical name"
-    assert await session.scalar(select(func.count()).select_from(Entity)) == 2
+    assert await session.scalar(select(func.count()).select_from(Entity)) == 3
     assert await session.scalar(select(func.count()).select_from(Position)) == 0
     assert await session.scalar(select(func.count()).select_from(Transaction)) == 0
     new = await session.scalar(
-        select(OpportunityUniverseMember).where(
-            OpportunityUniverseMember.source == "us_exchange_directory"
+        select(OpportunityUniverseMember)
+        .join(Security, Security.id == OpportunityUniverseMember.security_id)
+        .where(
+            OpportunityUniverseMember.source == "us_exchange_directory",
+            Security.ticker == "SYNB",
         )
     )
     origin = new.metadata_json["origins"][0]
@@ -359,3 +364,36 @@ async def test_scope_change_uses_existing_settings_and_wakes_acquisition(
     assert response.json()["opportunity_discovery"]["universe_scope"] == "us_listed"
     assert runtime.llm == prior_models and runtime.plaid.enabled is False
     coordinator.signal_ready_work.assert_called_once_with("universe_scope_changed")
+
+
+async def test_admission_takes_companies_in_the_news_first_not_from_a(
+    workflow_session, approved_scope
+):
+    from tests.discovery_news import material_event
+
+    session = workflow_session
+    symbols = [f"SYN{letter}" for letter in "ABCDEFGHIJKL"]
+    await stored_directory(
+        session,
+        [(symbol, f"Synthetic {symbol} Common Stock", "N", "N") for symbol in symbols],
+    )
+    news = await SecurityCatalogService(session).resolve_or_create_equity(
+        ticker="SYNK", entity_name="Synthetic K Common Stock"
+    )
+    await material_event(session, news.entity_id)
+    await session.commit()
+
+    await ListingDirectoryService(session).materialize(limit=3)
+
+    admitted = set(
+        await session.scalars(
+            select(Security.ticker)
+            .join(
+                OpportunityUniverseMember,
+                OpportunityUniverseMember.security_id == Security.id,
+            )
+            .where(OpportunityUniverseMember.source == "us_exchange_directory")
+        )
+    )
+    assert len(admitted) == 3 and "SYNK" in admitted
+    assert admitted != {"SYNA", "SYNB", "SYNC"}

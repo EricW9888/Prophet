@@ -22,6 +22,7 @@ from investos.models.opportunity import (
     ResearchListing,
 )
 from investos.models.profile import Profile
+from investos.services.market_release_evidence import companies_with_new_market_events
 from investos.services.runtime_settings import RuntimeSettingsStore
 from investos.services.security_catalog import SecurityCatalogService
 
@@ -322,6 +323,24 @@ class ListingDirectoryService:
                 ),
             )
         )
+        # Companies with new material news Prophet received come next. The
+        # listings arrive sorted by symbol, so the final keys spread the rest
+        # across the alphabet instead of admitting it from A.
+        revisit = timedelta(
+            hours=RuntimeSettingsStore.load().opportunity_discovery.revisit_hours
+        )
+        in_the_news = await companies_with_new_market_events(
+            self.session, since=now - revisit, now=now
+        )
+        news_symbols = (
+            set(
+                await self.session.scalars(
+                    select(Security.ticker).where(Security.entity_id.in_(in_the_news))
+                )
+            )
+            if in_the_news
+            else set()
+        )
         # Recent researched subjects get priority; reserve a slot for unexplored
         # listings so known names cannot permanently close the research frontier.
         priority = (
@@ -329,8 +348,9 @@ class ListingDirectoryService:
                 await self.session.scalars(
                     base.order_by(
                         case((recent_subject, 0), else_=1),
+                        case((ResearchListing.symbol.in_(news_symbols), 0), else_=1),
                         ResearchListing.observed_at,
-                        ResearchListing.symbol,
+                        func.md5(ResearchListing.symbol),
                         ResearchListing.id,
                     )
                     .limit(max(0, limit - 1))
@@ -345,7 +365,7 @@ class ListingDirectoryService:
                 base.where(ResearchListing.id.not_in([r.id for r in priority]))
                 .order_by(
                     ResearchListing.observed_at,
-                    ResearchListing.symbol,
+                    func.md5(ResearchListing.symbol),
                     ResearchListing.id,
                 )
                 .limit(limit - len(priority))
