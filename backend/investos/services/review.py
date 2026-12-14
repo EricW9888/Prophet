@@ -150,10 +150,26 @@ class ReviewService:
     def _queue_statement(
         self, domain: ReviewDomain | None = None, exclude_item_type: str | None = None
     ):
+        # A checkpoint of a paper run Prophet started itself is Prophet's work,
+        # not the owner's decision: it stays reviewable but ranks after what
+        # needs him, whatever priority the run's own model gave it.
+        initiated_by = ShadowExperiment.initial_portfolio_state_json[
+            ("experiment_context", "initiated_by")
+        ].astext
+        prophets_own_run = (
+            select(ShadowExperiment.id)
+            .where(
+                ReviewQueueItem.item_type == "shadow_experiment",
+                ShadowExperiment.id == ReviewQueueItem.item_id,
+                func.coalesce(initiated_by, "user") != "user",
+            )
+            .exists()
+        )
         return (
             select(ReviewQueueItem)
             .where(*self._queue_conditions(domain, exclude_item_type))
             .order_by(
+                prophets_own_run,
                 desc(ReviewQueueItem.priority_score),
                 desc(ReviewQueueItem.created_at),
                 ReviewQueueItem.id,
