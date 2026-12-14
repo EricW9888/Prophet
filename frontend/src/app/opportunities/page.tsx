@@ -852,71 +852,94 @@ function OutcomeSection({
   if (!observation) {
     return (
       <section className="border-b border-line pb-6">
-        <h3 className="text-xs font-semibold text-muted">Point-in-time outcome</h3>
+        <h3 className="text-xs font-semibold text-muted">How this idea is doing</h3>
         <p className="mt-2 text-sm text-muted">
-          No immutable discovery observation exists for this legacy candidate. Prophet will not infer a historical direction after seeing the result.
+          This idea was saved before Prophet recorded predictions, so it has no prediction to check. Prophet does not add one after the fact.
         </p>
       </section>
     );
   }
 
   const evaluated = observation.status === "evaluated";
+  const index = indexName(observation.benchmark_ticker);
+  const direction =
+    observation.expected_relative_direction === "outperform"
+      ? "beat"
+      : observation.expected_relative_direction === "underperform"
+        ? "trail"
+        : "move against";
+  const verdict = evaluated
+    ? observation.result_label === "supported"
+      ? "Right"
+      : observation.result_label === "challenged"
+        ? "Wrong"
+        : displayValue(observation.result_label)
+    : `Due ${formatDate(observation.due_at)}`;
   const resultTone =
     observation.result_label === "supported"
       ? "text-emerald-700 dark:text-emerald-300"
       : observation.result_label === "challenged"
         ? "text-red-700 dark:text-red-300"
         : "text-muted";
+  const soFar = !evaluated && observation.latest_mark_time ? observation : null;
+  const difference = (own?: number | null, control?: number | null) =>
+    own == null || control == null ? null : own - control;
 
   return (
     <section className="border-b border-line pb-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h3 className="text-xs font-semibold text-muted">Point-in-time outcome</h3>
+          <h3 className="text-xs font-semibold text-muted">How this idea is doing</h3>
           <p className="mt-2 text-sm font-medium">
-            Expected {ticker} to {displayValue(observation.expected_relative_direction)} {observation.benchmark_ticker}
+            Prophet expected {ticker} to {direction} the {index} over {observation.horizon_days} days.
           </p>
           <p className="mt-1 text-xs text-muted">
-            {observation.horizon_days}-day calibration window · due {formatDate(observation.due_at)}
+            Predicted {formatDate(observation.captured_at)} · checked against the market close on or after {formatDate(observation.due_at)}
           </p>
         </div>
-        <p className={`text-sm font-semibold ${resultTone}`}>
-          {evaluated ? displayValue(observation.result_label) : "Awaiting settled outcome"}
-        </p>
+        <p className={`text-sm font-semibold ${resultTone}`}>{verdict}</p>
       </div>
 
       {evaluated ? (
-        <div className="mt-4 grid grid-cols-2 gap-px bg-line sm:grid-cols-4">
+        <div className="mt-4 grid grid-cols-3 gap-px bg-line">
           <OutcomeMetric label={ticker} value={formatPct(observation.candidate_return_pct)} />
-          <OutcomeMetric label={`${observation.benchmark_ticker} control`} value={formatPct(observation.benchmark_return_pct)} />
-          <OutcomeMetric label="Excess return" value={formatPct(observation.excess_return_pct)} />
-          <OutcomeMetric label="Cash control" value={formatPct(observation.cash_return_pct)} />
+          <OutcomeMetric label={index} value={formatPct(observation.benchmark_return_pct)} />
+          <OutcomeMetric label="Difference" value={formatPoints(observation.excess_return_pct)} />
         </div>
+      ) : soFar ? (
+        <>
+          <p className="mt-4 text-xs font-semibold text-muted">So far, to the {formatDate(soFar.latest_mark_time)} close</p>
+          <div className="mt-2 grid grid-cols-3 gap-px bg-line">
+            <OutcomeMetric label={ticker} value={formatPct(soFar.latest_candidate_return_pct)} />
+            <OutcomeMetric label={index} value={formatPct(soFar.latest_benchmark_return_pct)} />
+            <OutcomeMetric label="Difference" value={formatPoints(difference(soFar.latest_candidate_return_pct, soFar.latest_benchmark_return_pct))} />
+          </div>
+        </>
       ) : (
         <p className="mt-4 text-sm text-muted">
           {observation.candidate_start_time
-            ? `Baseline anchored after capture at ${formatDate(observation.candidate_start_time)}.`
-            : "The first eligible shared settled close has not been anchored yet."}
+            ? `Measured from the ${formatDate(observation.candidate_start_time)} close. The first result appears after the next market close.`
+            : "Measured from the first market close after the prediction, which has not happened yet."}
         </p>
       )}
 
       <p className="mt-3 text-xs leading-5 text-muted">
-        Uses stored adjusted closes from {displayValue(observation.market_data_provider)}. The baseline is the first shared close after capture; the outcome is the first shared close on or after the fixed due date. Current-day and future-dated prices are ineligible.
+        Uses adjusted closing prices from {displayValue(observation.market_data_provider)}, counting only trading days that have finished.
       </p>
       {observation.last_error ? (
         <p className="mt-2 text-xs text-caution">
-          Data status: {displayValue(observation.last_error)}
+          Price data: {displayValue(observation.last_error)}
         </p>
       ) : null}
       {observations.length > 1 ? (
         <div className="mt-4 border-t border-line pt-3">
-          <p className="text-xs font-semibold text-muted">Prior frozen observations</p>
+          <p className="text-xs font-semibold text-muted">Earlier predictions</p>
           <div className="mt-2 divide-y divide-line">
             {observations.slice(1).map((item) => (
               <div key={item.id} className="grid gap-1 py-2 text-xs sm:grid-cols-[1fr_auto_auto] sm:items-center sm:gap-4">
-                <span className="text-muted">Captured {formatDate(item.captured_at)}</span>
-                <span>{displayValue(item.result_label ?? item.status)}</span>
-                <span className="tabular-nums text-muted">{formatPct(item.excess_return_pct)} excess</span>
+                <span className="text-muted">Predicted {formatDate(item.captured_at)}</span>
+                <span>{item.status === "evaluated" ? displayValue(item.result_label) : `Due ${formatDate(item.due_at)}`}</span>
+                <span className="tabular-nums text-muted">{earlierResult(item)}</span>
               </div>
             ))}
           </div>
@@ -924,6 +947,21 @@ function OutcomeSection({
       ) : null}
     </section>
   );
+}
+
+function earlierResult(item: OpportunityCandidate["observations"][number]) {
+  if (item.status === "evaluated") return `${formatPoints(item.excess_return_pct)} vs the index`;
+  if (item.latest_candidate_return_pct == null || item.latest_benchmark_return_pct == null) return "No result yet";
+  return `${formatPoints(item.latest_candidate_return_pct - item.latest_benchmark_return_pct)} vs the index so far`;
+}
+
+function indexName(ticker: string) {
+  return ticker === "SPY" ? "S&P 500" : ticker;
+}
+
+function formatPoints(value?: number | null): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "Not available";
+  return `${value >= 0 ? "+" : ""}${value.toFixed(1)} points`;
 }
 
 function OutcomeMetric({ label, value }: { label: string; value: string }) {

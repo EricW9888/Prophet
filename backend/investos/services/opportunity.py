@@ -998,6 +998,40 @@ class OpportunityDiscoveryService:
         await self.session.commit()
         return summary
 
+    @staticmethod
+    def _mark_so_far(
+        observation: OpportunityCandidateObservation,
+        candidate_prices: dict,
+        benchmark_prices: dict,
+    ) -> None:
+        """Record the result so far from the latest shared settled close.
+
+        The final score still waits for the due date; this only shows how
+        the idea is doing against the index in the meantime.
+        """
+        if observation.candidate_start_time is None:
+            return
+        start_price = float(observation.candidate_start_price or 0.0)
+        benchmark_start = float(observation.benchmark_start_price or 0.0)
+        if start_price <= 0 or benchmark_start <= 0:
+            return
+        start_date = observation.candidate_start_time.date()
+        later = [
+            day
+            for day in set(candidate_prices) & set(benchmark_prices)
+            if day > start_date
+        ]
+        if not later:
+            return
+        latest = max(later)
+        mark_time, price = candidate_prices[latest]
+        _, benchmark_price = benchmark_prices[latest]
+        observation.latest_mark_time = mark_time
+        observation.latest_candidate_return_pct = (price / start_price - 1.0) * 100
+        observation.latest_benchmark_return_pct = (
+            benchmark_price / benchmark_start - 1.0
+        ) * 100
+
     async def _evaluate_observation(
         self,
         observation: OpportunityCandidateObservation,
@@ -1060,6 +1094,7 @@ class OpportunityDiscoveryService:
             ),
         }
         if as_of < observation.due_at:
+            self._mark_so_far(observation, candidate_prices, benchmark_prices)
             observation.last_error = None
             return "pending"
 
@@ -1905,6 +1940,9 @@ class OpportunityDiscoveryService:
             "candidate_return_pct": observation.candidate_return_pct,
             "benchmark_return_pct": observation.benchmark_return_pct,
             "excess_return_pct": observation.excess_return_pct,
+            "latest_mark_time": observation.latest_mark_time,
+            "latest_candidate_return_pct": observation.latest_candidate_return_pct,
+            "latest_benchmark_return_pct": observation.latest_benchmark_return_pct,
             "cash_return_pct": observation.cash_return_pct,
             "result_label": observation.result_label,
             "attempt_count": observation.attempt_count,

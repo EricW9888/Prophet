@@ -250,6 +250,16 @@ class OpportunityCandidateObservation(Base):
     candidate_return_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     benchmark_return_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     excess_return_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # Result so far, from the latest shared settled close before the due date.
+    latest_mark_time: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    latest_candidate_return_pct: Mapped[Optional[float]] = mapped_column(
+        Float, nullable=True
+    )
+    latest_benchmark_return_pct: Mapped[Optional[float]] = mapped_column(
+        Float, nullable=True
+    )
     cash_return_pct: Mapped[float] = mapped_column(Float, default=0.0)
     result_label: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     attempt_count: Mapped[int] = mapped_column(Integer, default=0)
