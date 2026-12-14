@@ -2369,6 +2369,7 @@ class AutomationCoordinator:
         async with async_session_maker() as session:
             try:
                 result = await refresh_briefing(session)
+                publication = result.pop("publication", None)
                 telemetry.last_status = "ok"
                 telemetry.detail = ", ".join(f"{k}={v}" for k, v in result.items())
                 telemetry.summary = {
@@ -2380,6 +2381,13 @@ class AutomationCoordinator:
                     "unchanged": "No new stories since the last ranking.",
                     "empty": "No stories to rank yet.",
                 }.get(result.get("status"), "Updated What matters now.")
+                if publication is not None:
+                    self._log_job_action(
+                        job_name="briefing_refresh",
+                        status="ok",
+                        summary=telemetry.summary,
+                        metadata={"briefing_publication": publication},
+                    )
             except Exception as exc:
                 self._record_job_failure(
                     job_name="briefing_refresh",

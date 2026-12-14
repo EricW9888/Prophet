@@ -839,6 +839,22 @@ async def refresh_briefing(session: AsyncSession) -> dict:
             bool(story.decision_relevance) for story in ranked
         ),
         "with_supported_impact": sum(bool(story.impact_basis) for story in ranked),
+        "publication": {
+            "generated_at": reviewed_at.isoformat(),
+            "stories": [
+                {
+                    "evidence_id": story.evidence_id,
+                    "title": story.title,
+                    "statement": story.lead_statement,
+                    "relevance_evidence_id": (
+                        story.relevance_basis.evidence_id
+                        if story.relevance_basis is not None
+                        else None
+                    ),
+                }
+                for story in ranked
+            ],
+        },
     }
 
 

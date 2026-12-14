@@ -326,15 +326,28 @@ async def test_the_briefing_releases_its_database_connection_before_model_work(
 
 
 async def test_a_ranking_is_stored_and_unchanged_candidates_skip_the_model(isolated):
-    assert (await briefing.refresh_briefing(AsyncMock()))["status"] == "ranked"
+    result = await briefing.refresh_briefing(AsyncMock())
+    assert result["status"] == "ranked"
     stored = briefing.read_briefing()
     assert stored.basis == "model"
     assert [story.key for story in stored.stories] == ["evidence:2"]
+    assert result["publication"]["generated_at"] == stored.generated_at.isoformat()
+    story = stored.stories[0]
+    assert result["publication"]["stories"] == [
+        {
+            "evidence_id": story.evidence_id,
+            "title": story.title,
+            "statement": story.lead_statement,
+            "relevance_evidence_id": None,
+        }
+    ]
     # The holdings go to the model with the stories, so it can judge relevance.
     prompt = isolated.await_args.kwargs["user_prompt"]
     assert '"weight_pct": 100.0' in prompt and "Synthetic statement 1" in prompt
 
-    assert (await briefing.refresh_briefing(AsyncMock()))["status"] == "unchanged"
+    unchanged = await briefing.refresh_briefing(AsyncMock())
+    assert unchanged["status"] == "unchanged"
+    assert "publication" not in unchanged
     assert isolated.await_count == 1
 
 
