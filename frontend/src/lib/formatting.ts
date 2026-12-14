@@ -65,6 +65,27 @@ export function readableMachineText(text: string | null | undefined): string {
     .join("");
 }
 
+const RECORD_ID = String.raw`[a-z][a-z_]*:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`;
+const CITED_RECORDS = new RegExp(String.raw`\s*\((?:\s*(?:evidence(?:_refs?)?|refs?|sources?)\s*:\s*)?(?:${RECORD_ID}\s*[,;]?\s*)+\)`, "gi");
+const BARE_RECORD = new RegExp(String.raw`[ \t]*\b${RECORD_ID}\b`, "gi");
+
+/**
+ * Model prose with its inline record identifiers removed, such as
+ * "(evidence: setup:2cd5…)". The identifiers mean nothing to a reader; the
+ * cited records are kept, and shown, as the record's own evidence list.
+ */
+export function withoutRecordIds(text: string | null | undefined): string {
+  if (!text) return "";
+  if (!new RegExp(RECORD_ID, "i").test(text)) return text;
+  return text
+    .replace(CITED_RECORDS, "")
+    .replace(BARE_RECORD, "")
+    .replace(/\s+([,.;:])/g, "$1")
+    .replace(/([,;])(?=[,.;])/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
 /** A label in sentence case: machine text in words, first letter capital, nothing lowercased. Non-text passes through. */
 export function labelText<T>(value: T): T | string {
   if (typeof value !== "string") return value;

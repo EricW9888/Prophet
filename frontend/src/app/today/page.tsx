@@ -130,10 +130,6 @@ export default function TodayPage() {
           <Link href="/" className="ml-auto text-sm font-medium text-action hover:underline">Portfolio</Link>
         </section>
 
-        <Link href="/verification" className="inline-block text-sm font-medium text-action hover:underline xl:hidden">
-          {reads.reviews?.total ? `${reads.reviews.total} investment ${reads.reviews.total === 1 ? "review" : "reviews"} pending` : "Review queue"}
-        </Link>
-
         <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
           <div className="min-w-0 space-y-6">
           <section aria-labelledby="today-stories" className="min-w-0 space-y-3">
@@ -247,7 +243,8 @@ export default function TodayPage() {
           <TodayLeads />
           </div>
 
-          <div className="min-w-0 space-y-6">
+          {/* Decisions waiting for the owner come first on a narrow screen; beside the briefing on a wide one. */}
+          <div className="order-first min-w-0 space-y-6 xl:order-none">
             <section aria-labelledby="today-review" className="space-y-3">
               <div className="flex items-baseline justify-between gap-3">
                 <h2 id="today-review" className="text-lg font-semibold">Waiting for you</h2>

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
 import { apiFetch } from "@/lib/api";
+import { withoutRecordIds } from "@/lib/formatting";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { researchHref } from "@/lib/workflows";
 
@@ -19,6 +20,7 @@ type Lead = {
 export default function TodayLeads() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [updating, setUpdating] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { read, status } = useWorkspaceReads<"leads">();
@@ -69,7 +71,11 @@ export default function TodayLeads() {
                   {lead.ticker} · <time dateTime={lead.captured_at}>{new Date(lead.captured_at).toLocaleDateString(undefined, { dateStyle: "medium" })}</time>
                 </p>
                 <p className="font-medium">{lead.title}</p>
-                <p className="text-sm leading-relaxed text-muted">{lead.why_now}</p>
+                <p className={`text-sm leading-relaxed text-muted ${expanded === lead.id ? "" : "line-clamp-3"}`}>{withoutRecordIds(lead.why_now)}</p>
+                {withoutRecordIds(lead.why_now).length > 240 ? (
+                  <button type="button" className="text-xs font-medium text-action hover:underline" aria-expanded={expanded === lead.id}
+                    onClick={() => setExpanded(expanded === lead.id ? null : lead.id)}>{expanded === lead.id ? "Show less" : "Show more"}</button>
+                ) : null}
                 <div className="flex flex-wrap gap-2">
                   <Link className="workspace-control" href={researchHref({ subject_id: lead.entity_id, subject_type: "entity", subject_name: lead.ticker },
                     `Investigate this lead: ${lead.title}. Verify what changed and when, why it could matter, and what evidence would rule it out.`)}>Research</Link>

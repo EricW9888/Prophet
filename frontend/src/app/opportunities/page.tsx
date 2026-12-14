@@ -1,6 +1,6 @@
 "use client";
 
-import { labelText, safeFormatCurrency } from "@/lib/formatting";
+import { labelText, safeFormatCurrency, withoutRecordIds } from "@/lib/formatting";
 import { evidenceTitle } from "@/lib/opportunity-evidence";
 import Link from "next/link";
 import {
@@ -514,7 +514,7 @@ export default function OpportunitiesPage() {
                         </span>
                         {candidate.signal_stage ? <span className="text-xs text-muted">{displayValue(candidate.signal_stage)}</span> : null}
                       </div>
-                      <p className="mt-3 line-clamp-2 break-words text-xs leading-5 text-muted">{candidate.why_now}</p>
+                      <p className="mt-3 line-clamp-2 break-words text-xs leading-5 text-muted">{withoutRecordIds(candidate.why_now)}</p>
                     </button>
                   ))
                 )}
@@ -549,15 +549,15 @@ export default function OpportunitiesPage() {
                   <div className="grid gap-6 lg:grid-cols-2">
                     <section className="min-w-0">
                       <h3 className="text-xs font-semibold text-muted">Why now</h3>
-                      <p className="mt-2 break-words text-sm leading-6 text-foreground">{selected.why_now}</p>
+                      <p className="mt-2 break-words text-sm leading-6 text-foreground">{withoutRecordIds(selected.why_now)}</p>
                     </section>
                     <section className="min-w-0">
                       <h3 className="text-xs font-semibold text-muted">Investable thesis</h3>
-                      <p className="mt-2 break-words text-sm leading-6 text-foreground">{selected.investable_thesis}</p>
+                      <p className="mt-2 break-words text-sm leading-6 text-foreground">{withoutRecordIds(selected.investable_thesis)}</p>
                     </section>
                     <section className="min-w-0">
                       <h3 className="text-xs font-semibold text-muted">Expected edge</h3>
-                      <p className="mt-2 break-words text-sm leading-6 text-foreground">{selected.expected_edge}</p>
+                      <p className="mt-2 break-words text-sm leading-6 text-foreground">{withoutRecordIds(selected.expected_edge)}</p>
                     </section>
                   </div>
 
@@ -586,7 +586,7 @@ export default function OpportunitiesPage() {
                     <DeferredDisclosure title="Model notes from capture" className="border border-line px-3 py-2" contentClassName="mt-3 grid gap-4 lg:grid-cols-3">
                       <section className="min-w-0">
                         <h3 className="text-xs font-semibold text-muted">Portfolio impact</h3>
-                        <p className="mt-2 break-words text-sm leading-6">{selected.portfolio_transmission}</p>
+                        <p className="mt-2 break-words text-sm leading-6">{withoutRecordIds(selected.portfolio_transmission)}</p>
                       </section>
                       <ListSection title="Assumptions" items={selected.assumptions} tone="warning" />
                       <ListSection title="Uncertainties" items={selected.uncertainties} tone="warning" />
