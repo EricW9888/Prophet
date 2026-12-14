@@ -21,7 +21,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNow } from "@/lib/use-now";
 
 import { useWorkspaceReads } from "@/lib/workspace-reads";
@@ -131,6 +131,7 @@ export default function OpportunitiesPage() {
   const [settings, setSettings] = useState<IntegrationSettings | null>(null);
   const [automation, setAutomation] = useState<AutomationStatus | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const detailRef = useRef<HTMLElement | null>(null);
   const [expandedRun, setExpandedRun] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -498,6 +499,10 @@ export default function OpportunitiesPage() {
                       onClick={() => {
                         setSelectedId(candidate.id);
                         setReviewReason(candidate.review_reason ?? "");
+                        // Below the wide layout the details sit under the whole list: bring them into view.
+                        if (!window.matchMedia("(min-width: 1280px)").matches) {
+                          requestAnimationFrame(() => detailRef.current?.scrollIntoView({ block: "start" }));
+                        }
                       }}
                       className={`w-full border p-4 text-left transition ${selectedId === candidate.id ? "border-slate-900 bg-white dark:border-slate-100 dark:bg-slate-950" : "border-slate-200 bg-transparent hover:border-slate-400 dark:border-slate-800 dark:hover:border-slate-600"}`}
                     >
@@ -506,7 +511,7 @@ export default function OpportunitiesPage() {
                           <p className="text-sm font-semibold text-blue-700 dark:text-blue-300">{candidate.ticker}</p>
                           <p className="mt-1 line-clamp-2 break-words text-sm font-medium">{candidate.title}</p>
                         </div>
-                        {prioritiesDiffer ? <span className="shrink-0 text-sm font-semibold tabular-nums">{Math.round(candidate.priority_score * 100)}</span> : null}
+                        {prioritiesDiffer ? <span className="shrink-0 text-xs text-muted">Priority <span className="text-sm font-semibold tabular-nums text-foreground">{Math.round(candidate.priority_score * 100)}</span></span> : null}
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-2">
                         <span className={`rounded border px-2 py-0.5 text-xs font-medium ${statusTone(candidate.status)}`}>
@@ -521,7 +526,7 @@ export default function OpportunitiesPage() {
               </div>
             </aside>
 
-            <section className={`min-w-0 ${filteredCandidates.length === 0 ? "hidden xl:block" : ""}`}>
+            <section ref={detailRef} className={`min-w-0 scroll-mt-[calc(var(--app-header-height)+1rem)] ${filteredCandidates.length === 0 ? "hidden xl:block" : ""}`}>
               {!selected ? (
                 <div className="flex min-h-64 items-center justify-center border border-dashed border-line-strong text-sm text-muted">Select a candidate to inspect its evidence and thesis.</div>
               ) : (
