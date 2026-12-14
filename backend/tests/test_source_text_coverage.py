@@ -766,6 +766,7 @@ async def test_changed_metric_value_is_not_deduplicated_as_same_source_axis(
             source=await session.get(Source, evidence.source_id),
             subject={"entity_id": entity.id, "security_id": None, "name": subject_name},
             payloads=values,
+            normalized_date_source="Approved capacity as of 2026-11-01.",
             result={"skipped_existing": 0},
         )
     else:

@@ -1,4 +1,5 @@
 from copy import deepcopy
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -121,6 +122,14 @@ async def test_extraction_retains_all_generated_objects_through_database(
 ):
     subject = f"Synthetic operating company {uuid4().hex}"
     payload = extraction_payload(subject)
+    for field in ("events", "facts", "claims"):
+        payload[field][0]["event_time_raw"] = "June 2, 2026"
+        payload[field][1]["event_time_raw"] = "June 3, 2026"
+    payload["claims"][1]["valid_until_raw"] = "July 3, 2026"
+    payload["claims"][2]["valid_until_raw"] = "July 2, 2026"
+    for field in ("fundamental_metrics", "market_setup_signals"):
+        payload[field][0]["as_of_raw"] = "June 2, 2026"
+        payload[field][1]["as_of_raw"] = "June 3, 2026"
     # Keep the persistence reproducer within the old provider schema; investment
     # object representation limits are exercised independently below.
     if not investment_objects:
@@ -154,9 +163,13 @@ async def test_extraction_retains_all_generated_objects_through_database(
     evidence, item = await source_fixture(session, "Synthetic source observations")
     evidence.is_processed = False
     evidence.raw_content_ref = "synthetic/source.txt"
+    evidence.public_time = datetime(2026, 6, 7, 14, tzinfo=UTC)
+    evidence.ingest_time = datetime(2026, 6, 7, 14, 1, tzinfo=UTC)
     item.processing_status = "extraction_pending"
     worker = ExtractionWorker(session)
-    worker.storage.get_object = AsyncMock(return_value=b"Synthetic source observations")
+    worker.storage.get_object = AsyncMock(
+        return_value=b"Synthetic source observations from June 2, 2026. A target is due July 2, 2026."
+    )
     outcome = await worker.process_evidence(evidence.id)
     summary = await session.scalar(
         select(Profile.executive_summary)
@@ -185,6 +198,12 @@ async def test_extraction_retains_all_generated_objects_through_database(
             statement = select(model).where(model.source_item_id == item.id)
         stored = list(await session.scalars(statement))
         assert len(stored) == len(payload[field]), (field, outcome)
+        if model in {Event, Fact, Claim}:
+            dated = [row for row in stored if row.event_time is not None]
+            assert [row.event_time.date().isoformat() for row in dated] == [
+                "2026-06-02"
+            ]
+            assert all(row.eligible_action_time >= row.created_at for row in stored)
         if model in {Fact, Claim}:
             assert all(row.promotion_eligible is False for row in stored)
         if model is Event:
@@ -196,6 +215,18 @@ async def test_extraction_retains_all_generated_objects_through_database(
         if model is Claim:
             kinds = sorted(str(row.claim_kind) for row in stored)
             assert kinds == ["None"] + ["forecast"] * 8
+            deadlines = [row.valid_until for row in stored if row.valid_until]
+            assert [date.date().isoformat() for date in deadlines] == ["2026-07-02"]
+        if model in {FundamentalMetric, MarketSetupSignal}:
+            name_field = "metric_name" if model is FundamentalMetric else "signal_name"
+            if investment_objects:
+                dated_objects = {getattr(row, name_field): row.as_of for row in stored}
+                assert (
+                    dated_objects[payload[field][0][name_field]].date().isoformat()
+                    == "2026-06-02"
+                )
+                fallback = evidence.public_time if model is FundamentalMetric else None
+                assert dated_objects[payload[field][1][name_field]] == fallback
     assert evidence.is_processed is True
     await session.rollback()
 
