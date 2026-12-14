@@ -115,3 +115,66 @@ async def test_a_company_name_without_its_legal_suffix_is_an_exact_match(
     await session.commit()
     results = await GraphService(session).search_nodes(query=f"zr{tag}", limit=5)
     assert [r.node_id for r in results[:2]] == [company.id, shorter.id]
+
+
+async def test_the_subject_list_counts_every_stored_connection(workflow_session):
+    """The list ranks subjects by all their relationships, not a loaded sample."""
+    session = workflow_session
+    tag = uuid4().hex[:6].upper()
+    hub = await _company(session, f"Hub{tag}")
+    leaf = await _company(session, f"Leaf{tag}")
+    person = Entity(name=f"Person{tag}", entity_type="person")
+    session.add(person)
+    await session.flush()
+    for index in range(3):
+        other = await _company(session, f"Other{tag}{index}")
+        session.add(
+            Edge(
+                source_type="entity",
+                source_id=hub.id,
+                target_type="entity",
+                target_id=other.id,
+                relationship_type="supplies",
+            )
+        )
+    session.add(
+        Edge(
+            source_type="entity",
+            source_id=leaf.id,
+            target_type="entity",
+            target_id=hub.id,
+            relationship_type="competes_with",
+        )
+    )
+    # Two records from the same document are not a connection.
+    session.add(
+        Edge(
+            source_type="entity",
+            source_id=leaf.id,
+            target_type="entity",
+            target_id=person.id,
+            relationship_type="shares_source_context",
+        )
+    )
+    await session.commit()
+    service = GraphService(session)
+
+    companies = await service.list_subjects(kind="company", limit=100)
+    counts = {item.label: item.connections for item in companies.items}
+    assert counts[f"Hub{tag}"] == 4
+    assert counts[f"Leaf{tag}"] == 1
+    assert companies.items[0].label == f"Hub{tag}"
+    assert all(item.kind == "company" for item in companies.items)
+    assert companies.total == next(
+        kind.count for kind in companies.kinds if kind.kind == "company"
+    )
+
+    people = await service.list_subjects(kind="person", limit=100)
+    assert {item.label: item.connections for item in people.items}[f"Person{tag}"] == 0
+
+    by_name = await service.list_subjects(kind="company", sort="name", limit=100)
+    labels = [item.label for item in by_name.items]
+    assert labels == sorted(labels, key=str.lower)
+
+    second_page = await service.list_subjects(kind="company", offset=1, limit=1)
+    assert second_page.items[0].label == companies.items[1].label

@@ -8,7 +8,20 @@ from itertools import zip_longest
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import case, column, desc, func, or_, select, true, tuple_, values
+from sqlalchemy import (
+    and_,
+    case,
+    column,
+    desc,
+    func,
+    literal,
+    or_,
+    select,
+    true,
+    tuple_,
+    union_all,
+    values,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
@@ -43,6 +56,9 @@ from investos.schemas.graph import (
     GraphNodeLayoutItem,
     GraphRelationResponse,
     GraphSearchResultResponse,
+    GraphSubjectKindCount,
+    GraphSubjectListItem,
+    GraphSubjectListResponse,
     GraphWebEdgeResponse,
     GraphWebNodeResponse,
 )
@@ -705,6 +721,117 @@ class GraphService:
         }
         await SourcePassageService(self.session).attach([descriptor])
         return descriptor.get("source_passage")
+
+    async def list_subjects(
+        self,
+        *,
+        kind: str | None = None,
+        sort: Literal["connected", "recent", "name"] = "connected",
+        offset: int = 0,
+        limit: int = 20,
+    ) -> GraphSubjectListResponse:
+        """Page through every stored subject (entity or theme).
+
+        Connections are counted over all stored relationships, not over the
+        records a map happens to have loaded. Links that only say two records
+        came from the same document are not counted, as on the map.
+        """
+        offset = max(0, offset)
+        limit = max(1, min(limit, 100))
+        counted = Edge.relationship_type != "shares_source_context"
+        ends = union_all(
+            select(
+                Edge.source_type.label("node_type"),
+                Edge.source_id.label("node_id"),
+                Edge.created_at.label("at"),
+            ).where(counted, Edge.source_type.in_(("entity", "theme"))),
+            select(
+                Edge.target_type.label("node_type"),
+                Edge.target_id.label("node_id"),
+                Edge.created_at.label("at"),
+            ).where(counted, Edge.target_type.in_(("entity", "theme"))),
+        ).subquery()
+        degree = (
+            select(
+                ends.c.node_type,
+                ends.c.node_id,
+                func.count().label("connections"),
+                func.max(ends.c.at).label("last_connected_at"),
+            )
+            .group_by(ends.c.node_type, ends.c.node_id)
+            .subquery()
+        )
+
+        def rows(node_type: str, model, kind_column):
+            return (
+                select(
+                    literal(node_type).label("node_type"),
+                    model.id.label("node_id"),
+                    model.name.label("label"),
+                    kind_column.label("kind"),
+                    func.coalesce(degree.c.connections, 0).label("connections"),
+                    degree.c.last_connected_at,
+                )
+                .select_from(model)
+                .outerjoin(
+                    degree,
+                    and_(
+                        degree.c.node_type == node_type,
+                        degree.c.node_id == model.id,
+                    ),
+                )
+            )
+
+        subjects = union_all(
+            rows("entity", Entity, func.coalesce(Entity.entity_type, "entity")),
+            rows("theme", Theme, literal("theme")),
+        ).subquery()
+        kinds = (
+            await self.session.execute(
+                select(subjects.c.kind, func.count())
+                .group_by(subjects.c.kind)
+                .order_by(desc(func.count()), subjects.c.kind)
+            )
+        ).all()
+        chosen = select(subjects)
+        if kind:
+            chosen = chosen.where(subjects.c.kind == kind)
+        chosen = chosen.subquery()
+        total = int(
+            await self.session.scalar(select(func.count()).select_from(chosen)) or 0
+        )
+        order = {
+            "connected": (desc(chosen.c.connections),),
+            "recent": (desc(chosen.c.last_connected_at).nulls_last(),),
+            "name": (),
+        }[sort]
+        page = (
+            await self.session.execute(
+                select(chosen)
+                .order_by(
+                    *order,
+                    func.lower(chosen.c.label),
+                    chosen.c.node_id,
+                )
+                .offset(offset)
+                .limit(limit)
+            )
+        ).all()
+        return GraphSubjectListResponse(
+            total=total,
+            kinds=[GraphSubjectKindCount(kind=k, count=int(n)) for k, n in kinds],
+            items=[
+                GraphSubjectListItem(
+                    node_type=row.node_type,
+                    node_id=row.node_id,
+                    label=row.label,
+                    kind=row.kind,
+                    connections=int(row.connections),
+                    last_connected_at=row.last_connected_at,
+                )
+                for row in page
+            ],
+        )
 
     async def search_nodes(
         self,
