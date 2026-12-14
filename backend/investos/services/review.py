@@ -43,6 +43,7 @@ from investos.services.receipt_attention import ReceiptAttentionService
 from investos.services.source_claim_policy import (
     days_between,
     source_claim_due_at,
+    source_claim_due_at_sql,
     source_claim_priority,
 )
 
@@ -558,8 +559,9 @@ class ReviewService:
                     Claim.is_deprecated.is_(False),
                     (SourceClaimRecord.next_assessment_at.is_(None))
                     | (SourceClaimRecord.next_assessment_at <= now),
+                    source_claim_due_at_sql() <= now,
                 )
-                .order_by(SourceClaimRecord.claim_time)
+                .order_by(SourceClaimRecord.claim_time, SourceClaimRecord.id)
                 .limit(SOURCE_CLAIM_REVIEW_LIMIT)
             )
         ).all()

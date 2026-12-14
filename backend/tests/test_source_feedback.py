@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from investos.models.catalog import (
     SourceClaimRecord,
@@ -31,7 +31,11 @@ from investos.services.source import (
     SourceService,
 )
 from investos.services.source_assessment_state import LEGACY_UNAVAILABLE_ASSESSMENT
-from investos.services.source_claim_policy import source_claim_priority
+from investos.services.source_claim_policy import (
+    source_claim_due_at,
+    source_claim_due_at_sql,
+    source_claim_priority,
+)
 from investos.services.source_learning import SourceLearningService
 from tests.test_investor_workflows import source_records, workflow_session
 
@@ -679,6 +683,129 @@ def test_late_discovery_keeps_target_but_review_starts_at_recording_and_honors_r
     assert source_claim_review_target(record, claim) == target
     assert ReviewService._source_claim_due_at(record, claim) == discovered
     assert source_claim_next_review_at(record, claim) == retry
+
+
+async def test_source_claim_query_matches_due_policy_across_calendar_boundaries(
+    workflow_session,
+):
+    session = workflow_session
+    await session.execute(text("SET LOCAL TIME ZONE 'America/Chicago'"))
+    raw, item = await source_records(session)
+    recorded_at = datetime(2026, 3, 7, 18, tzinfo=timezone.utc)
+    target = recorded_at + timedelta(days=9)
+    stale_after = recorded_at + timedelta(days=11)
+    later_ingest = recorded_at + timedelta(days=15)
+    cases = (
+        (target, stale_after, "visionary", 5, recorded_at, target),
+        (
+            None,
+            stale_after,
+            "visionary",
+            5,
+            recorded_at,
+            recorded_at + timedelta(days=5),
+        ),
+        (None, stale_after, "tactical", None, recorded_at, stale_after),
+        (None, None, " Tactical ", 0, recorded_at, recorded_at + timedelta(days=7)),
+        (None, None, "legacy", None, recorded_at, recorded_at + timedelta(days=30)),
+        (target, stale_after, "tactical", None, later_ingest, later_ingest),
+    )
+    for index, (valid_until, stale, horizon, days, ingest, expected) in enumerate(
+        cases
+    ):
+        claim = Claim(
+            source_item_id=item.id,
+            statement=f"Synthetic date policy case {index}",
+            claim_type="forecast",
+            confidence=0.7,
+            tier="signal",
+            importance="medium",
+            directness="secondary",
+            novelty="historical",
+            contradiction_role="neutral",
+            valid_until=valid_until,
+            stale_after=stale,
+            target_horizon=horizon,
+            ingest_time=ingest,
+            created_at=recorded_at,
+        )
+        session.add(claim)
+        await session.flush()
+        record = SourceClaimRecord(
+            source_id=raw.source_id,
+            claim_id=claim.id,
+            claim_time=recorded_at,
+            assessment="pending",
+            horizon_days=days,
+        )
+        session.add(record)
+        await session.flush()
+        actual = await session.scalar(
+            select(source_claim_due_at_sql())
+            .select_from(SourceClaimRecord)
+            .join(Claim, SourceClaimRecord.claim_id == Claim.id)
+            .where(SourceClaimRecord.id == record.id)
+        )
+        assert actual == source_claim_due_at(record, claim) == expected
+
+
+@pytest.mark.parametrize("retry", [False, True], ids=["fresh", "retry"])
+async def test_source_claim_batches_limit_due_records_only(
+    workflow_session, monkeypatch, retry
+):
+    session = workflow_session
+    raw, item = await source_records(session)
+    clock = datetime.now(timezone.utc)
+    claim_time = clock - timedelta(days=60)
+    records = []
+    for index, target in enumerate(
+        (clock + timedelta(days=10), clock - timedelta(days=1))
+    ):
+        recorded_at = claim_time + timedelta(days=index)
+        claim = Claim(
+            source_item_id=item.id,
+            statement=f"Synthetic output forecast {index}",
+            claim_type="forecast",
+            claim_kind="forecast",
+            confidence=0.7,
+            tier="signal",
+            importance="medium",
+            directness="secondary",
+            novelty="historical",
+            contradiction_role="neutral",
+            valid_until=target,
+            ingest_time=recorded_at,
+            created_at=recorded_at,
+        )
+        session.add(claim)
+        await session.flush()
+        record = SourceClaimRecord(
+            source_id=raw.source_id,
+            claim_id=claim.id,
+            claim_time=recorded_at,
+            assessment="pending",
+            assessment_attempt_count=int(retry),
+            next_assessment_at=(clock - timedelta(hours=2 - index) if retry else None),
+        )
+        session.add(record)
+        records.append(record)
+    await session.flush()
+
+    source_service = SourceService(session)
+    proposal = AsyncMock(return_value=None)
+    monkeypatch.setattr(source_service, "propose_claim_assessment", proposal)
+    result = await source_service.assess_due_source_claims(
+        apply=False, limit=1, scan_limit=2
+    )
+    assert result["due"] == 1
+    proposal.assert_awaited_once_with(
+        claim_record_id=records[1].id, apply=False, min_confidence=0.75
+    )
+
+    monkeypatch.setattr("investos.services.review.SOURCE_CLAIM_REVIEW_LIMIT", 1)
+    generated = []
+    await ReviewService(session)._queue_source_claim_assessments(generated)
+    assert [item.item_id for item in generated] == [records[1].id]
 
 
 def test_source_claim_review_copy_is_specific_and_actionable():
