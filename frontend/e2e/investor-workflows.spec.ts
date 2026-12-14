@@ -1132,7 +1132,7 @@ test("Today opens model work with answers, deferrals, failures and tests counted
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/today");
   const routing = page.getByRole("region", { name: "Model provider", exact: true });
-  await expect(routing).toContainText("Model routing · NVIDIA NIM · Available");
+  await expect(routing).toContainText("Models · 1 of 2 taking work");
   await expect(routing.getByRole("link", { name: "Model connections (2)" })).toHaveAttribute("href", "/settings?tab=models");
   const activityMenu = page.getByLabel("Workspace activity: Standing by", { exact: true });
   await expect(activityMenu).toHaveCount(1);

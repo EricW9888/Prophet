@@ -138,6 +138,26 @@ export function describeModelHealth(health: ModelHealth): { label: string; tone:
 
 /** Why model work is waiting, in one line, with the detail one step away. */
 export function providerStatusSentence(health: ProviderHealth): { paused: boolean; text: string } {
+  const connections = health.connections ?? [];
+  if (connections.length > 1) {
+    // Several models share the work: name how many can take it and which one
+    // answered last, not one connection's state (2026-12-13: "why just one
+    // model, how to see the others").
+    const taking = connections.filter(connection => connection.available ?? connection.state === "healthy").length;
+    const latest = connections
+      .filter(connection => connection.last_success_at)
+      .sort((a, b) => Date.parse(b.last_success_at ?? "") - Date.parse(a.last_success_at ?? ""))[0];
+    const when = latest?.last_success_at
+      ? new Date(latest.last_success_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+      : null;
+    return {
+      paused: taking === 0,
+      text: [
+        `Models · ${taking} of ${connections.length} taking work`,
+        when && latest ? `Last answer ${when} from ${(latest.model ?? latest.name).split("/").pop()}` : null,
+      ].filter(Boolean).join(" · "),
+    };
+  }
   const name = PROVIDER_NAMES[health.provider ?? ""] ?? health.provider ?? "The model provider";
   const status = describeModelHealth(health);
   const alternateWorking = health.connections?.some(connection => connection.available ?? connection.state === "healthy");
