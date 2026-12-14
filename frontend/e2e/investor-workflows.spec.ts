@@ -1081,6 +1081,30 @@ test("Activity shows research results and their receipts without promoting raw p
   expect(mutations).toEqual([]);
 });
 
+test("Activity keeps separate published briefings even when their counts agree", async ({ page }) => {
+  const firstId = "12345678-1234-4234-8234-123456789014";
+  const secondId = "12345678-1234-4234-8234-123456789015";
+  const run = { timestamp: end, source: "automation", action_type: "briefing_refresh",
+    status: "ok", summary: "Ranked one story for What matters now." };
+  const mutations = await useFixtureApi(page, url => {
+    if (url.pathname === "/api_proxy/activity/agent") {
+      return [[firstId, "Synthetic policy release"], [secondId, "Synthetic supplier release"]].map(([id, title]) => ({
+        ...run, id,
+        metadata: { briefing_publication: { generated_at: end, stories: [{ evidence_id: id, title, statement: `${title} changed the outlook.` }] } },
+      }));
+    }
+  });
+  await page.goto("/activity");
+  const work = page.getByRole("region", { name: "Work log" });
+  const briefings = work.getByText("What matters now", { exact: true });
+  await expect(briefings).toHaveCount(2);
+  await briefings.nth(0).click();
+  await briefings.nth(1).click();
+  await expect(work.getByRole("link", { name: "Synthetic policy release" })).toHaveAttribute("href", `/sources/evidence/${firstId}`);
+  await expect(work.getByRole("link", { name: "Synthetic supplier release" })).toHaveAttribute("href", `/sources/evidence/${secondId}`);
+  expect(mutations).toEqual([]);
+});
+
 test("Today opens model work with answers, deferrals, failures and tests counted separately", async ({ page }) => {
   const mutations = await useFixtureApi(page, url => {
     if (url.pathname === "/api_proxy/agent/turn-jobs") return { jobs: [] };

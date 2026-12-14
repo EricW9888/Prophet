@@ -13,7 +13,7 @@ import AlertInbox from "@/components/AlertInbox";
 import { AgentActionLogItem, apiFetch } from "@/lib/api";
 import { activityStatus, activityTrigger, foldSteps, groupRepeats, isStep, researchActivity, stepsLine, type Repeated, type Tone } from "@/lib/activity-feed";
 import { formatUserLabel, readableMachineText } from "@/lib/formatting";
-import { activityAlertsHref, modelWorkHref } from "@/lib/workflows";
+import { activityAlertsHref, isRecordId, modelWorkHref } from "@/lib/workflows";
 import { actionLabel, jobLabel } from "@/lib/job-copy";
 
 const SOURCES = ["all", "automation", "chat", "research"] as const;
@@ -46,6 +46,11 @@ function isResearchMiss(item: AgentActionLogItem) {
 
 function questionId(item: AgentActionLogItem) {
   return typeof item.metadata?.question_id === "string" ? item.metadata.question_id : null;
+}
+
+function activityRepeatKey(item: FeedItem) {
+  if (item.metadata?.briefing_publication) return item.id;
+  return JSON.stringify([item.source, item.action_type, item.status, item.displayTitle, item.displaySummary, item.evidenceId, questionId(item)]);
 }
 
 function mergeRelatedActions(items: AgentActionLogItem[]): FeedItem[] {
@@ -298,7 +303,7 @@ function ActivityLog({ sessionId }: { sessionId: string | null }) {
               <h2 className="mb-2 text-sm font-semibold text-foreground">{day}</h2>
               <ul className="divide-y divide-line border-y border-line">
                 {foldSteps(
-                  groupRepeats(dayItems, (item) => JSON.stringify([item.source, item.action_type, item.status, item.displayTitle, item.displaySummary, item.evidenceId, questionId(item)])).map((repeat) => ({ ...repeat, status: repeat.item.status, source: repeat.item.source, action_type: repeat.item.action_type })),
+                  groupRepeats(dayItems, activityRepeatKey).map((repeat) => ({ ...repeat, status: repeat.item.status, source: repeat.item.source, action_type: repeat.item.action_type })),
                   (repeat) => repeat.count,
                 ).map((run) =>
                   run.kind === "result" ? (
@@ -328,6 +333,9 @@ function ActivityLog({ sessionId }: { sessionId: string | null }) {
 function ActivityRow({ item, count, earliest }: Repeated<FeedItem>) {
   const state = item.displayStatus;
   const raw = item.source === "research" ? item.summary : null;
+  const publication = item.metadata?.briefing_publication as {
+    stories?: Array<{ evidence_id: string | null; title: string | null; statement: string | null; relevance_evidence_id?: string | null }>;
+  } | undefined;
   const trigger = activityTrigger(item.metadata?.automation_trigger, item.source === "research" ? item.metadata?.trigger : null);
   return (
     <li key={item.id} className="py-2">
@@ -344,6 +352,21 @@ function ActivityRow({ item, count, earliest }: Repeated<FeedItem>) {
         </summary>
         <div className="mt-2 space-y-2 text-sm sm:pl-[5.5rem]">
           {item.displaySummary ? <p className="leading-relaxed text-foreground">{item.displaySummary}</p> : null}
+          {Array.isArray(publication?.stories) && publication.stories.length > 0 ? (
+            <ul className="space-y-2">
+              {publication.stories.map((story, index) => (
+                <li className="min-w-0" key={story.evidence_id ?? index}>
+                  <p className="break-words">{story.statement ?? story.title}</p>
+                  {isRecordId(story.evidence_id) ? (
+                    <Link className="text-action underline" href={`/sources/evidence/${story.evidence_id}`}>{story.title ?? "Open source record"}</Link>
+                  ) : null}
+                  {isRecordId(story.relevance_evidence_id) && story.relevance_evidence_id !== story.evidence_id ? (
+                    <Link className="ml-2 text-action underline" href={`/sources/evidence/${story.relevance_evidence_id}`}>Evidence for relevance</Link>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {item.related?.map((other) => (
             <p key={other.id} className="leading-relaxed text-muted">
               {timeOfDay(other.timestamp)} · {other.displayStatus.label}{other.displaySummary ? ` · ${other.displaySummary}` : ""}

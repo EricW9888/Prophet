@@ -100,6 +100,10 @@ async def test_briefing_ranking_reports_in_words(coordinator, monkeypatch):
                 "stories": 8,
                 "candidates": 20,
                 "with_decision_relevance": 3,
+                "publication": {
+                    "generated_at": "2026-12-13T22:00:00+00:00",
+                    "stories": [{"evidence_id": "synthetic"}],
+                },
             }
         ),
     )
@@ -108,6 +112,11 @@ async def test_briefing_ranking_reports_in_words(coordinator, monkeypatch):
         "Ranked 8 stories from 20 candidates for What matters now. "
         "3 had a cited reason for appearing."
     )
+    receipt = coordinator._log_job_action.call_args.kwargs
+    assert receipt["metadata"]["briefing_publication"]["stories"] == [
+        {"evidence_id": "synthetic"}
+    ]
+    assert "publication" not in coordinator.telemetry["briefing_refresh"].detail
 
 
 async def test_peer_links_alone_are_reported_not_called_idle(coordinator, monkeypatch):
