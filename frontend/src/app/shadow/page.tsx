@@ -16,7 +16,7 @@ import { useWorkspaceReads } from "@/lib/workspace-reads";
 import WorkspaceState, { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
 import { API_BASE, apiFetch, ShadowExperiment, ShadowFamily } from "@/lib/api";
 import { isRecordId } from "@/lib/workflows";
-import { formatUserLabel, readableMachineText, safeFormatCurrency } from "@/lib/formatting";
+import { formatUserLabel, readableMachineText, safeFormatCurrency, withoutRecordIds } from "@/lib/formatting";
 import { isFinishedPaperRun, shadowCheckpointActivity, shadowCheckpointFellBack, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
 
 export default function ShadowPage() {
@@ -1187,15 +1187,15 @@ function OpportunitySummary({
         <p className="text-muted">{[stage, profile.opportunity_type?.replaceAll("_", " "), profile.priority_score == null ? null : `Priority ${(profile.priority_score * 100).toFixed(0)}%`].filter(Boolean).join(" · ")}</p>
       </div>
       <dl className="grid gap-4 leading-relaxed lg:grid-cols-2">
-        <div className="max-w-[76ch]"><dt className="font-medium">Thesis</dt><dd className="text-muted">{profile.investable_thesis}</dd></div>
-        {profile.why_now && <div className="max-w-[76ch]"><dt className="font-medium">Why now</dt><dd className="text-muted">{profile.why_now}</dd></div>}
+        <div className="max-w-[76ch]"><dt className="font-medium">Thesis</dt><dd className="text-muted">{withoutRecordIds(profile.investable_thesis)}</dd></div>
+        {profile.why_now && <div className="max-w-[76ch]"><dt className="font-medium">Why now</dt><dd className="text-muted">{withoutRecordIds(profile.why_now)}</dd></div>}
       </dl>
       <details className="border border-line p-3">
         <summary className="cursor-pointer font-medium">Evidence, assumptions, and risk controls</summary>
         <dl className="mt-3 grid gap-4 leading-relaxed lg:grid-cols-2">
           {pricedIn && <div className="max-w-[76ch]"><dt className="font-medium">What may be priced in</dt><dd className="text-muted">{pricedIn}</dd></div>}
-          {profile.portfolio_transmission && <div className="max-w-[76ch]"><dt className="font-medium">Portfolio impact</dt><dd className="text-muted">{profile.portfolio_transmission}</dd></div>}
-          {profile.expected_edge && <div className="max-w-[76ch]"><dt className="font-medium">Expected edge</dt><dd className="text-muted">{profile.expected_edge}</dd></div>}
+          {profile.portfolio_transmission && <div className="max-w-[76ch]"><dt className="font-medium">Portfolio impact</dt><dd className="text-muted">{withoutRecordIds(profile.portfolio_transmission)}</dd></div>}
+          {profile.expected_edge && <div className="max-w-[76ch]"><dt className="font-medium">Expected edge</dt><dd className="text-muted">{withoutRecordIds(profile.expected_edge)}</dd></div>}
         </dl>
       <div className="mt-3 grid gap-3 lg:grid-cols-3">
         {leading.length ? <CompactList title="Leading evidence" items={leading} /> : null}

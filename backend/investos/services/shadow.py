@@ -1093,6 +1093,7 @@ class ShadowService:
             "Match volume to return_1d_pct for the same completed session; high volume alone does not show selling. "
             "A multi-session drawdown can coexist with a rising latest session. Missing or historical_capture_required tape is a coverage gap, never a healthy market signal. "
             "Cite exact evidence_refs from the packet for every launch; use only facts available by captured_at and treat stale, weak, or contradictory evidence accordingly. "
+            "The owner reads the narrative fields as prose. Put references only in evidence_refs: never write a reference or record identifier inside why_now, investable_thesis, portfolio_transmission, expected_edge, or any other text field, and do not restate today's date. "
             "Do not invent dollar notionals, quantities, leverage, or portfolio weights. Use only supplied values or express sizing as a bounded percentage of an existing position. "
             "Describe portfolio transmission in terms of exposure, correlation, and risk. The application displays the dated account balance separately. Keep cash and buying-power figures out of narrative fields; any sizing or funding discussion is conditional on the recorded cash available at execution. "
             "A launchable idea must name why now, the portfolio transmission route, expected edge, evidence references, falsification tests, uncertainty, and risk controls. "
