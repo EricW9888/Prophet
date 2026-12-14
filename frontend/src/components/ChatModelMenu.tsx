@@ -71,7 +71,7 @@ export default function ChatModelMenu({ value, onChange, disabled }: { value: st
         value={known}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value || null)}
-        className="max-w-[16rem] truncate border-0 bg-transparent text-xs font-medium text-muted outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-action disabled:opacity-60"
+        className="w-full min-w-0 max-w-[16rem] truncate border-0 bg-transparent text-xs font-medium text-muted outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-action disabled:opacity-60"
         title="Which model answers. Automatic follows your order in Settings."
       >
         <option value="">{automaticLabel(choices.automatic_now)}</option>
