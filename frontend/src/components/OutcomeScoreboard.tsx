@@ -44,6 +44,7 @@ export type OutcomeSummary = {
 const OUTCOME_LABELS: Record<string, string> = {
   validated: "Held",
   invalidated: "Did not hold",
+  partially_validated: "Partly held",
   indeterminate: "Unclear",
   correct: "Correct",
   partially_correct: "Partly correct",
