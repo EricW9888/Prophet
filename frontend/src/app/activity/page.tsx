@@ -343,10 +343,10 @@ function ActivityRow({ item, count, earliest }: Repeated<FeedItem>) {
         <summary className="grid cursor-pointer list-none grid-cols-[4.25rem_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-sm sm:grid-cols-[4.25rem_minmax(0,15rem)_minmax(0,1fr)] [&::-webkit-details-marker]:hidden">
           <time dateTime={item.timestamp} className="text-xs leading-5 text-muted tabular-nums">{timeOfDay(item.timestamp)}</time>
           <span className="min-w-0 truncate font-medium">{item.displayTitle}</span>
-          <span className="col-start-2 flex min-w-0 items-center gap-2 text-muted sm:col-start-3">
-            <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${TONE_DOT[state.tone]}`} />
+          <span className="col-start-2 flex min-w-0 items-start gap-2 text-muted sm:col-start-3 sm:items-center">
+            <span aria-hidden="true" className={`mt-1.5 h-2 w-2 shrink-0 rounded-full sm:mt-0 ${TONE_DOT[state.tone]}`} />
             <span className="shrink-0">{state.label}</span>
-            <span className="min-w-0 truncate">{item.displaySummary}</span>
+            <span className="min-w-0 line-clamp-2 sm:line-clamp-1">{item.displaySummary}</span>
             {count > 1 ? <span className="shrink-0 tabular-nums">×{count}</span> : null}
           </span>
         </summary>
