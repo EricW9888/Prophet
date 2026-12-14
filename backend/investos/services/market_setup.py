@@ -475,6 +475,14 @@ class MarketSetupSignalService:
                         retry_ready_clause,
                     )
                     .order_by(
+                        # Calls first: a setup whose own source already
+                        # reported the outcome only checks that source against
+                        # itself, and those outnumber calls; oldest first, they
+                        # left due calls unscored.
+                        or_(
+                            MarketSetupSignal.actual_context.is_not(None),
+                            MarketSetupSignal.price_reaction.is_not(None),
+                        ),
                         MarketSetupSignal.updated_at.asc(),
                         MarketSetupSignal.event_time.asc().nulls_last(),
                         MarketSetupSignal.public_time.asc().nulls_last(),

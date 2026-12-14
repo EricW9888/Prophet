@@ -13,7 +13,11 @@ type OutcomeRow = {
   source?: string | null;
   ticker?: string | null;
   as_of?: string | null;
+  /** A setup whose own source already reported what happened: a past pattern, not a call. */
+  reported_with_setup?: boolean;
 };
+
+type SetupGroup = { counts: Record<string, number>; scored: number; awaiting: number; held_rate: number | null };
 
 type OutcomeGroup = {
   counts: Record<string, number>;
@@ -24,6 +28,10 @@ type OutcomeGroup = {
   correct_rate?: number | null;
   /** Source claims classed as forecasts: the ones that can later prove right or wrong. */
   forecasts?: { counts: Record<string, number>; correct_rate: number | null };
+  /** Setups recorded before their outcome was known: the ones that test a call. */
+  calls?: SetupGroup;
+  /** Setups whose own source already reported the outcome: past patterns, not calls. */
+  reported?: SetupGroup;
   recent: OutcomeRow[];
 };
 
@@ -79,7 +87,7 @@ function Scorecard({ title, group, hitsKey, missesKey, rate, note }: {
 function RecentList({ title, rows }: { title: string; rows: OutcomeRow[] }) {
   if (!rows.length) return null;
   return (
-    <div>
+    <div className="min-w-0">
       <h3 className="text-sm font-semibold">{title}</h3>
       <ul className="mt-2 divide-y divide-line border-y border-line">
         {rows.map((row) => (
@@ -88,7 +96,7 @@ function RecentList({ title, rows }: { title: string; rows: OutcomeRow[] }) {
               <span className="block truncate" title={labelText(row.label)}>{labelText(row.label)}</span>
               {row.source || row.as_of ? (
                 <span className="text-xs text-muted">
-                  {[row.source, row.as_of ? new Date(row.as_of).toLocaleDateString() : null].filter(Boolean).join(" · ")}
+                  {[row.reported_with_setup ? "outcome reported by its own source" : row.source, row.as_of ? new Date(row.as_of).toLocaleDateString() : null].filter(Boolean).join(" · ")}
                 </span>
               ) : null}
             </span>
@@ -129,7 +137,14 @@ export default function OutcomeScoreboard() {
         </p>
       </div>
       <div className="grid gap-4 md:grid-cols-3">
-        <Scorecard title="Setups that held" group={summary.market_setups} hitsKey="validated" missesKey="invalidated" rate={summary.market_setups.held_rate} note="Setups Prophet tracked." />
+        <Scorecard
+          title="Setup calls that held"
+          group={summary.market_setups.calls ? { ...summary.market_setups, ...summary.market_setups.calls } : summary.market_setups}
+          hitsKey="validated"
+          missesKey="invalidated"
+          rate={summary.market_setups.calls ? summary.market_setups.calls.held_rate : summary.market_setups.held_rate}
+          note={summary.market_setups.reported ? `Only setups recorded before their outcome count. Setups whose own source already reported the outcome are past patterns, not calls (${rateText(summary.market_setups.reported.held_rate, summary.market_setups.reported.counts.validated ?? 0, summary.market_setups.reported.counts.invalidated ?? 0)}).` : "Setups Prophet tracked."}
+        />
         <Scorecard
           title="Source forecasts that proved right"
           group={{ ...summary.source_claims, counts: summary.source_claims.forecasts?.counts ?? {} }}

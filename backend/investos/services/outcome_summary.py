@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.models.catalog import SourceClaimRecord
@@ -32,6 +32,17 @@ def _rate(hits: int, misses: int) -> float | None:
     return round(hits / decided, 4) if decided else None
 
 
+def _setup_group(counts: dict[str, int]) -> dict[str, Any]:
+    return {
+        "counts": {str(k): int(v) for k, v in counts.items()},
+        "scored": sum(int(v) for k, v in counts.items() if k != "unscored"),
+        "awaiting": int(counts.get("unscored", 0)),
+        "held_rate": _rate(
+            int(counts.get(SETUP_HELD, 0)), int(counts.get(SETUP_FAILED, 0))
+        ),
+    }
+
+
 class OutcomeSummaryService:
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -39,15 +50,26 @@ class OutcomeSummaryService:
     async def summary(self, *, recent_limit: int = 8) -> dict[str, Any]:
         now = datetime.now(UTC)
 
-        setup_counts = dict(
-            (
-                await self.session.execute(
-                    select(MarketSetupSignal.outcome_status, func.count())
-                    .where(MarketSetupSignal.is_deprecated.is_(False))
-                    .group_by(MarketSetupSignal.outcome_status)
-                )
-            ).all()
-        )
+        # A setup is a call only when its outcome was unknown when it was
+        # recorded. When its own source already reported what happened, the
+        # check compares the source with itself: a past pattern, not a call.
+        is_call = and_(
+            MarketSetupSignal.actual_context.is_(None),
+            MarketSetupSignal.price_reaction.is_(None),
+        ).label("is_call")
+        setup_counts: dict[str, int] = {}
+        call_counts: dict[str, int] = {}
+        reported_counts: dict[str, int] = {}
+        for status, call, count in (
+            await self.session.execute(
+                select(MarketSetupSignal.outcome_status, is_call, func.count())
+                .where(MarketSetupSignal.is_deprecated.is_(False))
+                .group_by(MarketSetupSignal.outcome_status, is_call)
+            )
+        ).all():
+            setup_counts[status] = setup_counts.get(status, 0) + int(count)
+            group = call_counts if call else reported_counts
+            group[status] = group.get(status, 0) + int(count)
         recent_setups = (
             (
                 await self.session.execute(
@@ -129,6 +151,8 @@ class OutcomeSummaryService:
                 ),
                 "awaiting": int(setup_counts.get("unscored", 0)),
                 "held_rate": _rate(held, failed),
+                "calls": _setup_group(call_counts),
+                "reported": _setup_group(reported_counts),
                 "recent": [
                     {
                         "id": item.id,
@@ -138,6 +162,9 @@ class OutcomeSummaryService:
                         or "Setup",
                         "direction": item.direction,
                         "outcome": item.outcome_status,
+                        "reported_with_setup": bool(
+                            item.actual_context or item.price_reaction
+                        ),
                         "notes": item.outcome_notes,
                         "as_of": item.as_of,
                     }

@@ -14,6 +14,7 @@ from investos.schemas.source import (
 from investos.services.market_setup import MarketSetupSignalService
 from investos.services.reasoning import ReasoningService
 from investos.services.source import SourceService
+from tests.test_investor_workflows import workflow_session  # noqa: F401
 
 
 def test_market_setup_draft_preserves_open_ended_expectation_hurdle():
@@ -499,3 +500,50 @@ def test_market_setup_context_makes_packet_non_thin_and_fallback_concrete():
     assert fallback is not None
     assert "Chip Systems expected-overperformance hurdle" in fallback
     assert "expectation delta" in fallback
+
+
+async def test_calls_are_scored_before_setups_their_source_already_resolved(
+    workflow_session, monkeypatch
+):
+    """A due call is scored first, even when self-reported setups are older."""
+    from investos.models.market_setup import MarketSetupSignal
+
+    session = workflow_session
+    tag = uuid4().hex[:8]
+    long_ago = datetime.now(timezone.utc) - timedelta(days=30)
+    reported = [
+        MarketSetupSignal(
+            signal_name=f"reported-{tag}-{index}",
+            signal_family="synthetic",
+            setup_context="A rule was announced.",
+            actual_context="Shares fell after the rule.",
+            outcome_status="unscored",
+            created_at=long_ago,
+            updated_at=long_ago,
+        )
+        for index in range(3)
+    ]
+    call = MarketSetupSignal(
+        signal_name=f"call-{tag}",
+        signal_family="synthetic",
+        setup_context="Capacity is expected to increase next quarter.",
+        event_time=datetime.now(timezone.utc) - timedelta(days=2),
+        outcome_status="unscored",
+    )
+    session.add_all([*reported, call])
+    await session.commit()
+    assessed: list[str] = []
+
+    async def propose(self, *, signal_id, **_kwargs):
+        signal = await session.get(MarketSetupSignal, signal_id)
+        assessed.append(signal.signal_name)
+        return {"id": signal_id, "assessment": "indeterminate", "should_apply": False}
+
+    monkeypatch.setattr(MarketSetupSignalService, "propose_outcome_assessment", propose)
+    service = MarketSetupSignalService(session)
+    service._record_assessment_attempt = AsyncMock()
+
+    await service.assess_due_signals(limit=20, research_missing_evidence=False)
+
+    mine = [name for name in assessed if tag in name]
+    assert mine[0] == f"call-{tag}"

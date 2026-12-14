@@ -174,3 +174,51 @@ async def test_outcomes_route_is_read_only_and_reachable(
         assert {"market_setups", "source_claims", "shadow_experiments"} <= set(body)
     finally:
         app.dependency_overrides.pop(get_session, None)
+
+
+async def test_only_setups_recorded_before_their_outcome_count_as_calls(
+    outcome_session,
+) -> None:
+    """A source that reports a setup and its outcome together is not a call."""
+    session = outcome_session
+    service = OutcomeSummaryService(session)
+    before = await service.summary()
+    tag = uuid4().hex[:8]
+
+    def setup(status, *, reported):
+        return MarketSetupSignal(
+            ticker="SYN",
+            signal_name=f"call-{tag}-{status}-{reported}",
+            signal_family="synthetic",
+            outcome_status=status,
+            actual_context="Shares fell after the announcement." if reported else None,
+        )
+
+    session.add_all(
+        [
+            setup("validated", reported=True),
+            setup("validated", reported=True),
+            setup("validated", reported=True),
+            setup("validated", reported=False),
+            setup("invalidated", reported=False),
+            setup("unscored", reported=False),
+        ]
+    )
+    await session.flush()
+    after = (await service.summary())["market_setups"]
+
+    def grew(group: str, status: str) -> int:
+        old = before["market_setups"][group]["counts"].get(status, 0)
+        return after[group]["counts"].get(status, 0) - old
+
+    assert grew("calls", "validated") == 1
+    assert grew("calls", "invalidated") == 1
+    assert grew("calls", "unscored") == 1
+    assert grew("reported", "validated") == 3
+    assert after["calls"]["held_rate"] is not None
+    reported_row = next(
+        row
+        for row in (await service.summary(recent_limit=50))["market_setups"]["recent"]
+        if row["label"] == f"SYN · call-{tag}-validated-True"
+    )
+    assert reported_row["reported_with_setup"] is True
