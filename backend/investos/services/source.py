@@ -5,7 +5,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, delete, desc, func, or_, select, tuple_, update
+from sqlalchemy import and_, delete, desc, func, or_, select, true, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -1673,6 +1673,7 @@ class SourceService:
                 else record.claim_time
             ),
             exclude_nodes={("claim", claim.id)},
+            exclude_source_items={claim.source_item_id},
             require_source_date=late_undated_claim,
         )
         return {
@@ -1743,13 +1744,19 @@ class SourceService:
         subjects: list[dict],
         after_time: datetime | None,
         exclude_nodes: set[tuple[str, UUID]] | None = None,
+        exclude_source_items: set[UUID] | None = None,
         limit: int = 24,
         require_source_date: bool = False,
     ) -> list[dict]:
-        """Collect later subject-linked graph evidence for outcome assessment."""
+        """Collect later subject-linked graph evidence for outcome assessment.
+
+        Facts and claims taken from ``exclude_source_items`` are left out: a
+        statement cannot be confirmed by the document that made it.
+        """
         if not subjects:
             return []
         excluded = exclude_nodes or set()
+        own_items = {item for item in (exclude_source_items or set()) if item}
         fact_ids: set[UUID] = set()
         claim_ids: set[UUID] = set()
         event_ids: set[UUID] = set()
@@ -1781,13 +1788,36 @@ class SourceService:
                 elif edge.source_type == "event":
                     event_ids.add(edge.source_id)
 
+        if own_items and event_ids:
+            # Events carry their document only as an extraction edge.
+            event_ids -= set(
+                (
+                    await self.session.execute(
+                        select(Edge.source_id).where(
+                            Edge.source_type == "event",
+                            Edge.source_id.in_(list(event_ids)),
+                            Edge.target_type == "source_item",
+                            Edge.target_id.in_(list(own_items)),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
         nodes: list[dict] = []
         if fact_ids:
             facts = (
                 (
                     await self.session.execute(
                         select(Fact).where(
-                            Fact.id.in_(list(fact_ids)), Fact.is_deprecated.is_(False)
+                            Fact.id.in_(list(fact_ids)),
+                            Fact.is_deprecated.is_(False),
+                            (
+                                Fact.source_item_id.not_in(own_items)
+                                if own_items
+                                else true()
+                            ),
                         )
                     )
                 )
@@ -1804,6 +1834,11 @@ class SourceService:
                         select(Claim).where(
                             Claim.id.in_(list(claim_ids)),
                             Claim.is_deprecated.is_(False),
+                            (
+                                Claim.source_item_id.not_in(own_items)
+                                if own_items
+                                else true()
+                            ),
                         )
                     )
                 )

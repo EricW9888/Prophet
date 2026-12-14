@@ -298,6 +298,9 @@ class MarketSetupSignalService:
         follow_up_evidence = await SourceService(self.session).follow_up_graph_evidence(
             subjects=subjects,
             after_time=after_time,
+            exclude_source_items=(
+                {signal.source_item_id} if signal.source_item_id else None
+            ),
             limit=24,
         )
         if signal.raw_evidence_id and (signal.actual_context or signal.price_reaction):

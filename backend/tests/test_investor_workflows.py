@@ -1620,6 +1620,8 @@ async def test_backfilled_forecast_can_use_dated_outcomes_from_before_discovery(
 ):
     session = workflow_session
     raw, item = await source_records(session)
+    # The outcomes come from a later report, not the forecast's own document.
+    _, report = await source_records(session)
     entity = Entity(name="Synthetic archived earnings issuer", entity_type="company")
     session.add(entity)
     target = datetime(2026, 10, 29, tzinfo=UTC)
@@ -1641,16 +1643,17 @@ async def test_backfilled_forecast_can_use_dated_outcomes_from_before_discovery(
         valid_until=target,
         **values,
     )
+    outcome_values = {**values, "source_item_id": report.id}
     dated = Fact(
         fact_type="financial",
         statement="Q3 earnings beat consensus",
         event_time=target,
-        **values,
+        **outcome_values,
     )
     undated = Fact(
         fact_type="financial",
         statement="An undated report suggests a different result",
-        **values,
+        **outcome_values,
     )
     session.add_all([forecast, dated, undated])
     await session.flush()
