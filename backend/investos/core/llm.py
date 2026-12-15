@@ -193,6 +193,10 @@ class AsyncRateLimiter:
     def release(self) -> None:
         self._sem.release()
 
+    def is_full(self) -> bool:
+        """Whether a new request would have to wait for a slot."""
+        return self._sem.locked()
+
     async def __aenter__(self) -> "AsyncRateLimiter":
         await self.acquire()
         return self
@@ -305,6 +309,10 @@ def _limiter_for_call() -> AsyncRateLimiter:
     connection = active_connection.get()
     if connection is None:
         return _get_rate_limiter()
+    return _limiter_for(connection)
+
+
+def _limiter_for(connection) -> AsyncRateLimiter:
     key = (
         connection.name,
         connection.base_url,
@@ -1079,7 +1087,20 @@ def _observed_route_seconds(route, role, model, images) -> int | None:
     return math.ceil(typical) if typical and math.isfinite(typical) else None
 
 
-def _likely_first(routes, budget: float, images: bool) -> list:
+def _has_room(route, images: bool) -> bool:
+    """A connection that can take a request now: admitted by its health and
+    with a free slot under its own "Requests at once"."""
+    if route is None:
+        return False
+    health = route_status(route, route.vision_model if images else route.model)
+    return (
+        ProviderHealthStore.can_admit_work(health) and not _limiter_for(route).is_full()
+    )
+
+
+def _likely_first(
+    routes, budget: float, images: bool, *, waiting_on: bool = True
+) -> list:
     """Routes likely to answer within ``budget`` first, in the owner's order;
     then those more likely to time out than to answer, also in his order.
 
@@ -1101,6 +1122,14 @@ def _likely_first(routes, budget: float, images: bool) -> list:
         health = route_status(route, route.vision_model if images else route.model)
         chance = finish_probability(recent_attempts(health), budget)
         (unlikely if chance is not None and chance < 0.5 else likely).append(route)
+    if not waiting_on and not choice:
+        # Work nobody is waiting on does not queue behind a busy connection
+        # while a later one has room: it takes the first in the owner's order
+        # that can start now, and waits in his order only when all are busy.
+        room = [_has_room(route, images) for route in likely]
+        likely = [route for route, free in zip(likely, room) if free] + [
+            route for route, free in zip(likely, room) if not free
+        ]
     return likely + unlikely
 
 
@@ -1144,7 +1173,12 @@ async def _with_failover(
     # answers at all rather than by how soon.
     by_progress = _judged_by_progress(budget)
     if allowed:
-        routes = _likely_first(routes, math.inf if by_progress else budget, images)
+        routes = _likely_first(
+            routes,
+            math.inf if by_progress else budget,
+            images,
+            waiting_on=_interactive_call.get() or _probe_call.get(),
+        )
     observed = (
         [_observed_route_seconds(route, role, model, images) for route in routes]
         if reserve_for_fallback and len(routes) > 1

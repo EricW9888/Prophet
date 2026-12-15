@@ -214,3 +214,51 @@ async def test_local_ollama_offers_its_cloud_models(isolated_health):
             == "deepseek-v4.1-flash:cloud"
         )
         assert await _resolve_ollama_model(client, "small:9b") == "small:9b"
+
+
+async def test_background_work_starts_on_a_connection_with_room(
+    isolated_health, monkeypatch  # noqa: F811
+):
+    from investos.core.llm import _interactive_call, _limiter_for, _with_failover
+
+    runtime = isolated_health.llm
+    runtime.connections = [
+        synthetic_connection(name="first"),
+        synthetic_connection(name="second"),
+        synthetic_connection(name="third"),
+    ]
+    for connection in runtime.connections:
+        connection.max_concurrency = 1
+    monkeypatch.setattr("investos.core.llm._connection_limiters", {})
+    monkeypatch.setattr("investos.core.llm._record_model_call", AsyncMock())
+    dispatched = []
+
+    async def accept(route, _timeout):
+        dispatched.append(route.name)
+        return {"ok": True}
+
+    async def dispatch(*, interactive=False):
+        token = _interactive_call.set(interactive)
+        try:
+            await _with_failover(accept, role="bulk", public=False)
+        finally:
+            _interactive_call.reset(token)
+        return dispatched.pop()
+
+    first, second, third = (_limiter_for(c) for c in runtime.connections)
+    assert await dispatch() == "first"  # room everywhere: the owner's order
+
+    await first._sem.acquire()
+    assert await dispatch() == "second"  # the first is busy
+    assert await dispatch(interactive=True) == "first"  # someone waits: his order
+
+    token = active_connection.set(runtime.connections[1])
+    key, provider = ProviderHealthStore.configuration()
+    active_connection.reset(token)
+    ProviderHealthStore.failed(key, provider, httpx.ReadTimeout("synthetic"))
+    assert await dispatch() == "third"  # a cooling connection has no room
+
+    await third._sem.acquire()
+    assert await dispatch() == "first"  # all busy: wait in the owner's order
+    first.release()
+    third.release()
