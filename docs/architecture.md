@@ -982,15 +982,26 @@ From that record and the connections' free slots, the router does four things:
   later model. This is additive increase and multiplicative decrease, as in
   TCP congestion control. A 429 with nothing else in flight, or with a time
   to wait, is a real limit and cools the connection down as before. A server
-  on this computer can take up to the slot count it is set to, the number
-  it was started with. Its slots share one context window, and when requests
-  together outgrow it, llama-server fails each of them ("Context size has been
-  exceeded"), before an answer begins or inside one already streaming. A
-  failure the server reports inside a stream is read as the same failure,
-  not as an empty answer. Prophet reads that, with other requests running, the way it
-  reads a 429: fewer at once, and the request waits for a slot on the same
-  server. The current limit shows on each connection in Settings. It
-  is kept in memory, so a restart begins again from the saved value.
+  on this computer that reports itself (llama-server's `/props`) sets how much
+  runs at once: Prophet reads its slot count and context window, and reads
+  them again every ten minutes, so a server restarted with other settings is
+  followed without editing the connection. Its slots share one window, and
+  when requests together outgrow it, llama-server cancels every one of them
+  ("Context size has been exceeded"), before an answer begins or inside one
+  already streaming. So requests are admitted by the window as well as by
+  slot: each reserves its prompt and room for the largest answer the server
+  has recently given, both from the token counts the server reports with each
+  answer (`stream_options.include_usage`). Until it has reported them, a
+  request runs alone; a request alone is always admitted; and requests are
+  admitted in order, so a long one is not passed over indefinitely by short
+  ones. The budget assumes the window is shared; a server started with a
+  separate window per slot is admitted more cautiously than it could be. An
+  answer that still outgrows its room is the failure above, which Prophet
+  reads, with other requests running, the way it reads a 429: fewer at once,
+  and the request waits for a slot on the same server. A server that does not
+  report itself takes up to the "Requests at once" it is set to. The current
+  limit shows on each connection in Settings. It is kept in memory, so a
+  restart begins again from what the server reports or the saved value.
 - For non-streamed work, it can reserve time for a later eligible connection
   when both attempts fit their typical durations.
 

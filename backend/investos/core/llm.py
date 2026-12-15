@@ -124,6 +124,12 @@ async def _yield_to_interactive() -> None:
         await asyncio.sleep(INTERACTIVE_POLL_SECONDS)
 
 
+# How many recent answers the window budget learns from.
+WINDOW_LEARNING_ANSWERS = 100
+# How long a server's reported window is trusted before it is read again.
+WINDOW_READ_SECONDS = 600
+
+
 class AsyncRateLimiter:
     """Process-wide token bucket shared by every hosted-LLM caller.
 
@@ -138,6 +144,13 @@ class AsyncRateLimiter:
     This is the single throttle that keeps the manual Gmail backfill and the
     dozen background automation jobs from collectively blowing past the
     provider's per-minute quota (the cause of the 429 storms).
+
+    A server whose slots share one context window (llama-server) is also
+    bounded by tokens: what runs together must fit that window, or the server
+    cancels every request in it. Each request reserves its prompt and room for
+    the largest answer the server has given, both learned from the token
+    counts it reports; until it has reported them, a request runs alone. A
+    request alone is always admitted, and requests are admitted in order.
     """
 
     def __init__(
@@ -158,41 +171,97 @@ class AsyncRateLimiter:
         self._limit = float(max(1, max_concurrency))
         self._slots = int(self._limit)
         self._in_flight = 0
-        self._waiters: deque[asyncio.Future] = deque()
+        # Each waiter with the window tokens it will reserve.
+        self._waiters: deque[tuple[asyncio.Future, int]] = deque()
         # Some request had to wait for a slot since the limit last rose.
         self._work_waited = False
+        self.window: int | None = None
+        self._reserved = 0
+        self._chars_per_token: deque[float] = deque(maxlen=WINDOW_LEARNING_ANSWERS)
+        self._answer_tokens: deque[int] = deque(maxlen=WINDOW_LEARNING_ANSWERS)
+        self.window_read_at: float | None = None
 
     @property
     def slots(self) -> int:
         """Requests allowed at once right now."""
         return self._slots
 
-    async def _take_slot(self) -> None:
-        if self._in_flight < self._slots and not self._waiters:
+    def use_window(self, tokens: int, slots: int) -> None:
+        """The window and slot count a local server reports for itself."""
+        self.window = tokens
+        self.ceiling = slots
+        self._limit = float(slots)
+        self._slots = slots
+        self._admit_waiting()
+
+    def window_cost(self, prompt_chars: int) -> int | None:
+        """Window tokens a request reserves: its prompt and room for the
+        largest answer seen here. 0 without a shared window; None while the
+        server has not yet reported what requests cost."""
+        if self.window is None:
+            return 0
+        if not self._chars_per_token or not self._answer_tokens:
+            return None
+        prompt = math.ceil(max(0, prompt_chars) / min(self._chars_per_token))
+        return prompt + max(self._answer_tokens)
+
+    def learn(self, prompt_chars: int, usage: Any) -> None:
+        """Token counts the server reported for an answer."""
+        if self.window is None or not isinstance(usage, dict):
+            return
+        prompt_tokens = usage.get("prompt_tokens")
+        answer_tokens = usage.get("completion_tokens")
+        if isinstance(prompt_tokens, int) and prompt_tokens > 0 and prompt_chars > 0:
+            self._chars_per_token.append(prompt_chars / prompt_tokens)
+        if isinstance(answer_tokens, int) and answer_tokens >= 0:
+            self._answer_tokens.append(answer_tokens)
+
+    def _held(self, cost: int | None) -> int:
+        if self.window is None:
+            return 0
+        return self.window if cost is None else cost
+
+    def _fits(self, held: int) -> bool:
+        if self.window is None or self._in_flight == 0:
+            return True
+        return self._reserved + held <= self.window
+
+    async def _take_slot(self, held: int = 0) -> None:
+        if self._in_flight < self._slots and not self._waiters and self._fits(held):
             self._in_flight += 1
+            self._reserved += held
             return
         self._work_waited = True
         granted = asyncio.get_running_loop().create_future()
-        self._waiters.append(granted)
+        entry = (granted, held)
+        self._waiters.append(entry)
         try:
             await granted
         except asyncio.CancelledError:
             if granted.done() and not granted.cancelled():
-                self._give_slot()  # granted, then cancelled before running
+                self._give_slot(held)  # granted, then cancelled before running
             else:
-                self._waiters.remove(granted)
+                self._waiters.remove(entry)
+                self._admit_waiting()
             raise
 
-    def _give_slot(self) -> None:
+    def _give_slot(self, held: int = 0) -> None:
         self._in_flight -= 1
+        self._reserved -= held
         self._admit_waiting()
 
     def _admit_waiting(self) -> None:
         while self._waiters and self._in_flight < self._slots:
-            granted = self._waiters.popleft()
-            if not granted.done():
-                self._in_flight += 1
-                granted.set_result(None)
+            granted, held = self._waiters[0]
+            if granted.done():
+                self._waiters.popleft()
+                continue
+            if not self._fits(held):
+                return  # in order: the next waits for room, and those behind it
+            self._waiters.popleft()
+            self._in_flight += 1
+            self._reserved += held
+            granted.set_result(None)
 
     def answered(self) -> None:
         """A request on this connection was answered. If work was waiting for
@@ -225,7 +294,11 @@ class AsyncRateLimiter:
             self._slots = int(self._limit)
         return True
 
-    async def acquire(self, *, check: Callable[[], Any] | None = None) -> None:
+    async def acquire(
+        self, *, check: Callable[[], Any] | None = None, cost: int | None = 0
+    ) -> int:
+        """Wait for admission; returns the window tokens held, for release()."""
+        held = self._held(cost)
         if check:
             check()
         # Work nobody waits for is not charged for its time in Prophet's own
@@ -248,11 +321,11 @@ class AsyncRateLimiter:
         with observe_local_admission():
             while True:
                 await _yield_to_interactive()
-                await self._take_slot()
+                await self._take_slot(held)
                 # A turn may have started while this caller waited in line.
                 if _interactive_call.get() or not interactive_turn_active():
                     break
-                self._give_slot()
+                self._give_slot(held)
             try:
                 if check:
                     check()
@@ -272,15 +345,20 @@ class AsyncRateLimiter:
                     state[2] = True
                     reschedule_request_deadline(state, state[1], phase_changed=True)
             except BaseException:
-                self._give_slot()
+                self._give_slot(held)
                 raise
+        return held
 
-    def release(self) -> None:
-        self._give_slot()
+    def release(self, held: int = 0) -> None:
+        self._give_slot(held)
 
     def is_full(self) -> bool:
         """Whether a new request would have to wait for a slot."""
-        return bool(self._waiters) or self._in_flight >= self._slots
+        return (
+            bool(self._waiters)
+            or self._in_flight >= self._slots
+            or (self.window is not None and self._reserved >= self.window)
+        )
 
     async def __aenter__(self) -> "AsyncRateLimiter":
         await self.acquire()
@@ -290,12 +368,12 @@ class AsyncRateLimiter:
         self.release()
 
     @asynccontextmanager
-    async def admission(self, *, check=None):
-        await self.acquire(check=check)
+    async def admission(self, *, check=None, cost: int | None = 0):
+        held = await self.acquire(check=check, cost=cost)
         try:
             yield
         finally:
-            self.release()
+            self.release(held)
 
 
 def _nvidia_admission_check(model):
@@ -2349,9 +2427,17 @@ async def _nvidia_chat_json_text(
     # A refusal the request can be fitted to (see _payload_to_resend) is sent
     # again at once, so it neither fails the work nor pauses the connection.
     payload = _within_named_limit(base_url, payload)
+    limiter = _limiter_for_call()
+    await _read_local_window(client, base_url, api_key, limiter)
+    prompt_chars = _prompt_chars(payload)
     while True:
-        async with _limiter_for_call().admission(
-            check=_nvidia_admission_check(payload.get("model"))
+        request = {**payload, "stream": True}
+        if limiter.window is not None:
+            # Token counts teach the window budget what requests cost.
+            request["stream_options"] = {"include_usage": True}
+        async with limiter.admission(
+            check=_nvidia_admission_check(payload.get("model")),
+            cost=limiter.window_cost(prompt_chars),
         ):
             async with client.stream(
                 "POST",
@@ -2360,7 +2446,7 @@ async def _nvidia_chat_json_text(
                     **_auth_headers(api_key),
                     "Content-Type": "application/json",
                 },
-                json={**payload, "stream": True},
+                json=request,
             ) as response:
                 if response.status_code >= 400:
                     await response.aread()
@@ -2373,6 +2459,7 @@ async def _nvidia_chat_json_text(
                     content, finish_reason, usage, facts = await _read_chat_stream(
                         response
                     )
+                    limiter.learn(prompt_chars, usage)
                     return _require_generated_content(
                         _normalize_llm_text(content),
                         finish_reason=finish_reason,
@@ -2397,6 +2484,49 @@ async def _nvidia_chat_json_text(
         usage=body.get("usage"),
         max_tokens=payload.get("max_tokens"),
     )
+
+
+def _prompt_chars(payload: dict[str, Any]) -> int:
+    return sum(
+        len(message.get("content") or "")
+        for message in payload.get("messages") or []
+        if isinstance(message, dict) and isinstance(message.get("content"), str)
+    )
+
+
+async def _read_local_window(
+    client: httpx.AsyncClient, base_url: str, api_key: str, limiter: AsyncRateLimiter
+) -> None:
+    """Read the window and slots a server on this computer reports for itself
+    (llama-server's /props), so how much runs at once follows the server as it
+    was started rather than a number kept in step by hand. Read again every
+    WINDOW_READ_SECONDS, which also notices a restart with other settings."""
+    connection = active_connection.get()
+    if connection is None or not connection_is_local(connection):
+        return
+    now = time.monotonic()
+    if (
+        limiter.window_read_at is not None
+        and now - limiter.window_read_at < WINDOW_READ_SECONDS
+    ):
+        return
+    limiter.window_read_at = now
+    root = re.sub(r"/v1/?$", "", base_url.rstrip("/"))
+    try:
+        response = await client.get(
+            f"{root}/props", headers=_auth_headers(api_key), timeout=5.0
+        )
+        props = response.json() if response.status_code == 200 else {}
+    except (httpx.HTTPError, ValueError):
+        return  # not a server that reports its window: admitted by count
+    if not isinstance(props, dict):
+        return
+    generation = props.get("default_generation_settings") or {}
+    tokens = generation.get("n_ctx") if isinstance(generation, dict) else None
+    slots = props.get("total_slots")
+    if isinstance(tokens, int) and tokens > 0 and isinstance(slots, int) and slots > 0:
+        if (tokens, slots) != (limiter.window, limiter.ceiling):
+            limiter.use_window(tokens, slots)
 
 
 def _raise_streamed_failure(response, error: dict) -> None:
