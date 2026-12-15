@@ -1265,3 +1265,14 @@ test("Decisions measures each trade against the index and keeps the owner's reas
   expect(mutations).toEqual(["/api_proxy/decisions/trades/sale-1/why"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test("an address with no page keeps the menu and leads to every page", async ({ page }) => {
+  await useFixtureApi(page, () => undefined);
+  const response = await page.goto("/no-such-page");
+  expect(response?.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  const pages = page.getByRole("navigation", { name: "Prophet's pages" });
+  await expect(pages.getByRole("link", { name: "Today" })).toHaveAttribute("href", "/today");
+  await expect(pages.getByRole("link", { name: "Review" })).toHaveAttribute("href", "/verification");
+  await expect(pages.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+});
