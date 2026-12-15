@@ -25,7 +25,7 @@ from investos.core.provider_health import (
     waiting_for_provider,
 )
 from investos.db import async_session_maker
-from investos.models.conclusion import ConclusionState
+from investos.models.conclusion import ConclusionRevision, ConclusionState
 from investos.models.entity import Entity, Security
 from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.knowledge import Claim, Event, Fact
@@ -1115,17 +1115,44 @@ class ShadowService:
         *,
         captured_at: datetime | None = None,
         additional_security_ids: list[UUID] | None = None,
+        as_it_stood: bool = False,
     ) -> dict[str, Any]:
-        rows = (
-            await self.session.execute(
-                select(Position, Security, Entity)
-                .join(Security, Position.security_id == Security.id)
-                .join(Entity, Security.entity_id == Entity.id)
-                .where(Position.list_type.in_(["holding", "watchlist", "considering"]))
-                .order_by(Position.market_value.desc(), Position.added_at.desc())
-                .limit(14)
-            )
-        ).all()
+        """The packet discovery reasons over.
+
+        Prices, metrics and setups are read as available by ``captured_at``.
+        With ``as_it_stood`` (a replay of a past date) every other input is too:
+        holdings and cash from the ledger, accepted views from their revisions,
+        and inputs with no history (peer exposures, experiment families,
+        learned lessons) are withheld rather than read as they are now."""
+        if as_it_stood and captured_at is None:
+            raise ValueError("A packet as it stood needs the date it stood at.")
+        past = await self._portfolio_as_of(captured_at) if as_it_stood else None
+        if past is None:
+            rows = (
+                await self.session.execute(
+                    select(Position, Security, Entity)
+                    .join(Security, Position.security_id == Security.id)
+                    .join(Entity, Security.entity_id == Entity.id)
+                    .where(
+                        Position.list_type.in_(["holding", "watchlist", "considering"])
+                    )
+                    .order_by(Position.market_value.desc(), Position.added_at.desc())
+                    .limit(14)
+                )
+            ).all()
+        else:
+            rows = past["rows"]
+
+        def list_type_of(position: Position | None, security: Security) -> str:
+            if past is not None:
+                return past["list_types"].get(security.id, "opportunity_universe")
+            return position.list_type if position else "opportunity_universe"
+
+        def value_of(position: Position | None, security: Security) -> float | None:
+            if past is not None:
+                return past["values"].get(security.id, 0.0)
+            return float(position.market_value or 0.0) if position else 0.0
+
         subject_rows: list[tuple[Position | None, Security, Entity]] = list(rows)
         present_security_ids = {security.id for _, security, _ in rows}
         requested_security_ids = (
@@ -1148,10 +1175,17 @@ class ShadowService:
             )
 
         holdings = [
-            position for position, _, _ in rows if position.list_type == "holding"
+            (position, security)
+            for position, security, _ in rows
+            if list_type_of(position, security) == "holding"
         ]
-        total_market_value = sum(
-            float(position.market_value or 0.0) for position in holdings
+        holding_values = [
+            value_of(position, security) for position, security in holdings
+        ]
+        total_market_value = (
+            None
+            if None in holding_values
+            else sum(value or 0.0 for value in holding_values)
         )
         tickers = [
             security.ticker for _, security, _ in subject_rows if security.ticker
@@ -1206,8 +1240,13 @@ class ShadowService:
             setup_context = [
                 self._with_evidence_ref(item, prefix="setup") for item in setups
             ]
+            view = (
+                await self._view_as_of(conclusion, captured_at)
+                if as_it_stood
+                else self._whole_view(conclusion)
+            )
             conclusion_evidence = await self._conclusion_evidence_context(
-                conclusion,
+                conclusion if view and view["complete"] else None,
                 captured_at=captured_at,
             )
             tape = tape_by_ticker.get(str(security.ticker or "").upper())
@@ -1236,7 +1275,8 @@ class ShadowService:
                     self._registry_entry(item, ticker=security.ticker)
                 )
 
-            market_value = float(position.market_value or 0.0) if position else 0.0
+            market_value = value_of(position, security)
+            list_type = list_type_of(position, security)
             candidates.append(
                 {
                     "position_id": str(position.id) if position is not None else None,
@@ -1244,40 +1284,32 @@ class ShadowService:
                     "security_id": str(security.id),
                     "ticker": security.ticker,
                     "entity_name": entity.name,
-                    "list_type": (
-                        position.list_type
-                        if position is not None
-                        else "opportunity_universe"
-                    ),
+                    "list_type": list_type,
                     "sector": entity.sector,
                     "industry": entity.industry,
                     "market_value": market_value,
                     "weight_pct": (
-                        round((market_value / total_market_value) * 100.0, 2)
-                        if position is not None
-                        and position.list_type == "holding"
-                        and total_market_value > 0
+                        None
+                        if list_type == "holding" and total_market_value is None
                         else (
-                            float(position.weight_pct or 0.0)
-                            if position is not None
-                            else 0.0
+                            round((market_value / total_market_value) * 100.0, 2)
+                            if list_type == "holding" and total_market_value > 0
+                            else (
+                                float(position.weight_pct or 0.0)
+                                if position is not None and past is None
+                                else 0.0
+                            )
                         )
                     ),
-                    "stance": conclusion.current_stance if conclusion else "no_view",
+                    "stance": view["stance"] if view else "no_view",
                     "confidence_band": (
-                        conclusion.confidence_band if conclusion else "very_low"
+                        view["confidence_band"] if view else "very_low"
                     ),
-                    "thesis_summary": (
-                        conclusion.current_thesis_summary if conclusion else None
-                    ),
+                    "thesis_summary": view["thesis_summary"] if view else None,
                     "what_would_strengthen": (
-                        list(conclusion.what_would_strengthen or [])
-                        if conclusion
-                        else []
+                        view["what_would_strengthen"] if view else []
                     ),
-                    "what_would_falsify": (
-                        list(conclusion.what_would_falsify or []) if conclusion else []
-                    ),
+                    "what_would_falsify": view["what_would_falsify"] if view else [],
                     "market_tape": tape,
                     "fundamental_metrics": metric_context,
                     "market_setup_signals": setup_context,
@@ -1288,31 +1320,48 @@ class ShadowService:
         deduped_registry = {
             str(item["ref"]): item for item in evidence_registry if item.get("ref")
         }
-        buying_power, cash_basis = await self._recorded_cash()
-        return {
+        if past is None:
+            buying_power, cash_basis = await self._recorded_cash()
+        else:
+            buying_power = past["cash"]
+            cash_basis = "cash_ledger" if buying_power is not None else "unknown"
+        invested = (
+            None
+            if total_market_value is None or buying_power is None
+            else total_market_value + buying_power
+        )
+        packet = {
             "captured_at": captured_at.isoformat(),
             "portfolio": {
                 "holding_count": len(holdings),
                 "tracked_count": len(subject_rows),
                 "portfolio_subject_count": len(rows),
                 "opportunity_universe_subject_count": len(subject_rows) - len(rows),
-                "total_market_value": round(total_market_value, 2),
-                "remaining_buying_power": round(buying_power, 2),
+                "total_market_value": (
+                    None if total_market_value is None else round(total_market_value, 2)
+                ),
+                "remaining_buying_power": (
+                    None if buying_power is None else round(buying_power, 2)
+                ),
                 "cash_basis": cash_basis,
                 "pct_capital_deployed": (
-                    round(
-                        (total_market_value / (total_market_value + buying_power))
-                        * 100.0,
-                        2,
+                    None
+                    if invested is None
+                    else (
+                        round((total_market_value / invested) * 100.0, 2)
+                        if invested > 0
+                        else 0.0
                     )
-                    if total_market_value + buying_power > 0
-                    else 0.0
                 ),
             },
             "candidates": candidates,
-            "peer_exposures": await PortfolioPeerContextService(
-                self.session
-            ).peer_exposures(limit=12),
+            "peer_exposures": (
+                []
+                if as_it_stood
+                else await PortfolioPeerContextService(self.session).peer_exposures(
+                    limit=12
+                )
+            ),
             "existing_shadow_families": [
                 {
                     "family_id": str(family.id),
@@ -1346,13 +1395,29 @@ class ShadowService:
                     )
                 ).all()
             ],
-            "prior_shadow_learning": await self._shadow_learning_context(
-                candidates=candidates,
-                captured_at=captured_at,
+            "prior_shadow_learning": (
+                []
+                if as_it_stood
+                else await self._shadow_learning_context(
+                    candidates=candidates,
+                    captured_at=captured_at,
+                )
             ),
             "evidence_registry": list(deduped_registry.values()),
             "available_evidence_refs": sorted(deduped_registry),
         }
+        if past is not None:
+            packet["existing_shadow_families"] = []
+            packet["as_it_stood"] = {
+                "holdings_complete": past["complete"],
+                "withheld": [
+                    "peer_exposures",
+                    "existing_shadow_families",
+                    "prior_shadow_learning",
+                    "thesis text and evidence lists of views changed since",
+                ],
+            }
+        return packet
 
     async def _build_discovery_context(
         self,
@@ -1446,6 +1511,146 @@ class ShadowService:
             }
             for _, lesson in ranked[:limit]
         ]
+
+    @staticmethod
+    def _whole_view(conclusion: ConclusionState | None) -> dict[str, Any] | None:
+        if conclusion is None:
+            return None
+        return {
+            "complete": True,
+            "stance": conclusion.current_stance,
+            "confidence_band": conclusion.confidence_band,
+            "thesis_summary": conclusion.current_thesis_summary,
+            "what_would_strengthen": list(conclusion.what_would_strengthen or []),
+            "what_would_falsify": list(conclusion.what_would_falsify or []),
+        }
+
+    async def _portfolio_as_of(self, at: datetime) -> dict[str, Any]:
+        """Holdings, their values and cash at ``at``, rebuilt from the ledger.
+
+        Quantities come from replaying transactions up to ``at``. A value uses
+        the price in the last frozen market capture by ``at`` and is None
+        without one. Watched and considered names are those still listed that
+        were added by ``at``; a name removed since then is not recorded."""
+        from investos.services.broker_equity import BrokerEquityService, LedgerReplay
+        from investos.services.portfolio_risk import PortfolioRiskService
+
+        replay = LedgerReplay(await BrokerEquityService(self.session).ledger(at))
+        replay.advance(at)
+        held = {
+            security_id: quantity
+            for security_id, quantity in replay.quantities.items()
+            if quantity > 0
+        }
+        securities = (
+            (
+                await self.session.execute(
+                    select(Security, Entity)
+                    .join(Entity, Security.entity_id == Entity.id)
+                    .where(Security.id.in_(held))
+                )
+            ).all()
+            if held
+            else []
+        )
+        prices = await PortfolioRiskService(self.session).snapshots_at(
+            [security.ticker for security, _ in securities if security.ticker], at
+        )
+        positions: dict[UUID, Position] = {}
+        if held:
+            for position in await self.session.scalars(
+                select(Position)
+                .where(Position.security_id.in_(held))
+                .order_by(Position.added_at)
+            ):
+                kept = positions.get(position.security_id)
+                if kept is None or (
+                    position.list_type == "holding" and kept.list_type != "holding"
+                ):
+                    positions[position.security_id] = position
+        values: dict[UUID, float | None] = {}
+        for security, _ in securities:
+            price = (prices.get(str(security.ticker or "").upper()) or {}).get(
+                "current_price"
+            )
+            values[security.id] = (
+                None if price is None else float(held[security.id]) * float(price)
+            )
+        rows = [
+            (positions.get(security.id), security, entity)
+            for security, entity in securities
+        ]
+        rows.sort(key=lambda row: values.get(row[1].id) or 0.0, reverse=True)
+        listed = select(Position, Security, Entity).join(
+            Security, Position.security_id == Security.id
+        )
+        watched = (
+            await self.session.execute(
+                listed.join(Entity, Security.entity_id == Entity.id)
+                .where(
+                    Position.list_type.in_(["watchlist", "considering"]),
+                    Position.added_at <= at,
+                    *([Position.security_id.not_in(held)] if held else []),
+                )
+                .order_by(Position.added_at.desc())
+            )
+        ).all()
+        rows = [*rows, *watched][:14]
+        list_types = {security.id: "holding" for security, _ in securities}
+        list_types.update(
+            {security.id: position.list_type for position, security, _ in watched}
+        )
+        return {
+            "rows": rows,
+            "list_types": list_types,
+            "values": values,
+            "cash": (
+                float(replay.cash)
+                if replay.has_cash and not replay.missing_cash
+                else None
+            ),
+            "complete": not replay.unsupported,
+        }
+
+    async def _view_as_of(
+        self, conclusion: ConclusionState | None, captured_at: datetime
+    ) -> dict[str, Any] | None:
+        """The accepted view as it stood at ``captured_at``, or None.
+
+        A view unchanged since then is the view then. A view changed since
+        keeps only what its revisions record: the stance and confidence from
+        the first revision after ``captured_at``, provided a revision before it
+        shows the view already existed. Its thesis text and evidence lists are
+        not kept historically, so they are withheld rather than read from a
+        later date."""
+        if conclusion is None:
+            return None
+        if conclusion.last_updated_at <= captured_at:
+            return self._whole_view(conclusion)
+        revisions = ConclusionRevision.conclusion_state_id == conclusion.id
+        existed = await self.session.scalar(
+            select(ConclusionRevision.id)
+            .where(revisions, ConclusionRevision.revised_at <= captured_at)
+            .limit(1)
+        )
+        later = (
+            await self.session.execute(
+                select(ConclusionRevision)
+                .where(revisions, ConclusionRevision.revised_at > captured_at)
+                .order_by(ConclusionRevision.revised_at)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if existed is None or later is None:
+            return None
+        return {
+            "complete": False,
+            "stance": later.previous_stance,
+            "confidence_band": later.previous_confidence,
+            "thesis_summary": None,
+            "what_would_strengthen": [],
+            "what_would_falsify": [],
+        }
 
     async def _position_or_entity_conclusion(
         self,
