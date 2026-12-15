@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { channelText, pricedInFigures, pricedInSummary } from "../src/lib/priced-in";
+import { channelText, judgementLabel, judgementOutcomeText, pricedInFigures, pricedInSummary } from "../src/lib/priced-in";
 
 test("groups tickers by judgement in one line", () => {
   const entry = (ticker: string, assessment: string) => ({ ticker, assessment, reasoning: "" });
@@ -41,4 +41,19 @@ test("describes a channel in plain words and marks the dominant one", () => {
     }),
     "Demand (dominant): lowers value · large · second-order · over months",
   );
+});
+
+test("says how a judgement turned out, against the usual range", () => {
+  const base = { ticker: "AAA", reasoning: "", assessed_at: "2026-12-01T00:00:00Z", benchmark: "IDX" };
+  assert.equal(
+    judgementOutcomeText({ ...base, assessment: "not_priced", outcome_status: "validated", outcome_excess: 0.081, outcome_typical_excess: 0.052 }),
+    "Held: +8.1% against IDX over the next 20 closes, beyond its usual 5.2%.",
+  );
+  assert.equal(
+    judgementOutcomeText({ ...base, assessment: "fully_priced", outcome_status: "validated", outcome_excess: -0.01, outcome_typical_excess: 0.052 }),
+    "Held: −1.0% against IDX over the next 20 closes, inside its usual 5.2%.",
+  );
+  assert.equal(judgementOutcomeText({ ...base, assessment: "partially_priced" }), "Checked 20 closes after the judgement.");
+  assert.equal(judgementOutcomeText({ ...base, assessment: "cannot_tell" }), "Not a call, so not checked.");
+  assert.equal(judgementLabel("partially_priced"), "Partly priced in");
 });
