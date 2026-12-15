@@ -21,6 +21,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from investos.core.dates import parse_iso_datetime
 from investos.core.llm import answered_by, call_llm_json
 from investos.core.providers import StructuredGenerationError
 from investos.models.entity import Security
@@ -64,6 +65,9 @@ BEFORE_CLOSES = 5
 # Earlier windows of the same length give a security's typical move against
 # the benchmark; fewer than this many and none is reported.
 TYPICAL_WINDOWS = 5
+# A judgement is checked over this many closes after it was made: about a
+# month of trading.
+OUTCOME_CLOSES = 20
 # Charts reach this far back, so one daily fetch serves any recent development
 # and leaves room for the typical move over a long window.
 CHART_DAYS = 400
@@ -193,6 +197,56 @@ def _unit(value: object) -> float:
     return min(1.0, max(0.0, number)) if math.isfinite(number) else 0.5
 
 
+Rows = list[tuple[datetime, float, float]]
+
+
+def _aligned(chart: dict, bench: dict, *, now: datetime) -> Rows:
+    """Settled closes on days both the security and the benchmark traded."""
+    stock = settled_closes(chart, as_of=now)
+    index = settled_closes(bench, as_of=now)
+    return [
+        (stock[day][0], stock[day][1], index[day][1])
+        for day in sorted(stock)
+        if day in index
+    ]
+
+
+def _excess(rows: Rows, i: int, j: int) -> tuple[float, float]:
+    return rows[j][1] / rows[i][1] - 1.0, rows[j][2] / rows[i][2] - 1.0
+
+
+def _typical(rows: Rows, base: int, closes: int) -> float | None:
+    """Root-mean-square difference from the benchmark over windows of
+    ``closes`` closes ending at or before ``base``."""
+    diffs = [
+        a - b
+        for a, b in (
+            _excess(rows, i, i + closes) for i in range(base - closes, -1, -closes)
+        )
+    ]
+    if len(diffs) < TYPICAL_WINDOWS:
+        return None
+    return round(math.sqrt(sum(d * d for d in diffs) / len(diffs)), 6)
+
+
+def _window(rows: Rows, i: int, j: int, *, typical_before: int) -> dict:
+    a, b = _excess(rows, i, j)
+    return {
+        "stock_return": round(a, 6),
+        "benchmark_return": round(b, 6),
+        "excess_return": round(a - b, 6),
+        "closes": j - i,
+        "typical_excess": _typical(rows, typical_before, j - i),
+        "from": rows[i][0].isoformat(),
+        "to": rows[j][0].isoformat(),
+    }
+
+
+def _base(rows: Rows, moment: datetime) -> int | None:
+    """The last close at or before ``moment``."""
+    return max((i for i, row in enumerate(rows) if row[0] <= moment), default=None)
+
+
 def _measure(chart: dict | None, bench: dict | None, *, public, now) -> dict | None:
     """The security against the benchmark around the development, close to close.
 
@@ -207,51 +261,66 @@ def _measure(chart: dict | None, bench: dict | None, *, public, now) -> dict | N
     """
     if chart is None or bench is None:
         return None
-    stock = settled_closes(chart, as_of=now)
-    index = settled_closes(bench, as_of=now)
-    rows = [
-        (stock[day][0], stock[day][1], index[day][1])
-        for day in sorted(stock)
-        if day in index
-    ]
-    base = max((i for i, row in enumerate(rows) if row[0] <= public), default=None)
+    rows = _aligned(chart, bench, now=now)
+    base = _base(rows, public)
     if base is None or base == len(rows) - 1:
         return None
-
-    def excess(i: int, j: int) -> tuple[float, float]:
-        return rows[j][1] / rows[i][1] - 1.0, rows[j][2] / rows[i][2] - 1.0
-
-    def typical(closes: int) -> float | None:
-        diffs = [
-            a - b
-            for a, b in (
-                excess(i, i + closes) for i in range(base - closes, -1, -closes)
-            )
-        ]
-        if len(diffs) < TYPICAL_WINDOWS:
-            return None
-        return round(math.sqrt(sum(d * d for d in diffs) / len(diffs)), 6)
-
-    def window(i: int, j: int, closes: int) -> dict:
-        a, b = excess(i, j)
-        return {
-            "stock_return": round(a, 6),
-            "benchmark_return": round(b, 6),
-            "excess_return": round(a - b, 6),
-            "closes": closes,
-            "typical_excess": typical(closes),
-            "from": rows[i][0].isoformat(),
-            "to": rows[j][0].isoformat(),
-        }
-
     last = len(rows) - 1
     first_two = min(base + REACTION_CLOSES, last)
     lead = max(base - BEFORE_CLOSES, 0)
     return {
-        "since": window(base, last, last - base),
-        "reaction": window(base, first_two, first_two - base),
-        "before": window(lead, base, base - lead) if base > lead else None,
+        "since": _window(rows, base, last, typical_before=base),
+        "reaction": _window(rows, base, first_two, typical_before=base),
+        "before": (
+            _window(rows, lead, base, typical_before=base) if base > lead else None
+        ),
     }
+
+
+def _after(chart: dict | None, bench: dict | None, *, start, now) -> dict | None:
+    """The difference from the benchmark over the ``OUTCOME_CLOSES`` closes
+    after ``start``, or None until they have settled."""
+    if chart is None or bench is None:
+        return None
+    rows = _aligned(chart, bench, now=now)
+    base = _base(rows, start)
+    if base is None or base + OUTCOME_CLOSES > len(rows) - 1:
+        return None
+    return _window(rows, base, base + OUTCOME_CLOSES, typical_before=base)
+
+
+def outcome_of(
+    assessment: str, implied: str | None, reaction: float, after: dict
+) -> str:
+    """Whether a priced-in judgement held over the closes that followed it.
+
+    A move counts only beyond the security's typical difference from the
+    benchmark over as many closes; inside it, the price said nothing either way.
+    - not or partly priced: the rest of the move was still to come, the way
+      the channels push;
+    - fully priced: no further move beyond the typical one, the way they push;
+    - overreaction: the reaction then reversed.
+    """
+    typical, move = after["typical_excess"], after["excess_return"]
+    if typical is None:
+        return "indeterminate"
+    beyond = abs(move) > typical
+    if assessment == "overreaction":
+        if not beyond or reaction == 0:
+            return "indeterminate"
+        return "validated" if move * reaction < 0 else "invalidated"
+    if implied not in ("up", "down"):
+        return "indeterminate"
+    pushed = move if implied == "up" else -move
+    if assessment in ("not_priced", "partially_priced"):
+        if not beyond:
+            return "indeterminate"
+        return "validated" if pushed > 0 else "invalidated"
+    if assessment == "fully_priced":
+        if not beyond:
+            return "validated"
+        return "invalidated" if pushed > 0 else "indeterminate"
+    return "indeterminate"
 
 
 def _for_model(window: dict | None) -> dict | None:
@@ -284,8 +353,23 @@ class ImplicationService:
     async def refresh(
         self, *, now: datetime | None = None, limit: int = STORIES_PER_RUN
     ) -> dict[str, int]:
-        """Assess Today's dangers and opportunities not yet assessed."""
+        """Score judgements now due, then assess Today's new dangers and
+        opportunities."""
         now = now or datetime.now(UTC)
+        runtime = RuntimeSettingsStore.load()
+        benchmark = runtime.portfolio.default_benchmark_ticker.strip().upper()
+        if not (
+            benchmark
+            and runtime.market_data.enabled
+            and runtime.market_data.provider == "yahoo_finance"
+        ):
+            return {"market_data_off": 1}
+        counts = {
+            "outcomes_scored": await self.score_outcomes(now=now),
+            "assessed": 0,
+            "already_assessed": 0,
+            "waiting_for_close": 0,
+        }
         briefing = read_briefing()
         stories = [
             story
@@ -294,17 +378,8 @@ class ImplicationService:
             and story.evidence_id
             and story.lead_statement
         ]
-        counts = {"assessed": 0, "already_assessed": 0, "waiting_for_close": 0}
         if not stories:
             return counts
-        runtime = RuntimeSettingsStore.load()
-        benchmark = runtime.portfolio.default_benchmark_ticker.strip().upper()
-        if not (
-            benchmark
-            and runtime.market_data.enabled
-            and runtime.market_data.provider == "yahoo_finance"
-        ):
-            return {**counts, "market_data_off": len(stories)}
         holdings = await holdings_context(self.session)
         for story in stories:
             if counts["assessed"] >= limit:
@@ -325,6 +400,58 @@ class ImplicationService:
             )
             counts[outcome] = counts.get(outcome, 0) + 1
         return counts
+
+    async def score_outcomes(self, *, now: datetime) -> int:
+        """Score each judgement whose following closes have now settled."""
+        due = (
+            await self.session.scalars(
+                select(PricedInAssessment).where(
+                    PricedInAssessment.outcome_status.is_(None),
+                    PricedInAssessment.assessment != "cannot_tell",
+                    PricedInAssessment.ticker.is_not(None),
+                    PricedInAssessment.measurement.is_not(None),
+                )
+            )
+        ).all()
+        starts = {}
+        for row in due:
+            moment = parse_iso_datetime((row.measurement.get("since") or {}).get("to"))
+            if moment is not None and row.measurement.get("benchmark"):
+                starts[row.id] = moment
+        if not starts:
+            return 0
+        tickers = sorted(
+            {row.ticker for row in due if row.id in starts}
+            | {row.measurement["benchmark"] for row in due if row.id in starts}
+        )
+        charts = await daily_charts(
+            self.session,
+            tickers,
+            start=min(starts.values()) - timedelta(days=CHART_DAYS),
+            now=now,
+        )
+        scored = 0
+        for row in due:
+            if row.id not in starts:
+                continue
+            after = _after(
+                charts.get(row.ticker),
+                charts.get(row.measurement["benchmark"]),
+                start=starts[row.id],
+                now=now,
+            )
+            if after is None:
+                continue
+            reaction = (row.measurement.get("since") or {}).get("excess_return") or 0.0
+            row.outcome_status = outcome_of(
+                row.assessment, row.implied_direction, float(reaction), after
+            )
+            row.outcome_measurement = after
+            row.outcome_assessed_at = now
+            scored += 1
+        if scored:
+            await self.session.commit()
+        return scored
 
     async def _measured(
         self,

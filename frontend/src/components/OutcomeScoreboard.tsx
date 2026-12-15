@@ -37,6 +37,8 @@ type OutcomeGroup = {
 
 export type OutcomeSummary = {
   market_setups: OutcomeGroup;
+  /** Prophet's own judgements of whether a development was already priced in. */
+  priced_in?: SetupGroup & { not_calls: number };
   source_claims: OutcomeGroup;
   shadow_experiments: Record<string, number>;
 };
@@ -137,7 +139,7 @@ export default function OutcomeScoreboard() {
           Scored against later evidence by Prophet&apos;s outcome checks. Unclear results are not counted as hits or misses.
         </p>
       </div>
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <Scorecard
           title="Setup calls that held"
           group={summary.market_setups.calls ? { ...summary.market_setups, ...summary.market_setups.calls } : summary.market_setups}
@@ -154,6 +156,16 @@ export default function OutcomeScoreboard() {
           rate={summary.source_claims.forecasts?.correct_rate}
           note={`All source claims, reported facts included: ${rateText(summary.source_claims.correct_rate, summary.source_claims.counts.correct ?? 0, summary.source_claims.counts.incorrect ?? 0)}.`}
         />
+        {summary.priced_in ? (
+          <Scorecard
+            title="Priced-in calls that held"
+            group={{ ...summary.priced_in, recent: [] }}
+            hitsKey="validated"
+            missesKey="invalidated"
+            rate={summary.priced_in.held_rate}
+            note={`Prophet's judgements of whether a development on Today was already priced in, checked against the next 20 closes. A move counts only beyond the stock's usual range. ${summary.priced_in.not_calls} "can't tell" judgements are not calls.`}
+          />
+        ) : null}
         <div className="border border-line bg-panel p-4">
           <p className="text-sm text-muted">Paper trading runs</p>
           <p className="mt-1 text-2xl font-semibold tabular-nums">{shadowDone} completed</p>
