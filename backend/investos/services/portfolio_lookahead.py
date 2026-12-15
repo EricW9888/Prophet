@@ -16,7 +16,7 @@ from investos.models.graph import Edge
 from investos.models.knowledge import Event, Fact
 from investos.models.portfolio import Position
 from investos.models.source import Source
-from investos.models.watcher import ActiveWatcher
+from investos.models.watcher import PAPER_RUN_SOURCE, ActiveWatcher
 from investos.services.knowledge_time import supported_fact_event_time
 from investos.services.research import ResearchService
 from investos.services.runtime_settings import RuntimeSettingsStore
@@ -133,6 +133,17 @@ class PortfolioLookaheadService:
         )
         return has_temporal and has_attention and explicit_request
 
+    async def _investor_watches(self) -> list[dict[str, Any]]:
+        """The investor's own watches. A paper run's watches belong to that run, in
+        Simulate: they are a simulated account's plan, not the portfolio's."""
+        return [
+            watch
+            for watch in await WatcherService(
+                self.session
+            ).list_active_with_countdowns()
+            if watch.get("source") != PAPER_RUN_SOURCE
+        ]
+
     async def build_payload(
         self,
         *,
@@ -144,7 +155,7 @@ class PortfolioLookaheadService:
         horizon_days = max(1, min(int(days or self.LOOKAHEAD_DAYS), 21))
         horizon = now + timedelta(days=horizon_days)
         positions = await self._positions()
-        watchers = await WatcherService(self.session).list_active_with_countdowns()
+        watchers = await self._investor_watches()
         calendar_resolution: dict[str, Any] = {
             "attempted": False,
             "updated_count": 0,
@@ -159,9 +170,7 @@ class PortfolioLookaheadService:
                 horizon=horizon,
             )
             if calendar_resolution.get("updated_count"):
-                watchers = await WatcherService(
-                    self.session
-                ).list_active_with_countdowns()
+                watchers = await self._investor_watches()
         scheduled_events = await self._scheduled_events(
             positions=positions, now=now, horizon=horizon
         )

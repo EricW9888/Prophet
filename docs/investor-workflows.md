@@ -19,6 +19,9 @@ Each story offers an action. **Investigate** opens Chat with the story's source.
 each new source about that company is checked against it, and the watch appears
 under Chat's **Watches**. **Not relevant** removes the story and it is not offered
 again. Prophet counts the stories shown and the share that led to an action.
+Asked in Chat what needs attention, Prophet answers from the same ranked
+stories. Asked what is coming up, it lists the portfolio's dated events and the
+investor's own watches; a paper run's watches stay with that run in Simulate.
 
 Workspace navigation and task surfaces use the available window width with a
 shared gutter. Reading areas, forms and dialogs can still constrain their own
