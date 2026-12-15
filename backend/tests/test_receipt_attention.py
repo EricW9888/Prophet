@@ -314,3 +314,40 @@ async def test_held_receipts_never_classified_are_classified_for_order_only(
     )
     # Classified once: a second pass takes nothing.
     assert (await service.classify_held_for_attention(limit=10))["taken"] == 0
+
+
+async def test_an_unusable_answer_skips_one_held_receipt_and_the_pass_goes_on(
+    mailbox_service, monkeypatch
+):
+    from investos.core.providers import StructuredGenerationError
+
+    service = mailbox_service
+    await held_receipt(
+        service,
+        monkeypatch,
+        None,
+        subject="Catch today's biggest movers",
+        body="Promotional market movers digest. No account activity.",
+    )
+    await service.session.flush()
+    answers = iter(
+        [
+            StructuredGenerationError("empty_content"),
+            {"document_type": "newsletter", "confidence": 0.0},
+        ]
+    )
+
+    async def classify(**_):
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(service, "_classify_message", classify)
+
+    result = await service.classify_held_for_attention(limit=10)
+
+    assert result["unusable"] == 1
+    assert result["deferred"] is False
+    # The receipt whose answer was unusable stays unclassified for a later pass.
+    assert (await service.classify_held_for_attention(limit=10))["taken"] == 1

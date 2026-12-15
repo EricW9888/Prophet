@@ -21,6 +21,7 @@ from investos.core.dates import parse_iso_datetime
 from investos.core.imap_utils import build_imap_search_query
 from investos.core.llm import LLMProviderCooldownError, call_llm_json
 from investos.core.prompting import bounded_document_excerpt
+from investos.core.providers import StructuredGenerationError
 from investos.models.evidence import RawEvidence
 from investos.models.mailbox import MailboxReceiptIdentity
 from investos.models.portfolio import Transaction
@@ -330,7 +331,8 @@ class GmailMailboxService:
                                 return
                             if result.get("classification_deferred"):
                                 deferred_messages += 1
-                                model_available = False
+                                if not result.get("answer_unusable"):
+                                    model_available = False
                                 logger.info("Mailbox receipt %s waits for a model", uid)
                                 return
                             if result.get("needs_reconciliation"):
@@ -1011,7 +1013,7 @@ class GmailMailboxService:
         ) == "pending":
             # Classification may order human attention, but cannot lift this
             # identity hold or enter any posting/reconciliation path.
-            unavailable = await self._classify_for_attention(
+            outcome = await self._classify_for_attention(
                 evidence,
                 subject=subject,
                 sender=sender,
@@ -1023,7 +1025,7 @@ class GmailMailboxService:
                 "transaction_created": False,
                 "needs_reconciliation": True,
                 "evidence_id": str(evidence.id),
-                "classification_deferred": unavailable,
+                "classification_deferred": outcome == "unavailable",
             }
         if await self._already_ingested(uid, identity):
             return {
@@ -1061,6 +1063,13 @@ class GmailMailboxService:
             except (LLMProviderCooldownError, httpx.HTTPError, TimeoutError):
                 # Preserve retry work without treating storage as ledger completion.
                 return await self._preserve_deferred_receipt(uid, message, identity)
+            except StructuredGenerationError:
+                # An unusable answer for this message: it waits for a later
+                # sync, and the rest of this one still uses the model.
+                return {
+                    **await self._preserve_deferred_receipt(uid, message, identity),
+                    "answer_unusable": True,
+                }
 
         source = await self._get_or_create_email_source()
 
@@ -1328,14 +1337,16 @@ class GmailMailboxService:
         sender: str,
         body: str,
         allow_model: bool = True,
-    ) -> bool:
+    ) -> str:
         """Record a held message's classification for review order only.
 
-        It never lifts the hold or enters a posting path. Returns True when a
-        model was needed and none was available, so the caller can try later."""
+        It never lifts the hold or enters a posting path. Returns "classified";
+        "unavailable" when a model was needed and none was available, so the
+        caller can try later; or "unusable" when the model's answer could not
+        be used, so this message waits for a later pass and others go ahead."""
         metadata = evidence.metadata_json or {}
         if metadata.get("mailbox_classification") or metadata.get("classification"):
-            return False
+            return "classified"
         sender_domains = {
             address.rsplit("@", 1)[-1].lower()
             for _, address in email.utils.getaddresses([sender])
@@ -1354,7 +1365,9 @@ class GmailMailboxService:
                     subject=subject, sender=sender, body=body
                 )
             except (LLMProviderCooldownError, httpx.HTTPError, TimeoutError):
-                return True
+                return "unavailable"
+            except StructuredGenerationError:
+                return "unusable"
         if classification is not None:
             evidence.metadata_json = {
                 **metadata,
@@ -1368,7 +1381,8 @@ class GmailMailboxService:
                     and self._classification_body(body) != " ".join(body.split()),
                 },
             }
-        return False
+            return "classified"
+        return "unclassified"
 
     async def classify_held_for_attention(self, *, limit: int) -> dict[str, Any]:
         """Classify held messages, and the earlier copies they match, once.
@@ -1390,7 +1404,7 @@ class GmailMailboxService:
                 .order_by(RawEvidence.ingest_time.asc())
             )
         ).all()
-        taken = answered = 0
+        taken = answered = unusable = 0
         deferred = False
         for evidence in held:
             ids = [
@@ -1424,11 +1438,15 @@ class GmailMailboxService:
                     continue
                 subject, sender, body = text
                 taken += 1
-                if await self._classify_for_attention(
+                outcome = await self._classify_for_attention(
                     record, subject=subject, sender=sender, body=body
-                ):
+                )
+                if outcome == "unavailable":
                     deferred = True
                     break
+                if outcome == "unusable":
+                    unusable += 1
+                    continue
                 answered += 1
                 changed = True
             if changed:
@@ -1438,7 +1456,12 @@ class GmailMailboxService:
                 await self.session.commit()
             if deferred or taken >= limit:
                 break
-        return {"taken": taken, "answered": answered, "deferred": deferred}
+        return {
+            "taken": taken,
+            "answered": answered,
+            "unusable": unusable,
+            "deferred": deferred,
+        }
 
     async def _stored_message(self, record: RawEvidence) -> tuple[str, str, str] | None:
         try:
