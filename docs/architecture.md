@@ -472,8 +472,12 @@ The main state groups are:
   last frozen price capture by that date (unknown without one); an accepted
   view changed since keeps only the stance and confidence its revisions
   record; and inputs without history (peer exposures, experiment families,
-  learned lessons) are withheld and named in the packet. Live discovery keeps
-  reading the current view and holdings.
+  learned lessons) are withheld and named in the packet. A metric, setup or
+  view evidence item enters only if it records when it became actionable (the
+  latest of publication, intake and extraction) and that is by the date; one
+  that records no time is left out. Judgements made later are removed: a
+  setup's assessed outcome, and freshness as judged now, which is restated as
+  of the date. Live discovery keeps reading the current view and holdings.
   A run whose owner lease is still occupied reports `busy` and its lease-expiry
   time. The coordinator wakes that exact run at expiry, independently of the
   cadence for new scans. Resumption uses the same fenced claim and cannot create
