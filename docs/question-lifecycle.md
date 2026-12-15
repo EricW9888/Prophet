@@ -24,7 +24,7 @@ Legacy or manually supplied prompts remain explicitly unclassified until those
 dimensions are established. Merged questions retain their original rows,
 resolution links and pointers to the canonical question.
 
-The dashboard's Research work panel separates eligible active questions, work
+The Research work panel, in Review's view of Prophet's work, separates eligible active questions, work
 due now, all retained questions and material outcomes in the last 24 hours.
 Automated eligibility covers the portfolio and companies, securities and
 positions represented by holdings, watchlist or considering entries. Eligibility

@@ -210,8 +210,9 @@ of paper runs it started. Each item carries `acted_on_by` (`owner` or
 `prophet`). `acted_on_by` on the queue page filters before pagination, and the
 page reports `prophets_work`, the count of Prophet's items in the view. Review
 and Today's Waiting for you ask for the person's decisions. Review links to
-Prophet's work as a separate view, and the dashboard's `review_queue_total`
-counts only the person's decisions. Unfiltered, the queue lists the person's
+Prophet's work as a separate view, which also holds its research question
+backlog, and the dashboard's `review_queue_total` counts only the person's
+decisions. Unfiltered, the queue lists the person's
 decisions first.
 Migration `d9f6b3c1a854` backfills recognized receipt types and the existing
 position-reconciliation producer format without changing identities, priorities,
