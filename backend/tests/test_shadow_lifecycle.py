@@ -715,6 +715,52 @@ async def test_fallback_cannot_extend_budget_or_prevent_deadline_completion(
     planner.assert_awaited_once()
 
 
+async def test_a_run_woken_by_evidence_keeps_deciding_until_its_end_date(
+    session, monkeypatch
+):
+    now = datetime.now(UTC)
+    state = snapshot(now - timedelta(days=1))
+    state["run_details"] = {
+        "progress": {
+            "step_count": 2,
+            "target_steps": 3,
+            "started_at": state["captured_at"],
+        },
+        "pending_evidence_events": [
+            {"queued_at": now.isoformat(), "trigger_reason": "New holding evidence"}
+        ],
+    }
+    row = ShadowExperiment(
+        name="Woken run",
+        policy_description="Hold",
+        start_point=now - timedelta(days=1),
+        end_point=now + timedelta(days=7),
+        initial_portfolio_state_json=snapshot(now - timedelta(days=1)),
+        final_portfolio_state_json=state,
+        run_status="running",
+    )
+    session.add(row)
+    await session.flush()
+    service = setup_service(session, monkeypatch, snapshot(now))
+    monkeypatch.setattr(service, "_positions_with_stance", AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        service, "_resolve_guidance", AsyncMock(return_value={"guidance_mode": "llm"})
+    )
+    monkeypatch.setattr(
+        service,
+        "_build_checkpoint_plan",
+        AsyncMock(return_value={"_checkpoint_source": "provider", "decisions": []}),
+    )
+    monkeypatch.setattr(
+        service, "_maybe_run_shadow_research", AsyncMock(return_value={})
+    )
+    await service.run_experiment(row.id)
+    details = row.final_portfolio_state_json["run_details"]
+    # Its third decision used the step count; a week remains, so it goes on.
+    assert details["progress"]["step_count"] == 3
+    assert row.run_status == "running"
+
+
 async def test_slow_provider_that_crosses_deadline_cannot_submit_late_trade(
     session, monkeypatch
 ):

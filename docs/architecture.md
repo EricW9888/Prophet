@@ -479,8 +479,13 @@ The main state groups are:
   cadence. Model recovery wakes deferred discovery, not a duplicate completed run.
 - **Simulation:** shadow experiments, account events, orders, fills, evidence
   wake-ups, results, and experiment-family learning state. A holding whose
-  accepted view changes wakes an experiment already testing it. Otherwise
-  the change goes to the next shadow discovery review, which reads the
+  accepted view changes wakes every active experiment it concerns: those
+  testing that holding, and those whose family covers the whole portfolio and
+  whose trades Prophet decides (a manual account waits for its owner's
+  orders). A woken run checks at once. A run decides until its end date; its
+  step count spaces the scheduled checks and does not cap how many it makes.
+  Unless an experiment on that holding itself was woken, the change also goes
+  to the next shadow discovery review, which reads the
   portfolio, evidence and past runs together and decides whether any
   experiment is worth starting. A change does not create a fixed per-holding
   experiment. Pending changes are held in memory until that review runs. A
