@@ -1,5 +1,6 @@
 import { readableSourceTitle } from "./source-title";
 import type { TimelineItem } from "./api";
+import { formatWhen } from "@/lib/dates";
 
 export function formatFeedCalendarDate(value: string): string {
   const date = new Date(value);
@@ -12,7 +13,7 @@ export function feedDisplayTime(item: TimelineItem): string {
   if (item.display_time_label === "claim reference date") return formatFeedCalendarDate(item.display_time);
   const date = new Date(item.display_time || item.created_at);
   if (!Number.isFinite(date.getTime())) return "";
-  return date.toLocaleString();
+  return formatWhen(date);
 }
 
 /** Timeline items grouped by their first cited document. */

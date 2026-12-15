@@ -6,9 +6,10 @@ import Link from "next/link";
 import { API_BASE, apiFetch, PortfolioRiskState } from "@/lib/api";
 import { riskCaptureReceiptHref } from "@/lib/workflows";
 import PortfolioDataReviewNotice from "@/components/PortfolioDataReviewNotice";
+import { formatWhen } from "@/lib/dates";
 
 const money = (value: number | null | undefined) => value == null ? "Unavailable" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
-const date = (value: string | null | undefined) => value ? new Date(value).toLocaleString() : "Not yet checked";
+const date = (value: string | null | undefined) => value ? formatWhen(value) : "Not yet checked";
 // A market session is a calendar date, not an instant: format it without a time zone shift.
 const session = (value: string) => new Date(`${value}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
 

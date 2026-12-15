@@ -15,12 +15,13 @@ import SourceProvenanceLinks from "@/components/SourceProvenanceLinks";
 import { apiFetch, TimelineItem, API_BASE, SourceRecord, KnowledgeChangeSummary } from "@/lib/api";
 import { readableMachineText } from "@/lib/formatting";
 import { briefingResearchHref, isRecordId, knowledgeRecordHref } from "@/lib/workflows";
+import { formatWhen } from "@/lib/dates";
 
 function formatDateTime(value?: string | null) {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString();
+  return formatWhen(date);
 }
 
 function KnowledgeCount({

@@ -2,13 +2,14 @@ import Link from "next/link";
 import { sentence } from "@/lib/formatting";
 import type { AgentResearchReceipt } from "../lib/api";
 import { formatUserLabel } from "../lib/formatting";
+import { formatWhen } from "@/lib/dates";
 
 function SourceTime({ label, value }: { label: string; value?: string | null }) {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
-  return <span>{label} <time dateTime={dateOnly ? value : date.toISOString()}>{dateOnly ? value : date.toLocaleString()}</time></span>;
+  return <span>{label} <time dateTime={dateOnly ? value : date.toISOString()}>{dateOnly ? value : formatWhen(date)}</time></span>;
 }
 
 export default function ResearchReceipt({ receipt }: { receipt: AgentResearchReceipt }) {
@@ -22,7 +23,7 @@ export default function ResearchReceipt({ receipt }: { receipt: AgentResearchRec
         Evidence coverage{coverage.length ? ` · ${completedCount} of ${coverage.length} holding checks complete${incompleteCount ? ` · ${incompleteCount} incomplete` : ""}` : receipt.holdings_count != null ? ` · ${linkedCount} of ${receipt.holdings_count} holdings with linked evidence` : ""}
       </summary>
       {receipt.question_scope ? <p className="mt-2 break-words">Research scope: {receipt.question_scope.search_text}</p> : null}
-      {receipt.evidence_prepared_at ? <p className="mt-2 text-muted">Evidence assembled <time dateTime={receipt.evidence_prepared_at}>{new Date(receipt.evidence_prepared_at).toLocaleString()}</time>.</p> : null}
+      {receipt.evidence_prepared_at ? <p className="mt-2 text-muted">Evidence assembled <time dateTime={receipt.evidence_prepared_at}>{formatWhen(receipt.evidence_prepared_at)}</time>.</p> : null}
       {coverage.length ? (
         <div className="mt-3">
           <p className="text-muted">Searches run for this answer. Finding nothing doesn’t mean nothing happened.</p>

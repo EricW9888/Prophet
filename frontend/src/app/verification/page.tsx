@@ -16,6 +16,7 @@ import { reviewItemKind, reviewPriority, reviewTag } from "@/lib/review-labels";
 import ReviewDomainFilters, { reviewDomain, reviewDomainLabel, reviewEmptyState, reviewPagePath, reviewSelectionKey, reviewWork } from "@/components/ReviewDomainFilters";
 import { isRecordId, reviewResearchQuestion, reviewSubject, selectReviewContext } from "@/lib/workflows";
 import { API_BASE, apiFetch, ProfileListItem, ReviewDomain, ReviewQueueCounts, ReviewQueueItem, ReviewQueuePage, ReviewWork, VerificationResult } from "@/lib/api";
+import { formatWhen } from "@/lib/dates";
 
 
 /** Profiles, the domain's first queue page, and a linked item not on that page. */
@@ -448,7 +449,7 @@ function VerificationWorkspace() {
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <h2 className="text-xl font-semibold tracking-tight">{result.subject_type}</h2>
-                  <p className="mt-1 text-sm text-muted">{new Date(result.verified_at).toLocaleString()}</p>
+                  <p className="mt-1 text-sm text-muted">{formatWhen(result.verified_at)}</p>
                 </div>
                 <span className={`text-xs ${result.conclusion_changed ? "text-amber-500" : "text-emerald-500"}`}>
                   {labelText(result.conclusion_changed ? "view changed" : "stance held")}

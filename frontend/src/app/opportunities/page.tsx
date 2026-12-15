@@ -45,6 +45,7 @@ import {
   OpportunityUniverseImportSource,
   OpportunityUniverseMember,
 } from "@/lib/api";
+import { formatWhen } from "@/lib/dates";
 
 type WorkspaceTab = "queue" | "universe" | "runs";
 type CandidateFilter =
@@ -70,7 +71,7 @@ const fieldClass =
 function formatDate(value?: string | null): string {
   if (!value) return "Not yet";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "Unknown" : formatWhen(date);
 }
 
 function formatDuration(seconds: number): string {

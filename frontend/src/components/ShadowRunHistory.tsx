@@ -5,6 +5,7 @@ import { apiFetch, ShadowExperiment } from "@/lib/api";
 import { formatUserLabel } from "@/lib/formatting";
 import DeferredDisclosure from "./DeferredDisclosure";
 import RecordFields from "./RecordFields";
+import { formatWhen } from "@/lib/dates";
 
 export default function ShadowRunHistory({ experiment, experiments, loadDetails, refresh }: {
   experiment: ShadowExperiment; experiments: ShadowExperiment[];
@@ -31,9 +32,9 @@ export default function ShadowRunHistory({ experiment, experiments, loadDetails,
     <details className="mt-4 rounded border border-line p-3 text-xs" onToggle={event => { if (event.currentTarget.open) void loadDetails(experiment.id); }}>
       <summary className="cursor-pointer font-medium">Run history and duplicates</summary>
       <button type="button" onClick={() => void loadDetails(experiment.id)} className="mt-3 text-action-strong">Refresh run history</button>
-      <p className="mt-3">Current work: {formatUserLabel(experiment.lifecycle_state)}. Planned end: {new Date(experiment.end_point).toLocaleString()}.</p>
+      <p className="mt-3">Current work: {formatUserLabel(experiment.lifecycle_state)}. Planned end: {formatWhen(experiment.end_point)}.</p>
       {experiment.run_details.observation_window?.final_captured_at ? <p className="mt-2 text-muted">
-        Valuation captured {new Date(experiment.run_details.observation_window.final_captured_at).toLocaleString()} · {Math.round((experiment.run_details.observation_window.late_by_seconds ?? 0) / 60)} minutes beyond the planned end.
+        Valuation captured {formatWhen(experiment.run_details.observation_window.final_captured_at)} · {Math.round((experiment.run_details.observation_window.late_by_seconds ?? 0) / 60)} minutes beyond the planned end.
         {experiment.run_details.observation_window.calibration_allowed === false ? " Not used when judging similar runs." : ""}
         {" "}Valued at current prices, or the last saved price where no current one was available.
       </p> : null}
@@ -41,7 +42,7 @@ export default function ShadowRunHistory({ experiment, experiments, loadDetails,
       {experiment.superseded_by_id ? <p className="mt-2">Replaced by <a className="text-action underline" href={`#experiment-${experiment.superseded_by_id}`}>{experiments.find(row => row.id === experiment.superseded_by_id)?.name ?? "a newer run"}</a>. {experiment.skip_reason}</p> : null}
       {experiment.lifecycle_history?.map(event => (
         <div key={event.id} className="mt-3 border-t border-slate-100 pt-2 dark:border-slate-800">
-          <p>{event.event_type.replaceAll("_", " ")} · {new Date(event.created_at).toLocaleString()}</p>
+          <p>{event.event_type.replaceAll("_", " ")} · {formatWhen(event.created_at)}</p>
           {typeof event.detail.reason === "string" ? <p className="mt-1 text-muted">{event.detail.reason}</p> : null}
           <DeferredDisclosure title="Where this came from" className="mt-1 text-muted"><RecordFields value={event.detail} raw /></DeferredDisclosure>
         </div>

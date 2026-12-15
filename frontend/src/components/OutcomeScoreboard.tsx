@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/lib/api";
 import { labelText } from "@/lib/formatting";
+import { formatDay } from "@/lib/dates";
 
 type OutcomeRow = {
   id: string;
@@ -99,7 +100,7 @@ function RecentList({ title, rows }: { title: string; rows: OutcomeRow[] }) {
               <span className="block truncate" title={labelText(row.label)}>{labelText(row.label)}</span>
               {row.source || row.as_of ? (
                 <span className="text-xs text-muted">
-                  {[row.reported_with_setup ? "outcome reported by its own source" : row.source, row.as_of ? new Date(row.as_of).toLocaleDateString() : null].filter(Boolean).join(" · ")}
+                  {[row.reported_with_setup ? "outcome reported by its own source" : row.source, row.as_of ? formatDay(row.as_of) : null].filter(Boolean).join(" · ")}
                 </span>
               ) : null}
             </span>

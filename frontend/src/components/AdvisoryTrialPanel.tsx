@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/lib/api";
 import { advisoryTrialPath as path, observationLabel, observationOutcome, type AdvisoryObservation } from "@/lib/advisory-trial";
+import { formatWhen } from "@/lib/dates";
 
 type Protocol = {
   benchmark_ticker: string;
@@ -114,11 +115,11 @@ export default function AdvisoryTrialPanel() {
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <p className="font-medium capitalize">{trial.phase}</p>
             <p className="text-muted">{trial.phase === "settling"
-              ? `Checking outcomes through ${new Date(trial.declaration.score_until).toLocaleString()}`
-              : `Observation deadline ${new Date(trial.declaration.collect_until).toLocaleString()}`}</p>
+              ? `Checking outcomes through ${formatWhen(trial.declaration.score_until)}`
+              : `Observation deadline ${formatWhen(trial.declaration.collect_until)}`}</p>
             {active && <button type="button" disabled={busy} onClick={() => void request(path + "/" + trial.id + "/stop", "POST")} className="rounded border border-line-strong px-3 py-2 text-sm disabled:opacity-50">Stop trial</button>}
           </div>
-          <p className="text-sm text-muted">{trial.last_capture_detail ?? "Waiting for the next risk capture."} {trial.last_checked_at && "Last check " + new Date(trial.last_checked_at).toLocaleString() + "."}</p>
+          <p className="text-sm text-muted">{trial.last_capture_detail ?? "Waiting for the next risk capture."} {trial.last_checked_at && "Last check " + formatWhen(trial.last_checked_at) + "."}</p>
           <p className="text-sm text-muted">{trial.observations.length} captured · {trial.scored_sessions} scored · {unscorable} unscorable{trial.adverse_sessions > 0 ? ` · ${trial.adverse_sessions} adverse outcomes` : ""}{trial.missed_sessions?.length ? ` · ${trial.missed_sessions.length} benchmark sessions missed` : ""}</p>
           {blocked.size > 0 ? (
             <details className="text-sm">
