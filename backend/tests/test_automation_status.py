@@ -116,7 +116,7 @@ async def test_mailbox_automation_preserves_incomplete_status(
     monkeypatch.setattr(
         RuntimeSettingsStore,
         "load",
-        lambda: SimpleNamespace(gmail=SimpleNamespace(enabled=True)),
+        lambda: SimpleNamespace(gmail=SimpleNamespace(enabled=True, fetch_limit=25)),
     )
     session = AsyncMock()
     session.__aenter__.return_value = session
@@ -127,6 +127,11 @@ async def test_mailbox_automation_preserves_incomplete_status(
         GmailMailboxService,
         "sync_recent_messages",
         AsyncMock(return_value={"status": result_status, "detail": "synthetic result"}),
+    )
+    monkeypatch.setattr(
+        GmailMailboxService,
+        "classify_held_for_attention",
+        AsyncMock(return_value={"taken": 0, "answered": 0, "deferred": False}),
     )
     await coordinator._run_gmail_sync()
     assert coordinator.telemetry["gmail_sync"].last_status == expected
@@ -577,7 +582,7 @@ async def test_mailbox_check_reads_the_next_batch_only_after_a_clean_one(
     monkeypatch.setattr(
         RuntimeSettingsStore,
         "load",
-        lambda: SimpleNamespace(gmail=SimpleNamespace(enabled=True)),
+        lambda: SimpleNamespace(gmail=SimpleNamespace(enabled=True, fetch_limit=25)),
     )
     session = AsyncMock()
     session.__aenter__.return_value = session
@@ -591,6 +596,11 @@ async def test_mailbox_check_reads_the_next_batch_only_after_a_clean_one(
     )
     expedite = Mock()
     monkeypatch.setattr(coordinator, "_expedite_pending_job", expedite)
+    monkeypatch.setattr(
+        GmailMailboxService,
+        "classify_held_for_attention",
+        AsyncMock(return_value={"taken": 0, "answered": 0, "deferred": False}),
+    )
     await coordinator._run_gmail_sync()
     if continues:
         expedite.assert_called_once_with("gmail_sync")

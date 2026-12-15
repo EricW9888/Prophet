@@ -267,3 +267,50 @@ async def test_excerpted_newsletter_classification_keeps_missing_body_uncertain(
     )
     assert current.metadata_json["attention_classification"]["input_truncated"]
     assert item.priority_score == 80 and "incomplete" in item.trigger_reason
+
+
+@pytest.mark.parametrize("candidate_text", [True, False])
+async def test_held_receipts_never_classified_are_classified_for_order_only(
+    mailbox_service, monkeypatch, candidate_text
+):
+    """An import without a model left holds unclassified and all uncertain."""
+    import io
+
+    service = mailbox_service
+    incoming, legacy, item, _ = await held_receipt(
+        service,
+        monkeypatch,
+        None,
+        subject="Catch today's biggest movers",
+        body="Promotional market movers digest. No account activity.",
+    )
+    assert item.priority_score == 80
+    if candidate_text:
+        legacy.raw_content_ref = await service.ingestion.storage.put_object(
+            io.BytesIO(b"Promotional market movers digest."), "legacy.txt", "text/plain"
+        )
+    await service.session.flush()
+    transactions = await service.session.scalar(
+        select(func.count()).select_from(Transaction)
+    )
+    classify = AsyncMock(
+        return_value={"document_type": "newsletter", "confidence": 0.0}
+    )
+    monkeypatch.setattr(service, "_classify_message", classify)
+
+    result = await service.classify_held_for_attention(limit=10)
+
+    assert result["answered"] == (2 if candidate_text else 1)
+    await service.session.refresh(item)
+    # Both records read as correspondence: last in order. A copy with no
+    # stored text leaves the hold uncertain.
+    assert item.priority_score == (30 if candidate_text else 80)
+    # The hold itself stays, and nothing posts.
+    assert incoming.metadata_json["identity_review"]["status"] == "pending"
+    assert item.status == "pending"
+    assert (
+        await service.session.scalar(select(func.count()).select_from(Transaction))
+        == transactions
+    )
+    # Classified once: a second pass takes nothing.
+    assert (await service.classify_held_for_attention(limit=10))["taken"] == 0

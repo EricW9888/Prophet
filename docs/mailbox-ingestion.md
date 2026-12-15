@@ -70,6 +70,15 @@ post a transaction during review. The decision, time and selected evidence are
 retained, and occurrence/provider keys are unique in PostgreSQL. Restore a
 pre-upgrade backup to return to a schema without these bindings.
 
+Held messages are ordered by how likely they are to affect the ledger: a
+ledger link first, a financial classification next, uncertain context next,
+and messages consistently classified as correspondence last. Each mailbox run
+also classifies held messages, and the earlier copies they match, that have
+no stored classification (an import without a model leaves them that way), a
+mail batch at a time and again while more are due. Classification orders the
+review only: it never resolves a hold or posts. A copy with no stored text
+cannot be classified, so its hold stays uncertain.
+
 This supports safe identity separation when the saved account changes; it does
 not add simultaneous account configuration, expand the saved scope or reconcile
 holdings across broker accounts.
