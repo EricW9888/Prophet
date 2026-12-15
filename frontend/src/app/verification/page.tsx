@@ -13,13 +13,13 @@ import Link from "next/link";
 import ReviewItemActions, { reviewFixLink } from "@/components/ReviewItemActions";
 import { groupReviewItems } from "@/lib/review-groups";
 import { reviewItemKind, reviewPriority, reviewTag } from "@/lib/review-labels";
-import ReviewDomainFilters, { reviewDomain, reviewDomainLabel, reviewPagePath, reviewSelectionKey } from "@/components/ReviewDomainFilters";
+import ReviewDomainFilters, { reviewDomain, reviewDomainLabel, reviewPagePath, reviewSelectionKey, reviewWork } from "@/components/ReviewDomainFilters";
 import { isRecordId, reviewResearchQuestion, reviewSubject, selectReviewContext } from "@/lib/workflows";
-import { API_BASE, apiFetch, ProfileListItem, ReviewDomain, ReviewQueueCounts, ReviewQueueItem, ReviewQueuePage, VerificationResult } from "@/lib/api";
+import { API_BASE, apiFetch, ProfileListItem, ReviewDomain, ReviewQueueCounts, ReviewQueueItem, ReviewQueuePage, ReviewWork, VerificationResult } from "@/lib/api";
 
 
 /** Profiles, the domain's first queue page, and a linked item not on that page. */
-async function readReviewWorkspace(domain: ReturnType<typeof reviewDomain>, requestedId: string | null) {
+async function readReviewWorkspace(domain: ReturnType<typeof reviewDomain>, requestedId: string | null, work: ReviewWork) {
   const [views, page] = await Promise.all([
     domain === "portfolio_data" && !requestedId
       ? Promise.resolve({ items: [] as ProfileListItem[], unavailable: false })
@@ -27,7 +27,7 @@ async function readReviewWorkspace(domain: ReturnType<typeof reviewDomain>, requ
         items => ({ items, unavailable: false }),
         () => ({ items: [] as ProfileListItem[], unavailable: true }),
       ),
-    apiFetch<ReviewQueuePage>(reviewPagePath(domain)),
+    apiFetch<ReviewQueuePage>(reviewPagePath(domain, 0, work)),
   ]);
   const listed = page.items.find(item => item.id === requestedId);
   const linked = isRecordId(requestedId) && !listed
@@ -58,6 +58,8 @@ function VerificationWorkspace() {
   const [queueCounts, setQueueCounts] = useState<ReviewQueueCounts>({ investment: 0, portfolio_data: 0 });
   const [typeCounts, setTypeCounts] = useState<Record<string, number>>({});
   const [loadedDomain, setLoadedDomain] = useState<ReviewDomain | null>(null);
+  const [loadedWork, setLoadedWork] = useState<ReviewWork>("owner");
+  const [prophetsWork, setProphetsWork] = useState(0);
   const [queueOffset, setQueueOffset] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedId, setSelectedId] = useState("");
@@ -83,8 +85,9 @@ function VerificationWorkspace() {
     const request = ++workspaceRequestRef.current;
     const params = new URLSearchParams(targetKey);
     const domain = reviewDomain(params.get("domain") ?? "investment");
+    const work = reviewWork(params.get("work"));
     const selectionKey = reviewSelectionKey(targetKey);
-    return readReviewWorkspace(domain, params.get("item_id")).then(({ items, unavailable, page, linked }) => {
+    return readReviewWorkspace(domain, params.get("item_id"), work).then(({ items, unavailable, page, linked }) => {
       const queueItems = page.items;
       if (request !== workspaceRequestRef.current) return;
       setProfiles(items);
@@ -96,6 +99,8 @@ function VerificationWorkspace() {
       setQueueCounts(page.counts);
       setTypeCounts(page.type_counts ?? {});
       setLoadedDomain(domain);
+      setLoadedWork(work);
+      setProphetsWork(page.prophets_work ?? 0);
       setVisibleQueueCount(8);
       setQueueOffset(queueItems.length);
       if (selectionKeyRef.current !== selectionKey) {
@@ -162,6 +167,14 @@ function VerificationWorkspace() {
   );
   const showSidebar = loadedDomain !== "portfolio_data" || showChallenge;
 
+  function workHref(work: ReviewWork) {
+    const params = new URLSearchParams(targetKey);
+    if (work === "prophet") params.set("work", "prophet");
+    else params.delete("work");
+    params.delete("item_id");
+    return `/verification${params.size ? `?${params}` : ""}`;
+  }
+
   async function showMoreConcerns() {
     if (visibleQueueCount < queueEntries.length) {
       setVisibleQueueCount(current => current + 8);
@@ -170,7 +183,7 @@ function VerificationWorkspace() {
     const request = workspaceRequestRef.current;
     setLoadingMore(true);
     try {
-      const page = await apiFetch<ReviewQueuePage>(reviewPagePath(loadedDomain, queueOffset));
+      const page = await apiFetch<ReviewQueuePage>(reviewPagePath(loadedDomain, queueOffset, loadedWork));
       if (request !== workspaceRequestRef.current) return;
       setQueue(current => [...current, ...page.items.filter(item => !current.some(existing => existing.id === item.id))]);
       setQueueOffset(current => current + page.items.length);
@@ -342,7 +355,9 @@ function VerificationWorkspace() {
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="mt-1 text-sm text-muted">
-                  Decisions that need you, most important first. Investment covers views and their evidence; portfolio data covers receipts and records to confirm.
+                  {loadedWork === "prophet"
+                    ? "Prophet's own work: open research questions, holdings whose view it is still researching, outcome checks and its own paper runs. It acts on these itself; nothing here needs you."
+                    : "Decisions that need you, most important first. Investment covers views and their evidence; portfolio data covers receipts and records to confirm."}
                 </p>
               </div>
               <button disabled={loading || loadingMore} onClick={() => void refreshQueue()} className="rounded-lg border border-line-strong px-3 py-2 text-sm disabled:opacity-50">
@@ -362,7 +377,7 @@ function VerificationWorkspace() {
                 <WorkspaceState
                   kind="empty"
                   compact
-                  title={showReceipts ? "No other checks pending" : "No review items pending"}
+                  title={showReceipts ? "No other checks pending" : loadedWork === "prophet" ? "Prophet has no work of its own queued" : "Nothing needs your decision"}
                   description={showReceipts ? "Brokerage email comparisons are listed below." : "New concerns will appear here."}
                 />
               ) : (
@@ -382,6 +397,14 @@ function VerificationWorkspace() {
               <p>Showing {shownItemCount} of {Math.max(queueTotal, queue.length)} concerns.</p>
               {(visibleQueueCount < queueEntries.length || queueOffset < queueTotal) && <button type="button" disabled={loading || loadingMore} onClick={() => void showMoreConcerns()} className="text-action underline disabled:opacity-50">{loadingMore ? "Loading concerns…" : "Show more concerns"}</button>}
             </div>}
+            {loadedWork === "prophet" ? (
+              <p className="mt-4 text-sm"><Link href={workHref("owner")} className="text-action underline">Back to your decisions</Link></p>
+            ) : prophetsWork > 0 ? (
+              <p className="mt-4 text-sm text-muted">
+                Prophet is also working through {prophetsWork.toLocaleString()} {prophetsWork === 1 ? "item" : "items"} of its own, such as research questions and outcome checks.{" "}
+                <Link href={workHref("prophet")} className="text-action underline">See Prophet&apos;s work</Link>
+              </p>
+            ) : null}
             {showReceipts && <MailboxIdentityReviews autoLoad onResolved={() => void loadWorkspace()} />}
           </section>
 

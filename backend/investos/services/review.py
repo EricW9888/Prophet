@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import case, desc, func, or_, select
+from sqlalchemy import and_, case, desc, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.models.catalog import SourceClaimRecord
@@ -58,6 +59,10 @@ RECEIPT_REVIEW_TYPES = {
 }
 
 
+RESEARCH_QUESTION_TRIGGER = "Open research question:"
+ActedOnBy = Literal["owner", "prophet"]
+
+
 class ReviewService:
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -69,10 +74,11 @@ class ReviewService:
         offset: int = 0,
         domain: ReviewDomain | None = None,
         exclude_item_type: str | None = None,
+        acted_on_by: ActedOnBy | None = None,
     ) -> list[ReviewQueueItemResponse]:
         items = (
             await self.session.scalars(
-                self._queue_statement(domain, exclude_item_type)
+                self._queue_statement(domain, exclude_item_type, acted_on_by)
                 .limit(limit)
                 .offset(offset)
             )
@@ -109,28 +115,42 @@ class ReviewService:
         offset: int = 0,
         domain: ReviewDomain | None = None,
         exclude_item_type: str | None = None,
+        acted_on_by: ActedOnBy | None = None,
     ) -> ReviewQueuePageResponse:
-        type_counts = await self.queue_type_counts(domain, exclude_item_type)
+        type_counts = await self.queue_type_counts(
+            domain, exclude_item_type, acted_on_by
+        )
         return ReviewQueuePageResponse(
             items=await self.list_queue(
                 limit=limit,
                 offset=offset,
                 domain=domain,
                 exclude_item_type=exclude_item_type,
+                acted_on_by=acted_on_by,
             ),
             total=sum(type_counts.values()),
-            counts=await self.queue_counts(),
+            counts=await self.queue_counts(acted_on_by),
             type_counts=type_counts,
+            prophets_work=sum(
+                (
+                    await self.queue_type_counts(domain, exclude_item_type, "prophet")
+                ).values()
+            ),
         )
 
     async def queue_type_counts(
-        self, domain: ReviewDomain | None = None, exclude_item_type: str | None = None
+        self,
+        domain: ReviewDomain | None = None,
+        exclude_item_type: str | None = None,
+        acted_on_by: ActedOnBy | None = None,
     ) -> dict[str, int]:
         return dict(
             (
                 await self.session.execute(
                     select(ReviewQueueItem.item_type, func.count())
-                    .where(*self._queue_conditions(domain, exclude_item_type))
+                    .where(
+                        *self._queue_conditions(domain, exclude_item_type, acted_on_by)
+                    )
                     .group_by(ReviewQueueItem.item_type)
                 )
             ).all()
@@ -138,22 +158,34 @@ class ReviewService:
 
     @staticmethod
     def _queue_conditions(
-        domain: ReviewDomain | None = None, exclude_item_type: str | None = None
+        domain: ReviewDomain | None = None,
+        exclude_item_type: str | None = None,
+        acted_on_by: ActedOnBy | None = None,
     ) -> list:
         conditions = [ReviewQueueItem.status.in_(["pending", "in_review"])]
         if domain is not None:
             conditions.append(ReviewQueueItem.review_domain == domain)
         if exclude_item_type is not None:
             conditions.append(ReviewQueueItem.item_type != exclude_item_type)
+        if acted_on_by == "prophet":
+            conditions.append(ReviewService.prophets_work())
+        elif acted_on_by == "owner":
+            conditions.append(not_(ReviewService.prophets_work()))
         return conditions
 
-    def _queue_statement(
-        self, domain: ReviewDomain | None = None, exclude_item_type: str | None = None
-    ):
-        # Prophet's own work is not the owner's decision: a checkpoint of a
-        # paper run Prophet started itself, and a source claim, which Prophet's
-        # scheduled assessment settles and retries. Both stay reviewable but
-        # rank after what needs him, whatever priority they were given.
+    @staticmethod
+    def prophets_work():
+        """Review items Prophet acts on itself, not decisions for the owner
+        (2026-12-03: Review holds only decisions he alone can make):
+
+        - a checkpoint of a paper run Prophet started;
+        - a source claim, which Prophet's scheduled assessment settles;
+        - an open research question, owned by Prophet's research (its next
+          step is research, and the research loop works through these items);
+        - a holding whose view Prophet is still researching.
+
+        They stay listed and rank after the owner's decisions.
+        """
         initiated_by = ShadowExperiment.initial_portfolio_state_json[
             ("experiment_context", "initiated_by")
         ].astext
@@ -166,34 +198,61 @@ class ReviewService:
             )
             .exists()
         )
-        prophets_own_work = or_(
-            prophets_own_run, ReviewQueueItem.item_type == "source_claim_record"
+        return or_(
+            prophets_own_run,
+            ReviewQueueItem.item_type == "source_claim_record",
+            # Only what the review refresh itself queued from Prophet's
+            # research; a retained item is a person's decision whatever its
+            # wording.
+            and_(
+                ReviewQueueItem.queue_owner == "review_refresh",
+                ReviewQueueItem.review_domain == "investment",
+                or_(
+                    ReviewQueueItem.trigger_reason.startswith(
+                        RESEARCH_QUESTION_TRIGGER
+                    ),
+                    ReviewQueueItem.item_type == "position",
+                ),
+            ),
         )
+
+    def _queue_statement(
+        self,
+        domain: ReviewDomain | None = None,
+        exclude_item_type: str | None = None,
+        acted_on_by: ActedOnBy | None = None,
+    ):
         return (
             select(ReviewQueueItem)
-            .where(*self._queue_conditions(domain, exclude_item_type))
+            .where(*self._queue_conditions(domain, exclude_item_type, acted_on_by))
             .order_by(
-                prophets_own_work,
+                self.prophets_work(),
                 desc(ReviewQueueItem.priority_score),
                 desc(ReviewQueueItem.created_at),
                 ReviewQueueItem.id,
             )
         )
 
-    async def queue_counts(self) -> dict[ReviewDomain, int]:
+    async def queue_counts(
+        self, acted_on_by: ActedOnBy | None = None
+    ) -> dict[ReviewDomain, int]:
         rows = await self.session.execute(
             select(ReviewQueueItem.review_domain, func.count())
-            .where(*self._queue_conditions())
+            .where(*self._queue_conditions(acted_on_by=acted_on_by))
             .group_by(ReviewQueueItem.review_domain)
         )
         return {"investment": 0, "portfolio_data": 0, **dict(rows.all())}
 
-    async def queue_count(self, domain: ReviewDomain | None = None) -> int:
+    async def queue_count(
+        self,
+        domain: ReviewDomain | None = None,
+        acted_on_by: ActedOnBy | None = None,
+    ) -> int:
         return (
             await self.session.scalar(
                 select(func.count())
                 .select_from(ReviewQueueItem)
-                .where(*self._queue_conditions(domain))
+                .where(*self._queue_conditions(domain, acted_on_by=acted_on_by))
             )
             or 0
         )
@@ -354,7 +413,7 @@ class ReviewService:
                     thesis_drift=0.0,
                     catalyst_proximity=0.0,
                     coverage_weakness=coverage_weakness,
-                    trigger_reason=f"Open research question: {question.question_text}",
+                    trigger_reason=f"{RESEARCH_QUESTION_TRIGGER} {question.question_text}",
                 )
             )
 
@@ -616,8 +675,24 @@ class ReviewService:
         claim_context = await self._source_claim_review_contexts(
             {item.item_id for item in items if item.item_type == "source_claim_record"}
         )
+        prophets = (
+            set(
+                await self.session.scalars(
+                    select(ReviewQueueItem.id).where(
+                        ReviewQueueItem.id.in_([item.id for item in items]),
+                        self.prophets_work(),
+                    )
+                )
+            )
+            if items
+            else set()
+        )
         return [
-            await self._serialize(item, claim_context.get(item.item_id, {}))
+            (
+                await self._serialize(item, claim_context.get(item.item_id, {}))
+            ).model_copy(
+                update={"acted_on_by": "prophet" if item.id in prophets else "owner"}
+            )
             for item in items
         ]
 
@@ -1156,7 +1231,7 @@ class ReviewService:
                 f'The shadow run "{label}" diverged {alpha:.1%} from the real book '
                 f"(flagged {self._age_phrase(item.created_at)}); the gap is worth a lesson."
             )
-        if item.trigger_reason.startswith("Open research question:"):
+        if item.trigger_reason.startswith(RESEARCH_QUESTION_TRIGGER):
             q = item.trigger_reason.split(":", 1)[1].strip()
             return (
                 f'Open since {self._age_phrase(item.created_at)} and still unanswered: "{q}" — '
@@ -1232,7 +1307,7 @@ class ReviewService:
                     "and falsifiers; then supervise the paper trade without changing the real book."
                 )
             return "Compare what the shadow expected against what the real portfolio did, then extract a lesson."
-        if item.trigger_reason.startswith("Open research question:"):
+        if item.trigger_reason.startswith(RESEARCH_QUESTION_TRIGGER):
             return "Run targeted research to answer the question, or lower its importance if it is no longer decision-relevant."
         return "Inspect the connected evidence and decide whether to research more, verify contradictions, or revise the view."
 
@@ -1275,7 +1350,7 @@ class ReviewService:
                     tags.append(str(profile["signal_stage"]).replace("_", " "))
             else:
                 tags.append("simulation differs from portfolio")
-        if item.trigger_reason.startswith("Open research question:"):
+        if item.trigger_reason.startswith(RESEARCH_QUESTION_TRIGGER):
             tags.append("research gap")
         if not ctx.get("stance") and item.item_type == "position":
             tags.append("no accepted view")

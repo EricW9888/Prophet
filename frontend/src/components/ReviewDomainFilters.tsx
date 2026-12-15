@@ -1,15 +1,21 @@
 import Link from "next/link";
-import type { ReviewDomain, ReviewQueueCounts } from "@/lib/api";
+import type { ReviewDomain, ReviewQueueCounts, ReviewWork } from "@/lib/api";
 
 export function reviewDomain(value: string | null): ReviewDomain | null {
   return value === "investment" || value === "portfolio_data" ? value : null;
 }
 
-export function reviewPagePath(domain: ReviewDomain | null, offset = 0) {
+// Review lists the owner's decisions; Prophet's own work is a separate view.
+export function reviewWork(value: string | null): ReviewWork {
+  return value === "prophet" ? "prophet" : "owner";
+}
+
+export function reviewPagePath(domain: ReviewDomain | null, offset = 0, work: ReviewWork = "owner") {
   const params = new URLSearchParams();
   if (domain) params.set("domain", domain);
   if (domain !== "investment") params.set("exclude_item_type", "mailbox_identity");
   if (offset) params.set("offset", String(offset));
+  params.set("acted_on_by", work);
   return `/review/queue/page${params.size ? `?${params}` : ""}`;
 }
 
@@ -17,6 +23,7 @@ export function reviewPagePath(domain: ReviewDomain | null, offset = 0) {
 export function reviewSelectionKey(targetKey: string) {
   const params = new URLSearchParams(targetKey);
   params.delete("domain");
+  params.delete("work");
   return params.toString();
 }
 

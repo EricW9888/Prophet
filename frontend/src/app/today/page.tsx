@@ -1,6 +1,5 @@
 "use client";
 
-import { ownerDecisions } from "@/lib/waiting-for-you";
 import Link from "next/link";
 import { modelWorkHref } from "@/lib/workflows";
 import { useCallback, useEffect, useState } from "react";
@@ -50,8 +49,8 @@ const paths: Record<keyof Reads, string> = {
   stories: "/briefing",
   summary: "/dashboard/summary",
   overview: "/portfolio/overview?refresh=false",
-  // More than shown: checkpoints of Prophet's own paper runs are skipped.
-  reviews: `/review/queue/page?domain=investment&limit=${REVIEWS * 4}`,
+  // Only the owner's decisions; Prophet's own work stays in Review.
+  reviews: `/review/queue/page?domain=investment&acted_on_by=owner&limit=${REVIEWS}`,
   experiments: "/shadow/experiments",
 };
 
@@ -280,11 +279,11 @@ export default function TodayPage() {
               {reads.reviews ? (
                 <>
                   <p className="text-sm text-muted">
-                    {reads.reviews.total} investment {reads.reviews.total === 1 ? "review" : "reviews"} pending
+                    {reads.reviews.total ? `${reads.reviews.total} investment ${reads.reviews.total === 1 ? "decision" : "decisions"} pending` : "No investment decisions pending"}
                   </p>
                   {reads.reviews.items.length ? (
                     <ol className="divide-y divide-line border-y border-line">
-                      {ownerDecisions(reads.reviews.items, reads.experiments, REVIEWS).map((item) => {
+                      {reads.reviews.items.map((item) => {
                         const record = reviewRecordLink(item);
                         const run = item.experiment_id && reads.experiments?.find(experiment => experiment.id === item.experiment_id);
                         return (
