@@ -78,7 +78,6 @@ type Message = {
     evidence_reference?: AgentTurn["evidence_reference"];
     review_reference?: AgentReviewReference | null;
     source_feedback_influence?: AgentTurn["source_feedback_influence"];
-    historical_analogy_lenses?: AgentTurn["historical_analogy_lenses"];
     actions?: AgentTurn["actions"];
     reasoning_run_id?: string | null;
     subagents?: Record<string, string> | null;
@@ -910,7 +909,6 @@ function ChatWorkspace() {
         review_reference: turn.review_reference,
         attachments: turn.attachments,
         source_feedback_influence: turn.source_feedback_influence,
-        historical_analogy_lenses: turn.historical_analogy_lenses,
         actions: turn.actions,
         reasoning_run_id: turn.reasoning_run_id,
         subagents: turn.subagents,
@@ -1083,7 +1081,6 @@ function ChatWorkspace() {
                   evidence_reference: entry.evidence_reference,
                   review_reference: entry.review_reference,
                   source_feedback_influence: entry.source_feedback_influence,
-                  historical_analogy_lenses: entry.historical_analogy_lenses,
                   actions: entry.actions,
                   reasoning_run_id: entry.reasoning_run_id,
                   subagents: entry.subagents,
@@ -2491,9 +2488,6 @@ function ActualProcessSummary({
   const displayedRationale = message.meta.rationale_summary ?? null;
   const fileAnswer = ["attached_files", "attached_text"].includes(message.meta.process_mode ?? "");
   const sourceFeedbackSummary = message.meta.source_feedback_influence?.summary ?? null;
-  const historicalLens = (message.meta.historical_analogy_lenses ?? []).find(
-    (lens) => lens?.name || lens?.what_rhymes || lens?.dominant_channel_test,
-  );
   const nextBestStep = summary.strengthen[0] ?? null;
 
   return (
@@ -2574,43 +2568,6 @@ function ActualProcessSummary({
         </div>
       ) : null}
       <CorroborationPanel summary={summary} />
-      {historicalLens ? (
-        <div className="mt-3 rounded-lg border border-line p-3">
-          <p className="text-xs font-medium text-muted">
-            Historical rhyme
-          </p>
-          <p className="mt-2 font-medium text-slate-800 dark:text-slate-100">
-            {[historicalLens.name, historicalLens.period].filter(Boolean).join(" · ")}
-          </p>
-          <div className="mt-2 space-y-2 text-muted">
-            {historicalLens.lens_use_policy ? <p>Use policy: {historicalLens.lens_use_policy}</p> : null}
-            {historicalLens.current_application_prompt ? (
-              <p>Application prompt: {historicalLens.current_application_prompt}</p>
-            ) : null}
-            {historicalLens.what_rhymes ? <p>What rhymes: {historicalLens.what_rhymes}</p> : null}
-            {historicalLens.dominant_channel_test ? (
-              <p>Channel test: {historicalLens.dominant_channel_test}</p>
-            ) : null}
-            {historicalLens.where_analogy_breaks ? (
-              <p>What would break it: {historicalLens.where_analogy_breaks}</p>
-            ) : null}
-            {historicalLens.portfolio_transmission ? (
-              <p>Portfolio tie-in: {historicalLens.portfolio_transmission}</p>
-            ) : null}
-            {historicalLens.best_next_check ? <p>Next check: {historicalLens.best_next_check}</p> : null}
-            {historicalLens.investor_questions?.length ? (
-              <div>
-                <p>Open investor questions:</p>
-                <ul className="mt-1 list-disc space-y-1 pl-5">
-                  {historicalLens.investor_questions.slice(0, 4).map((question) => (
-                    <li key={question}>{question}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
       {displayedThesis || summary.gapFlags.length > 0 || nextBestStep ? (
         <div className="mt-3 grid gap-3 md:grid-cols-3">
           {displayedThesis ? (

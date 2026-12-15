@@ -23,7 +23,6 @@ from investos.models.watcher import ActiveWatcher
 from investos.services.canonical_state import CanonicalStateService
 from investos.services.corroboration import build_source_provenance
 from investos.services.fundamentals import FundamentalMetricService
-from investos.services.historical import HistoricalEpisodeService
 from investos.services.market_setup import MarketSetupSignalService
 from investos.services.operating_state import OperatingStateService
 from investos.services.portfolio_peers import PortfolioPeerContextService
@@ -898,25 +897,7 @@ class RetrievalService:
         subject_name = await self.operating.subject_name(
             packet.subject_id, packet.subject_type
         )
-        analogy_query = " ".join(
-            item
-            for item in [
-                packet.query_text,
-                subject_name,
-                packet.subject_type,
-            ]
-            if item
-        )
-        historical_analogies = await HistoricalEpisodeService(
-            self.session
-        ).find_analogies(analogy_query)
         portfolio_context = packet.portfolio_context_json or {}
-        historical_analogy_lenses = HistoricalEpisodeService.application_lenses(
-            historical_analogies,
-            query_text=packet.query_text,
-            subject_name=subject_name,
-            portfolio_context=portfolio_context,
-        )
         return {
             "query_text": packet.query_text,
             "packet_assembled_at": packet.assembled_at.isoformat(),
@@ -934,11 +915,6 @@ class RetrievalService:
                 packet.contradiction_evidence_ids or []
             ),
             "lessons": await self._load_lessons(packet.lesson_ids or []),
-            "historical_analogies": historical_analogies,
-            "historical_analogy_context": HistoricalEpisodeService.as_context_text(
-                historical_analogies
-            ),
-            "historical_analogy_lenses": historical_analogy_lenses,
             "portfolio_context": portfolio_context,
             "quantity_measurements": portfolio_context.get("quantity_measurements", []),
             "coverage": packet.coverage_map_snapshot_json or {},

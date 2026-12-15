@@ -441,7 +441,7 @@ The main state groups are:
 - **Accepted belief:** `ConclusionState` plus an append-only sequence of
   `ConclusionRevision` records.
 - **Monitoring and learning:** `ActiveWatcher`, decisions, verification runs,
-  lessons, historical episodes, and source outcomes.
+  lessons, and source outcomes.
 - **Opportunity discovery:** operator-selected universe members plus additive,
   provenance-preserving imports from tracked positions, researched entities, and
   latest stored benchmark snapshots; resumable coverage/cost runs; reviewable
@@ -545,8 +545,7 @@ distinct tool calls from one model response in order, preserving the turn's
 action permission. When established renderers cover every result, Chat can
 answer with those records immediately. `services/retrieval.py` assembles
 a bounded packet from direct evidence, connected evidence, contradictions,
-historical analogies, lessons, source feedback, portfolio exposure, peers, and
-cached risk context. Fresh external research may be requested when the stored
+lessons, source feedback, portfolio exposure, peers, and cached risk context. Fresh external research may be requested when the stored
 packet is stale or insufficient. If independent review identifies a concrete
 gap, Chat can acquire a new source and reassess the answer in the same turn.
 Portfolio-wide and market-wide questions can use the same follow-up while

@@ -177,14 +177,6 @@ def _bounded_runtime_budget(
     return max(0, min(parsed, upper_bound))
 
 
-def _historical_analogy_context_limit() -> int:
-    return _bounded_runtime_budget(
-        settings.AGENT_HISTORICAL_ANALOGY_CONTEXT_LIMIT,
-        default=4,
-        upper_bound=8,
-    )
-
-
 AGENT_TOOLS = [
     {
         "type": "function",
@@ -467,7 +459,6 @@ QUESTION_RESEARCH_PLAN_SCHEMA = {
             "type": "string",
             "enum": ["portfolio_wide", "market_wide", "question_specific"],
         },
-        "use_historical_analogies": {"type": "boolean"},
         "reason": {"type": "string"},
     },
     "required": [
@@ -479,7 +470,6 @@ QUESTION_RESEARCH_PLAN_SCHEMA = {
         "research_mode",
         "portfolio_context_role",
         "coverage_scope",
-        "use_historical_analogies",
         "reason",
     ],
 }
@@ -1440,15 +1430,6 @@ class AgentService:
 
         supplemental_context: dict[str, Any] = {}
         supplemental_context["research_plan"] = question_research_plan
-        supplemental_context["historical_analogies"] = (
-            packet_context.get("historical_analogies") or []
-        )
-        supplemental_context["historical_analogy_context"] = (
-            packet_context.get("historical_analogy_context") or ""
-        )
-        supplemental_context["historical_analogy_lenses"] = (
-            packet_context.get("historical_analogy_lenses") or []
-        )
         if opportunity_context is not None:
             supplemental_context["opportunity_context"] = opportunity_context
         if conversation_context:
@@ -1789,9 +1770,6 @@ class AgentService:
                 else "Preview only: state updates are off, so Prophet has not changed portfolio state, watchlists, or experiments yet. "
             ) + assistant_message
         assistant_message = qualify_numeric_message(assistant_message, reasoning_result)
-        historical_analogy_lenses = self._compact_historical_analogy_lenses(
-            packet_context
-        )
         portfolio_scope = (
             (packet_context.get("portfolio_context") or {})
             if resolved.subject_type == "portfolio"
@@ -1903,7 +1881,6 @@ class AgentService:
                     "source_feedback_influence": reasoning_result.get(
                         "source_feedback_influence"
                     ),
-                    "historical_analogy_lenses": historical_analogy_lenses,
                 },
             )
 
@@ -1924,7 +1901,6 @@ class AgentService:
             evidence_reference=reference_label,
             review_reference=review_reference,
             source_feedback_influence=reasoning_result.get("source_feedback_influence"),
-            historical_analogy_lenses=historical_analogy_lenses,
             actions=actions,
             responded_at=datetime.now(UTC),
         )
@@ -1945,7 +1921,6 @@ class AgentService:
                 "source_feedback_influence": reasoning_result.get(
                     "source_feedback_influence"
                 ),
-                "historical_analogy_lenses": historical_analogy_lenses,
             },
         )
         # Process active watchers if returned by the agent
@@ -1982,51 +1957,6 @@ class AgentService:
 
         await self.session.commit()
         return response
-
-    @staticmethod
-    def _compact_historical_analogy_lenses(packet_context: dict) -> list[dict] | None:
-        lenses = packet_context.get("historical_analogy_lenses") or []
-        compacted: list[dict] = []
-        for lens in lenses[:2]:
-            if not isinstance(lens, dict):
-                continue
-            compacted.append(
-                {
-                    "name": compact_context_text(lens.get("name"), max_chars=140),
-                    "period": str(lens.get("period") or ""),
-                    "lens_use_policy": compact_context_text(
-                        lens.get("lens_use_policy"), max_chars=260
-                    ),
-                    "current_application_prompt": compact_context_text(
-                        lens.get("current_application_prompt"),
-                        max_chars=260,
-                    ),
-                    "what_rhymes": compact_context_text(
-                        lens.get("what_rhymes"), max_chars=260
-                    ),
-                    "dominant_channel_test": compact_context_text(
-                        lens.get("dominant_channel_test"),
-                        max_chars=260,
-                    ),
-                    "where_analogy_breaks": compact_context_text(
-                        lens.get("where_analogy_breaks"),
-                        max_chars=260,
-                    ),
-                    "portfolio_transmission": compact_context_text(
-                        lens.get("portfolio_transmission"),
-                        max_chars=260,
-                    ),
-                    "best_next_check": compact_context_text(
-                        lens.get("best_next_check"), max_chars=220
-                    ),
-                    "investor_questions": [
-                        compact_context_text(str(question), max_chars=220)
-                        for question in (lens.get("investor_questions") or [])[:4]
-                        if str(question).strip()
-                    ],
-                }
-            )
-        return compacted or None
 
     async def _emit_progress(
         self,
@@ -2918,11 +2848,6 @@ class AgentService:
                     source_feedback_influence=(
                         metadata.get("source_feedback_influence")
                         if isinstance(metadata.get("source_feedback_influence"), dict)
-                        else None
-                    ),
-                    historical_analogy_lenses=(
-                        metadata.get("historical_analogy_lenses")
-                        if isinstance(metadata.get("historical_analogy_lenses"), list)
                         else None
                     ),
                     actions=[
@@ -5492,7 +5417,6 @@ class AgentService:
             "Set coverage_scope to portfolio_wide for a whole-book update, daily portfolio review, or a request to check changes across holdings, regardless of how detailed the question is. "
             "Set coverage_scope to market_wide for a current roundup of developments across the market, even if the turn is anchored on the portfolio or classified as a theme. This includes business events, economic data, and policy wherever relevant. Use this scope when the user wants a broad scan without a particular subject or mechanism. "
             "Use question_specific for a focused company, macro, comparison, static accounting, or opportunity-universe question; a portfolio subject alone does not make it a whole-book update. "
-            "Enable historical analogies only when the user asks for a historical comparison or a causal historical channel is part of the actual research objective. "
             "Do not force a fixed investor checklist. Derive dimensions from this question and leave irrelevant dimensions out. "
             "Do not answer the question or reveal chain of thought. Output the structured plan only."
         )
@@ -5589,7 +5513,6 @@ class AgentService:
             "research_mode": mode,
             "portfolio_context_role": portfolio_role,
             "coverage_scope": coverage_scope,
-            "use_historical_analogies": bool(result.get("use_historical_analogies")),
             "reason": str(result.get("reason") or fallback["reason"]),
             "planner_fallback": False,
             "original_question": message,
@@ -5619,7 +5542,8 @@ class AgentService:
             (freshness_requirement or {}).get("requires_fresh_research")
         )
         normalized = f"{message} {query}".lower()
-        use_history = bool(
+        # A history or comparison question needs outside research.
+        historical_or_comparison = bool(
             re.search(
                 r"\b(histor(?:y|ic|ical)|analogy|rhyme|cycle|era|depression|recession|crisis|versus|vs\.?|compare)\b",
                 normalized,
@@ -5630,7 +5554,9 @@ class AgentService:
         opportunity_request = OpportunityDiscoveryService.looks_like_discovery_request(
             message
         )
-        external_required = freshness_required or use_history or opportunity_request
+        external_required = (
+            freshness_required or historical_or_comparison or opportunity_request
+        )
         research_mode = (
             "opportunity_universe"
             if opportunity_request
@@ -5670,13 +5596,12 @@ class AgentService:
                     else "secondary_read_through"
                 )
             ),
-            "use_historical_analogies": use_history,
             "coverage_scope": (
                 "portfolio_wide"
                 if subject_type == "portfolio"
                 and not question_scope
                 and not opportunity_request
-                and not use_history
+                and not historical_or_comparison
                 and self._is_broad_portfolio_update(message)
                 else "question_specific"
             ),
@@ -5718,11 +5643,6 @@ class AgentService:
         packet_context: dict[str, Any], plan: dict[str, Any]
     ) -> None:
         packet_context["research_plan"] = plan
-        if plan.get("use_historical_analogies"):
-            return
-        packet_context["historical_analogies"] = []
-        packet_context["historical_analogy_context"] = ""
-        packet_context["historical_analogy_lenses"] = []
 
     async def _question_opportunity_context(
         self, *, run_due_scan: bool

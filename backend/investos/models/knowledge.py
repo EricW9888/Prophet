@@ -23,9 +23,6 @@ class Event(TimestampMixin, Base):
     parent_event_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         ForeignKey("events.id"), nullable=True
     )
-    historical_episode_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        ForeignKey("historical_episodes.id"), nullable=True
-    )
     is_deprecated: Mapped[bool] = mapped_column(Boolean, default=False)
     deprecated_reason: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     # The Feed ranks events with the same inputs as facts (#482). NULL on

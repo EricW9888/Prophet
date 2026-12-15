@@ -10,7 +10,6 @@ from .dashboard import router as dashboard_router
 from .decision import router as decision_router
 from .discoveries import router as discoveries_router
 from .graph import router as graph_router
-from .historical import router as historical_router
 from .ingestion import router as ingestion_router
 from .integrations import router as integrations_router
 from .integrity import router as integrity_router
@@ -61,4 +60,3 @@ api_router.include_router(discoveries_router)
 api_router.include_router(activity_router)
 api_router.include_router(integrity_router)
 api_router.include_router(watcher_router)
-api_router.include_router(historical_router)

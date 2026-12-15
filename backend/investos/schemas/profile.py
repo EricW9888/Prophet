@@ -56,19 +56,6 @@ class EvidenceNodeResponse(BaseModel):
     created_at: datetime
 
 
-class HistoricalAnalogyLensResponse(BaseModel):
-    name: str
-    period: Optional[str] = None
-    lens_use_policy: Optional[str] = None
-    current_application_prompt: Optional[str] = None
-    what_rhymes: Optional[str] = None
-    dominant_channel_test: Optional[str] = None
-    where_analogy_breaks: Optional[str] = None
-    portfolio_transmission: Optional[str] = None
-    best_next_check: Optional[str] = None
-    investor_questions: list[str] = []
-
-
 class FundamentalMetricContextResponse(BaseModel):
     id: str
     metric_name: str
@@ -161,7 +148,6 @@ class ProfileDetailResponse(BaseModel):
     missing_evidence: list[MissingEvidenceResponse] = []
     unresolved_questions: list[UnresolvedQuestionResponse] = []
     recent_evidence: list[EvidenceNodeResponse] = []
-    historical_analogy_lenses: list[HistoricalAnalogyLensResponse] = []
     fundamental_metrics: list[FundamentalMetricContextResponse] = []
     market_setup_signals: list[MarketSetupContextResponse] = []
     priced_in: list[PricedInJudgementResponse] = []

@@ -534,18 +534,6 @@ export type ProfileDetail = {
     source_evidence_id?: string | null;
     created_at: string;
   }>;
-  historical_analogy_lenses: Array<{
-    name: string;
-    period?: string | null;
-    lens_use_policy?: string | null;
-    current_application_prompt?: string | null;
-    what_rhymes?: string | null;
-    dominant_channel_test?: string | null;
-    where_analogy_breaks?: string | null;
-    portfolio_transmission?: string | null;
-    best_next_check?: string | null;
-    investor_questions: string[];
-  }>;
   fundamental_metrics: Array<{
     id: string;
     metric_name: string;
@@ -2084,7 +2072,6 @@ export type AgentTurn = {
   evidence_reference?: AgentEvidenceReference | null;
   review_reference?: AgentReviewReference | null;
   source_feedback_influence?: SourceFeedbackInfluence | null;
-  historical_analogy_lenses?: HistoricalAnalogyLens[] | null;
   actions: Array<{
     action_type: string;
     status: string;
@@ -2094,19 +2081,6 @@ export type AgentTurn = {
   }>;
   subagents?: Record<string, string> | null;
   responded_at: string;
-};
-
-export type HistoricalAnalogyLens = {
-  name?: string | null;
-  period?: string | null;
-  lens_use_policy?: string | null;
-  current_application_prompt?: string | null;
-  what_rhymes?: string | null;
-  dominant_channel_test?: string | null;
-  where_analogy_breaks?: string | null;
-  portfolio_transmission?: string | null;
-  best_next_check?: string | null;
-  investor_questions?: string[] | null;
 };
 
 export type SourceFeedbackInfluence = {
@@ -2209,7 +2183,6 @@ export type AgentConversationHistory = {
     evidence_reference?: AgentEvidenceReference | null;
     review_reference?: AgentReviewReference | null;
     source_feedback_influence?: SourceFeedbackInfluence | null;
-    historical_analogy_lenses?: HistoricalAnalogyLens[] | null;
     actions: Array<{
       action_type: string;
       status: string;

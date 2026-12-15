@@ -143,7 +143,6 @@ class Settings(BaseSettings):
     SHADOW_HORIZON_MEDIUM_DAYS: int = 30
     SHADOW_HORIZON_LONG_DAYS: int = 90
     SHADOW_MIN_CHECKPOINT_INTERVAL_SECONDS: int = 21600
-    AGENT_HISTORICAL_ANALOGY_CONTEXT_LIMIT: int = 4
     OLLAMA_BASE_URL: str = OLLAMA_PROVIDER.default_base_url
     OLLAMA_MODEL: str | None = None
     NVIDIA_BASE_URL: str = NVIDIA_PROVIDER.default_base_url

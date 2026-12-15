@@ -2,7 +2,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
-from investos.models.catalog import HistoricalEpisode
 from investos.models.coverage import UnresolvedQuestion
 from investos.models.entity import Security
 from investos.models.fundamental import FundamentalMetric
@@ -432,7 +431,6 @@ def test_integrity_registry_includes_investment_graph_nodes():
     assert IntegrityService._model_for("security") is Security
     assert IntegrityService._model_for("fundamental_metric") is FundamentalMetric
     assert IntegrityService._model_for("market_setup_signal") is MarketSetupSignal
-    assert IntegrityService._model_for("historical_episode") is HistoricalEpisode
     assert IntegrityService._model_for("unresolved_question") is UnresolvedQuestion
 
 

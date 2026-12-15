@@ -841,9 +841,6 @@ class ReasoningService:
             "Corroboration means genuinely independent source lineages, not multiple copies of the same report or multiple "
             "claims extracted from one publisher. A material investment conclusion should not be promoted from one source. "
             "Weigh support, contradictions, blind spots, and plausible counter-arguments before choosing the stance. "
-            "When historical_analogies are present, use them as rhymes and confounder checks, not predictions. "
-            "When historical_analogy_lenses are present, apply the lens explicitly: what rhymes, what would break the "
-            "analogy, the current dominant-channel test, and the portfolio/watch implication. "
             "Connect the answer back to portfolio implications when the packet supports that connection. "
             + CURRENT_CONTEXT_RULES
             + "A broad price move alone cannot establish a specific sector or company catalyst. "
@@ -898,9 +895,6 @@ class ReasoningService:
             "If ordinary financial or competitive metrics would determine the answer but are absent, name the missing open-ended metric family "
             "such as valuation, profitability, growth, debt/leverage, liquidity, peer comparison, or sector KPI, and ask for source-dated values "
             "instead of improvising certainty. "
-            "When historical_analogies are present, use them as rhymes and confounder checks, not predictions. "
-            "When historical_analogy_lenses are present, state what rhymes, what breaks the analogy, and the current "
-            "dominant-channel check before accepting the analogy as useful. "
             "Keep no_view or uncertain when the local graph cannot support an accepted thesis."
             + CURRENT_CONTEXT_RULES
         )
@@ -981,7 +975,6 @@ class ReasoningService:
             or {},
             "conversation_context": packet_context.get("conversation_context") or {},
             "lessons": packet_context.get("lessons") or [],
-            "historical_analogies": packet_context.get("historical_analogies") or [],
         }
         try:
             result = await call_llm_json(
@@ -1150,12 +1143,6 @@ class ReasoningService:
                 packet_context.get("contradiction_evidence") or []
             )[:3],
             "lessons": (packet_context.get("lessons") or [])[:3],
-            "historical_analogies": (packet_context.get("historical_analogies") or [])[
-                :2
-            ],
-            "historical_analogy_lenses": (
-                packet_context.get("historical_analogy_lenses") or []
-            )[:2],
             "fresh_research_context": packet_context.get("fresh_research_context")
             or {},
             "portfolio_context": {

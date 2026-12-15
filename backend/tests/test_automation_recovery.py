@@ -130,7 +130,6 @@ async def test_real_scheduler_resumes_pattern_work_and_rechecks_provider(monkeyp
     for method, result in {
         "_tracked_universe": {"MEMA": {"ticker": "MEMA"}, "MEMB": {"ticker": "MEMB"}},
         "_recent_evidence_registry": _registry(),
-        "_historical_episodes": [{"id": "episode-one"}],
         "_current_regime": None,
         "_find_duplicate": None,
     }.items():

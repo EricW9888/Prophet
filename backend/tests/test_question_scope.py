@@ -67,7 +67,6 @@ async def test_reviewed_core_answer_survives_planning_and_persists_without_futur
         external_research_required=False,
         portfolio_context_role="not_needed",
         coverage_scope="question_specific",
-        use_historical_analogies=False,
         reason="Synthetic explanatory question",
     )
     hint = {"subject_kind": "theme", "search_text": topic, "reason": "Question scope"}
