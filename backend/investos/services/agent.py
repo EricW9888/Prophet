@@ -306,6 +306,14 @@ AGENT_TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "get_todays_attention",
+            "description": "Get what Today ranks as needing attention now: the dangers, opportunities and context it chose, most important first, each with why it matters, the next check, and its source.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "get_portfolio_lookahead",
             "description": "Find dated portfolio catalysts, active reminders, earnings reports, and events to watch over the next few days or weeks.",
             "parameters": {
@@ -4520,7 +4528,8 @@ class AgentService:
         system_prompt = (
             "Select the tools needed to answer all parts of the user's operating-state question, or answer directly for pure conversation. "
             "Use deterministic tools for portfolio/accounting state, saved Knowledge graph contents, trusted sources, lessons, research automation, review queue, benchmarks, shadow experiments, Gmail, and YouTube ingestion. "
-            "Use get_portfolio_lookahead when the user asks what to watch, what is coming up, what to pay attention to, reminders, countdowns, upcoming earnings, or next-week portfolio catalysts. "
+            "Use get_todays_attention when the user asks what needs their attention, what matters now, what changed, or what to do: it is the ranked list Today shows. "
+            "Use get_portfolio_lookahead when the user asks what is coming up on the calendar, reminders, countdowns, upcoming earnings, or next-week portfolio catalysts. "
             "Use get_knowledge_status when the user asks whether information was saved, stored, visible in Knowledge, present as nodes, or recently ingested into facts/claims/events. "
             "Use reassess_knowledge_relevance when the user identifies a specific saved fact, claim, or event as irrelevant, attached to the wrong subject, or unsupported by its source; do not defend the existing edge merely because it is stored. "
             "Use start_research_pass only for a real external research need or explicit action request. "
@@ -4648,6 +4657,42 @@ class AgentService:
             "resolution_reason": "Answered using the tools selected for this question.",
         }
 
+    async def _todays_attention_payload(self) -> dict:
+        """The stories Today shows, in its order, as Today serves them."""
+        from investos.services.briefing import current_briefing
+
+        briefing = await current_briefing(self.session)
+        return {
+            "ranked_by": (
+                "a model ranking of current developments"
+                if briefing.basis == "model"
+                else "recall order; no model ranking yet"
+            ),
+            "generated_at": briefing.generated_at,
+            "stories": [
+                story.model_dump(
+                    mode="json",
+                    include={
+                        "title",
+                        "kind",
+                        "subjects",
+                        "when_label",
+                        "lead_statement",
+                        "why_it_matters",
+                        "decision_relevance",
+                        "next_check",
+                        "upcoming",
+                        "implication",
+                        "source_name",
+                        "url",
+                        "tracked",
+                    },
+                    exclude_none=True,
+                )
+                for story in briefing.stories
+            ],
+        }
+
     async def _execute_operating_tool(
         self,
         tool_name: str,
@@ -4757,6 +4802,9 @@ class AgentService:
         elif tool_name == "get_benchmarks":
             payload["query_type"] = "benchmark"
             payload["benchmark"] = await self._benchmark_payload()
+        elif tool_name == "get_todays_attention":
+            payload["query_type"] = "todays_attention"
+            payload["todays_attention"] = await self._todays_attention_payload()
         elif tool_name == "get_portfolio_lookahead":
             payload["query_type"] = "portfolio_lookahead"
             raw_days = args.get("days")
