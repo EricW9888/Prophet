@@ -165,7 +165,10 @@ function VerificationWorkspace() {
   const showReceipts = loaded && (
     loadedDomain === "portfolio_data" || (loadedDomain === null && queueCounts.portfolio_data > 0)
   );
-  const showSidebar = loadedDomain !== "portfolio_data" || showChallenge;
+  // Prophet's own research backlog is its work, not a decision for the reader:
+  // it belongs to "Prophet's work", one link away, not beside their queue.
+  const showBacklog = loadedWork === "prophet" && loadedDomain !== "portfolio_data";
+  const showSidebar = showBacklog || showChallenge;
 
   function workHref(work: ReviewWork) {
     const params = new URLSearchParams(targetKey);
@@ -485,7 +488,7 @@ function VerificationWorkspace() {
             </article>
           )}
         </section>
-          {loadedDomain !== "portfolio_data" && <QuestionBacklog />}
+          {showBacklog && <QuestionBacklog />}
         </aside>}
         </div>
       </main>

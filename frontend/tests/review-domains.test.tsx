@@ -168,3 +168,16 @@ test("an empty purpose says what waits under the other one instead of nothing", 
   await render("domain=investment");
   assert.match(container.textContent!, /Nothing needs your decision/);
 });
+
+test("Prophet's own research backlog appears in Prophet's work, not beside the reader's decisions", async () => {
+  handleRequest = url => url.includes("/automation/questions")
+    ? { items: [], total: 0, counts: { due: 0, active: 0, retained: 0 } }
+    : page(url.includes("portfolio_data") ? "portfolio_data" : "investment");
+  await render("domain=investment");
+  assert.equal(requests.some(url => url.includes("/automation/questions")), false);
+  assert.equal(container.querySelector("[aria-label='Research review tools']")?.textContent?.includes("Research work") ?? false, false);
+
+  requests = [];
+  await render("domain=investment&work=prophet");
+  assert.equal(requests.some(url => url.includes("/automation/questions")), true);
+});
