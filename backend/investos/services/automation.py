@@ -137,6 +137,7 @@ class AutomationCoordinator:
         "news_feed_changed": ("news_intake",),
         "evidence_arrived": ("evidence_processing",),
         "evidence_backlog": ("evidence_processing",),
+        "source_claims_due": ("source_claim_assessment",),
         "subject_refresh_ready": ("evidence_subject_refresh",),
         "evidence_ready": (
             "question_resolution",
@@ -2139,6 +2140,14 @@ class AutomationCoordinator:
                 )
                 telemetry.provider_deferred = result.get("provider_deferred", False)
                 failed = result.get("failed", 0)
+                # A full batch that the model answered means more claims are
+                # due: run again when the model has capacity, not after the
+                # interval. Shared model admission decides when that is.
+                more_due = (
+                    not telemetry.provider_deferred
+                    and result["proposed"] > 0
+                    and result["due"] >= settings.SOURCE_CLAIM_ASSESSMENT_BATCH_SIZE
+                )
                 telemetry.last_status = (
                     "deferred"
                     if telemetry.provider_deferred
@@ -2190,6 +2199,8 @@ class AutomationCoordinator:
                         "research_started": result.get("research_started", 0),
                     },
                 )
+                if more_due:
+                    self.signal_ready_work("source_claims_due")
             except Exception as exc:
                 self._record_job_failure(
                     job_name="source_claim_assessment",

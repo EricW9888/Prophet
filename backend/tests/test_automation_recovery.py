@@ -283,3 +283,57 @@ def test_a_failure_without_a_message_still_says_what_failed(coordinator, caplog)
             )
     assert coordinator.telemetry[name].detail == "ValueError"
     assert any(r.exc_info and r.exc_info[0] is ValueError for r in caplog.records)
+
+
+@pytest.mark.parametrize(
+    ("due", "proposed", "deferred", "runs_again"),
+    [
+        (20, 20, False, True),  # a full batch answered: more is due
+        (20, 0, False, False),  # nothing answered: wait for the interval
+        (7, 7, False, False),  # the last of the due claims
+        (20, 3, True, False),  # model deferral: recovery wakes it instead
+    ],
+)
+@pytest.mark.asyncio
+async def test_source_claim_assessment_runs_again_while_claims_are_due(
+    coordinator, monkeypatch, due, proposed, deferred, runs_again
+):
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+    monkeypatch.setattr(settings, "SOURCE_CLAIM_ASSESSMENT_BATCH_SIZE", 20)
+    monkeypatch.setattr(
+        "investos.services.automation.async_session_maker", lambda: Session()
+    )
+    monkeypatch.setattr(
+        "investos.services.automation.SourceService.assess_due_source_claims",
+        AsyncMock(
+            return_value={
+                "scanned": 500,
+                "due": due,
+                "proposed": proposed,
+                "applied": 0,
+                "failed": 0,
+                "provider_deferred": deferred,
+            }
+        ),
+    )
+    coordinator.telemetry["source_claim_assessment"] = JobTelemetry(
+        "source_claim_assessment", 21600
+    )
+    signal = Mock()
+    monkeypatch.setattr(coordinator, "signal_ready_work", signal)
+
+    await coordinator._run_source_claim_assessment()
+
+    if runs_again:
+        signal.assert_called_once_with("source_claims_due")
+    else:
+        signal.assert_not_called()
+    assert AutomationCoordinator.SIGNAL_JOBS["source_claims_due"] == (
+        "source_claim_assessment",
+    )
