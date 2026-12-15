@@ -194,6 +194,17 @@ directly to receipt comparisons. In Review those checks have their own paging
 and confirmation flow, so they cannot crowd out holding and cash discrepancies.
 The queue page supports `exclude_item_type` before pagination and keeps the
 unfiltered domain counts available for navigation.
+
+Review lists decisions the person makes. Some queued items are work Prophet
+does itself: open research questions and holdings whose view its research is
+still forming, source claims its outcome assessment settles, and checkpoints
+of paper runs it started. Each item carries `acted_on_by` (`owner` or
+`prophet`). `acted_on_by` on the queue page filters before pagination, and the
+page reports `prophets_work`, the count of Prophet's items in the view. Review
+and Today's Waiting for you ask for the person's decisions. Review links to
+Prophet's work as a separate view, and the dashboard's `review_queue_total`
+counts only the person's decisions. Unfiltered, the queue lists the person's
+decisions first.
 Migration `d9f6b3c1a854` backfills recognized receipt types and the existing
 position-reconciliation producer format without changing identities, priorities,
 statuses or evidence. Unknown legacy concerns remain investment-visible rather

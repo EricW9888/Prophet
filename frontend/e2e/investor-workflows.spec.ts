@@ -740,7 +740,10 @@ test("a claim Prophet is checking stays off Today and opens with its full text a
     why_now_summary: "The deadline has passed.", next_action: "Check what happened.", signal_tags: [], priority_score: 89,
   };
   const mutations = await useFixtureApi(page, url => {
-    if (url.pathname === "/api_proxy/review/queue/page") return { items: [item], total: 1, counts: { investment: 1, portfolio_data: 0 } };
+    // Prophet's scheduled assessment settles source claims: not the owner's decision.
+    if (url.pathname === "/api_proxy/review/queue/page") return url.searchParams.get("acted_on_by") === "owner"
+      ? { items: [], total: 0, counts: { investment: 0, portfolio_data: 0 }, prophets_work: 1 }
+      : { items: [{ ...item, acted_on_by: "prophet" }], total: 1, counts: { investment: 1, portfolio_data: 0 } };
     if (url.pathname === `/api_proxy/review/queue/${itemId}`) return item;
     if (url.pathname === `/api_proxy/sources/evidence/${evidenceId}`) return {
       id: evidenceId, title: "Synthetic source", source_name: "Synthetic publisher",
@@ -750,7 +753,7 @@ test("a claim Prophet is checking stays off Today and opens with its full text a
   });
   await page.goto("/today");
   await expect(page.getByRole("heading", { name: "Waiting for you" })).toBeVisible();
-  await expect(page.getByText("1 investment review pending")).toBeVisible();
+  await expect(page.getByText("No investment decisions pending")).toBeVisible();
   await expect(page.getByRole("link", { name: "Review claim" })).toHaveCount(0);
   await page.goto(`/verification?item_id=${itemId}`);
   const concern = page.getByRole("region", { name: "Linked concern" });
@@ -1045,7 +1048,7 @@ test("Review offers a challenge only when it has a usable target", async ({ page
     return reviewFixture(url);
   });
   await page.goto("/verification");
-  await expect(page.getByText("No review items pending")).toBeVisible();
+  await expect(page.getByText("Nothing needs your decision")).toBeVisible();
   await expect(page.getByRole("button", { name: "Challenge a view" })).toHaveCount(0);
   accepted = true;
   await page.reload();

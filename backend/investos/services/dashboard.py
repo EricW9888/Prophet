@@ -163,7 +163,7 @@ class DashboardService:
             recent_profiles=await self._recent_profiles(),
             open_questions=await self._open_questions(),
             review_queue=await self._review_queue(),
-            review_queue_total=await review.queue_count("investment"),
+            review_queue_total=await review.queue_count("investment", "owner"),
             portfolio_data_review_total=sum(portfolio_review_types.values()),
             portfolio_data_review_type_counts=portfolio_review_types,
             recent_lessons=await self._recent_lessons(),
@@ -424,7 +424,7 @@ class DashboardService:
 
     async def _review_queue(self) -> list[ReviewQueueItemResponse]:
         return await ReviewService(self.session).list_queue(
-            limit=6, domain="investment"
+            limit=6, domain="investment", acted_on_by="owner"
         )
 
     async def _recent_lessons(self) -> list[DashboardLessonResponse]:

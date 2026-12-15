@@ -39,6 +39,9 @@ class ReviewQueueItemResponse(BaseModel):
     coverage_weakness: float
     reasoning_run_id: Optional[UUID] = None
     created_at: datetime
+    # Who acts on it: the owner, or Prophet itself (its research, outcome
+    # checks and own paper runs), which it lists only for reference.
+    acted_on_by: Literal["owner", "prophet"] = "owner"
 
 
 class ReviewQueuePageResponse(BaseModel):
@@ -48,3 +51,5 @@ class ReviewQueuePageResponse(BaseModel):
     # Pending items by type across the whole view, not only this page, so a
     # task handled on one screen can say how many it covers.
     type_counts: dict[str, int] = {}
+    # Items in this view Prophet acts on itself, whether or not listed.
+    prophets_work: int = 0

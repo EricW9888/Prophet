@@ -2610,3 +2610,51 @@ async def test_a_link_from_a_missing_node_is_an_orphan(workflow_session):
     )
     await session.flush()
     assert set(await IntegrityService(session)._orphan_edge_ids()) == {from_missing}
+
+
+async def test_review_separates_prophets_research_from_the_owners_decisions(
+    workflow_session,
+):
+    """Review holds only decisions the owner alone can make (2026-12-03).
+    Prophet's research questions and the holdings it is still researching
+    stay listed for reference, marked as its own work."""
+    session = workflow_session
+    service = ReviewService(session)
+    before = await service.queue_page(domain="investment", acted_on_by="owner")
+
+    def queued(item_type, reason, *, owner="review_refresh", domain="investment"):
+        return ReviewQueueItem(
+            item_type=item_type,
+            item_id=uuid4(),
+            priority_score=900000,
+            trigger_reason=reason,
+            queue_owner=owner,
+            review_domain=domain,
+        )
+
+    question = queued("theme", "Open research question: Synthetic gap?")
+    holding = queued("position", "Holding lacks a strong accepted state.")
+    decision = queued("entity", "Synthetic concern only the owner can settle")
+    retained = queued(
+        "mailbox_identity",
+        "Open research question: Human identity decision",
+        owner="retained",
+        domain="portfolio_data",
+    )
+    session.add_all([question, holding, decision, retained])
+    await session.flush()
+
+    page = await service.queue_page(limit=100, acted_on_by="owner")
+    mine = {item.id for item in page.items}
+    assert decision.id in mine and retained.id in mine
+    assert question.id not in mine and holding.id not in mine
+    assert all(item.acted_on_by == "owner" for item in page.items)
+
+    everything = {item.id: item for item in await service.list_queue(limit=100)}
+    assert everything[question.id].acted_on_by == "prophet"
+    assert everything[holding.id].acted_on_by == "prophet"
+    assert everything[decision.id].acted_on_by == "owner"
+
+    investment = await service.queue_page(domain="investment", acted_on_by="owner")
+    assert investment.total == before.total + 1
+    assert investment.prophets_work == before.prophets_work + 2

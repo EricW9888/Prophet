@@ -1,3 +1,4 @@
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -27,10 +28,15 @@ async def review_queue_page(
     offset: int = Query(0, ge=0),
     domain: ReviewDomain | None = None,
     exclude_item_type: str | None = Query(None, min_length=1, max_length=80),
+    acted_on_by: Literal["owner", "prophet"] | None = None,
     session: AsyncSession = Depends(get_session),
 ):
     return await ReviewService(session).queue_page(
-        limit=limit, offset=offset, domain=domain, exclude_item_type=exclude_item_type
+        limit=limit,
+        offset=offset,
+        domain=domain,
+        exclude_item_type=exclude_item_type,
+        acted_on_by=acted_on_by,
     )
 
 

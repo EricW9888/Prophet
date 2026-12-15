@@ -1036,6 +1036,35 @@ async def test_source_claim_attempt_persists_retry_and_json_safe_research_trace(
     )
 
 
+@pytest.mark.asyncio
+async def test_source_claim_attempt_keeps_the_record_history():
+    class FakeSession:
+        async def commit(self):
+            pass
+
+    superseded = {"assessment": "correct", "reason": "Its own document."}
+    record = SimpleNamespace(
+        assessment_attempt_count=1,
+        last_assessment_attempt_at=None,
+        next_assessment_at=None,
+        assessment_metadata={
+            "superseded_verdict": superseded,
+            "attempt_count": 1,
+            "rationale": "Earlier attempt.",
+        },
+    )
+
+    await SourceService(session=FakeSession())._record_claim_assessment_attempt(
+        record=record,
+        result={"assessment": "indeterminate", "rationale": "Still unsettled."},
+        retry_hours=24,
+    )
+
+    assert record.assessment_metadata["superseded_verdict"] == superseded
+    assert record.assessment_metadata["attempt_count"] == 2
+    assert record.assessment_metadata["rationale"] == "Still unsettled."
+
+
 def test_source_claim_batch_contract_exposes_queue_state_and_bounds():
     payload = SourceClaimBatchAssessmentCreate(
         scan_limit=750,

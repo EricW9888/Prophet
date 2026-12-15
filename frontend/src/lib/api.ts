@@ -2495,9 +2495,20 @@ export type ReviewQueueItem = {
   coverage_weakness: number;
   reasoning_run_id?: string | null;
   created_at: string;
+  /** Who acts on it: the owner, or Prophet itself (its research, outcome checks and own paper runs). */
+  acted_on_by?: ReviewWork;
 };
 
-export type ReviewQueuePage = { items: ReviewQueueItem[]; total: number; counts: ReviewQueueCounts; type_counts?: Record<string, number> };
+export type ReviewWork = "owner" | "prophet";
+
+export type ReviewQueuePage = {
+  items: ReviewQueueItem[];
+  total: number;
+  counts: ReviewQueueCounts;
+  type_counts?: Record<string, number>;
+  /** Items in this view that Prophet acts on itself. */
+  prophets_work?: number;
+};
 
 export type Lesson = {
   id: string;
