@@ -15,6 +15,7 @@ import { AutomationStatus, correctTransaction, PortfolioOverview, Position, Tran
 import { automationJobHealth } from "@/lib/automation";
 import { closedResults } from "@/lib/closed-results";
 import { ArrowUpRight, ArrowDownRight, ArrowRight, History, DollarSign, TrendingUp, ClipboardCheck, PencilLine, X } from "lucide-react";
+import { splitRatioText } from "@/lib/transaction-text";
 
 type CorrectionFormState = {
   quantity: string;
@@ -184,7 +185,7 @@ export default function HistoryPage() {
                             {txn.superseded_by_id ? <span className="ml-2 text-xs text-caution">Superseded</span> : null}
                           </td>
                           <td className="py-2 pr-4 first-letter:uppercase">{txn.action}</td>
-                          <td className="py-2 pr-4 text-right tabular-nums">{formatQuantity(txn.quantity)}</td>
+                          <td className="py-2 pr-4 text-right tabular-nums">{transactionQuantity(txn)}</td>
                           <td className="py-2 pr-4 text-right tabular-nums">{formatPrice(txn.price)}</td>
                           <td className="py-2 pr-4 text-xs">
                             <span>{txn.source_label || "Manual/API"}</span>
@@ -465,7 +466,7 @@ function CorrectionTxnMini({ label, txn }: { label: string; txn: Transaction }) 
     <div className="min-w-0 rounded-lg border border-slate-100 bg-background px-3 py-2 dark:border-slate-800">
       <div className="text-xs font-bold text-muted">{labelText(label)}</div>
       <div className="mt-1 truncate text-xs font-bold text-foreground">
-        {txn.action.toUpperCase()} {formatQuantity(txn.quantity)}
+        {txn.action.toUpperCase()} {transactionQuantity(txn)}
       </div>
       <div className="mt-0.5 text-xs text-muted">
         {formatPrice(txn.price)} · {formatLedgerDate(txn.executed_at)}
@@ -478,6 +479,10 @@ function formatLedgerDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Unknown";
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function transactionQuantity(txn: Transaction): string {
+  return txn.action === "split" ? splitRatioText(txn.quantity) : formatQuantity(txn.quantity);
 }
 
 function formatQuantity(value: number): string {
