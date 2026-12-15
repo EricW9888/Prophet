@@ -1341,6 +1341,9 @@ export type ConnectionHealth = {
   recent_answered_count?: number;
   /** Fewer than half of its recent requests answered: it is tried after connections that answer. */
   rarely_answers?: boolean;
+  /** Requests it is allowed at once now, and whether Prophet finds that number from the provider's answers. */
+  requests_at_once?: number;
+  requests_at_once_found?: boolean;
   /** Calls at this connection now: the job each serves ("chat" for a Chat question). */
   working_on?: Array<{ job?: string | null; role?: string | null; started_at: string }>;
   /** The newest work it answered within a week. */

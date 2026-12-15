@@ -44,3 +44,13 @@ test("a model server on this computer is local: no key, and Allow local models a
   for (const url of ["http://localhost:1234/v1", "http://[::1]:8000/v1", "http://127.9.9.9/v1"]) assert.equal(isLoopbackUrl(url), true, url);
   for (const url of ["http://192.168.1.20:8080/v1", "http://localhost.example.com/v1", "not a url", ""]) assert.equal(isLoopbackUrl(url), false, url);
 });
+
+test("requests at once: found from a hosted provider's answers, fixed for a server on this computer", async () => {
+  const { requestsAtOnceHint } = await import("../src/components/ModelConnections");
+  const hosted = { ...newConnection([]), provider: "nvidia_nim", base_url: "https://x.test/v1", max_concurrency: 2 } as const;
+  assert.match(requestsAtOnceHint(hosted, null), /starts at this many/);
+  assert.doesNotMatch(requestsAtOnceHint(hosted, { name: "c", model: "m", requests_at_once: 2 }), /Now/);
+  assert.match(requestsAtOnceHint(hosted, { name: "c", model: "m", requests_at_once: 7 }), /Now 7\.$/);
+  const local = { ...newConnection([]), provider: "openai_compatible", base_url: "http://127.0.0.1:8080/v1" } as const;
+  assert.match(requestsAtOnceHint(local, { name: "c", model: "m", requests_at_once: 1 }), /as many as it was started with/);
+});

@@ -281,6 +281,16 @@ def refusal_needs_person(response) -> bool:
     )
 
 
+def too_many_at_once(exc: BaseException) -> bool:
+    """A provider's 429 read as "fewer at once" while other requests were in
+    flight: a signal to lower the connection's limit, not an outage."""
+    return any(
+        getattr(item, "too_many_at_once", False)
+        for item in (exc, provider_failure_cause(exc))
+        if item is not None
+    )
+
+
 def retryable_provider_failure(exc: Exception) -> bool:
     failure = provider_failure_cause(exc)
     if isinstance(failure, httpx.HTTPStatusError):
@@ -1097,8 +1107,9 @@ def guarded_provider_call(function):
             ProviderHealthStore.admission_timed_out(key, provider)
             raise
         except Exception as exc:
-            if exceeds_context_window(exc):
-                # Too long for this connection's window, not a fault in it.
+            if exceeds_context_window(exc) or too_many_at_once(exc):
+                # Too long for this connection's window, or a lower limit on
+                # requests at once: not a fault in the connection.
                 raise
             if isinstance(exc, (httpx.TimeoutException, TimeoutError)):
                 ProviderHealthStore.timed_out_after(
@@ -1139,7 +1150,7 @@ def _connection_provider(connection) -> str:
 
 def connection_statuses(*, runtime=None):
     """Health of each enabled extra connection, read under its own identity."""
-    from investos.core.llm import connection_configuration_issue
+    from investos.core.llm import _limiter_for, connection_configuration_issue
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     if runtime is None:
@@ -1189,6 +1200,11 @@ def connection_statuses(*, runtime=None):
                 "rarely_answers": len(attempts) >= LATENCY_MIN_SAMPLES
                 and typical_seconds(attempts) is None,
                 "working_on": work_in_progress(connection.name),
+                # Requests it is allowed at once now: found from the
+                # provider's answers for a hosted connection, as set for a
+                # server on this computer.
+                "requests_at_once": _limiter_for(connection).slots,
+                "requests_at_once_found": _limiter_for(connection).adaptive,
             }
         )
     return statuses

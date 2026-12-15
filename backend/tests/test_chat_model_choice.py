@@ -248,7 +248,7 @@ async def test_background_work_starts_on_a_connection_with_room(
     first, second, third = (_limiter_for(c) for c in runtime.connections)
     assert await dispatch() == "first"  # room everywhere: the owner's order
 
-    await first._sem.acquire()
+    await first._take_slot()
     assert await dispatch() == "second"  # the first is busy
     assert await dispatch(interactive=True) == "first"  # someone waits: his order
 
@@ -258,7 +258,7 @@ async def test_background_work_starts_on_a_connection_with_room(
     ProviderHealthStore.failed(key, provider, httpx.ReadTimeout("synthetic"))
     assert await dispatch() == "third"  # a cooling connection has no room
 
-    await third._sem.acquire()
+    await third._take_slot()
     assert await dispatch() == "first"  # all busy: wait in the owner's order
     first.release()
     third.release()

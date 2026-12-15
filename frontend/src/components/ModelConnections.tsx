@@ -84,6 +84,17 @@ export function isLoopbackUrl(url: string): boolean {
 }
 
 /** Whether a connection has what its kind needs, in the words shown beside it. */
+/** What "Requests at once" means for this connection, and where it stands now. */
+export function requestsAtOnceHint(connection: ModelConnection, record: ConnectionHealth | null): string {
+  const local = (connection.provider ?? "openai_compatible") === "ollama" || isLoopbackUrl(connection.base_url);
+  if (local) return "A server on this computer takes this many requests at once, as many as it was started with.";
+  const now = record?.requests_at_once;
+  return (
+    "Prophet starts at this many requests at once and raises it while answers keep coming and work is waiting, until the provider asks for fewer." +
+    (now != null && now !== connection.max_concurrency ? ` Now ${now}.` : "")
+  );
+}
+
 export function connectionStatus(connection: ModelConnection, localAllowed: boolean): { ready: boolean; label: string } {
   const kind = connection.provider ?? "openai_compatible";
   if (!connection.enabled) return { ready: false, label: "Off" };
@@ -272,7 +283,7 @@ export default function ModelConnections({
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-xs text-muted">Requests per minute<input type="number" min={1} className={inputClass} value={connection.rate_per_minute} onChange={(e) => update(index, { rate_per_minute: Math.max(1, Number(e.target.value) || 1) })} /></label>
                 <label className="text-xs text-muted">Requests at once<input type="number" min={1} className={inputClass} value={connection.max_concurrency} onChange={(e) => update(index, { max_concurrency: Math.max(1, Number(e.target.value) || 1) })} /></label>
-                <p className="text-xs text-muted sm:col-span-2">These limits control requests Prophet sends from this connection. The provider applies its own quotas.</p>
+                <p className="text-xs text-muted sm:col-span-2">{requestsAtOnceHint(connection, record)}</p>
               </div>
             ) : null}
           </>
