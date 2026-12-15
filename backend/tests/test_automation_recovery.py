@@ -285,19 +285,82 @@ def test_a_failure_without_a_message_still_says_what_failed(coordinator, caplog)
     assert any(r.exc_info and r.exc_info[0] is ValueError for r in caplog.records)
 
 
+def _assessment_result(taken, answered, deferred):
+    return {
+        "scanned": 500,
+        "due": taken,
+        "proposed": answered,
+        "applied": 0,
+        "failed": 0,
+        "provider_deferred": deferred,
+    }
+
+
+def _backfill_result(taken, answered, _deferred):
+    return {
+        "model_calls": taken,
+        "errors": taken - answered,
+        "metrics_created": 0,
+        "setup_created": 0,
+    }
+
+
+BACKLOG_JOBS = [
+    (
+        "source_claim_assessment",
+        "investos.services.automation.SourceService.assess_due_source_claims",
+        "SOURCE_CLAIM_ASSESSMENT_BATCH_SIZE",
+        "source_claims_due",
+        _assessment_result,
+    ),
+    (
+        "market_setup_assessment",
+        "investos.services.automation.MarketSetupSignalService.assess_due_signals",
+        "MARKET_SETUP_ASSESSMENT_BATCH_SIZE",
+        "market_setups_due",
+        _assessment_result,
+    ),
+    (
+        "investment_object_backfill",
+        "investos.services.automation.InvestmentObjectBackfillService.run",
+        "INVESTMENT_OBJECT_BACKFILL_BATCH_SIZE",
+        "older_documents_remaining",
+        _backfill_result,
+    ),
+]
+
+
 @pytest.mark.parametrize(
-    ("due", "proposed", "deferred", "runs_again"),
+    ("taken", "answered", "deferred", "runs_again"),
     [
         (20, 20, False, True),  # a full batch answered: more is due
         (20, 0, False, False),  # nothing answered: wait for the interval
-        (7, 7, False, False),  # the last of the due claims
+        (7, 7, False, False),  # the last of the due work
         (20, 3, True, False),  # model deferral: recovery wakes it instead
     ],
 )
+@pytest.mark.parametrize(
+    ("job", "service_call", "batch_setting", "signal_name", "result_for"),
+    BACKLOG_JOBS,
+    ids=[item[0] for item in BACKLOG_JOBS],
+)
 @pytest.mark.asyncio
-async def test_source_claim_assessment_runs_again_while_claims_are_due(
-    coordinator, monkeypatch, due, proposed, deferred, runs_again
+async def test_model_backlogs_run_again_while_work_is_due(
+    coordinator,
+    monkeypatch,
+    job,
+    service_call,
+    batch_setting,
+    signal_name,
+    result_for,
+    taken,
+    answered,
+    deferred,
+    runs_again,
 ):
+    if deferred and job == "investment_object_backfill":
+        pytest.skip("the backfill reports model failures as errors")
+
     class Session:
         async def __aenter__(self):
             return self
@@ -305,35 +368,21 @@ async def test_source_claim_assessment_runs_again_while_claims_are_due(
         async def __aexit__(self, *_):
             return False
 
-    monkeypatch.setattr(settings, "SOURCE_CLAIM_ASSESSMENT_BATCH_SIZE", 20)
+    monkeypatch.setattr(settings, batch_setting, 20)
     monkeypatch.setattr(
         "investos.services.automation.async_session_maker", lambda: Session()
     )
     monkeypatch.setattr(
-        "investos.services.automation.SourceService.assess_due_source_claims",
-        AsyncMock(
-            return_value={
-                "scanned": 500,
-                "due": due,
-                "proposed": proposed,
-                "applied": 0,
-                "failed": 0,
-                "provider_deferred": deferred,
-            }
-        ),
+        service_call, AsyncMock(return_value=result_for(taken, answered, deferred))
     )
-    coordinator.telemetry["source_claim_assessment"] = JobTelemetry(
-        "source_claim_assessment", 21600
-    )
+    coordinator.telemetry[job] = JobTelemetry(job, 21600)
     signal = Mock()
     monkeypatch.setattr(coordinator, "signal_ready_work", signal)
 
-    await coordinator._run_source_claim_assessment()
+    await getattr(coordinator, f"_run_{job}")()
 
     if runs_again:
-        signal.assert_called_once_with("source_claims_due")
+        signal.assert_called_once_with(signal_name)
     else:
         signal.assert_not_called()
-    assert AutomationCoordinator.SIGNAL_JOBS["source_claims_due"] == (
-        "source_claim_assessment",
-    )
+    assert AutomationCoordinator.SIGNAL_JOBS[signal_name] == (job,)
