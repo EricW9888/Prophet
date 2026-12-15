@@ -80,7 +80,7 @@ test("a portfolio data backlog stays visible with a direct counted review path",
 
 test("ordinary review opens investment concerns and requires an explicit challenge subject", async () => {
   await render("");
-  assert.ok(requests.some(url => url.endsWith("/review/queue/page?domain=investment")));
+  assert.ok(requests.some(url => url.endsWith("/review/queue/page?domain=investment&acted_on_by=owner")));
   assert.equal((container.querySelector("#challenge-subject") as HTMLSelectElement).value, "");
   const run = [...container.querySelectorAll("button")].find(button => button.textContent === "Run verification")!;
   assert.ok(run.disabled);
@@ -93,7 +93,7 @@ test("ordinary review opens investment concerns and requires an explicit challen
 
 test("explicit all-reviews navigation keeps portfolio data reachable", async () => {
   await render("domain=all");
-  assert.ok(requests.some(url => url.endsWith("/review/queue/page?exclude_item_type=mailbox_identity")));
+  assert.ok(requests.some(url => url.endsWith("/review/queue/page?exclude_item_type=mailbox_identity&acted_on_by=owner")));
   assert.match(container.textContent!, /Portfolio data · 105/);
   assert.equal(container.querySelector("nav[aria-label='Review purpose'] a[aria-current='page']")?.textContent, "All · 206");
 });
