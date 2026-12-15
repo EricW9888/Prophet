@@ -5,7 +5,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import BrokerEquityPanel from "../src/components/BrokerEquityPanel";
 import CapturedHoldingsPanel from "../src/components/CapturedHoldingsPanel";
-import CapturedValueChart from "../src/components/CapturedValueChart";
+import CapturedValueChart, { groupMarkers, type ChartEvent } from "../src/components/CapturedValueChart";
 import { checkpointActionSummary } from "../src/components/ShadowEquityTimeline";
 import type { CapturedHoldingsValue } from "../src/lib/api";
 
@@ -161,41 +161,68 @@ test("event filters update markers and timeline together without changing the va
   assert.match(container.querySelector("ol")!.textContent!, /SYN-A evidence/);
 });
 
-test("long nearby events share a stable hit area and stay reachable after selection", async () => {
+test("nearby events share one counted marker that stays put and lists them when chosen", async () => {
   const longTitle = "Long specialist research headline ".repeat(12).trim();
-  await act(async () => root.render(<CapturedValueChart label="Holdings" points={[
+  await act(async () => root.render(<CapturedValueChart label="Holdings" collapseEvents points={[
     { id: "start", at: "2025-05-20T18:00:00Z", value: 3000 },
     { id: "end", at: "2025-05-21T18:00:00Z", value: 3200 },
   ]} events={[
     { id: "first", at: "2025-05-20T19:01:00Z", label: longTitle, kind: "research" },
     { id: "second", at: "2025-05-20T19:04:00Z", label: "Alert on a nearby event", kind: "alert" },
+    { id: "later", at: "2025-05-21T12:00:00Z", label: "A later trade", kind: "ledger" },
   ]} />));
   const plot = container.querySelector<SVGRectElement>("[data-chart-plot]")!;
   const width = Number(plot.getAttribute("width"));
   const height = Number(plot.getAttribute("height"));
-  const first = container.querySelector('[data-chart-event="first"]')!;
-  const second = container.querySelector('[data-chart-event="second"]')!;
   const left = Number(plot.getAttribute("x"));
   const top = Number(plot.getAttribute("y"));
   plot.getBoundingClientRect = () => new window.DOMRect(left, top, width, height);
   plot.getBBox = () => new window.DOMRect(left, top, width, height);
-  assert.equal(first.getAttribute("pointer-events"), "none");
-  assert.equal(second.getAttribute("pointer-events"), "none");
-  const horizontal = Number(first.getAttribute("cx"));
-  const vertical = Number(first.getAttribute("cy")) - 3;
+  // Three minutes apart in a day-wide chart: one marker counting two, in the alert's colour.
+  assert.equal(container.querySelector('[data-chart-event="first"]'), null);
+  const group = container.querySelector('[data-chart-group="2"]')!;
+  assert.equal(group.getAttribute("pointer-events"), "none");
+  assert.equal(group.querySelector("text")!.textContent, "2");
+  assert.equal(group.querySelector("circle")!.getAttribute("fill"), "var(--color-rose-500)");
+  assert.ok(container.querySelector('[data-chart-event="later"]'));
+  const horizontal = Number(group.querySelector("circle")!.getAttribute("cx"));
+  const vertical = Number(group.querySelector("circle")!.getAttribute("cy")) - 3;
   const heading = () => container.querySelector('div[aria-hidden="true"] > strong')!;
   await act(async () => plot.dispatchEvent(new window.PointerEvent("pointermove", {
     bubbles: true, pointerType: "mouse", clientX: horizontal, clientY: vertical,
   })));
-  assert.equal(heading().textContent, longTitle);
+  assert.equal(heading().textContent, "2 events · Alerts 1 · Research 1");
   assert.ok(heading().parentElement!.classList.contains("absolute"));
-  assert.equal(Number(first.getAttribute("cx")), horizontal);
+  assert.equal(Number(container.querySelector('[data-chart-group="2"] circle')!.getAttribute("cx")), horizontal);
+  const list = container.querySelector("details")!;
+  assert.equal(list.open, false);
   await act(async () => plot.dispatchEvent(new MouseEvent("click", {
     bubbles: true, clientX: horizontal, clientY: vertical,
   })));
-  assert.ok(container.querySelector('[aria-live="polite"]')!.textContent!.includes(longTitle));
-  await click([...container.querySelectorAll("button")].find((button) => button.textContent === "Next event")!);
+  assert.equal(list.open, true);
+  assert.match(list.querySelector("summary")!.textContent!, /\(2 of 3\)/);
+  assert.doesNotMatch(list.querySelector("ol")!.textContent!, /A later trade/);
   assert.match(container.querySelector('[aria-live="polite"]')!.textContent!, /Alert on a nearby event/);
+  await click([...container.querySelectorAll("button")].find((button) => button.textContent === "Previous event")!);
+  assert.ok(container.querySelector('[aria-live="polite"]')!.textContent!.includes(longTitle));
+  await click([...container.querySelectorAll("button")].find((button) => button.textContent === "Show all events")!);
+  assert.match(list.querySelector("summary")!.textContent!, /\(3 of 3\)/);
+  assert.equal(list.open, true);
+});
+
+test("grouped markers never overlap and keep each event once", () => {
+  const events = Array.from({ length: 300 }, (_, i) => ({ id: `e${i}`, label: `Event ${i}`,
+    at: "", time: i * 997 % 300 * 3 + (i % 7), kind: (i % 11 === 0 ? "alert" : "research") as ChartEvent["kind"] }))
+    .sort((a, b) => a.time - b.time);
+  const groups = groupMarkers(events, (time) => time);
+  assert.equal(groups.flatMap((group) => group.events).length, 300);
+  for (let i = 1; i < groups.length; i++) {
+    assert.ok(groups[i].x - groups[i - 1].x >= groups[i].r + groups[i - 1].r + 1, `groups ${i - 1} and ${i} overlap`);
+  }
+  assert.ok(groups.length > 10, "a dense run is not merged into one marker");
+  assert.ok(groups.filter((group) => group.events.some((event) => event.kind === "alert")).every((group) => group.kind === "alert"));
+  const apart = groupMarkers([{ id: "a", label: "A", at: "", time: 0, kind: "research" }, { id: "b", label: "B", at: "", time: 50, kind: "research" }], (time) => time);
+  assert.deepEqual(apart.map((group) => [group.id, group.x, group.events.length]), [["a", 0, 1], ["b", 50, 1]]);
 });
 
 test("scrubbing a busy chart does not reformat the entire activity history", async () => {

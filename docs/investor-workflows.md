@@ -58,8 +58,11 @@ cover up to one year, with separate holdings value and gain/loss views. Gain
 uses the existing Modified Dietz cash-flow treatment from the first complete
 value in the range. Trades and cash flows, received research evidence, and
 triggered watches share a searchable timeline and event-type filters. Selecting
-an entry selects its chart marker and exposes the original record. The event
-date records activity and does not establish the cause of a market move.
+an entry selects its chart marker and exposes the original record. Markers
+that would overlap at the chart's width become one marker with a count, coloured
+by its most decision-relevant kind (trades, then alerts, then research);
+choosing it lists those events. The event date records activity and does not
+establish the cause of a market move.
 
 Each calculation keeps its response, prices, ledger inputs, calendar version
 and source hash in an immutable attribution receipt. The UI displays a saved
