@@ -290,17 +290,6 @@ class ReasoningService:
     def __init__(self, session: AsyncSession):
         self.session = session
 
-    def _interactive_timeout_seconds(self, *, thin_packet: bool = False) -> int:
-        configured = int(
-            settings.LLM_TIMEOUT_SECONDS or settings.CODEX_TIMEOUT_SECONDS or 30
-        )
-        if thin_packet:
-            return max(30, min(configured, 90))
-        # A full packet's answer is long; stopping before it arrives throws the
-        # analysis away. Its limit comes from measured durations, not the
-        # general request limit.
-        return max(30, int(settings.REASONING_LLM_TIMEOUT_SECONDS))
-
     def _provider_label(self) -> str:
         try:
             from investos.services.runtime_settings import RuntimeSettingsStore
@@ -789,7 +778,7 @@ class ReasoningService:
                 system_prompt=system_prompt,
                 user_prompt=json_dumps(packet_context),
                 schema=REASONING_SCHEMA,
-                timeout_seconds=self._interactive_timeout_seconds(),
+                timeout_seconds=settings.REASONING_LLM_TIMEOUT_SECONDS,
                 on_chunk=on_chunk,
             )
             result = self._prepare_reasoning_result(result)
@@ -981,7 +970,6 @@ class ReasoningService:
                 system_prompt=self._thin_packet_system_prompt() + QUANTITY_RULES,
                 user_prompt=json_dumps(thin_payload),
                 schema=REASONING_SCHEMA,
-                timeout_seconds=self._interactive_timeout_seconds(thin_packet=True),
                 on_chunk=on_chunk,
             )
             result = self._prepare_reasoning_result(result)
@@ -1011,7 +999,6 @@ class ReasoningService:
                 system_prompt=system_prompt,
                 user_prompt=json_dumps(recovery_context),
                 schema=REASONING_SCHEMA,
-                timeout_seconds=max(20, min(self._interactive_timeout_seconds(), 45)),
                 on_chunk=on_chunk,
             )
             result = self._prepare_reasoning_result(result)

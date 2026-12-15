@@ -948,7 +948,9 @@ reader's real request is timed as that request is, by progress, so a thinking
 model passes the Test when its real work would succeed. Cancellation closes transport contexts and releases admission.
 A step that calls a model names no limit of its own and wraps no clock around
 the call: a fixed few seconds would skip every request on models that think
-first. `tests/test_model_call_timing.py` checks the source for either.
+first. A step may pass a configured setting as it stands, never a number, a
+constant or a clamp around a setting. `tests/test_model_call_timing.py` checks
+the source for each.
 Each connection keeps its last 50 calls, each with its duration and whether
 it answered. A timeout counts as a call that needed longer than it was given:
 a censored observation, estimated with Kaplan-Meier. Counting only answers

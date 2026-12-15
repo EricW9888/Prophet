@@ -129,9 +129,6 @@ class MediaInvestigationPlanner:
                     default=str,
                 ),
                 schema=MEDIA_INVESTIGATION_SCHEMA,
-                timeout_seconds=max(
-                    10, int(settings.YOUTUBE_INVESTIGATION_TIMEOUT_SECONDS)
-                ),
             )
         except Exception as exc:
             return {

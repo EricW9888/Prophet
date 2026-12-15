@@ -20,6 +20,16 @@ def _name(node: ast.AST) -> str:
     return ""
 
 
+def _configured(value: ast.AST) -> bool:
+    """Only a configured limit, as set: no literal, constant, or clamp around it.
+    A clamp such as max(20, min(limit, 45)) is a fixed limit in disguise."""
+    return (
+        isinstance(value, ast.Attribute)
+        and isinstance(value.value, ast.Name)
+        and value.value.id == "settings"
+    )
+
+
 def _offences():
     for path in sorted(ROOT.rglob("*.py")):
         if path.name == "llm.py" and path.parent.name == "core":
@@ -32,10 +42,10 @@ def _offences():
             where = f"{path.relative_to(ROOT.parent)}:{node.lineno}"
             if name in MODEL_CALLS:
                 for keyword in node.keywords:
-                    if keyword.arg == "timeout_seconds" and isinstance(
-                        keyword.value, ast.Constant
+                    if keyword.arg == "timeout_seconds" and not _configured(
+                        keyword.value
                     ):
-                        yield f"{where} gives a model call a fixed limit"
+                        yield f"{where} gives a model call a limit of its own"
             if name == "wait_for" and node.args:
                 inner = node.args[0]
                 if isinstance(inner, ast.Call) and _name(inner.func) in MODEL_CALLS:

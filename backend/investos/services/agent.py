@@ -110,7 +110,6 @@ from investos.services.verification import VerificationService
 
 logger = logging.getLogger(__name__)
 
-OPERATING_ROUTER_TIMEOUT_SECONDS = 30
 
 CONVERSATION_SOURCE_NAME = "Prophet Agent Conversation"
 PORTFOLIO_SUBJECT_ID = uuid5(NAMESPACE_URL, "investos://portfolio/root")
@@ -4544,10 +4543,6 @@ class AgentService:
                 system_prompt=system_prompt,
                 user_prompt=message,
                 tools=AGENT_TOOLS,
-                # Measured 2026-12-01: the provider's quickest calls took 6-11 s,
-                # so a 5 s limit failed every time and sent operating requests
-                # down the full analysis instead.
-                timeout_seconds=OPERATING_ROUTER_TIMEOUT_SECONDS,
                 role="chat",
             )
         except Exception:
