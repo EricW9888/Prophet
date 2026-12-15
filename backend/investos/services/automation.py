@@ -137,6 +137,9 @@ class AutomationCoordinator:
         "news_feed_changed": ("news_intake",),
         "evidence_arrived": ("evidence_processing",),
         "evidence_backlog": ("evidence_processing",),
+        "source_claims_due": ("source_claim_assessment",),
+        "market_setups_due": ("market_setup_assessment",),
+        "older_documents_remaining": ("investment_object_backfill",),
         "subject_refresh_ready": ("evidence_subject_refresh",),
         "evidence_ready": (
             "question_resolution",
@@ -721,6 +724,19 @@ class AutomationCoordinator:
                 ):
                     self._pending_signals[name] = signal
                 self._expedite_pending_job(name)
+
+    def _continue_while_due(
+        self, signal: str, *, answered: int, taken: int, batch: int, deferred: bool
+    ) -> None:
+        """Run a model backlog again as soon as the model has capacity.
+
+        A full batch that the model answered means more work is due, so the
+        job does not wait out its interval. Shared model admission decides
+        when the next run gets a model, and interactive turns go first. A
+        short batch, a deferral or no answers leave it to the interval.
+        """
+        if not deferred and answered > 0 and taken >= batch:
+            self.signal_ready_work(signal)
 
     def _expedite_pending_job(self, name: str) -> None:
         if (
@@ -2190,6 +2206,13 @@ class AutomationCoordinator:
                         "research_started": result.get("research_started", 0),
                     },
                 )
+                self._continue_while_due(
+                    "source_claims_due",
+                    answered=result["proposed"],
+                    taken=result["due"],
+                    batch=settings.SOURCE_CLAIM_ASSESSMENT_BATCH_SIZE,
+                    deferred=telemetry.provider_deferred,
+                )
             except Exception as exc:
                 self._record_job_failure(
                     job_name="source_claim_assessment",
@@ -2258,6 +2281,13 @@ class AutomationCoordinator:
                         "research_started": result.get("research_started", 0),
                     },
                 )
+                self._continue_while_due(
+                    "market_setups_due",
+                    answered=result["proposed"],
+                    taken=result["due"],
+                    batch=settings.MARKET_SETUP_ASSESSMENT_BATCH_SIZE,
+                    deferred=telemetry.provider_deferred,
+                )
             except Exception as exc:
                 self._record_job_failure(
                     job_name="market_setup_assessment",
@@ -2323,6 +2353,13 @@ class AutomationCoordinator:
                     metadata={
                         key: value for key, value in result.items() if key != "examples"
                     },
+                )
+                self._continue_while_due(
+                    "older_documents_remaining",
+                    answered=result["model_calls"] - result["errors"],
+                    taken=result["model_calls"],
+                    batch=settings.INVESTMENT_OBJECT_BACKFILL_BATCH_SIZE,
+                    deferred=False,
                 )
             except Exception as exc:
                 self._record_job_failure(
