@@ -358,6 +358,15 @@ async def _fetch_text(url: str) -> str:
     return document.text()
 
 
+@dataclass(frozen=True)
+class Filer:
+    """A company to read from SEC data."""
+
+    entity_id: UUID
+    name: str
+    ticker: str
+
+
 class BusinessMapService:
     def __init__(self, session: AsyncSession, fetch: Fetch | None = None):
         self.session = session
@@ -427,7 +436,7 @@ class BusinessMapService:
             return {}
 
     async def refresh_entity(
-        self, entity: Entity, ticker: str, ciks: dict[str, int]
+        self, entity_id: UUID, ticker: str, ciks: dict[str, int]
     ) -> str:
         """Map one company. Returns the outcome for the check record."""
         cik = ciks.get(ticker.upper())
@@ -442,14 +451,14 @@ class BusinessMapService:
             return "no_tagged_breakdown"
         await self.session.execute(
             delete(BusinessDriver).where(
-                BusinessDriver.entity_id == entity.id,
+                BusinessDriver.entity_id == entity_id,
                 BusinessDriver.period_end == mapped.period_end,
             )
         )
         for driver in mapped.drivers:
             self.session.add(
                 BusinessDriver(
-                    entity_id=entity.id,
+                    entity_id=entity_id,
                     kind=driver.kind,
                     member=driver.member,
                     label=driver.label,
@@ -466,11 +475,18 @@ class BusinessMapService:
         await self.session.commit()
         return "mapped"
 
-    async def candidates(self) -> list[tuple[Entity, str]]:
-        """Holdings first, then other researched companies, each once."""
+    async def candidates(self) -> list[Filer]:
+        """Holdings first, then other researched companies, each once.
+
+        Plain values, not loaded rows: the refresh loops roll back one
+        company's failed read and go on, and a rollback expires every row the
+        session holds (2026-12-14: a later company's id then needed a lazy
+        load outside the async context, and the whole run failed).
+        """
+        columns = (Entity.id, Entity.name, Security.ticker)
         held = (
             await self.session.execute(
-                select(Entity, Security.ticker)
+                select(*columns)
                 .join(Security, Security.entity_id == Entity.id)
                 .join(Position, Position.security_id == Security.id)
                 .where(Position.list_type == "holding", Position.quantity > 0)
@@ -479,7 +495,7 @@ class BusinessMapService:
         ).all()
         researched = (
             await self.session.execute(
-                select(Entity, Security.ticker)
+                select(*columns)
                 .join(Security, Security.entity_id == Entity.id)
                 .join(
                     Profile,
@@ -492,11 +508,11 @@ class BusinessMapService:
         ).all()
         seen: set[UUID] = set()
         ordered = []
-        for entity, ticker in [*held, *researched]:
-            if entity.id in seen or not ticker:
+        for entity_id, name, ticker in [*held, *researched]:
+            if entity_id in seen or not ticker:
                 continue
-            seen.add(entity.id)
-            ordered.append((entity, ticker))
+            seen.add(entity_id)
+            ordered.append(Filer(entity_id, name, ticker))
         return ordered
 
     async def refresh(self, *, limit: int = 12) -> dict[str, int]:
@@ -508,29 +524,29 @@ class BusinessMapService:
         checks = self._read_state("business_map_checks.json")
         now = datetime.now(UTC)
         due = [
-            (entity, ticker)
-            for entity, ticker in await self.candidates()
-            if not checks.get(str(entity.id))
-            or checks[str(entity.id)].get("parser") != PARSER_VERSION
-            or now - datetime.fromisoformat(checks[str(entity.id)]["checked_at"])
+            filer
+            for filer in await self.candidates()
+            if not checks.get(str(filer.entity_id))
+            or checks[str(filer.entity_id)].get("parser") != PARSER_VERSION
+            or now - datetime.fromisoformat(checks[str(filer.entity_id)]["checked_at"])
             >= RECHECK_AFTER
         ]
         # A stable sort keeps holdings first within each group.
-        due.sort(key=lambda item: str(item[0].id) in checks)
+        due.sort(key=lambda filer: str(filer.entity_id) in checks)
         due = due[:limit]
         outcomes: dict[str, int] = {}
         if not due:
             return outcomes
         ciks = await self.ticker_ciks()
-        for entity, ticker in due:
+        for filer in due:
             try:
-                outcome = await self.refresh_entity(entity, ticker, ciks)
+                outcome = await self.refresh_entity(filer.entity_id, filer.ticker, ciks)
             except Exception:
                 await self.session.rollback()
                 outcome = "fetch_failed"
             outcomes[outcome] = outcomes.get(outcome, 0) + 1
             if outcome != "fetch_failed":
-                checks[str(entity.id)] = {
+                checks[str(filer.entity_id)] = {
                     "checked_at": now.isoformat(),
                     "outcome": outcome,
                     "parser": PARSER_VERSION,

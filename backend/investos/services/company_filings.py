@@ -20,13 +20,13 @@ import json
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
 from investos.core.llm import compact_exception_message
-from investos.models.entity import Entity
 from investos.models.evidence import RawEvidence, ResearchDiscoveryObservation
 from investos.models.news import PublisherFeed
 from investos.schemas.evidence import RawEvidenceCreate
@@ -166,8 +166,8 @@ class CompanyFilingIntake:
         intake = NewsIntakeService(self.session)
         ciks = await self.sec.ticker_ciks()
         counts = {"companies": 0, "new_filings": 0, "backfilled": 0, "failed": 0}
-        for entity, ticker in await self.sec.candidates():
-            cik = ciks.get(ticker.upper())
+        for filer in await self.sec.candidates():
+            cik = ciks.get(filer.ticker.upper())
             if cik is None:
                 continue
             counts["companies"] += 1
@@ -179,8 +179,8 @@ class CompanyFilingIntake:
                 counts["failed"] += 1
                 continue
             rows = recent_filings(submissions)
-            name = str(submissions.get("name") or entity.name)
-            checkpoint = state.get(str(entity.id))
+            name = str(submissions.get("name") or filer.name)
+            checkpoint = state.get(str(filer.entity_id))
             found, next_checkpoint = new_material_filings(rows, checkpoint)
             if checkpoint is None:
                 # A company's whole history is not news. On a first read only
@@ -212,9 +212,9 @@ class CompanyFilingIntake:
                 )
             if checkpoint is None:
                 for row in backfill_choices(rows, now):
-                    if await self._backfill(entity, name, cik, row):
+                    if await self._backfill(filer.entity_id, name, cik, row):
                         counts["backfilled"] += 1
-            state[str(entity.id)] = next_checkpoint
+            state[str(filer.entity_id)] = next_checkpoint
             await self.session.commit()
         # Entries published before intake's window can never be captured and
         # carry nothing; the first deployment recorded a whole history.
@@ -231,7 +231,7 @@ class CompanyFilingIntake:
         self.sec._write_state(STATE_FILE, state)
         return counts
 
-    async def _backfill(self, entity: Entity, name: str, cik: int, row: dict) -> bool:
+    async def _backfill(self, entity_id: UUID, name: str, cik: int, row: dict) -> bool:
         """Capture one older filing directly, unless it is already held."""
         from investos.services.ingestion import IngestionService
         from investos.services.source_learning import SourceLearningService
@@ -269,7 +269,7 @@ class CompanyFilingIntake:
                 metadata_json={
                     **document.capture_metadata,
                     "trigger": "company_filing_backfill",
-                    "entity_id": str(entity.id),
+                    "entity_id": str(entity_id),
                     "form": row["form"],
                     "accession": row["accession"],
                     "edgar_items": [
