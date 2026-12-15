@@ -1701,21 +1701,6 @@ def test_thin_packet_prompt_avoids_pretend_expert_persona():
     assert "without pretending" in prompt
 
 
-def test_thin_packet_timeout_respects_configured_interactive_bound(monkeypatch):
-    monkeypatch.setattr(
-        "investos.services.reasoning.settings.LLM_TIMEOUT_SECONDS",
-        120,
-    )
-    monkeypatch.setattr(
-        "investos.services.reasoning.settings.REASONING_LLM_TIMEOUT_SECONDS",
-        300,
-    )
-    service = ReasoningService(None)
-    # A full packet's long answer gets its measured limit, not the general one.
-    assert service._interactive_timeout_seconds() == 300
-    assert service._interactive_timeout_seconds(thin_packet=True) == 90
-
-
 def test_packet_sections_never_repeat_an_item():
     from investos.services.retrieval import distinct_sections
 

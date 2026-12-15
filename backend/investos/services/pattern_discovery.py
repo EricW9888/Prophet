@@ -260,7 +260,7 @@ class PatternDiscoveryService:
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 schema=PATTERN_DISCOVERY_SCHEMA,
-                timeout_seconds=generation["timeout_seconds"],
+                timeout_seconds=settings.LLM_TIMEOUT_SECONDS,
             )
             receipt["proposal"] = deepcopy(result)
             await save_receipt("validating", "proposal_received")

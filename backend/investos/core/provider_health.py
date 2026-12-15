@@ -1305,7 +1305,7 @@ async def probe_llm_provider(*, provider=None, model=None, manual=False):
                         "properties": {"ok": {"const": True}},
                         "required": ["ok"],
                     },
-                    timeout_seconds=max(1, settings.LLM_TIMEOUT_SECONDS),
+                    timeout_seconds=settings.LLM_TIMEOUT_SECONDS,
                     provider_override=provider,
                     **({"model": model} if model else {}),
                 )
