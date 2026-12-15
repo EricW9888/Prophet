@@ -19,7 +19,7 @@ from investos.models.graph import Edge
 from investos.models.knowledge import Claim, Fact
 from investos.models.portfolio import Position
 from investos.models.quant import AttributionResult
-from investos.models.watcher import ActiveWatcher
+from investos.models.watcher import PAPER_RUN_SOURCE, ActiveWatcher
 from investos.schemas.portfolio_history import (
     PortfolioHistoryEvent,
     PortfolioHistoryPoint,
@@ -362,6 +362,9 @@ class PortfolioHistoryService:
                 .where(
                     ActiveWatcher.triggered_at >= start,
                     ActiveWatcher.triggered_at <= now,
+                    # A paper run's watches belong to its own timeline on
+                    # Simulate, not to the investor's account.
+                    ActiveWatcher.source != PAPER_RUN_SOURCE,
                 )
                 .order_by(ActiveWatcher.triggered_at.desc(), ActiveWatcher.id.desc())
                 .limit(EVENT_LIMIT + 1)

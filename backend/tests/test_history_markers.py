@@ -162,3 +162,41 @@ async def test_a_late_received_report_is_marked_where_it_was_published(
     assert "Prophet received it" in late.detail
     # Published before the window: not on this chart, though received inside it.
     assert "10-K - SYNTHETIC HELD INC (old)" not in marks
+
+
+async def test_paper_run_watches_stay_off_the_investors_timeline(workflow_session):
+    from investos.models.watcher import PAPER_RUN_SOURCE, ActiveWatcher
+
+    session = workflow_session
+    now = datetime.now(UTC)
+
+    def watch(source, objective):
+        return ActiveWatcher(
+            id=uuid4(),
+            source=source,
+            ticker="SYNTH",
+            condition_type="price_below",
+            condition_params_json={"threshold": 3},
+            objective=objective,
+            adjustment_plan="Read the latest filing before acting.",
+            status="triggered",
+            is_active=False,
+            triggered_at=now - timedelta(hours=1),
+            trigger_detail="Closed below the threshold.",
+        )
+
+    session.add_all(
+        [
+            watch("chat", "Reassess the holding below $3"),
+            watch(PAPER_RUN_SOURCE, "Shadow: capture upside if earnings confirm"),
+        ]
+    )
+    await session.flush()
+
+    events, _ = await PortfolioHistoryService(session)._events(
+        [], now - timedelta(days=1), now
+    )
+    alerts = {event.label for event in events if event.kind == "alert"}
+
+    assert "Reassess the holding below $3" in alerts
+    assert "Shadow: capture upside if earnings confirm" not in alerts
