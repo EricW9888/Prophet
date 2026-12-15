@@ -14,6 +14,29 @@ import httpx
 _TOKEN_LIKE = re.compile(r"[A-Za-z0-9_\-]{24,}")
 
 
+def _quota_failure(body) -> str | None:
+    """Google's APIs explain a quota refusal in a QuotaFailure detail of the
+    google.rpc error model: which limit, for example a free tier's daily
+    requests per model. Its general message only says to check the plan."""
+    error = body[0] if isinstance(body, list) and body else body
+    error = error.get("error") if isinstance(error, dict) else None
+    details = error.get("details") if isinstance(error, dict) else None
+    for detail in details if isinstance(details, list) else []:
+        if not isinstance(detail, dict):
+            continue
+        if not str(detail.get("@type", "")).endswith("google.rpc.QuotaFailure"):
+            continue
+        words = [
+            violation["description"]
+            for violation in detail.get("violations") or []
+            if isinstance(violation, dict)
+            and isinstance(violation.get("description"), str)
+        ]
+        if words:
+            return " ".join(dict.fromkeys(words))
+    return None
+
+
 def service_explanation(response: httpx.Response) -> str | None:
     """The service's own words from a refused response, at most 240
     characters, with anything shaped like a key or token masked."""
@@ -26,7 +49,7 @@ def service_explanation(response: httpx.Response) -> str | None:
             body = response.text
         except Exception:  # best effort: no readable body
             return None
-    message = body
+    message = _quota_failure(body) or body
     for _ in range(3):
         if isinstance(message, list) and message:
             message = message[0]
