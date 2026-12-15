@@ -397,3 +397,73 @@ async def test_admission_takes_companies_in_the_news_first_not_from_a(
     )
     assert len(admitted) == 3 and "SYNK" in admitted
     assert admitted != {"SYNA", "SYNB", "SYNC"}
+
+
+def test_a_listed_company_is_named_for_its_issuer_not_its_security():
+    from investos.services.listing_directory import issuer_name
+
+    cases = {
+        "Example Holdings, Inc. - Common Stock": "Example Holdings, Inc.",
+        "Example Holdings, Inc. - Class A Common Stock": "Example Holdings, Inc.",
+        "Example Brands Inc Class B Common Stock": "Example Brands Inc",
+        "Example Corporation Common Stock": "Example Corporation",
+        "Example Group, Inc. New Common Stock": "Example Group, Inc.",
+        "Example Acquisition Co. - Ordinary Share": "Example Acquisition Co.",
+        "Example Bio SA - American Depositary Shares": "Example Bio SA",
+        (
+            "Example Group Inc American Depositary Shares "
+            "(each representing three Class A Ordinary Shares)"
+        ): "Example Group Inc",
+        "Example Partners, LP": "Example Partners, LP",
+        "Example Inc. (New) Common Stock": "Example Inc.",
+        "Example Bio Inc. - ADS, each representing 1.25 ordinary shares": (
+            "Example Bio Inc."
+        ),
+        "Example NV - ADRs representing one common share.": "Example NV",
+        "Nomads Inc - Common Stock": "Nomads Inc",
+        "ADS-Example Energy PLC - Ordinary Shares": "ADS-Example Energy PLC",
+        "Example Homes 4 Rent Common Shares of Beneficial Interest": (
+            "Example Homes 4 Rent"
+        ),
+        "Common stock": "Common stock",
+    }
+    assert {name: issuer_name(name) for name in cases} == cases
+
+
+async def test_listing_and_cleanup_name_the_issuer_and_keep_the_listed_name(
+    workflow_session, approved_scope
+):
+    from investos.services.entity_hygiene import EntityHygieneService
+
+    session = workflow_session
+    await stored_directory(
+        session,
+        [
+            ("SYNA", "Synthetic A Inc. - Common Stock", "N", "N"),
+            ("SYNB", "Synthetic B Inc. Class B Common Stock", "N", "N"),
+            ("SYNC", "Synthetic C Inc. Common Stock", "N", "N"),
+        ],
+    )
+    # Named from its listing before this change, and one renamed by hand.
+    older = await SecurityCatalogService(session).resolve_or_create_equity(
+        ticker="SYNB", entity_name="Synthetic B Inc. Class B Common Stock"
+    )
+    edited = await SecurityCatalogService(session).resolve_or_create_equity(
+        ticker="SYNC", entity_name="Synthetic C"
+    )
+    await session.commit()
+    await ListingDirectoryService(session).materialize(limit=3)
+    created = await session.scalar(
+        select(Entity)
+        .join(Security, Security.entity_id == Entity.id)
+        .where(Security.ticker == "SYNA")
+    )
+    assert created.name == "Synthetic A Inc."
+
+    summary = await EntityHygieneService(session).run(merge_duplicate_entities=False)
+    await session.refresh(older.entity)
+    await session.refresh(edited.entity)
+    assert older.entity.name == "Synthetic B Inc."
+    assert older.entity.aliases == ["Synthetic B Inc. Class B Common Stock"]
+    assert edited.entity.name == "Synthetic C"
+    assert summary["issuers_named_count"] == 1

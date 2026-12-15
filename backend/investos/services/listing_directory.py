@@ -38,6 +38,27 @@ OTHER_LISTED_EXCHANGES = {
 }
 
 
+# The security types the parser classifies, optionally after a class or
+# series, at the end of a directory's "Security Name". The publisher's
+# definition: "The name of the security including additional information, if
+# applicable. Examples are security type (common stock, preferred stock, etc.)
+# or class (class A or B, etc.)."
+_SECURITY_DESCRIPTION = re.compile(
+    r"(?:\s+-?\s*|\s*-\s*)(?:\(new\)\s+|new\s+)?\b(?:(?:class|series)\s+[a-z0-9]+\s+)?"
+    r"(?:common stock|common shares?|ordinary shares?|"
+    r"american deposit[ao]ry (?:shares?|receipts?)|ad[rs]s?\b).*$",
+    re.IGNORECASE,
+)
+
+
+def issuer_name(security_name: str) -> str:
+    """The issuing company's name: the security name without the description
+    of the security that ends it ("Example Inc. - Class A Common Stock" is
+    "Example Inc."). A name that is only a description is returned whole."""
+    issuer = _SECURITY_DESCRIPTION.sub("", security_name).strip(" -,")
+    return issuer or security_name.strip()
+
+
 def parse_listing_directory(body: str) -> dict:
     reader = csv.DictReader(io.StringIO(body), delimiter="|")
     fields = set(reader.fieldnames or [])
@@ -380,7 +401,7 @@ class ListingDirectoryService:
                         self.session
                     ).resolve_or_create_equity(
                         ticker=listing.symbol,
-                        entity_name=listing.name,
+                        entity_name=issuer_name(listing.name),
                         instrument_type=listing.instrument_type,
                         exchange=listing.exchange,
                     )

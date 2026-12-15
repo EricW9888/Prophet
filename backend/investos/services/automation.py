@@ -1857,7 +1857,8 @@ class AutomationCoordinator:
                 summary = await EntityHygieneService(session).run()
                 telemetry.last_status = "ok"
                 telemetry.detail = (
-                    f"scanned={summary['scanned']} merged={summary.get('duplicate_merge_count', 0)} "
+                    f"scanned={summary['scanned']} named={summary.get('issuers_named_count', 0)} "
+                    f"merged={summary.get('duplicate_merge_count', 0)} "
                     f"deleted={summary['deleted_count']} "
                     f"reclassified={summary.get('reclassified_count', 0)} flagged={summary['flagged_count']}"
                 )
@@ -1865,7 +1866,8 @@ class AutomationCoordinator:
                     job_name="entity_hygiene",
                     status="ok",
                     summary=(
-                        f"Company cleanup merged {_counted(summary.get('duplicate_merge_count', 0), 'duplicate company', 'duplicate companies')}, "
+                        f"Company cleanup named {_counted(summary.get('issuers_named_count', 0), 'company', 'companies')} for their issuer, "
+                        f"merged {_counted(summary.get('duplicate_merge_count', 0), 'duplicate company', 'duplicate companies')}, "
                         f"removed {_counted(summary['deleted_count'], 'empty record')}, "
                         f"turned {_counted(summary.get('reclassified_count', 0), 'record')} into topics "
                         f"and flagged {summary['flagged_count']} for review."

@@ -1309,6 +1309,39 @@ class EntityHygieneService:
         await self.session.execute(delete(Entity).where(Entity.id == entity.id))
         return {"theme_id": str(theme.id), "theme_name": theme.name, "moved": moved}
 
+    async def _name_listed_issuers(self, *, dry_run: bool) -> list[dict]:
+        """A company created from an exchange listing was named with the
+        listing's security name ("Example Inc. Common Stock"). Name it for its
+        issuer, keeping the old name as an alias. Only a name still exactly
+        equal to its listing's is changed, so an edited name is kept."""
+        from investos.models.opportunity import ResearchListing
+        from investos.services.listing_directory import issuer_name
+
+        rows = (
+            await self.session.execute(
+                select(Entity, ResearchListing.name)
+                .join(Security, Security.entity_id == Entity.id)
+                .join(ResearchListing, ResearchListing.symbol == Security.ticker)
+                .where(Entity.name == ResearchListing.name)
+                .distinct()
+            )
+        ).all()
+        renamed: list[dict] = []
+        for entity, listed in rows:
+            issuer = issuer_name(listed)
+            if issuer == entity.name:
+                continue
+            renamed.append({"id": str(entity.id), "from": entity.name, "to": issuer})
+            if not dry_run:
+                aliases = list(entity.aliases or [])
+                if entity.name not in aliases:
+                    aliases.append(entity.name)
+                entity.aliases = aliases
+                entity.name = issuer
+        if renamed and not dry_run:
+            await self.session.flush()
+        return renamed
+
     async def run(
         self,
         *,
@@ -1320,6 +1353,7 @@ class EntityHygieneService:
         """mode: 'conservative' deletes only artifact-class junk; 'aggressive'
         also deletes unusable-class junk. Portfolio-linked nodes are never
         deleted in either mode."""
+        issuers_named = await self._name_listed_issuers(dry_run=dry_run)
         duplicate_merges = (
             await self._merge_duplicate_entities(dry_run=dry_run)
             if merge_duplicate_entities
@@ -1423,6 +1457,8 @@ class EntityHygieneService:
             "reclassify_topics": reclassify_topics,
             "merge_duplicate_entities": merge_duplicate_entities,
             "scanned": len(entities),
+            "issuers_named_count": len(issuers_named),
+            "issuers_named": issuers_named,
             "duplicate_merge_count": len(duplicate_merges),
             "deleted_count": len(deleted),
             "reclassified_count": len(reclassified),
