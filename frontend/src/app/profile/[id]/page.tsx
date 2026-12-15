@@ -12,6 +12,7 @@ import WorkspaceState from "@/components/WorkspaceState";
 import { readableName } from "@/lib/readable-name";
 import BusinessMapSummary from "@/components/BusinessMapSummary";
 import { judgementLabel, judgementOutcomeText, pricedInFigures } from "@/lib/priced-in";
+import { formatWhen } from "@/lib/dates";
 
 function compactDate(value?: string | null) {
   if (!value) return "date unavailable";
@@ -336,7 +337,7 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                       </div>
                       <div className="mt-1 text-xs text-muted">
                         {item.last_material_outcome.replaceAll("_", " ")} · Next: {item.next_action?.replaceAll("_", " ") ?? "No scheduled work"}
-                        {item.next_review_at ? ` · ${new Date(item.next_review_at).toLocaleString()}` : ""}
+                        {item.next_review_at ? ` · ${formatWhen(item.next_review_at)}` : ""}
                       </div>
                     </div>
                   ))}

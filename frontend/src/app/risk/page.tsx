@@ -13,6 +13,7 @@ import PageHeader from "@/components/PageHeader";
 import PortfolioRiskPanel from "@/components/PortfolioRiskPanel";
 import { API_BASE, apiFetch, BenchmarkRecord, PerformanceAttribution, RiskSummary } from "@/lib/api";
 import { readableMachineText } from "@/lib/formatting";
+import { formatDay } from "@/lib/dates";
 
 export default function RiskPage() {
   const [summary, setSummary] = useState<RiskSummary | null>(null);
@@ -239,7 +240,7 @@ export default function RiskPage() {
                       <span className="text-xs text-muted">{labelText(benchmark.benchmark_type)}</span>
                     </div>
                     <p className="mt-1 text-sm text-muted">
-                      {benchmark.ticker ?? "custom"} · added {new Date(benchmark.created_at).toLocaleDateString()}
+                      {benchmark.ticker ?? "custom"} · added {formatDay(benchmark.created_at)}
                     </p>
                     {benchmark.description ? (
                       <p className="mt-2 text-sm text-foreground">{benchmark.description}</p>
@@ -341,7 +342,7 @@ function PerformanceAttributionPanel({
           <details className="mt-5 text-xs leading-5 text-muted">
             <summary className="cursor-pointer text-sm">How this is worked out</summary>
             <p className="mt-2">
-              From {new Date(attribution.period_start).toLocaleDateString()} to {new Date(attribution.as_of).toLocaleDateString()}. {attribution.method} Under each holding&apos;s dollar figure is its own return on the money in it; hover a name for its share of the whole return, in points.
+              From {formatDay(attribution.period_start)} to {formatDay(attribution.as_of)}. {attribution.method} Under each holding&apos;s dollar figure is its own return on the money in it; hover a name for its share of the whole return, in points.
             </p>
           </details>
           <div className="text-xs leading-5 text-muted">

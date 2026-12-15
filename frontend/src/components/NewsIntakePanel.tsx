@@ -7,6 +7,7 @@ import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { researchHref } from "@/lib/workflows";
 import { WorkspaceRead, WorkspaceSkeleton } from "@/components/WorkspaceState";
 import HintMarker from "@/components/HintMarker";
+import { formatWhen } from "@/lib/dates";
 
 type Feed = { id: string; name: string; url: string; enabled: boolean; status: string; error: string | null; last_checked_at: string | null; last_success_at: string | null; entry_count: number; new_count: number };
 type Arrival = {
@@ -33,7 +34,7 @@ type Intake = { enabled: boolean; pending_count: number; oldest_pending_at: stri
 function displayTime(value: string | null, missing = "Not checked") {
   if (!value) return missing;
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Time unverified" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "Time unverified" : formatWhen(date);
 }
 
 const outcomes: Record<string, string> = {

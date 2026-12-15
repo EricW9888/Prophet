@@ -18,6 +18,7 @@ import { API_BASE, apiFetch, ShadowExperiment, ShadowFamily } from "@/lib/api";
 import { isRecordId } from "@/lib/workflows";
 import { formatUserLabel, readableMachineText, safeFormatCurrency, withoutRecordIds } from "@/lib/formatting";
 import { isFinishedPaperRun, shadowCheckpointActivity, shadowCheckpointFellBack, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
+import { formatWhen } from "@/lib/dates";
 
 export default function ShadowPage() {
   const [experiments, setExperiments] = useState<ShadowExperiment[]>([]);
@@ -1487,5 +1488,5 @@ function formatPct(value?: number | null) {
 }
 
 function formatDate(value: string) {
-  return new Date(value).toLocaleString();
+  return formatWhen(value);
 }

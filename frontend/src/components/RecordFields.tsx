@@ -1,5 +1,6 @@
 import { formatUserLabel } from "@/lib/formatting";
 import DeferredDisclosure from "./DeferredDisclosure";
+import { formatWhen } from "@/lib/dates";
 
 /** Readable structured details, retaining the complete original record. */
 export default function RecordFields({ value, raw = false }: { value: unknown; raw?: boolean }) {
@@ -32,7 +33,7 @@ function Fields({ value }: { value: unknown }) {
   const text = String(value);
   const date = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text) ? new Date(text) : null;
   return date && Number.isFinite(date.getTime())
-    ? <time dateTime={text} title={text}>{date.toLocaleString()}</time>
+    ? <time dateTime={text} title={text}>{formatWhen(date)}</time>
     : <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</span>;
 }
 

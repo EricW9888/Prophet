@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { WorkspaceRead } from "@/components/WorkspaceState";
 import HintMarker from "@/components/HintMarker";
+import { formatWhen } from "@/lib/dates";
 
 type Listing = { id: string; symbol: string; name: string; exchange: string; instrument_type: string;
   research_eligible: boolean; operator_excluded: boolean; member_id: string | null; observed_at: string; error: string | null };
@@ -66,7 +67,7 @@ export default function ListingUniversePanel({ onCoverage }: { onCoverage: (valu
           <summary className="cursor-pointer text-sm">Browse directory and coverage</summary>
           <div className="my-3 space-y-2">{data.directories.map(source => <div key={source.url} className="text-sm">
             <a href={source.url} target="_blank" rel="noreferrer" className="break-all text-action underline">{source.url}</a>
-            <p className="text-muted">{source.status.replaceAll("_", " ")} · {source.last_success_at ? `Last successful check ${new Date(source.last_success_at).toLocaleString()}` : "No successful check yet"}</p>
+            <p className="text-muted">{source.status.replaceAll("_", " ")} · {source.last_success_at ? `Last successful check ${formatWhen(source.last_success_at)}` : "No successful check yet"}</p>
             {source.error && <p className="break-words text-negative">{source.error}</p>}
           </div>)}</div>
           <form className="my-3 flex gap-2" onSubmit={e => {e.preventDefault(); setOffset(0); setQuery(draft);}}>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
+import { formatWhen } from "@/lib/dates";
 
 type Receipt = {
   evidence_id: string;
@@ -145,7 +146,7 @@ export default function MailboxIdentityReviews({ autoLoad = false, onResolved }:
       </div>
       {page.items.map((review) => <article key={review.evidence_id} className="min-w-0 space-y-3 border border-line p-4 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0"><a href={`/sources/evidence/${review.evidence_id}`} className="font-medium text-action underline">{review.title || "Untitled receipt"}</a><p className="mt-1 text-xs text-muted">{review.public_time ? new Date(review.public_time).toLocaleString() : "Date unavailable"} · {review.candidate_count} preserved candidate{review.candidate_count === 1 ? "" : "s"}</p></div>
+          <div className="min-w-0"><a href={`/sources/evidence/${review.evidence_id}`} className="font-medium text-action underline">{review.title || "Untitled receipt"}</a><p className="mt-1 text-xs text-muted">{review.public_time ? formatWhen(review.public_time) : "Date unavailable"} · {review.candidate_count} preserved candidate{review.candidate_count === 1 ? "" : "s"}</p></div>
           <button type="button" aria-expanded={selected === review.evidence_id} disabled={working} onClick={() => void compare(review.evidence_id)} className="workspace-control">{selected === review.evidence_id ? "Close comparison" : "Compare receipts"}</button>
         </div>
         {selected === review.evidence_id && <>
@@ -176,7 +177,7 @@ function ReceiptLink({ receipt, label }: { receipt: Receipt; label: string }) {
   return <div className="min-w-0 space-y-2">
     <p className="text-xs text-muted">{label}</p>
     <a href={`/sources/evidence/${receipt.evidence_id}`} target="_blank" rel="noreferrer" className="block text-sm text-action underline">{receipt.title || "Untitled receipt"}</a>
-    <p className="text-xs text-muted">{receipt.public_time ? new Date(receipt.public_time).toLocaleString() : "Date unavailable"}{receipt.mailbox_identity?.folder && ` · Folder ${receipt.mailbox_identity.folder}`}</p>
+    <p className="text-xs text-muted">{receipt.public_time ? formatWhen(receipt.public_time) : "Date unavailable"}{receipt.mailbox_identity?.folder && ` · Folder ${receipt.mailbox_identity.folder}`}</p>
     <details><summary className="cursor-pointer text-sm">Read preserved content</summary><pre className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap border border-line p-3 text-xs [overflow-wrap:anywhere]">{receipt.content_excerpt || "Original content is unavailable. Inspect ledger history and other authoritative records before deciding."}</pre>{receipt.content_truncated && <p className="text-xs text-muted">Excerpt limited to 5,000 characters. Open the evidence record for the retained original.</p>}</details>
     {receipt.transactions?.map((transaction) => <a key={transaction.id} className="block text-xs text-action underline" href={`/history/receipt/transaction/${transaction.id}`} title={`Recorded quantity ${transaction.quantity}; price ${transaction.price ?? "unavailable"}`}>Ledger: {transaction.status} · {transaction.action} · quantity {recordedNumber(transaction.quantity)} · price {transaction.price === null ? "unavailable" : recordedNumber(transaction.price)}</a>)}
   </div>;

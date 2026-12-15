@@ -15,6 +15,7 @@ import { buildPositionRows, dayChangeTotal, latestQuoteTime, sortPositionRows, t
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { safeFormatCurrency, safeFormatPct, safeFormatSignedCurrency, safeFormatQuantity, formatUserLabel } from "@/lib/formatting";
 import { knowledgeRecordHref, researchHref } from "@/lib/workflows";
+import { formatWhen } from "@/lib/dates";
 
 export default function PositionsTable({ view = "positions" }: { view?: "overview" | "positions" }) {
   const [overview, setOverview] = useState<PortfolioOverview | null>(null);
@@ -172,7 +173,7 @@ function HoldingsTable({ holdings }: { holdings: Position[] }) {
   return (
     <div className="mt-6">
       <p className="text-xs text-muted">
-        {asOf ? `Prices as of ${asOf.toLocaleString()}` : "No current prices recorded"}
+        {asOf ? `Prices as of ${formatWhen(asOf)}` : "No current prices recorded"}
         {staleCount ? ` · ${staleCount} marked * are older than the rest or missing` : ""}
       </p>
       {day.covered ? (
@@ -221,7 +222,7 @@ function HoldingsTable({ holdings }: { holdings: Position[] }) {
                     <span className="ml-1 inline-flex items-center align-middle">
                       <span aria-hidden="true" className="text-caution">*</span>
                       <HintMarker label={`Price note for ${pos.ticker ?? "holding"}`}>
-                        <p>{pos.valuation?.issues.join(" ") || `${pos.valuation?.status === "ready" ? "Last recorded" : "No current"} quote${pos.valuation?.quoted_at ? ` from ${new Date(pos.valuation.quoted_at).toLocaleString()}` : ""}${pos.valuation?.provider ? ` · ${formatUserLabel(pos.valuation.provider)}` : ""}.`}</p>
+                        <p>{pos.valuation?.issues.join(" ") || `${pos.valuation?.status === "ready" ? "Last recorded" : "No current"} quote${pos.valuation?.quoted_at ? ` from ${formatWhen(pos.valuation.quoted_at)}` : ""}${pos.valuation?.provider ? ` · ${formatUserLabel(pos.valuation.provider)}` : ""}.`}</p>
                       </HintMarker>
                     </span>
                   ) : null}

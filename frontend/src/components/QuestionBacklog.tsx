@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import Link from "next/link";
 import RecordFields from "./RecordFields";
+import { formatWhen } from "@/lib/dates";
 
 type Question = {
   id: string; question_text: string; status: string; owner: string;
@@ -109,13 +110,13 @@ export default function QuestionBacklog() {
         <div className="mt-3 space-y-3">{page?.items.map(question => <article key={question.id} className="min-w-0 border-t border-line pt-3">
           <p className="break-words text-sm">{question.question_text}</p>
           <p className="mt-1 text-xs text-muted">{label(question.status)} · {label(question.last_material_outcome)} · {question.research_attempt_count}/{data.max_research_attempts} research attempts</p>
-          <p className="mt-1 text-xs text-muted">Owner: {label(question.owner)} · Next: {question.next_action ? label(question.next_action) : "No scheduled work"}{question.next_review_at ? ` · ${new Date(question.next_review_at).toLocaleString()}` : ""}</p>
+          <p className="mt-1 text-xs text-muted">Owner: {label(question.owner)} · Next: {question.next_action ? label(question.next_action) : "No scheduled work"}{question.next_review_at ? ` · ${formatWhen(question.next_review_at)}` : ""}</p>
           {question.lead_evidence_id && <Link href={`/sources/evidence/${question.lead_evidence_id}`} className="mt-2 mr-4 inline-block text-xs text-sky-600">See what started this</Link>}
           <button disabled={busy} onClick={() => void show(question.id)} className="mt-2 text-xs text-sky-600 disabled:opacity-50">View history and manage</button>
           {selected === question.id && <div className="mt-3 space-y-3">
             {busy && !history && <p className="text-xs text-muted">Loading history…</p>}
             {history && <><ol className="max-h-64 space-y-2 overflow-auto text-xs">{history.items.map(item => <li key={item.id}>
-              <p className="font-medium">{label(item.event_type)} · {new Date(item.created_at).toLocaleString()}</p>
+              <p className="font-medium">{label(item.event_type)} · {formatWhen(item.created_at)}</p>
               <p className="mt-1 break-words text-muted">{[item.detail.question_text, item.detail.assessment_summary, item.detail.remaining_uncertainty, item.detail.reason, item.detail.evidence_title].filter(value => typeof value === "string" && value).join(" · ") || label(String(item.detail.outcome ?? item.detail.action ?? "Recorded lifecycle event"))}</p>
               {typeof item.detail.evidence_id === "string" && <Link href={`/sources/evidence/${item.detail.evidence_id}`} className="mt-1 inline-block text-sky-600">Open evidence record</Link>}
               <details className="mt-1 text-muted"><summary className="cursor-pointer">Where this came from</summary>
