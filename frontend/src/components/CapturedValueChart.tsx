@@ -11,13 +11,16 @@ export type ValuePoint = ReceiptLink & { id: string; at: string; value: number |
 export type ChartEvent = ReceiptLink & { id: string; at: string; label: string; detail?: string; kind: "fill" | "decision" | "ledger" | "research" | "alert" };
 type Observation = (ValuePoint | ChartEvent) & { time: number };
 const noEvents: ChartEvent[] = [];
+const noKinds: ChartEvent["kind"][] = [];
 const eventHitRadius = 12;
-const eventKinds: Record<ChartEvent["kind"], { label: string; color: string }> = {
-  ledger: { label: "Trades and cash flows", color: "var(--color-emerald-500)" },
-  fill: { label: "Paper fills", color: "var(--color-emerald-500)" },
-  decision: { label: "Decisions", color: "var(--color-amber-500)" },
-  research: { label: "Research", color: "var(--color-muted)" },
-  alert: { label: "Alerts", color: "var(--color-rose-500)" },
+// Each kind has a letter as well as a colour, as price charts letter their event
+// icons, so a marker can be read without telling colours apart.
+const eventKinds: Record<ChartEvent["kind"], { label: string; color: string; glyph: string }> = {
+  ledger: { label: "Trades and cash flows", color: "var(--color-emerald-500)", glyph: "T" },
+  fill: { label: "Paper fills", color: "var(--color-emerald-500)", glyph: "P" },
+  decision: { label: "Decisions", color: "var(--color-amber-500)", glyph: "D" },
+  research: { label: "Research", color: "var(--color-muted)", glyph: "R" },
+  alert: { label: "Alerts", color: "var(--color-rose-500)", glyph: "!" },
 };
 
 // Most decision-relevant first. A group takes the colour of its leading kind, so a
@@ -25,7 +28,7 @@ const eventKinds: Record<ChartEvent["kind"], { label: string; color: string }> =
 const kindOrder: ChartEvent["kind"][] = ["ledger", "fill", "decision", "alert", "research"];
 type Marker = ChartEvent & { time: number };
 export type MarkerGroup = { id: string; x: number; r: number; events: Marker[]; kind: ChartEvent["kind"] };
-const markerRadius = (count: number) => count === 1 ? 3.5 : count < 10 ? 6.5 : 8;
+const markerRadius = (count: number) => count < 10 ? 6.5 : 8;
 
 /** Markers whose dots would overlap at the current scale become one marker with
  * a count, the way chart and map libraries cluster dense points. Each group
@@ -134,15 +137,15 @@ function PlotInteraction({ observations, markers, selected, bottom, readout, obs
     <line x1={activeX} x2={activeX} y1={y} y2={y + height} stroke="var(--color-muted)" strokeDasharray="3 4" className="pointer-events-none" />
     {!isGroup(active) && "value" in active && active.value != null && <circle cx={activeX} cy={scaleY(active.value)} r={4.5}
       fill="var(--color-action)" stroke="var(--color-background)" strokeWidth={2} className="pointer-events-none" />}
-    {groups.map((group) => group.events.length === 1
-      ? <circle key={group.id} cx={group.x} cy={markerY} r={holdsActive(group) ? 5 : 3.5}
-        fill={eventKinds[group.kind].color} stroke="var(--color-background)" pointerEvents="none" data-chart-event={group.id} />
-      : <g key={group.id} pointerEvents="none" data-chart-group={group.events.length}>
-        <circle cx={group.x} cy={markerY} r={group.r} fill={eventKinds[group.kind].color}
-          stroke={holdsActive(group) ? "var(--color-foreground)" : "var(--color-background)"} strokeWidth={holdsActive(group) ? 2 : 1} />
-        <text x={group.x} y={markerY} textAnchor="middle" dominantBaseline="central" fontSize={9} fontWeight={600}
-          fill="var(--color-background)">{group.events.length > 99 ? "99+" : group.events.length}</text>
-      </g>)}
+    {groups.map((group) => {
+      const single = group.events.length === 1;
+      return <g key={group.id} pointerEvents="none" data-chart-group={single ? undefined : group.events.length}>
+        <circle cx={group.x} cy={markerY} r={group.r} fill={eventKinds[group.kind].color} data-chart-event={single ? group.id : undefined}
+          pointerEvents="none" stroke={holdsActive(group) ? "var(--color-foreground)" : "var(--color-background)"} strokeWidth={holdsActive(group) ? 2 : 1} />
+        <text x={group.x} y={markerY} textAnchor="middle" dominantBaseline="central" fontSize={9} fontWeight={700}
+          fill="var(--color-background)">{single ? eventKinds[group.kind].glyph : group.events.length > 99 ? "99+" : group.events.length}</text>
+      </g>;
+    })}
     <rect x={x} y={y} width={width} height={height + eventHitRadius} fill="transparent"
     className={hovered && !("value" in hovered) ? "cursor-pointer" : "cursor-crosshair"}
     data-chart-plot
@@ -179,12 +182,14 @@ export function stepReference(times: number[], reference: ReferenceSeries | unde
   });
 }
 
-export default function CapturedValueChart({ label, points, events = noEvents, eventsLabel = "Actions and decisions", calendarDates = false, collapseEvents = false, reference }: {
+export default function CapturedValueChart({ label, points, events = noEvents, eventsLabel = "Actions and decisions", calendarDates = false, collapseEvents = false, reference, initiallyHidden = noKinds }: {
   label: string; points: ValuePoint[]; events?: ChartEvent[]; eventsLabel?: string; calendarDates?: boolean; collapseEvents?: boolean; reference?: ReferenceSeries;
+  /** Kinds left off until chosen, for a caller whose events are mostly one numerous, less decisive kind. */
+  initiallyHidden?: ChartEvent["kind"][];
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [readout, setReadout] = useState<HTMLDivElement | null>(null);
-  const [hiddenKinds, setHiddenKinds] = useState<Set<ChartEvent["kind"]>>(new Set());
+  const [hiddenKinds, setHiddenKinds] = useState<Set<ChartEvent["kind"]>>(() => new Set(initiallyHidden));
   const [eventSearch, setEventSearch] = useState("");
   // Events of one grouped marker, listed below the chart after it is chosen.
   const [group, setGroup] = useState<string[] | null>(null);
@@ -256,7 +261,9 @@ export default function CapturedValueChart({ label, points, events = noEvents, e
               else next.add(kind as ChartEvent["kind"]);
               return next;
             })} className="accent-current" />
-          <span style={{ color: info.color }} aria-hidden="true">●</span>{info.label}
+          <span aria-hidden="true" className="inline-grid size-4 place-items-center rounded-full text-[9px] font-bold text-background"
+            style={{ backgroundColor: info.color }}>{info.glyph}</span>
+          {info.label} <span className="tabular-nums text-muted">{markers.filter((marker) => marker.kind === kind).length}</span>
         </label>
       ))}
       <input type="search" value={eventSearch} onChange={(event) => setEventSearch(event.target.value)}

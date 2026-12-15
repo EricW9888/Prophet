@@ -80,7 +80,7 @@ export default function PortfolioHistoryPanel() {
         <p className="text-muted">{history.points.length > 0 && `${date(history.points[0].at)} – ${date(history.points.at(-1)!.at)} · `}<time dateTime={history.computed_at}>Calculated {new Date(history.computed_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time></p>
       </div>
       {history.reasons.length > 0 && <p className="text-sm text-amber-400">{history.reasons.join(" ")}</p>}
-      <CapturedValueChart label={metric === "value" ? "Holdings value" : "Holdings gain and loss"} eventsLabel="Portfolio activity" collapseEvents
+      <CapturedValueChart label={metric === "value" ? "Holdings value" : "Holdings gain and loss"} eventsLabel="Portfolio activity" collapseEvents initiallyHidden={["research"]}
         reference={metric === "value" && moneyIn.length ? { label: "Money put in (buys minus sells, at cost)", points: moneyIn.map((point) => ({ at: point.as_of, value: point.net_capital_deployed })) } : undefined}
         points={history.points.map((point) => ({
           id: point.at, at: point.at, value: metric === "value" ? point.value : point.gain,

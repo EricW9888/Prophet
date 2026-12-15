@@ -210,6 +210,25 @@ test("nearby events share one counted marker that stays put and lists them when 
   assert.equal(list.open, true);
 });
 
+test("a numerous kind can start off the chart while its count stays in view", async () => {
+  await act(async () => root.render(<CapturedValueChart label="Holdings" initiallyHidden={["research"]} points={[
+    { id: "start", at: "2025-05-20T18:00:00Z", value: 3000 },
+    { id: "end", at: "2025-05-25T18:00:00Z", value: 3200 },
+  ]} events={[
+    { id: "trade", at: "2025-05-21T15:00:00Z", label: "Buy SYN-A", kind: "ledger" },
+    ...Array.from({ length: 4 }, (_, i) => ({ id: `r${i}`, at: `2025-05-2${2 + i}T15:00:00Z`, label: `Evidence ${i}`, kind: "research" as const })),
+  ]} />));
+  const research = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((input) => input.parentElement!.textContent!.includes("Research"))!;
+  assert.equal(research.checked, false);
+  assert.match(research.parentElement!.textContent!, /Research 4/);
+  assert.equal(container.querySelectorAll("[data-chart-event]").length, 1);
+  // A letter as well as a colour identifies the kind.
+  assert.equal(container.querySelector('[data-chart-event="trade"]')!.parentElement!.querySelector("text")!.textContent, "T");
+  assert.match(container.querySelector("details summary")!.textContent!, /\(1 of 5\)/);
+  await act(async () => research.click());
+  assert.equal(container.querySelectorAll("[data-chart-event]").length, 5);
+});
+
 test("grouped markers never overlap and keep each event once", () => {
   const events = Array.from({ length: 300 }, (_, i) => ({ id: `e${i}`, label: `Event ${i}`,
     at: "", time: i * 997 % 300 * 3 + (i % 7), kind: (i % 11 === 0 ? "alert" : "research") as ChartEvent["kind"] }))
