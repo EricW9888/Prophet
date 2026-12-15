@@ -55,6 +55,7 @@ class CanonicalCompanyIndex:
     by_name: dict[str, list[dict]]
     by_ticker: dict[str, list[dict]]
     entity_ids: set[UUID]
+    by_full_name: dict[str, list[dict]]
 
 
 class EntityHygieneService:
@@ -285,7 +286,11 @@ class EntityHygieneService:
         ticker_words = {ticker.casefold() for ticker in tickers}
         by_name: dict[str, list[dict]] = defaultdict(list)
         by_ticker: dict[str, list[dict]] = defaultdict(list)
+        by_full_name: dict[str, list[dict]] = defaultdict(list)
         for entry in canonical_entries:
+            full_name = cls._full_name_key(entry.get("name"))
+            if full_name:
+                by_full_name[full_name].append(entry)
             name = cls._entity_name_key(
                 str(entry.get("name") or ""), ticker_words=ticker_words
             )
@@ -299,7 +304,12 @@ class EntityHygieneService:
             by_name,
             by_ticker,
             {entry["entity_id"] for entry in canonical_entries if "entity_id" in entry},
+            by_full_name,
         )
+
+    @staticmethod
+    def _full_name_key(name: str | None) -> str:
+        return " ".join(str(name or "").split()).casefold()
 
     @classmethod
     def _duplicate_entity_target_name(
@@ -313,6 +323,15 @@ class EntityHygieneService:
             if isinstance(canonical_entries, CanonicalCompanyIndex)
             else cls._index_canonical_companies(canonical_entries)
         )
+        # The same full name as exactly one listed company is that company,
+        # even when its words are also tickers ("AGCO Corporation").
+        same_name = index.by_full_name.get(cls._full_name_key(candidate_name), [])
+        same_entities = {entry.get("entity_id") or id(entry) for entry in same_name}
+        if len(same_entities) == 1:
+            result = dict(same_name[0])
+            result["match_reason"] = "same name"
+            result["match_score"] = 100
+            return result
         explicit_tickers = cls._explicit_ticker_mentions(candidate_name, index.tickers)
         if len(explicit_tickers) > 1:
             return None
@@ -1189,6 +1208,16 @@ class EntityHygieneService:
                 changed["aliases_added"] = sorted(
                     set(merged_aliases) - set(target_aliases)
                 )
+        # "META" and "Meta" are one name; keep the one written as words.
+        if (
+            source.name
+            and target.name
+            and source.name.casefold() == target.name.casefold()
+            and target.name.isupper()
+            and not source.name.isupper()
+        ):
+            changed["name"] = source.name
+            target.name = source.name
         for field in ("sector", "industry", "country", "description"):
             source_value = getattr(source, field)
             if not getattr(target, field) and source_value:
