@@ -31,6 +31,28 @@ export function reviewDomainLabel(domain: ReviewDomain | null) {
   return domain === "investment" ? "Investment" : domain === "portfolio_data" ? "Portfolio data" : "All";
 }
 
+/** What an empty review list says. It never says nothing needs the owner while
+ * the other purpose holds items for them. */
+export function reviewEmptyState({ domain, work, counts, showReceipts }: {
+  domain: ReviewDomain | null;
+  work: ReviewWork;
+  counts: ReviewQueueCounts;
+  showReceipts: boolean;
+}): { title: string; description: string; elsewhere?: ReviewDomain } {
+  if (showReceipts) return { title: "No other checks pending", description: "Brokerage email comparisons are listed below." };
+  if (work === "prophet") return { title: "Prophet has no work of its own queued", description: "New concerns will appear here." };
+  const other: ReviewDomain | null = domain === "investment" ? "portfolio_data" : domain === "portfolio_data" ? "investment" : null;
+  const waiting = other ? counts[other] : 0;
+  if (other && waiting > 0) {
+    return {
+      title: domain === "investment" ? "No investment decisions pending" : "No portfolio records to confirm",
+      description: `${waiting.toLocaleString()} ${other === "investment" ? "investment" : "portfolio data"} ${waiting === 1 ? "item waits" : "items wait"} for you.`,
+      elsewhere: other,
+    };
+  }
+  return { title: "Nothing needs your decision", description: "New concerns will appear here." };
+}
+
 export default function ReviewDomainFilters({ domain, counts, targetKey }: { domain: ReviewDomain | null; counts: ReviewQueueCounts; targetKey: string }) {
   return <nav aria-label="Review purpose" className="mt-4 flex flex-wrap gap-2">
     {([null, "investment", "portfolio_data"] as const).map(value => {

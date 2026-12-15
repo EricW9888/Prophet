@@ -154,3 +154,17 @@ test("data reconciliation actions do not turn a position discrepancy into a thes
   assert.equal(container.querySelector("a")?.getAttribute("href"), "/positions?compare=statement#statement-reconcile");
   assert.doesNotMatch(container.textContent!, /Investigate|challenge|research profile/);
 });
+
+test("an empty purpose says what waits under the other one instead of nothing", async () => {
+  const waiting = { investment: 0, portfolio_data: 482 };
+  handleRequest = () => ({ items: [], total: 0, counts: waiting });
+  await render("");
+  assert.doesNotMatch(container.textContent!, /Nothing needs your decision/);
+  assert.match(container.textContent!, /No investment decisions pending/);
+  assert.match(container.textContent!, /482 portfolio data items wait for you/);
+  const open = [...container.querySelectorAll("a")].find(link => link.textContent === "Open Portfolio data")!;
+  assert.equal(open.getAttribute("href"), "/verification?domain=portfolio_data");
+  handleRequest = () => ({ items: [], total: 0, counts: { investment: 0, portfolio_data: 0 } });
+  await render("domain=investment");
+  assert.match(container.textContent!, /Nothing needs your decision/);
+});
