@@ -306,3 +306,55 @@ async def test_invalid_source_identity_cannot_break_or_attach_a_passage(
     await session.flush()
     await SourcePassageService(session).attach(nodes)
     assert all(node["source_passage"]["status"] == "source_changed" for node in nodes)
+
+
+def test_a_quote_binds_through_retyped_marks_spacing_and_elided_parts():
+    """Models retype curly marks as plain ones and join passages with an
+    ellipsis. The binding keeps the source's own text, never the model's."""
+    text = (
+        "The board said it “unanimously” voted to reinstate Huang , "
+        "effective at once.\n\nShares rose 30% in early trading. Analysts were "
+        "divided on the third‑quarter outlook."
+    )
+    item = retained_item(text)
+    quote = (
+        "\"The board said it 'unanimously' voted to reinstate Huang, effective "
+        'at once. ... Analysts were divided on the third-quarter outlook."'
+    )
+    binding = bind_source_passage(
+        {"supporting_quote": quote}, "derived", text, source_item=item
+    )
+    assert binding["status"] == "bound"
+    first, second = binding["segments"]
+    assert text[first["start"] : first["end"]].startswith("The board said it “")
+    assert text[second["start"] : second["end"]].endswith("third‑quarter outlook.")
+    assert binding["exact"] == (
+        text[first["start"] : first["end"]]
+        + " … "
+        + text[second["start"] : second["end"]]
+    )
+    passage = project_source_passage(binding, "derived", item)
+    assert passage["status"] == "bound"
+    assert passage["quote_selector"]["exact"] == binding["exact"]
+    # A changed source no longer matches any recorded part.
+    changed = retained_item(text.replace("Analysts", "Traders"))
+    changed.id, changed.raw_evidence_id = item.id, item.raw_evidence_id
+    assert (
+        project_source_passage(binding, "derived", changed)["status"]
+        == "source_changed"
+    )
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Shares rose 30% ... Analysts were upbeat.",  # one part is not in the source
+        "Shares rose 30% ... same",  # one part is not unique
+    ],
+)
+def test_every_elided_part_must_be_found_once(quote):
+    text = "same. Shares rose 30% in early trading. Correction: same."
+    binding = bind_source_passage(
+        {"supporting_quote": quote}, "derived", text, source_item=retained_item(text)
+    )
+    assert binding["status"] == "unbound"

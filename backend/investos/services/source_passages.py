@@ -41,24 +41,82 @@ def bind_source_passage(
         return {**base, "reason": "No supporting quotation was supplied."}
     start = (window or {}).get("input_start", 0)
     end = (window or {}).get("end", len(text))
-    # Only whitespace may differ. Restore the exact stored spelling and offsets.
-    pattern = r"\s+".join(re.escape(word) for word in quote.split())
-    matches = re.finditer(pattern, text[start:end])
-    match = next(matches, None)
-    if match is None or next(matches, None) is not None:
+    spans = locate_quote(quote, text, start, end)
+    if spans is None:
         return {
             **base,
             "reason": "The passage could not be located uniquely in the submitted text.",
         }
-    absolute_start, absolute_end = start + match.start(), start + match.end()
-    return {
+    bound = {
         **base,
         "status": "bound",
-        "exact": text[absolute_start:absolute_end],
-        "start": absolute_start,
-        "end": absolute_end,
+        "exact": ELISION.join(text[a:b] for a, b in spans),
+        "start": spans[0][0],
+        "end": spans[-1][1],
         "source_window": {"start": start, "end": end},
     }
+    if len(spans) > 1:
+        bound["segments"] = [{"start": a, "end": b} for a, b in spans]
+    return bound
+
+
+# Alternative spellings of one character. Models retype curly quotation marks
+# and dashes as plain ones, and swap double quotes for single inside JSON.
+_FOLD = {
+    **dict.fromkeys(
+        '\u2018\u2019\u201a\u201b\u2032\u0060\u00b4"\u201c\u201d\u201e\u201f\u2033', "'"
+    ),
+    **dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "-"),
+}
+_ENCLOSING = "'"
+ELISION = " \u2026 "
+_ELLIPSIS = re.compile(r"\s*(?:\.{3,}|\u2026)\s*")
+
+
+def _folded(text: str, start: int, end: int) -> tuple[str, list[int]]:
+    """The text without whitespace, with one spelling per character, and where
+    each remaining character sits in the original."""
+    chars, where = [], []
+    for index in range(start, end):
+        char = text[index]
+        if char.isspace():
+            continue
+        chars.append(_FOLD.get(char, char))
+        where.append(index)
+    return "".join(chars), where
+
+
+def locate_quote(
+    quote: str, text: str, start: int = 0, end: int | None = None
+) -> list[tuple[int, int]] | None:
+    """Where each part of a quotation sits in the text, in source order.
+
+    Only whitespace and the spelling of quotation marks and dashes may differ.
+    Parts the quotation elides with an ellipsis are located separately. Each
+    part must occur exactly once: a repeated passage can mean different things
+    where it stands. Returns None unless every part is found once."""
+    end = len(text) if end is None else end
+    haystack, where = _folded(text, start, end)
+    spans: list[tuple[int, int]] = []
+    for part in _ELLIPSIS.split(quote):
+        needle = _folded(part, 0, len(part))[0].strip(_ENCLOSING)
+        if not needle:
+            continue
+        found = haystack.find(needle)
+        if found < 0 or haystack.find(needle, found + 1) >= 0:
+            return None
+        last = found + len(needle) - 1
+        spans.append((where[found], where[last] + 1))
+    if not spans:
+        return None
+    spans.sort()
+    merged = [spans[0]]
+    for a, b in spans[1:]:
+        if a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(b, merged[-1][1]))
+        else:
+            merged.append((a, b))
+    return merged
 
 
 def project_source_passage(
@@ -98,7 +156,7 @@ def project_source_passage(
         or not isinstance(start, int)
         or not isinstance(end, int)
         or not 0 <= start < end <= len(text)
-        or text[start:end] != binding.get("exact")
+        or _bound_text(binding, text) != binding.get("exact")
     ):
         return {
             "status": "source_changed",
@@ -115,7 +173,7 @@ def project_source_passage(
         "coordinate_unit": "unicode_codepoints",
         "quote_selector": {
             "type": "TextQuoteSelector",
-            "exact": text[start:end],
+            "exact": binding["exact"],
             "prefix": text[context_start:start],
             "suffix": text[end:context_end],
         },
@@ -130,6 +188,26 @@ def project_source_passage(
         "context_is_excerpt": context_start > 0 or context_end < len(text),
         "semantic_verification": False,
     }
+
+
+def _bound_text(binding: dict, text: str) -> str | None:
+    """The recorded parts read again from the retained text."""
+    segments = binding.get("segments") or [
+        {"start": binding.get("start"), "end": binding.get("end")}
+    ]
+    parts = []
+    for segment in segments:
+        a, b = segment.get("start"), segment.get("end")
+        if (
+            isinstance(a, bool)
+            or isinstance(b, bool)
+            or not isinstance(a, int)
+            or not isinstance(b, int)
+            or not 0 <= a < b <= len(text)
+        ):
+            return None
+        parts.append(text[a:b])
+    return ELISION.join(parts)
 
 
 class SourcePassageService:
