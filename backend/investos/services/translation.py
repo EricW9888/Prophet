@@ -161,7 +161,6 @@ class TranslationService:
                         "properties": {"translated_text": {"type": "string"}},
                         "required": ["translated_text"],
                     },
-                    timeout_seconds=40,
                     public=True,
                 )
             translated = restore_text(response["translated_text"], spans, original)

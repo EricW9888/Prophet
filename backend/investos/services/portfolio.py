@@ -1359,7 +1359,6 @@ class PortfolioService:
                 f"{csv_content[:40000]}"
             ),
             schema=IMPORT_NORMALIZATION_SCHEMA,
-            timeout_seconds=90,
         )
         rows = payload.get("rows")
         if not isinstance(rows, list):
