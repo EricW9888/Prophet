@@ -143,6 +143,9 @@ class PricedInAssessment(Base):
     # What code measured: the security's and the benchmark's close-to-close
     # moves since the development became public, and over the days before.
     measurement: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
+    # Which way the channels, taken together, push this security against the
+    # benchmark (up|down|unclear): what a later outcome is checked against.
+    implied_direction: Mapped[Optional[str]] = mapped_column(String, nullable=True)
 
     assessment: Mapped[str] = mapped_column(
         String
