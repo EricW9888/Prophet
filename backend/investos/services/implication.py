@@ -54,6 +54,7 @@ DIRECTIONS = ("positive", "negative", "neutral", "uncertain")
 MAGNITUDES = ("low", "medium", "high")
 HORIZONS = ("intraday", "multi_day", "multi_week", "multi_month", "multi_year")
 ORDERS = ("first", "second", "third")
+IMPLIED_DIRECTIONS = ("up", "down", "unclear")
 # Developments assessed per run; each is one model call.
 STORIES_PER_RUN = 3
 # The reaction is read over the first closes after publication, the window
@@ -120,11 +121,21 @@ SCHEMA: dict[str, Any] = {
                 "additionalProperties": False,
                 "properties": {
                     "ticker": {"type": "string"},
+                    "implied_direction": {
+                        "type": "string",
+                        "enum": list(IMPLIED_DIRECTIONS),
+                    },
                     "assessment": {"type": "string", "enum": list(ASSESSMENTS)},
                     "confidence": {"type": "number"},
                     "reasoning": {"type": "string"},
                 },
-                "required": ["ticker", "assessment", "confidence", "reasoning"],
+                "required": [
+                    "ticker",
+                    "implied_direction",
+                    "assessment",
+                    "confidence",
+                    "reasoning",
+                ],
             },
         },
     },
@@ -153,6 +164,8 @@ PROMPT = (
     "Dominant: the channel you judge dominant, why, and what evidence would settle "
     "it. Use null when no channel is defensible. "
     "Priced in: for each measured security the development materially affects, "
+    "give implied_direction, the way the channels taken together push it against "
+    "the benchmark (unclear when they conflict without a clear winner), and "
     "compare its measured difference from the benchmark with the move the "
     "channels imply. The first two closes after publication are the most "
     "attributable reaction; the window since publication also collects "
@@ -564,6 +577,11 @@ class ImplicationService:
                     security_id=security_ids.get(ticker),
                     ticker=ticker,
                     assessment=entry["assessment"],
+                    implied_direction=(
+                        entry.get("implied_direction")
+                        if entry.get("implied_direction") in IMPLIED_DIRECTIONS
+                        else "unclear"
+                    ),
                     confidence=_unit(entry.get("confidence")),
                     reasoning=str(entry.get("reasoning") or ""),
                     price_move_observed=row["moves"]["since"]["excess_return"],

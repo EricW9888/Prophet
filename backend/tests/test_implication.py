@@ -148,6 +148,7 @@ async def test_the_measured_move_is_given_to_the_model_and_kept_with_its_judgeme
             "priced_in": [
                 {
                     "ticker": ticker,
+                    "implied_direction": "up",
                     "assessment": "partially_priced",
                     "confidence": 0.5,
                     "reasoning": "It rose, less than the channels imply.",
@@ -155,6 +156,7 @@ async def test_the_measured_move_is_given_to_the_model_and_kept_with_its_judgeme
                 # Not measured: never stored.
                 {
                     "ticker": "INVENTED",
+                    "implied_direction": "down",
                     "assessment": "fully_priced",
                     "confidence": 0.9,
                     "reasoning": "",
@@ -192,6 +194,7 @@ async def test_the_measured_move_is_given_to_the_model_and_kept_with_its_judgeme
     ).all()
     assert [a.ticker for a in assessments] == [ticker]
     assert assessments[0].price_move_observed == pytest.approx(0.192308, abs=1e-6)
+    assert assessments[0].implied_direction == "up"
     channels = (
         await session.scalars(
             select(ImpactChannel).where(ImpactChannel.implication_id == implication.id)
