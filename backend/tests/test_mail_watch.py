@@ -81,8 +81,10 @@ def test_new_mail_during_idle_ends_the_session_with_the_new_next_uid(monkeypatch
         next_uids=("10", "11"),
     )
     _serve(monkeypatch, server)
+    accepted = Mock()
 
-    assert idle_for_mail(RUNTIME) == MailWatch("10", "11", True)
+    assert idle_for_mail(RUNTIME, on_idle=accepted) == MailWatch("10", "11", True)
+    accepted.assert_called_once()
     assert server.sent == [b"PIDLE IDLE\r\n", b"DONE\r\n"]
     assert server.logged_out and server.closed
 
@@ -135,7 +137,9 @@ async def test_the_watch_wakes_the_sync_for_mail_that_arrived_and_mail_it_missed
             None,
         ]
     )
-    monkeypatch.setattr(mailbox, "idle_for_mail", lambda runtime: next(sessions))
+    monkeypatch.setattr(
+        mailbox, "idle_for_mail", lambda runtime, on_idle: next(sessions)
+    )
     woken = Mock()
     watching: list[bool] = []
 
@@ -155,7 +159,7 @@ async def test_an_interrupted_watch_backs_off_and_resumes(monkeypatch, gmail_on)
         ]
     )
 
-    def session(runtime):
+    def session(runtime, on_idle):
         result = next(sessions)
         if isinstance(result, BaseException):
             raise result
@@ -220,3 +224,33 @@ async def test_the_coordinator_holds_one_watch_per_account(monkeypatch):
     await asyncio.sleep(0)
     assert len(started) == 2
     await coordinator._stop_mail_watch()
+
+
+def test_a_closed_session_says_when_and_what_the_server_said_last(monkeypatch):
+    server = ScriptedServer([b"+ idling\r\n", b"* BYE Session expired\r\n", b""])
+    _serve(monkeypatch, server)
+
+    with pytest.raises(ConnectionError, match="during IDLE.*BYE Session expired"):
+        idle_for_mail(RUNTIME)
+    assert server.closed
+
+
+async def test_the_watch_is_reported_live_once_the_server_accepts_idle(
+    monkeypatch, gmail_on
+):
+    """A session lasts up to 29 minutes; the watch is live from its start."""
+    seen: list[bool] = []
+    idle = asyncio.Event()
+
+    def session(runtime, on_idle):
+        on_idle()
+        idle.set()
+        return None
+
+    monkeypatch.setattr(mailbox, "idle_for_mail", session)
+    await watch_for_mail(Mock(), seen.append)
+
+    assert idle.is_set()
+    # Live from the start of the session, then off when the watch ends, in
+    # that order however the threads are scheduled.
+    assert seen == [True, False]

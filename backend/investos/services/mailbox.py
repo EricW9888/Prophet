@@ -129,9 +129,21 @@ def _next_uid(mailbox: imaplib.IMAP4) -> str | None:
     return None
 
 
-def idle_for_mail(runtime, *, renew_seconds: float = IDLE_RENEW_SECONDS):
+def _closed(phase: str, last: bytes) -> ConnectionError:
+    """The server closed the session; say when, and what it said last."""
+    said = last.decode("ascii", "replace").strip()[:120]
+    return ConnectionError(f"imap_connection_closed {phase} (last: {said!r})")
+
+
+def idle_for_mail(
+    runtime,
+    *,
+    renew_seconds: float = IDLE_RENEW_SECONDS,
+    on_idle: Callable[[], None] | None = None,
+):
     """Wait on the receipts folder until the server announces new mail or the
     IDLE period ends (RFC 2177). Returns None when the server has no IDLE.
+    `on_idle` is called once the server has accepted IDLE.
 
     Blocking; run it in a thread."""
     mailbox = imaplib.IMAP4_SSL(
@@ -151,22 +163,27 @@ def idle_for_mail(runtime, *, renew_seconds: float = IDLE_RENEW_SECONDS):
             return None
         mailbox.send(_IDLE_TAG + b" IDLE\r\n")
         arrived = False
+        last = b""
         while True:
             line = mailbox.readline()
             if not line:
-                raise ConnectionError("imap_connection_closed")
+                raise _closed("before IDLE began", last)
+            last = line
             if line.startswith(b"+"):
                 break
             if line.startswith(_IDLE_TAG):
                 raise RuntimeError("imap_idle_refused")
             arrived = arrived or line.rstrip().upper().endswith(b" EXISTS")
+        if on_idle is not None:
+            on_idle()
         deadline = time.monotonic() + renew_seconds
         try:
             while not arrived and (remaining := deadline - time.monotonic()) > 0:
                 mailbox.socket().settimeout(remaining)
                 line = mailbox.readline()
                 if not line:
-                    raise ConnectionError("imap_connection_closed")
+                    raise _closed("during IDLE", last)
+                last = line
                 arrived = line.rstrip().upper().endswith(b" EXISTS")
         except TimeoutError:
             # Nothing arrived this period. A socket that timed out cannot be
@@ -176,7 +193,8 @@ def idle_for_mail(runtime, *, renew_seconds: float = IDLE_RENEW_SECONDS):
         mailbox.send(b"DONE\r\n")
         while not (line := mailbox.readline()).startswith(_IDLE_TAG):
             if not line:
-                raise ConnectionError("imap_connection_closed")
+                raise _closed("after DONE", last)
+            last = line
         status, _ = mailbox.select(runtime.folder, readonly=True)
         ended = _next_uid(mailbox) if status == "OK" else None
         mailbox.logout()
@@ -192,22 +210,33 @@ async def watch_for_mail(
     on_new_mail: Callable[[], None], on_watching: Callable[[bool], None]
 ) -> None:
     """Hold an IDLE session on the receipts folder and wake the mail sync when
-    mail arrives. The sync's own interval still runs, as the fallback."""
+    mail arrives. The sync's own interval still runs, as the fallback.
+
+    `on_watching(True)` is called from the session's thread when the server
+    accepts IDLE, so it happens before the session's end is handled here; it
+    must only record state."""
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     last_uid: str | None = None
     failures = 0
+    reported: str | None = None
     while True:
         runtime = RuntimeSettingsStore.load().gmail
         if not (runtime.enabled and runtime.username and runtime.password):
             on_watching(False)
             return
         try:
-            watch = await asyncio.to_thread(idle_for_mail, runtime)
+            watch = await asyncio.to_thread(
+                idle_for_mail,
+                runtime,
+                on_idle=lambda: on_watching(True),
+            )
         except (OSError, EOFError, RuntimeError, imaplib.IMAP4.error) as exc:
             on_watching(False)
             failures += 1
-            if failures == 1:
+            # Each new reason is logged once; a repeat of it is not.
+            if str(exc) != reported:
+                reported = str(exc)
                 logger.warning("Mail watch interrupted: %s", exc)
             # Back off from 15 seconds up to one IDLE period, so a refused
             # login is not retried in a tight loop.
@@ -218,6 +247,7 @@ async def watch_for_mail(
             on_watching(False)
             return
         failures = 0
+        reported = None
         on_watching(True)
         missed = last_uid is not None and watch.began_at_uid != last_uid
         last_uid = watch.ended_at_uid
