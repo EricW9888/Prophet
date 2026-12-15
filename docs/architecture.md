@@ -955,8 +955,12 @@ From that record and the connections' free slots, the router does four things:
   later model. This is additive increase and multiplicative decrease, as in
   TCP congestion control. A 429 with nothing else in flight, or with a time
   to wait, is a real limit and cools the connection down as before. A server
-  on this computer keeps the slot count it is set to, the number it was
-  started with. The current limit shows on each connection in Settings. It
+  on this computer can take up to the slot count it is set to, the number
+  it was started with. Its slots share one context window, and when requests
+  together outgrow it, llama-server fails each of them ("Context size has been
+  exceeded"). Prophet reads that, with other requests running, the way it
+  reads a 429: fewer at once, and the request waits for a slot on the same
+  server. The current limit shows on each connection in Settings. It
   is kept in memory, so a restart begins again from the saved value.
 - For non-streamed work, it can reserve time for a later eligible connection
   when both attempts fit their typical durations.

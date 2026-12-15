@@ -61,18 +61,76 @@ async def test_no_rise_without_waiting_work_and_a_lone_refusal_is_a_real_limit()
     limiter.release()
 
 
-async def test_a_local_server_keeps_its_slots():
-    limiter = AsyncRateLimiter(6000, 1, adaptive=False)
+async def test_a_local_server_takes_fewer_when_its_window_is_full_and_regrows_to_its_slots():
+    limiter = AsyncRateLimiter(6000, 2, adaptive=True, ceiling=2)
+    await limiter._take_slot()
+    await limiter._take_slot()
+    assert limiter.ease_off(holding=True)  # two together outgrew the window
+    assert limiter.slots == 1
+    limiter.release()
+    limiter.release()
     await limiter._take_slot()
     waiting = asyncio.create_task(limiter._take_slot())
     await asyncio.sleep(0)
-    for _ in range(5):
+    for _ in range(10):
         limiter.answered()
-    assert limiter.slots == 1 and not waiting.done()
-    assert not limiter.ease_off(holding=True)
-    limiter.release()
     await asyncio.wait_for(waiting, 1)
+    assert limiter.slots == 2  # back to the slots it was started with, no more
     limiter.release()
+    limiter.release()
+
+
+def test_a_full_shared_window_is_recognized_from_llama_server_s_answer():
+    from investos.core.provider_health import shared_window_full
+
+    request = httpx.Request("POST", "http://127.0.0.1:8080/v1/chat/completions")
+    full = {
+        "error": {
+            "code": 500,
+            "message": "Context size has been exceeded.",
+            "type": "server_error",
+        }
+    }
+    other = {"error": {"code": 500, "message": "boom", "type": "server_error"}}
+    assert shared_window_full(httpx.Response(500, json=full, request=request))
+    assert not shared_window_full(httpx.Response(500, json=other, request=request))
+    assert not shared_window_full(httpx.Response(400, json=full, request=request))
+
+
+async def test_a_full_shared_window_waits_on_the_same_server_instead_of_retrying_at_once(
+    isolated_health, monkeypatch  # noqa: F811
+):
+    from investos.core.llm import _limiter_for, retry_with_backoff
+
+    local = synthetic_connection(name="local")
+    local.base_url = "http://127.0.0.1:8080/v1"
+    local.max_concurrency = 2
+    monkeypatch.setattr("investos.core.llm._connection_limiters", {})
+    request = httpx.Request("POST", "http://127.0.0.1:8080/v1/chat/completions")
+    response = httpx.Response(
+        500,
+        json={"error": {"message": "Context size has been exceeded."}},
+        request=request,
+    )
+    attempts = []
+
+    @retry_with_backoff(max_retries=4, base_delay=0)
+    async def send(**_):
+        attempts.append(1)
+        raise httpx.HTTPStatusError("full", request=request, response=response)
+
+    token = active_connection.set(local)
+    try:
+        limiter = _limiter_for(local)
+        await limiter._take_slot()  # another request is still running
+        with pytest.raises(httpx.HTTPStatusError) as raised:
+            await send(payload={"model": "m"})
+        assert raised.value.too_many_at_once
+        assert attempts == [1]  # not re-sent into the same full window
+        assert limiter.slots == 1
+        limiter.release()
+    finally:
+        active_connection.reset(token)
 
 
 async def test_too_many_at_once_waits_on_the_same_model_without_a_cooldown(

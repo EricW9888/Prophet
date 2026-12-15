@@ -262,6 +262,26 @@ def refuses_for_window(response: httpx.Response) -> bool:
     )
 
 
+def shared_window_full(response: httpx.Response) -> bool:
+    """Whether a server ran out of the context window its requests share.
+
+    llama-server b12977 with several slots on one window answers HTTP 500
+    "Context size has been exceeded." when requests together outgrow it, and
+    fails each of them, including one that fits alone (measured 2026-12-15).
+    With fewer at once, the same requests fit."""
+    if response.status_code != 500:
+        return False
+    try:
+        body = response.json()
+    except (ValueError, httpx.ResponseNotRead):
+        return False
+    error = body.get("error") if isinstance(body, dict) else None
+    return (
+        isinstance(error, dict)
+        and "context size has been exceeded" in str(error.get("message", "")).lower()
+    )
+
+
 def refusal_needs_person(response) -> bool:
     """A refusal whose provider says a person must act, whatever its HTTP status.
 
