@@ -472,8 +472,12 @@ The main state groups are:
   last frozen price capture by that date (unknown without one); an accepted
   view changed since keeps only the stance and confidence its revisions
   record; and inputs without history (peer exposures, experiment families,
-  learned lessons) are withheld and named in the packet. Live discovery keeps
-  reading the current view and holdings.
+  learned lessons) are withheld and named in the packet. A metric, setup or
+  view evidence item enters only if it records when it became actionable (the
+  latest of publication, intake and extraction) and that is by the date; one
+  that records no time is left out. Judgements made later are removed: a
+  setup's assessed outcome, and freshness as judged now, which is restated as
+  of the date. Live discovery keeps reading the current view and holdings.
   `scripts/replay_discovery.py` uses that packet to ask what discovery would
   have proposed on past dates. `run` writes one receipt per date (the packet
   the model read, its SHA-256, the answer, the connection and model that gave
