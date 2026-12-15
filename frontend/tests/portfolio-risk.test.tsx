@@ -135,3 +135,12 @@ test("the holdings that drive a bad day are listed largest loss first", async ()
   const rows = [...container.querySelectorAll("tbody tr")].map(row => row.querySelector("td")!.textContent);
   assert.deepEqual(rows, ["SYN-LARGE", "SYN-SMALL"]);
 });
+
+test("each holding's move names the session it happened in", async () => {
+  const data = state();
+  data.assessment!.result.latest_session_date = "2025-05-21";
+  handle = () => data;
+  await render();
+  const headers = [...container.querySelectorAll("thead th")].map(cell => cell.textContent);
+  assert.ok(headers.includes(`Move on ${new Date("2025-05-21T00:00:00Z").toLocaleDateString(undefined, { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" })}`), headers.join(" | "));
+});
