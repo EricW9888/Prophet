@@ -41,6 +41,7 @@ def test_scan_status_does_not_hide_failures(statuses, failed, expected):
     "failure",
     [
         None,
+        "unusable",
         "select",
         "validity",
         "capability",
@@ -77,7 +78,7 @@ async def test_scan_counts_only_committed_messages(monkeypatch, failure):
         def uid(self, action, *args):
             if action == "SEARCH":
                 return ("NO" if failure == "search" else "OK"), [
-                    b"1 2 3" if failure in {"model", "backlog"} else b"1"
+                    b"1 2 3" if failure in {"model", "backlog", "unusable"} else b"1"
                 ]
             if failure == "fetch":
                 return "NO", [None]
@@ -157,6 +158,18 @@ async def test_scan_counts_only_committed_messages(monkeypatch, failure):
             )
 
         monkeypatch.setattr(GmailMailboxService, "_process_message", process)
+    if failure == "unusable":
+
+        async def process(self, uid, message, identity, *, allow_model=True, **kwargs):
+            # One unusable answer defers its own message, not the model.
+            assert allow_model is True
+            return (
+                {"transaction_created": True}
+                if uid == "2"
+                else {"classification_deferred": True, "answer_unusable": True}
+            )
+
+        monkeypatch.setattr(GmailMailboxService, "_process_message", process)
     monkeypatch.setattr(
         module.PortfolioService, "recalculate_all_positions", AsyncMock()
     )
@@ -176,6 +189,11 @@ async def test_scan_counts_only_committed_messages(monkeypatch, failure):
         assert result["remaining_messages"] == 1
         assert result["status"] == "partial"
         assert GmailMailboxService._process_message.call_args.args[0] == "2"
+        return
+    if failure == "unusable":
+        # Messages 1 and 3 had unusable answers; 2, after them, still had the model.
+        assert result["deferred_messages"] == 2
+        assert result["transactions_created"] == 1
         return
     if failure == "model":
         assert result["deferred_messages"] == 2
@@ -369,3 +387,35 @@ async def test_retry_order_is_bounded_and_stable_for_large_folders(size):
             sum(len(value) for value in params.values() if isinstance(value, list))
             <= 2000
         )
+
+
+async def test_an_unusable_answer_defers_its_message_and_keeps_the_model(monkeypatch):
+    from email.message import EmailMessage
+
+    from investos.core.providers import StructuredGenerationError
+
+    session = AsyncMock()
+    service = GmailMailboxService(session)
+    monkeypatch.setattr(
+        service,
+        "_classify_message",
+        AsyncMock(side_effect=StructuredGenerationError("empty_content")),
+    )
+    monkeypatch.setattr(service, "_get_or_create_email_source", AsyncMock())
+    defer = AsyncMock(return_value={"classification_deferred": True})
+    monkeypatch.setattr(service, "_preserve_deferred_receipt", defer)
+    message = EmailMessage()
+    message["From"] = "sender@example.test"
+    message.set_content("Synthetic unknown message")
+    monkeypatch.setattr(
+        service.identities,
+        "resolve",
+        AsyncMock(
+            return_value=SimpleNamespace(external_id="synthetic", metadata_json={})
+        ),
+    )
+    monkeypatch.setattr(service, "_already_ingested", AsyncMock(return_value=False))
+    result = await service._process_message("1", message, TEST_SCOPE, allow_model=True)
+    assert result == {"classification_deferred": True, "answer_unusable": True}
+    defer.assert_awaited_once()
+    session.commit.assert_not_awaited()
