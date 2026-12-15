@@ -26,6 +26,7 @@ from investos.schemas.profile import (
     UnresolvedQuestionResponse,
 )
 from investos.services.fundamentals import FundamentalMetricService
+from investos.services.implication import subject_judgements
 from investos.services.market_setup import MarketSetupSignalService
 from investos.services.question_lifecycle import ACTIVE_QUESTION_STATUSES
 
@@ -204,6 +205,11 @@ class ProfileService:
                 subject_id=profile.subject_id,
                 query=subject_name,
                 limit=10,
+            ),
+            priced_in=(
+                await subject_judgements(self.session, profile.subject_id)
+                if profile.subject_type == "entity"
+                else []
             ),
             updated_at=profile.updated_at,
         )

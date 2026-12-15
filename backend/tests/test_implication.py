@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
@@ -215,6 +215,14 @@ async def test_the_measured_move_is_given_to_the_model_and_kept_with_its_judgeme
     assert shown.priced_in[0].benchmark == "SYNIDX"
     assert shown.priced_in[0].measured_from.startswith("2026-03-02")
     assert [c.name for c in shown.channels if c.dominant] == ["Demand"]
+
+    # The company's profile lists it.
+    [judged] = await implication_module.subject_judgements(
+        session, UUID(story.subject_id)
+    )
+    assert judged["assessment"] == "partially_priced"
+    assert judged["statement"] == story.lead_statement
+    assert judged["typical_excess"] is None and judged["outcome_status"] is None
 
     # Assessed once: the next run does not ask again.
     again = await ImplicationService(session).refresh(now=now)

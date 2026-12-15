@@ -11,6 +11,7 @@ import { researchHref } from "@/lib/workflows";
 import WorkspaceState from "@/components/WorkspaceState";
 import { readableName } from "@/lib/readable-name";
 import BusinessMapSummary from "@/components/BusinessMapSummary";
+import { judgementLabel, judgementOutcomeText, pricedInFigures } from "@/lib/priced-in";
 
 function compactDate(value?: string | null) {
   if (!value) return "date unavailable";
@@ -249,6 +250,33 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                   </div>
                 </div>
               ) : null}
+            </section>
+          ) : null}
+
+          {profile.priced_in?.length ? (
+            <section className="border border-line rounded-lg p-6 bg-white dark:bg-[#111]" aria-labelledby="priced-in-heading">
+              <h2 id="priced-in-heading" className="text-sm font-bold text-muted">Priced in?</h2>
+              <p className="mt-1 text-sm text-muted">
+                Prophet&apos;s judgement of whether each development was already in the price, and how it turned out over the next 20 closes.
+              </p>
+              <ul className="mt-4 divide-y divide-line">
+                {profile.priced_in.map((judgement) => (
+                  <li key={`${judgement.ticker}-${judgement.assessed_at}`} className="py-3 first:pt-0">
+                    <p className="text-xs text-muted">
+                      {compactDate(judgement.assessed_at)} · <span className="font-medium text-foreground">{judgementLabel(judgement.assessment)}</span>
+                    </p>
+                    {judgement.statement ? <p className="mt-1 font-medium text-foreground">{judgement.statement}</p> : null}
+                    <p className="mt-1 text-sm text-muted">{pricedInFigures(judgement)}</p>
+                    <p className="mt-1 text-sm leading-relaxed text-muted">{judgement.reasoning}</p>
+                    <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                      <span>{judgementOutcomeText(judgement)}</span>
+                      {judgement.evidence_id ? (
+                        <Link href={`/sources/evidence/${judgement.evidence_id}`} prefetch={false} className="font-medium text-action hover:underline">Source</Link>
+                      ) : null}
+                    </p>
+                  </li>
+                ))}
+              </ul>
             </section>
           ) : null}
 

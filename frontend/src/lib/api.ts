@@ -482,6 +482,17 @@ export type ProfileListItem = {
   updated_at: string;
 };
 
+/** Whether a development was already priced in for a company's stock, and how it turned out. */
+export type PricedInJudgement = BriefingPricedIn & {
+  statement?: string | null;
+  evidence_id?: string | null;
+  summary?: string | null;
+  implied_direction?: string | null;
+  assessed_at: string;
+  outcome_status?: string | null;
+  outcome_excess?: number | null;
+  outcome_typical_excess?: number | null;
+};
 export type ProfileDetail = {
   id: string;
   subject_type: string;
@@ -546,6 +557,7 @@ export type ProfileDetail = {
     evidence_title?: string | null;
     url?: string | null;
   }>;
+  priced_in?: PricedInJudgement[];
   market_setup_signals: Array<{
     id: string;
     signal_name: string;
