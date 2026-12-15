@@ -52,5 +52,6 @@ test("requests at once: found from a hosted provider's answers, fixed for a serv
   assert.doesNotMatch(requestsAtOnceHint(hosted, { name: "c", model: "m", requests_at_once: 2 }), /Now/);
   assert.match(requestsAtOnceHint(hosted, { name: "c", model: "m", requests_at_once: 7 }), /Now 7\.$/);
   const local = { ...newConnection([]), provider: "openai_compatible", base_url: "http://127.0.0.1:8080/v1" } as const;
-  assert.match(requestsAtOnceHint(local, { name: "c", model: "m", requests_at_once: 1 }), /as many as it was started with/);
+  assert.match(requestsAtOnceHint({ ...local, max_concurrency: 4 }, { name: "c", model: "m", requests_at_once: 4 }), /as many as it was started with\. Prophet sends fewer[^.]*\.$/);
+  assert.match(requestsAtOnceHint({ ...local, max_concurrency: 4 }, { name: "c", model: "m", requests_at_once: 2 }), /Now 2\.$/);
 });

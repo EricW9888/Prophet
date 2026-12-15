@@ -44,6 +44,7 @@ from investos.core.provider_health import (
     retry_after_seconds,
     retryable_provider_failure,
     route_status,
+    shared_window_full,
     too_many_at_once,
     typical_seconds,
     work_for,
@@ -140,7 +141,12 @@ class AsyncRateLimiter:
     """
 
     def __init__(
-        self, rate_per_minute: int, max_concurrency: int, *, adaptive: bool = False
+        self,
+        rate_per_minute: int,
+        max_concurrency: int,
+        *,
+        adaptive: bool = False,
+        ceiling: int | None = None,
     ) -> None:
         self._interval = (
             60.0 / rate_per_minute if rate_per_minute and rate_per_minute > 0 else 0.0
@@ -148,6 +154,7 @@ class AsyncRateLimiter:
         self._lock = asyncio.Lock()
         self._next_allowed = 0.0
         self.adaptive = adaptive
+        self.ceiling = ceiling
         self._limit = float(max(1, max_concurrency))
         self._slots = int(self._limit)
         self._in_flight = 0
@@ -192,6 +199,8 @@ class AsyncRateLimiter:
         a slot, allow about one more at once per round of answers."""
         if not self.adaptive or not self._work_waited:
             return  # Nothing had to wait: more room would not be used.
+        if self.ceiling is not None and self._slots >= self.ceiling:
+            return
         self._work_waited = bool(self._waiters)
         self._limit += 1 / self._limit
         if int(self._limit) > self._slots:
@@ -366,6 +375,14 @@ def _open_provider_cooldown(
     )
 
 
+def _too_many_at_once_error(response: httpx.Response) -> httpx.HTTPStatusError:
+    error = httpx.HTTPStatusError(
+        "Too many requests at once", request=response.request, response=response
+    )
+    error.too_many_at_once = True
+    return error
+
+
 def _get_rate_limiter() -> AsyncRateLimiter:
     """Lazily build the singleton so it binds to the running event loop."""
     global _rate_limiter
@@ -399,9 +416,13 @@ def _limiter_for(connection) -> AsyncRateLimiter:
         _connection_limiters[key] = AsyncRateLimiter(
             rate_per_minute=connection.rate_per_minute,
             max_concurrency=connection.max_concurrency,
-            # A server on this computer has the slots it was started with; a
-            # hosted provider's limit is found from its answers.
-            adaptive=not connection_is_local(connection),
+            # A hosted provider's limit is found from its answers. A server on
+            # this computer has the slots it was started with, a ceiling; it
+            # takes fewer when long requests together outgrow its window.
+            adaptive=True,
+            ceiling=(
+                connection.max_concurrency if connection_is_local(connection) else None
+            ),
         )
     return _connection_limiters[key]
 
@@ -486,6 +507,15 @@ def retry_with_backoff(
                     if isinstance(exc, httpx.HTTPStatusError):
                         status_code = exc.response.status_code
 
+                    if (
+                        status_code == 500
+                        and shared_window_full(exc.response)
+                        and _limiter_for_call().ease_off(holding=False)
+                    ):
+                        # Requests together outgrew a shared window: fewer at
+                        # once, and the caller waits for a slot here again.
+                        exc.too_many_at_once = True
+                        raise
                     if status_code == 429:
                         retry_after = _retry_after_seconds(exc)
                         if retry_after is None and _limiter_for_call().ease_off(
@@ -2518,18 +2548,18 @@ async def _call_nvidia_json_streaming(
                     if retry_after is None and _limiter_for_call().ease_off(
                         holding=True
                     ):
-                        error = httpx.HTTPStatusError(
-                            "Too many requests at once",
-                            request=response.request,
-                            response=response,
-                        )
-                        error.too_many_at_once = True
-                        raise error
+                        raise _too_many_at_once_error(response)
                     _open_provider_cooldown(
                         "nvidia_nim",
                         retry_after or RATE_LIMIT_COOLDOWN_SECONDS,
                         request_model,
                     )
+                if response.status_code == 500:
+                    await response.aread()
+                    if shared_window_full(response) and _limiter_for_call().ease_off(
+                        holding=True
+                    ):
+                        raise _too_many_at_once_error(response)
                 if response.status_code == 400:
                     await response.aread()
                     _learn_output_limit(

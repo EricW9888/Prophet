@@ -87,12 +87,11 @@ export function isLoopbackUrl(url: string): boolean {
 /** What "Requests at once" means for this connection, and where it stands now. */
 export function requestsAtOnceHint(connection: ModelConnection, record: ConnectionHealth | null): string {
   const local = (connection.provider ?? "openai_compatible") === "ollama" || isLoopbackUrl(connection.base_url);
-  if (local) return "A server on this computer takes this many requests at once, as many as it was started with.";
   const now = record?.requests_at_once;
-  return (
-    "Prophet starts at this many requests at once and raises it while answers keep coming and work is waiting, until the provider asks for fewer." +
-    (now != null && now !== connection.max_concurrency ? ` Now ${now}.` : "")
-  );
+  const current = now != null && now !== connection.max_concurrency ? ` Now ${now}.` : "";
+  if (local)
+    return "A server on this computer takes up to this many requests at once, as many as it was started with. Prophet sends fewer while long requests together would not fit its context." + current;
+  return "Prophet starts at this many requests at once and raises it while answers keep coming and work is waiting, until the provider asks for fewer." + current;
 }
 
 export function connectionStatus(connection: ModelConnection, localAllowed: boolean): { ready: boolean; label: string } {
