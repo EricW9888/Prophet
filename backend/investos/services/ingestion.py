@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import html as html_text
 import io
 import json
 import re
@@ -799,7 +800,8 @@ def _extract_title(html: str) -> str | None:
     match = TITLE_RE.search(html)
     if not match:
         return None
-    return WHITESPACE_RE.sub(" ", match.group(1)).strip()
+    # A title's character references are text ("&amp;" is "&"), as browsers read them.
+    return WHITESPACE_RE.sub(" ", html_text.unescape(match.group(1))).strip()
 
 
 class _TextParser(HTMLParser):

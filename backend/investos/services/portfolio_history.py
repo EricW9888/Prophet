@@ -321,7 +321,7 @@ class PortfolioHistoryService:
                     published.label("at"),
                     RawEvidence.public_time,
                     RawEvidence.ingest_time,
-                    RawEvidence.title,
+                    RawEvidence.display_title.label("title"),
                 )
                 .where(
                     about_portfolio,
