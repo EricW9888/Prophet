@@ -210,10 +210,13 @@ async def watch_for_mail(
     on_new_mail: Callable[[], None], on_watching: Callable[[bool], None]
 ) -> None:
     """Hold an IDLE session on the receipts folder and wake the mail sync when
-    mail arrives. The sync's own interval still runs, as the fallback."""
+    mail arrives. The sync's own interval still runs, as the fallback.
+
+    `on_watching(True)` is called from the session's thread when the server
+    accepts IDLE, so it happens before the session's end is handled here; it
+    must only record state."""
     from investos.services.runtime_settings import RuntimeSettingsStore
 
-    loop = asyncio.get_running_loop()
     last_uid: str | None = None
     failures = 0
     reported: str | None = None
@@ -226,7 +229,7 @@ async def watch_for_mail(
             watch = await asyncio.to_thread(
                 idle_for_mail,
                 runtime,
-                on_idle=lambda: loop.call_soon_threadsafe(on_watching, True),
+                on_idle=lambda: on_watching(True),
             )
         except (OSError, EOFError, RuntimeError, imaplib.IMAP4.error) as exc:
             on_watching(False)

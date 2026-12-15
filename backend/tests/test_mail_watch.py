@@ -249,7 +249,8 @@ async def test_the_watch_is_reported_live_once_the_server_accepts_idle(
 
     monkeypatch.setattr(mailbox, "idle_for_mail", session)
     await watch_for_mail(Mock(), seen.append)
-    await asyncio.sleep(0)
 
     assert idle.is_set()
-    assert seen[0] is True
+    # Live from the start of the session, then off when the watch ends, in
+    # that order however the threads are scheduled.
+    assert seen == [True, False]
