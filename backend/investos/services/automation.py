@@ -2947,6 +2947,18 @@ class AutomationCoordinator:
                     # Read the next batch as soon as this run ends, instead
                     # of a day later, until the mailbox is caught up.
                     self.signal_ready_work("mail_remaining")
+                # Held receipts never classified (an import without a model)
+                # are classified for review order only, a mail batch at a time.
+                batch = max(1, int(runtime.gmail.fetch_limit))
+                held = await service.classify_held_for_attention(limit=batch)
+                self._continue_while_due(
+                    "mail_remaining",
+                    answered=held["answered"],
+                    taken=held["taken"],
+                    batch=batch,
+                    deferred=held["deferred"],
+                )
+                result["held_classified"] = held["answered"]
                 processed_messages = int(
                     result.get("processed_messages") or result.get("processed") or 0
                 )

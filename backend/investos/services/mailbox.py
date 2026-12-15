@@ -1011,45 +1011,13 @@ class GmailMailboxService:
         ) == "pending":
             # Classification may order human attention, but cannot lift this
             # identity hold or enter any posting/reconciliation path.
-            classification = (evidence.metadata_json or {}).get(
-                "mailbox_classification"
+            unavailable = await self._classify_for_attention(
+                evidence,
+                subject=subject,
+                sender=sender,
+                body=body,
+                allow_model=allow_model,
             )
-            unavailable = False
-            if classification is None:
-                sender_domains = {
-                    address.rsplit("@", 1)[-1].lower()
-                    for _, address in email.utils.getaddresses([sender])
-                    if "@" in address
-                }
-                if any(
-                    domain == "robinhood.com" or domain.endswith(".robinhood.com")
-                    for domain in sender_domains
-                ):
-                    classification = self._parse_robinhood_deterministic(
-                        body, subject=subject
-                    )
-                method = "deterministic" if classification is not None else "model"
-                if classification is None and allow_model:
-                    try:
-                        classification = await self._classify_message(
-                            subject=subject, sender=sender, body=body
-                        )
-                    except (LLMProviderCooldownError, httpx.HTTPError, TimeoutError):
-                        unavailable = True
-                if classification is not None:
-                    evidence.metadata_json = {
-                        **(evidence.metadata_json or {}),
-                        "mailbox_classification": classification,
-                        "attention_classification": {
-                            "method": method,
-                            "recorded_at": datetime.now(UTC).isoformat(),
-                            "raw_sha256": evidence.content_hash,
-                            "purpose": "review_priority_only",
-                            "input_truncated": method == "model"
-                            and self._classification_body(body)
-                            != " ".join(body.split()),
-                        },
-                    }
             await ReceiptAttentionService(self.session).refresh(evidence_id=evidence.id)
             return {
                 "transaction_created": False,
@@ -1352,6 +1320,146 @@ class GmailMailboxService:
             )
         )
 
+    async def _classify_for_attention(
+        self,
+        evidence: RawEvidence,
+        *,
+        subject: str,
+        sender: str,
+        body: str,
+        allow_model: bool = True,
+    ) -> bool:
+        """Record a held message's classification for review order only.
+
+        It never lifts the hold or enters a posting path. Returns True when a
+        model was needed and none was available, so the caller can try later."""
+        metadata = evidence.metadata_json or {}
+        if metadata.get("mailbox_classification") or metadata.get("classification"):
+            return False
+        sender_domains = {
+            address.rsplit("@", 1)[-1].lower()
+            for _, address in email.utils.getaddresses([sender])
+            if "@" in address
+        }
+        classification = None
+        if any(
+            domain == "robinhood.com" or domain.endswith(".robinhood.com")
+            for domain in sender_domains
+        ):
+            classification = self._parse_robinhood_deterministic(body, subject=subject)
+        method = "deterministic" if classification is not None else "model"
+        if classification is None and allow_model:
+            try:
+                classification = await self._classify_message(
+                    subject=subject, sender=sender, body=body
+                )
+            except (LLMProviderCooldownError, httpx.HTTPError, TimeoutError):
+                return True
+        if classification is not None:
+            evidence.metadata_json = {
+                **metadata,
+                "mailbox_classification": classification,
+                "attention_classification": {
+                    "method": method,
+                    "recorded_at": datetime.now(UTC).isoformat(),
+                    "raw_sha256": evidence.content_hash,
+                    "purpose": "review_priority_only",
+                    "input_truncated": method == "model"
+                    and self._classification_body(body) != " ".join(body.split()),
+                },
+            }
+        return False
+
+    async def classify_held_for_attention(self, *, limit: int) -> dict[str, Any]:
+        """Classify held messages, and the earlier copies they match, once.
+
+        Holds from an import that ran without a model were never classified, so
+        every one ranked as uncertain however plainly it was a promotion. A
+        copy with no stored text stays unclassified, and its hold uncertain.
+        Returns how many records were taken, answered, and whether a model was
+        unavailable."""
+        from investos.services.receipt_attention import ReceiptAttentionService
+
+        held = (
+            await self.session.scalars(
+                select(RawEvidence)
+                .where(
+                    RawEvidence.metadata_json["identity_review"]["status"].astext
+                    == "pending"
+                )
+                .order_by(RawEvidence.ingest_time.asc())
+            )
+        ).all()
+        taken = answered = 0
+        deferred = False
+        for evidence in held:
+            ids = [
+                evidence.id,
+                *(
+                    ((evidence.metadata_json or {}).get("identity_review") or {}).get(
+                        "candidate_evidence_ids"
+                    )
+                    or []
+                ),
+            ]
+            changed = False
+            for record_id in ids:
+                record = (
+                    evidence
+                    if record_id == evidence.id
+                    else await self.session.get(RawEvidence, UUID(str(record_id)))
+                )
+                metadata = (record.metadata_json or {}) if record else {}
+                if (
+                    record is None
+                    or not record.raw_content_ref
+                    or metadata.get("mailbox_classification")
+                    or metadata.get("classification")
+                ):
+                    continue
+                if taken >= limit:
+                    break
+                text = await self._stored_message(record)
+                if text is None:
+                    continue
+                subject, sender, body = text
+                taken += 1
+                if await self._classify_for_attention(
+                    record, subject=subject, sender=sender, body=body
+                ):
+                    deferred = True
+                    break
+                answered += 1
+                changed = True
+            if changed:
+                await ReceiptAttentionService(self.session).refresh(
+                    evidence_id=evidence.id
+                )
+                await self.session.commit()
+            if deferred or taken >= limit:
+                break
+        return {"taken": taken, "answered": answered, "deferred": deferred}
+
+    async def _stored_message(self, record: RawEvidence) -> tuple[str, str, str] | None:
+        try:
+            raw = await self.ingestion.storage.get_object(record.raw_content_ref)
+        except (OSError, ValueError):
+            return None
+        if (record.metadata_json or {}).get(
+            "raw_content_format"
+        ) == "rfc822" or record.raw_content_ref.endswith(".eml"):
+            message = email.message_from_bytes(raw)
+            return (
+                self._decode_header(message.get("Subject", "")),
+                self._decode_header(message.get("From", "")),
+                self._extract_text_body(message),
+            )
+        return (
+            record.title or "",
+            record.author or "",
+            raw.decode("utf-8", errors="replace"),
+        )
+
     @staticmethod
     def _classification_body(body: str) -> str:
         return bounded_document_excerpt(body, head_chars=2200, tail_chars=700)
@@ -1359,44 +1467,37 @@ class GmailMailboxService:
     async def _classify_message(
         self, *, subject: str, sender: str, body: str, model: str | None = None
     ) -> dict[str, Any]:
-        # Prophet Backfill Guard: Use a semaphore to prevent bombarding the LLM during historical deep scans
-        if not hasattr(self, "_llm_semaphore"):
-            # Limit to 1 concurrent classification to respect rate limits
-            self._llm_semaphore = asyncio.Semaphore(1)
-
-        async with self._llm_semaphore:
-            res = await call_llm_json(
-                system_prompt=(
-                    "Classify Gmail messages for Prophet. "
-                    "This Gmail path is only for portfolio-truth backfill and broker confirmations. "
-                    "CRITICAL: DO NOT invent trade data. If an email is a promotion, newsletter, product update, or news alert, "
-                    "you MUST set confidence=0.0 and ticker=null. NEVER provide a placeholder like 'EXMPL' if it is not explicitly "
-                    "stated as a trade execution in the text. "
-                    "Promotions, bonuses, newsletters, product updates, market-mover emails, and generic account notices "
-                    "are not order confirmations and should not be ingested into the research graph. "
-                    "If the message is a broker order confirmation, a dividend notice, or a cash deposit/withdrawal notice, extract the transaction fields exactly. "
-                    "For 'confidence', provide a score from 0.0 to 1.0 based on how certain you are this is a real transaction confirmation. "
-                    "For deposits/withdrawals, set document_type='cash_activity', ticker='CASH', action='deposit' or 'withdrawal', quantity=1.0, and price=amount. "
-                    "For dividends, set document_type='dividend_notice', action='dividend', quantity=0.0, and price=amount. "
-                    "For a STOCK SPLIT, set document_type='corporate_action', action='split', ticker=the symbol, and quantity=the post/pre ratio (e.g. a 4-for-1 split is 4.0, a 1-for-10 reverse split is 0.1). Only do this if the ratio is explicitly stated. "
-                    "For an ACCOUNT TRANSFER / ACATS (shares moving in or out of the account), set document_type='account_transfer'; do NOT invent share counts or prices — leave them empty. "
-                    "If a field like ticker, quantity, or price is unknown, provide an empty string for strings or 0 for numbers. Do not omit fields."
-                    "Otherwise classify it as newsletter or other."
-                ),
-                user_prompt=json.dumps(
-                    {
-                        "subject": subject,
-                        "sender": sender,
-                        "body": self._classification_body(body),
-                    },
-                    ensure_ascii=True,
-                ),
-                schema=ORDER_CONFIRMATION_SCHEMA,
-                model=model,
-            )
-            # Post-call cooldown of 1.5s to respect rate limits
-            await asyncio.sleep(1.5)
-            return res
+        # Shared model admission paces requests to each connection's real limit.
+        res = await call_llm_json(
+            system_prompt=(
+                "Classify Gmail messages for Prophet. "
+                "This Gmail path is only for portfolio-truth backfill and broker confirmations. "
+                "CRITICAL: DO NOT invent trade data. If an email is a promotion, newsletter, product update, or news alert, "
+                "you MUST set confidence=0.0 and ticker=null. NEVER provide a placeholder like 'EXMPL' if it is not explicitly "
+                "stated as a trade execution in the text. "
+                "Promotions, bonuses, newsletters, product updates, market-mover emails, and generic account notices "
+                "are not order confirmations and should not be ingested into the research graph. "
+                "If the message is a broker order confirmation, a dividend notice, or a cash deposit/withdrawal notice, extract the transaction fields exactly. "
+                "For 'confidence', provide a score from 0.0 to 1.0 based on how certain you are this is a real transaction confirmation. "
+                "For deposits/withdrawals, set document_type='cash_activity', ticker='CASH', action='deposit' or 'withdrawal', quantity=1.0, and price=amount. "
+                "For dividends, set document_type='dividend_notice', action='dividend', quantity=0.0, and price=amount. "
+                "For a STOCK SPLIT, set document_type='corporate_action', action='split', ticker=the symbol, and quantity=the post/pre ratio (e.g. a 4-for-1 split is 4.0, a 1-for-10 reverse split is 0.1). Only do this if the ratio is explicitly stated. "
+                "For an ACCOUNT TRANSFER / ACATS (shares moving in or out of the account), set document_type='account_transfer'; do NOT invent share counts or prices — leave them empty. "
+                "If a field like ticker, quantity, or price is unknown, provide an empty string for strings or 0 for numbers. Do not omit fields."
+                "Otherwise classify it as newsletter or other."
+            ),
+            user_prompt=json.dumps(
+                {
+                    "subject": subject,
+                    "sender": sender,
+                    "body": self._classification_body(body),
+                },
+                ensure_ascii=True,
+            ),
+            schema=ORDER_CONFIRMATION_SCHEMA,
+            model=model,
+        )
+        return res
 
     async def _get_or_create_email_source(self) -> Source:
         existing = (
