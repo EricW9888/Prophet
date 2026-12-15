@@ -1271,23 +1271,17 @@ class ShadowService:
                 subject_type="position" if position is not None else "entity",
                 subject_id=position.id if position is not None else entity.id,
                 limit=4,
+                known_by=captured_at if as_it_stood else None,
             )
             setups = await setup_service.relevant_signals(
                 subject_type="position" if position is not None else "entity",
                 subject_id=position.id if position is not None else entity.id,
                 limit=4,
+                known_by=captured_at if as_it_stood else None,
             )
             if as_it_stood:
-                metrics = [
-                    self._as_it_stood(item, captured_at)
-                    for item in metrics
-                    if self._known_by(item, captured_at)
-                ]
-                setups = [
-                    self._as_it_stood(item, captured_at)
-                    for item in setups
-                    if self._known_by(item, captured_at)
-                ]
+                metrics = [self._as_it_stood(item, captured_at) for item in metrics]
+                setups = [self._as_it_stood(item, captured_at) for item in setups]
             else:
                 metrics = [
                     item for item in metrics if self._available_by(item, captured_at)
@@ -1790,7 +1784,11 @@ class ShadowService:
             }
             payload.update(await self._knowledge_source_context(resolved))
             if (
-                self._known_by(payload, captured_at)
+                self._known_by(
+                    payload,
+                    captured_at,
+                    recorded_at=getattr(resolved, "created_at", None),
+                )
                 if known_only
                 else self._available_by(payload, captured_at)
             ):
@@ -1925,12 +1923,23 @@ class ShadowService:
         return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
     @classmethod
-    def _known_by(cls, item: dict[str, Any], captured_at: datetime) -> bool:
-        """Known to Prophet by the date: the record says when it became
-        actionable (the latest of publication, intake and extraction). A
-        record that says nothing about when is not known to have been."""
-        available_at = cls._parsed_time(item.get("eligible_action_time"))
-        return available_at is not None and available_at <= captured_at
+    def _known_by(
+        cls,
+        item: dict[str, Any],
+        captured_at: datetime,
+        *,
+        recorded_at: datetime | None,
+    ) -> bool:
+        """Known to Prophet by the date: stored by then, and not stated to
+        have become public or actionable later. A record extracted after the
+        date was not known then, however early its source was published."""
+        if recorded_at is None or recorded_at > captured_at:
+            return False
+        for key in ("eligible_action_time", "public_time"):
+            stated = cls._parsed_time(item.get(key))
+            if stated is not None and stated > captured_at:
+                return False
+        return True
 
     @staticmethod
     def _available_by(item: dict[str, Any], captured_at: datetime) -> bool:

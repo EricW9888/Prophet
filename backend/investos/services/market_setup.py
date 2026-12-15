@@ -785,6 +785,7 @@ class MarketSetupSignalService:
         query: str | None = None,
         position_details: dict[UUID, dict] | None = None,
         limit: int = 10,
+        known_by: datetime | None = None,
     ) -> list[dict[str, Any]]:
         clauses = []
         ticker_filter: set[str] = set()
@@ -863,6 +864,20 @@ class MarketSetupSignalService:
             MarketSetupSignal.is_deprecated.is_(False),
             or_(*clauses),
         )
+        if known_by is not None:
+            # As it stood on a past date, as for metrics: stored by then and
+            # not stated to have become public or actionable later.
+            stmt = stmt.where(
+                MarketSetupSignal.created_at <= known_by,
+                or_(
+                    MarketSetupSignal.eligible_action_time.is_(None),
+                    MarketSetupSignal.eligible_action_time <= known_by,
+                ),
+                or_(
+                    MarketSetupSignal.public_time.is_(None),
+                    MarketSetupSignal.public_time <= known_by,
+                ),
+            )
         # Do not hard-filter by query terms here. Once a signal is tied to the
         # subject or portfolio, phrasing drift should not make it disappear from
         # the analyst packet; the reasoning pass can decide whether it matters.
