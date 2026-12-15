@@ -645,7 +645,7 @@ def test_duplicate_entity_matcher_does_not_treat_product_name_as_underlying_tick
 
     assert target is not None
     assert target["ticker"] == "MEMX"
-    assert target["match_reason"] == "normalized name match"
+    assert target["match_reason"] == "same name"
 
 
 async def test_entity_merge_retargets_first_class_investment_objects():
@@ -1033,3 +1033,50 @@ def test_a_page_named_capture_still_counts_as_the_same_research_run():
         )
         is None
     )
+
+
+def test_duplicate_entity_matcher_joins_the_same_full_name_even_when_it_is_a_ticker():
+    canonical_entries = [
+        {"ticker": "AGX", "name": "AGX Corporation", "entity_id": "a"},
+        {"ticker": "EXA", "name": "The EXA Corporation", "entity_id": "b"},
+        {"ticker": "META1", "name": "Metaform", "entity_id": "c"},
+        {"ticker": "TWIN", "name": "Twin Holdings", "entity_id": "d"},
+        {"ticker": "TWIN2", "name": "Twin Holdings", "entity_id": "e"},
+    ]
+
+    for name, ticker in [
+        ("AGX Corporation", "AGX"),
+        ("the  EXA corporation", "EXA"),
+        ("Metaform", "META1"),
+    ]:
+        target = EntityHygieneService._duplicate_entity_target_name(
+            name, canonical_entries
+        )
+        assert target is not None and target["ticker"] == ticker, name
+        assert target["match_reason"] == "same name"
+    # Two listed companies with that name: which one is not known.
+    assert (
+        EntityHygieneService._duplicate_entity_target_name(
+            "Twin Holdings", canonical_entries
+        )
+        is None
+    )
+
+
+def test_a_merge_keeps_the_name_written_as_words_over_its_capitals():
+    def entity(name):
+        return SimpleNamespace(
+            name=name,
+            aliases=None,
+            sector=None,
+            industry=None,
+            country=None,
+            description=None,
+        )
+
+    target = entity("METAFORM")
+    EntityHygieneService._merge_entity_fields(entity("Metaform"), target)
+    assert target.name == "Metaform"
+    kept = entity("Abivax SA")
+    EntityHygieneService._merge_entity_fields(entity("ABIVAX SA"), kept)
+    assert kept.name == "Abivax SA"
