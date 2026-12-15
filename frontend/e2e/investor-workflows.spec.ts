@@ -395,7 +395,7 @@ const history: PortfolioHistory = {
     return_pct: index * 2.5, covered_positions: 1, total_positions: 1, unavailable_tickers: [], reasons: [] })),
   events: [
     { id: "research", at: "2026-01-09T08:00:00Z", kind: "research", label: longTitle, detail: "Research fixture", href: "/sources/evidence/research" },
-    { id: "alert", at: "2026-01-09T08:45:00Z", kind: "alert", label: nearbyTitle, detail: null, href: "/monitor#alert" },
+    { id: "alert", at: "2026-01-09T11:00:00Z", kind: "alert", label: nearbyTitle, detail: null, href: "/monitor#alert" },
   ],
   events_truncated: false,
   reasons: [],
@@ -526,6 +526,8 @@ for (const viewport of [{ width: 390, height: 820 }, { width: 1280, height: 860 
     });
     await page.goto("/");
     const chart = page.getByRole("region", { name: "Portfolio performance" });
+    // Research starts off this chart; its count stays beside its filter.
+    await chart.getByRole("checkbox", { name: /Research/ }).check();
     const marker = chart.locator('[data-chart-event="research"]');
     const plot = chart.locator("[data-chart-plot]");
     await marker.scrollIntoViewIfNeeded();

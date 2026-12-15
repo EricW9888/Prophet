@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { CartesianGrid, getRelativeCoordinate, Line, LineChart, ReferenceDot, ResponsiveContainer, XAxis, YAxis, usePlotArea, useXAxisInverseScale, useXAxisScale, useYAxisScale } from "recharts";
 import { safeFormatCurrency } from "@/lib/formatting";
@@ -11,14 +11,63 @@ export type ValuePoint = ReceiptLink & { id: string; at: string; value: number |
 export type ChartEvent = ReceiptLink & { id: string; at: string; label: string; detail?: string; kind: "fill" | "decision" | "ledger" | "research" | "alert" };
 type Observation = (ValuePoint | ChartEvent) & { time: number };
 const noEvents: ChartEvent[] = [];
+const noKinds: ChartEvent["kind"][] = [];
 const eventHitRadius = 12;
-const eventKinds: Record<ChartEvent["kind"], { label: string; color: string }> = {
-  ledger: { label: "Trades and cash flows", color: "var(--color-emerald-500)" },
-  fill: { label: "Paper fills", color: "var(--color-emerald-500)" },
-  decision: { label: "Decisions", color: "var(--color-amber-500)" },
-  research: { label: "Research", color: "var(--color-muted)" },
-  alert: { label: "Alerts", color: "var(--color-rose-500)" },
+// Each kind has a letter as well as a colour, as price charts letter their event
+// icons, so a marker can be read without telling colours apart.
+const eventKinds: Record<ChartEvent["kind"], { label: string; color: string; glyph: string }> = {
+  ledger: { label: "Trades and cash flows", color: "var(--color-emerald-500)", glyph: "T" },
+  fill: { label: "Paper fills", color: "var(--color-emerald-500)", glyph: "P" },
+  decision: { label: "Decisions", color: "var(--color-amber-500)", glyph: "D" },
+  research: { label: "Research", color: "var(--color-muted)", glyph: "R" },
+  alert: { label: "Alerts", color: "var(--color-rose-500)", glyph: "!" },
 };
+
+// Most decision-relevant first. A group takes the colour of its leading kind, so a
+// trade or an alert stays visible among many research items.
+const kindOrder: ChartEvent["kind"][] = ["ledger", "fill", "decision", "alert", "research"];
+type Marker = ChartEvent & { time: number };
+export type MarkerGroup = { id: string; x: number; r: number; events: Marker[]; kind: ChartEvent["kind"] };
+const markerRadius = (count: number) => count < 10 ? 6.5 : 8;
+
+/** Markers whose dots would overlap at the current scale become one marker with
+ * a count, the way chart and map libraries cluster dense points. Each group
+ * sits at the mean position of its events; groups never overlap each other. */
+export function groupMarkers(markers: Marker[], scaleX: (time: number) => number | null | undefined): MarkerGroup[] {
+  const groups: { sum: number; events: Marker[] }[] = [];
+  const center = (group: { sum: number; events: Marker[] }) => group.sum / group.events.length;
+  for (const marker of markers) {
+    const x = scaleX(marker.time);
+    if (x == null || !Number.isFinite(x)) continue;
+    let current = { sum: x, events: [marker] };
+    while (groups.length) {
+      const previous = groups[groups.length - 1];
+      const gap = markerRadius(previous.events.length) + markerRadius(current.events.length) + 1;
+      if (center(current) - center(previous) >= gap) break;
+      groups.pop();
+      current = { sum: previous.sum + current.sum, events: [...previous.events, ...current.events] };
+    }
+    groups.push(current);
+  }
+  return groups.map((group) => ({
+    id: group.events.length === 1 ? group.events[0].id : `group:${group.events[0].id}`,
+    x: center(group), r: markerRadius(group.events.length), events: group.events,
+    kind: kindOrder.find((kind) => group.events.some((event) => event.kind === kind)) ?? group.events[0].kind,
+  }));
+}
+
+/** "12 events · Alerts 3 · Research 9" */
+export function groupSummary(events: ChartEvent[]) {
+  const counts = kindOrder.flatMap((kind) => {
+    const count = events.filter((event) => event.kind === kind).length;
+    return count ? [`${eventKinds[kind].label} ${count}`] : [];
+  });
+  return [`${events.length} events`, ...counts].join(" · ");
+}
+
+function isGroup(item: Observation | MarkerGroup): item is MarkerGroup {
+  return "events" in item;
+}
 
 function dated<T extends { at: string }>(items: T[]) {
   return items.map((item) => ({ ...item, time: Date.parse(item.at) }))
@@ -30,18 +79,19 @@ function description(item: Observation) {
   return item.value == null ? "Value unavailable" : safeFormatCurrency(item.value, 2);
 }
 
-function PlotInteraction({ observations, markers, selected, bottom, readout, observationDate, onSelect }: {
+function PlotInteraction({ observations, markers, selected, bottom, readout, observationDate, onSelect, onSelectGroup }: {
   observations: Observation[];
-  markers: (ChartEvent & { time: number })[];
+  markers: Marker[];
   selected: Observation;
   bottom: number;
   readout: HTMLDivElement | null;
   observationDate: (item: Observation) => string;
   onSelect: (id: string) => void;
+  onSelectGroup: (ids: string[]) => void;
 }) {
   // Keep pointer state below the chart and activity list. Recharts' public
   // scales place annotations without registering hundreds of reference lines.
-  const [hovered, setHovered] = useState<Observation | null>(null);
+  const [hovered, setHovered] = useState<Observation | MarkerGroup | null>(null);
   // A finger pressed on the plot scrubs; vertical swipes still scroll the page.
   const scrubbing = useRef(false);
   const plot = usePlotArea();
@@ -50,32 +100,52 @@ function PlotInteraction({ observations, markers, selected, bottom, readout, obs
   const scaleY = useYAxisScale();
   if (!plot || !invert || !scaleX || !scaleY) return null;
   const { x, y, width, height } = plot;
-  const observationAt = (event: MouseEvent<SVGRectElement>) => {
+  const groups = groupMarkers(markers, (time) => scaleX(time));
+  const pick = (event: MouseEvent<SVGRectElement>): Observation | MarkerGroup => {
     const { relativeX, relativeY } = getRelativeCoordinate(event);
     const pointerX = x + relativeX;
     const time = Number(invert(pointerX));
     if (!Number.isFinite(time)) return observations[0];
-    if (markers.length && Math.abs(relativeY - height) <= eventHitRadius) {
-      const nearest = markers.reduce((best, marker) =>
-        Math.abs(marker.time - time) < Math.abs(best.time - time) ? marker : best);
-      const markerX = scaleX(nearest.time);
-      if (markerX != null && Math.abs(markerX - pointerX) <= eventHitRadius) return nearest;
+    if (groups.length && Math.abs(relativeY - height) <= eventHitRadius) {
+      const nearest = groups.reduce((best, group) =>
+        Math.abs(group.x - pointerX) < Math.abs(best.x - pointerX) ? group : best);
+      if (Math.abs(nearest.x - pointerX) <= Math.max(eventHitRadius, nearest.r)) {
+        return nearest.events.length === 1 ? nearest.events[0] : nearest;
+      }
     }
     return observations.reduce((nearest, item) =>
       Math.abs(item.time - time) < Math.abs(nearest.time - time) ? item : nearest);
   };
+  const choose = (item: Observation | MarkerGroup) => {
+    if (isGroup(item)) onSelectGroup(item.events.map((event) => event.id));
+    else onSelect(item.id);
+  };
   const active = hovered ?? selected;
-  const activeX = scaleX(active.time);
+  const activeX = isGroup(active) ? active.x : scaleX(active.time);
+  const holdsActive = (group: MarkerGroup) => isGroup(active) ? active.id === group.id : group.events.some((event) => event.id === active.id);
+  const markerY = scaleY(bottom);
   return <g onPointerLeave={() => setHovered(null)}>
-    {readout && createPortal(<>
+    {readout && createPortal(isGroup(active) ? <>
+      <strong className="min-w-0 truncate text-xl font-semibold tabular-nums">{groupSummary(active.events)}</strong>
+      <time dateTime={active.events[0].at} className="shrink-0 text-sm text-muted">
+        {observationDate(active.events[0])} – {observationDate(active.events[active.events.length - 1])}
+      </time>
+    </> : <>
       <strong className="min-w-0 truncate text-xl font-semibold tabular-nums">{description(active)}</strong>
       <time dateTime={active.at} className="shrink-0 text-sm text-muted">{observationDate(active)}</time>
     </>, readout)}
     <line x1={activeX} x2={activeX} y1={y} y2={y + height} stroke="var(--color-muted)" strokeDasharray="3 4" className="pointer-events-none" />
-    {"value" in active && active.value != null && <circle cx={activeX} cy={scaleY(active.value)} r={4.5}
+    {!isGroup(active) && "value" in active && active.value != null && <circle cx={activeX} cy={scaleY(active.value)} r={4.5}
       fill="var(--color-action)" stroke="var(--color-background)" strokeWidth={2} className="pointer-events-none" />}
-    {markers.map(marker => <circle key={marker.id} cx={scaleX(marker.time)} cy={scaleY(bottom)} r={marker.id === active.id ? 5 : 3.5}
-      fill={eventKinds[marker.kind].color} stroke="var(--color-background)" pointerEvents="none" data-chart-event={marker.id} />)}
+    {groups.map((group) => {
+      const single = group.events.length === 1;
+      return <g key={group.id} pointerEvents="none" data-chart-group={single ? undefined : group.events.length}>
+        <circle cx={group.x} cy={markerY} r={group.r} fill={eventKinds[group.kind].color} data-chart-event={single ? group.id : undefined}
+          pointerEvents="none" stroke={holdsActive(group) ? "var(--color-foreground)" : "var(--color-background)"} strokeWidth={holdsActive(group) ? 2 : 1} />
+        <text x={group.x} y={markerY} textAnchor="middle" dominantBaseline="central" fontSize={9} fontWeight={700}
+          fill="var(--color-background)">{single ? eventKinds[group.kind].glyph : group.events.length > 99 ? "99+" : group.events.length}</text>
+      </g>;
+    })}
     <rect x={x} y={y} width={width} height={height + eventHitRadius} fill="transparent"
     className={hovered && !("value" in hovered) ? "cursor-pointer" : "cursor-crosshair"}
     data-chart-plot
@@ -83,17 +153,17 @@ function PlotInteraction({ observations, markers, selected, bottom, readout, obs
       if (event.pointerType !== "touch") return;
       scrubbing.current = true;
       event.currentTarget.setPointerCapture(event.pointerId);
-      setHovered(observationAt(event));
+      setHovered(pick(event));
     }}
-    onPointerMove={(event) => { if (event.pointerType !== "touch" || scrubbing.current) setHovered(observationAt(event)); }}
+    onPointerMove={(event) => { if (event.pointerType !== "touch" || scrubbing.current) setHovered(pick(event)); }}
     onPointerUp={(event) => {
       if (event.pointerType !== "touch" || !scrubbing.current) return;
       scrubbing.current = false;
       setHovered(null);
-      onSelect(observationAt(event).id);
+      choose(pick(event));
     }}
     onPointerCancel={() => { scrubbing.current = false; setHovered(null); }}
-    onClick={(event) => { setHovered(null); onSelect(observationAt(event).id); }} />
+    onClick={(event) => { setHovered(null); choose(pick(event)); }} />
   </g>;
 }
 
@@ -112,13 +182,21 @@ export function stepReference(times: number[], reference: ReferenceSeries | unde
   });
 }
 
-export default function CapturedValueChart({ label, points, events = noEvents, eventsLabel = "Actions and decisions", calendarDates = false, collapseEvents = false, reference }: {
+export default function CapturedValueChart({ label, points, events = noEvents, eventsLabel = "Actions and decisions", calendarDates = false, collapseEvents = false, reference, initiallyHidden = noKinds }: {
   label: string; points: ValuePoint[]; events?: ChartEvent[]; eventsLabel?: string; calendarDates?: boolean; collapseEvents?: boolean; reference?: ReferenceSeries;
+  /** Kinds left off until chosen, for a caller whose events are mostly one numerous, less decisive kind. */
+  initiallyHidden?: ChartEvent["kind"][];
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [readout, setReadout] = useState<HTMLDivElement | null>(null);
-  const [hiddenKinds, setHiddenKinds] = useState<Set<ChartEvent["kind"]>>(new Set());
+  const [hiddenKinds, setHiddenKinds] = useState<Set<ChartEvent["kind"]>>(() => new Set(initiallyHidden));
   const [eventSearch, setEventSearch] = useState("");
+  // Events of one grouped marker, listed below the chart after it is chosen.
+  const [group, setGroup] = useState<string[] | null>(null);
+  // Unset until the list is opened or closed: then the caller's default holds.
+  const [listOpen, setListOpen] = useState<boolean | null>(null);
+  const list = useRef<HTMLDetailsElement>(null);
+  useEffect(() => { if (group) list.current?.scrollIntoView?.({ block: "nearest" }); }, [group]);
   const { marks, markers, observations, times, values, referenceRange } = useMemo(() => {
     const valueMarks = dated(points).map((point) => ({ ...point, value: Number.isFinite(point.value) ? point.value : null }));
     const referenceValues = stepReference(valueMarks.map((mark) => mark.time), reference);
@@ -154,6 +232,17 @@ export default function CapturedValueChart({ label, points, events = noEvents, e
   function selectObservation(id: string) {
     setSelectedId(id);
   }
+  function selectFromPlot(id: string) {
+    setGroup(null);
+    setSelectedId(id);
+  }
+  function selectGroup(ids: string[]) {
+    setGroup(ids);
+    setSelectedId(ids[ids.length - 1]);
+    setListOpen(true);
+  }
+  const groupIds = group && new Set(group);
+  const listed = groupIds ? visibleMarkers.filter((event) => groupIds.has(event.id)) : visibleMarkers;
 
   const timelineControl = selection.length > 1 && <input type="range" min={0} max={selection.length - 1} step={1} value={selection.indexOf(selected)}
     aria-label={`Inspect ${label.toLowerCase()} timeline`} aria-valuetext={`${observationDate(selected)} · ${description(selected)}`}
@@ -172,7 +261,9 @@ export default function CapturedValueChart({ label, points, events = noEvents, e
               else next.add(kind as ChartEvent["kind"]);
               return next;
             })} className="accent-current" />
-          <span style={{ color: info.color }} aria-hidden="true">●</span>{info.label}
+          <span aria-hidden="true" className="inline-grid size-4 place-items-center rounded-full text-[9px] font-bold text-background"
+            style={{ backgroundColor: info.color }}>{info.glyph}</span>
+          {info.label} <span className="tabular-nums text-muted">{markers.filter((marker) => marker.kind === kind).length}</span>
         </label>
       ))}
       <input type="search" value={eventSearch} onChange={(event) => setEventSearch(event.target.value)}
@@ -201,7 +292,7 @@ export default function CapturedValueChart({ label, points, events = noEvents, e
               dot={{ r: 2.5, fill: "var(--color-action)", strokeWidth: 0 }} activeDot={false} isAnimationActive={false} />
             {marks.filter((mark) => mark.value == null).map((mark) => <ReferenceDot key={mark.id} x={mark.time} y={bottom} r={3}
               fill="var(--color-background)" stroke="var(--color-muted)" className="pointer-events-none" />)}
-            <PlotInteraction observations={marks} markers={visibleMarkers} selected={selected} bottom={bottom} readout={readout} observationDate={observationDate} onSelect={selectObservation} />
+            <PlotInteraction observations={marks} markers={visibleMarkers} selected={selected} bottom={bottom} readout={readout} observationDate={observationDate} onSelect={selectFromPlot} onSelectGroup={selectGroup} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -226,10 +317,15 @@ export default function CapturedValueChart({ label, points, events = noEvents, e
       <button type="button" className="workspace-control" disabled={selectedEventIndex === visibleMarkers.length - 1}
         onClick={() => selectObservation(visibleMarkers[selectedEventIndex + 1].id)}>Next event</button>
     </div>}
-    {markers.length > 0 && <details open={!(collapseEvents && values.length > 0)} className="border-t border-line pt-2 text-sm">
-      <summary className="cursor-pointer text-muted">{eventsLabel} ({visibleMarkers.length} of {markers.length})</summary>
+    {markers.length > 0 && <details ref={list} open={listOpen ?? !(collapseEvents && values.length > 0)} onToggle={(event) => setListOpen(event.currentTarget.open)}
+      className="border-t border-line pt-2 text-sm">
+      <summary className="cursor-pointer text-muted">{eventsLabel} ({listed.length} of {markers.length})</summary>
+      {group && listed.length > 0 && <p className="mt-2 flex flex-wrap items-baseline gap-x-3 text-muted">
+        <span>{groupSummary(listed)}, {eventDate.format(listed[0].time)} – {eventDate.format(listed[listed.length - 1].time)}</span>
+        <button type="button" className="text-action underline" onClick={() => setGroup(null)}>Show all events</button>
+      </p>}
       <ol className="mt-2 max-h-56 divide-y divide-line overflow-auto">
-        {[...visibleMarkers].reverse().map((event) => <li key={event.id}>
+        {[...listed].reverse().map((event) => <li key={event.id}>
           <button type="button" onClick={() => selectObservation(event.id)} aria-pressed={event.id === selected.id}
             className="grid w-full gap-1 px-2 py-2 text-left hover:bg-panel aria-pressed:border-l-2 aria-pressed:border-action md:grid-cols-[minmax(0,1fr)_auto] md:gap-4">
             <span className="min-w-0 [overflow-wrap:anywhere]"><span style={{ color: eventKinds[event.kind].color }}>{eventKinds[event.kind].label}</span>{" · "}{event.label}</span>
@@ -237,7 +333,7 @@ export default function CapturedValueChart({ label, points, events = noEvents, e
           </button>
         </li>)}
       </ol>
-      {visibleMarkers.length === 0 && <p className="mt-2 text-muted">No events match these filters. Change the selected types or search.</p>}
+      {listed.length === 0 && <p className="mt-2 text-muted">No events match these filters. Change the selected types or search.</p>}
     </details>}
   </div>;
 }
