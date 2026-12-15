@@ -981,7 +981,9 @@ From that record and the connections' free slots, the router does four things:
   on this computer can take up to the slot count it is set to, the number
   it was started with. Its slots share one context window, and when requests
   together outgrow it, llama-server fails each of them ("Context size has been
-  exceeded"). Prophet reads that, with other requests running, the way it
+  exceeded"), before an answer begins or inside one already streaming. A
+  failure the server reports inside a stream is read as the same failure,
+  not as an empty answer. Prophet reads that, with other requests running, the way it
   reads a 429: fewer at once, and the request waits for a slot on the same
   server. The current limit shows on each connection in Settings. It
   is kept in memory, so a restart begins again from the saved value.
