@@ -284,6 +284,8 @@ class _NeighborhoodReads:
                 statement = statement.options(
                     selectinload(Position.security).selectinload(Security.entity)
                 )
+            elif node_type == "security":
+                statement = statement.options(selectinload(Security.entity))
             rows = {
                 node.id: node
                 for node in await self.service.session.scalars(statement)
@@ -1695,9 +1697,10 @@ class GraphService:
         model = model_map.get(node_type)
         if model is None or not isinstance(node_id, UUID):
             return None
-        node = (
-            await self.session.execute(select(model).where(model.id == node_id))
-        ).scalar_one_or_none()
+        statement = select(model).where(model.id == node_id)
+        if node_type == "security":
+            statement = statement.options(selectinload(Security.entity))
+        node = (await self.session.execute(statement)).scalar_one_or_none()
         if bool(getattr(node, "is_deprecated", False)):
             return None
         return node
@@ -3343,6 +3346,9 @@ class GraphService:
             entity_name = getattr(getattr(security, "entity", None), "name", None)
             ticker = getattr(security, "ticker", None)
             return ticker or entity_name or "Tracked position"
+        if node_type == "security":
+            entity_name = getattr(getattr(node, "entity", None), "name", None)
+            return node.ticker or entity_name or "Listed security"
         if node_type == "source_item":
             return node.summary or "Processed source item"
         if node_type == "raw_evidence":
@@ -3516,6 +3522,8 @@ class GraphService:
         return None
 
     def _node_subtitle(self, node_type: str, node) -> str | None:
+        if node_type == "security":
+            return getattr(getattr(node, "entity", None), "name", None)
         if node_type == "fact":
             return f"{node.fact_type} · {node.importance}"
         if node_type == "claim":
