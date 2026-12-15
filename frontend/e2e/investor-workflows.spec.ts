@@ -1234,6 +1234,7 @@ test("Decisions measures each trade against the index and keeps the owner's reas
     if (url.pathname === "/api_proxy/decisions/outcomes") return {
       market_setups: { counts: {}, scored: 0, awaiting: 0, held_rate: null, recent: [] },
       source_claims: { counts: {}, scored: 0, awaiting: 0, overdue: 0, correct_rate: null, recent: [] },
+      priced_in: { counts: { validated: 3, invalidated: 1, indeterminate: 2, unscored: 4 }, scored: 6, awaiting: 4, held_rate: 0.75, not_calls: 9 },
       shadow_experiments: {},
     };
   }, (request, url) => {
@@ -1253,6 +1254,9 @@ test("Decisions measures each trade against the index and keeps the owner's reas
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Trimmed before earnings.")).toBeVisible();
   expect(saved).toEqual([{ why: "Trimmed before earnings." }]);
+  await expect(page.getByText("Priced-in calls that held")).toBeVisible();
+  await expect(page.getByText("75% · 3 of 4 decided")).toBeVisible();
+  await expect(page.getByText(/9 "can't tell" judgements are not calls/)).toBeVisible();
   expect(mutations).toEqual(["/api_proxy/decisions/trades/sale-1/why"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

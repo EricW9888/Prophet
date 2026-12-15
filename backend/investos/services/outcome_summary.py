@@ -1,7 +1,7 @@
 """Read-only summary of what the learning loop has scored so far.
 
 Market setups and source claims are scored against later evidence by their own
-jobs. This module only counts and lists those recorded outcomes for the
+jobs, and priced-in judgements against the closes that followed them. This module only counts and lists those recorded outcomes for the
 Decisions page; it never scores, rescores, or changes anything.
 """
 
@@ -14,6 +14,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.models.catalog import SourceClaimRecord
+from investos.models.implication import PricedInAssessment
 from investos.models.knowledge import Claim
 from investos.models.market_setup import MarketSetupSignal
 from investos.models.shadow import ShadowExperiment
@@ -128,6 +129,26 @@ class OutcomeSummaryService:
             )
         ).all()
 
+        # Prophet's own priced-in judgements. "Cannot tell" is not a call.
+        priced_counts = {
+            str(status or "unscored"): int(count)
+            for status, count in (
+                await self.session.execute(
+                    select(PricedInAssessment.outcome_status, func.count())
+                    .where(PricedInAssessment.assessment != "cannot_tell")
+                    .group_by(PricedInAssessment.outcome_status)
+                )
+            ).all()
+        }
+        not_calls = int(
+            await self.session.scalar(
+                select(func.count()).where(
+                    PricedInAssessment.assessment == "cannot_tell"
+                )
+            )
+            or 0
+        )
+
         shadow_counts = dict(
             (
                 await self.session.execute(
@@ -170,6 +191,10 @@ class OutcomeSummaryService:
                     }
                     for item in recent_setups
                 ],
+            },
+            "priced_in": {
+                **_setup_group(priced_counts),
+                "not_calls": not_calls,
             },
             "source_claims": {
                 "counts": {str(k): int(v) for k, v in claim_counts.items()},

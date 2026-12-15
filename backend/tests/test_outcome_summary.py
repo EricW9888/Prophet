@@ -13,8 +13,10 @@ from sqlalchemy.pool import NullPool
 from investos.config import settings
 from investos.models.catalog import SourceClaimRecord
 from investos.models.evidence import RawEvidence, SourceItem
+from investos.models.implication import Implication, PricedInAssessment
 from investos.models.knowledge import Claim
 from investos.models.market_setup import MarketSetupSignal
+from investos.models.reasoning import ReasoningRun
 from investos.models.source import Source
 from investos.services.outcome_summary import OutcomeSummaryService, _rate
 
@@ -222,3 +224,50 @@ async def test_only_setups_recorded_before_their_outcome_count_as_calls(
         if row["label"] == f"SYN · call-{tag}-validated-True"
     )
     assert reported_row["reported_with_setup"] is True
+
+
+async def test_priced_in_judgements_count_only_calls(outcome_session) -> None:
+    """A "cannot tell" is not a call: it is counted apart, never as a miss."""
+    session = outcome_session
+    service = OutcomeSummaryService(session)
+    before = (await service.summary())["priced_in"]
+    run = ReasoningRun(run_type="implication", model_used="fixture")
+    session.add(run)
+    await session.flush()
+    implication = Implication(
+        title="t",
+        summary="s",
+        reasoning_run_id=run.id,
+        overall_confidence=0.5,
+        overall_time_horizon="multi_month",
+        already_priced_in_assessment="x",
+    )
+    session.add(implication)
+    await session.flush()
+
+    def judged(assessment, outcome):
+        return PricedInAssessment(
+            implication_id=implication.id,
+            ticker="SYN",
+            assessment=assessment,
+            confidence=0.5,
+            reasoning="",
+            outcome_status=outcome,
+        )
+
+    session.add_all(
+        [
+            judged("not_priced", "validated"),
+            judged("fully_priced", "invalidated"),
+            judged("partially_priced", None),
+            judged("cannot_tell", None),
+        ]
+    )
+    await session.flush()
+    after = (await service.summary())["priced_in"]
+
+    def grew(status: str) -> int:
+        return after["counts"].get(status, 0) - before["counts"].get(status, 0)
+
+    assert (grew("validated"), grew("invalidated"), grew("unscored")) == (1, 1, 1)
+    assert after["not_calls"] - before["not_calls"] == 1

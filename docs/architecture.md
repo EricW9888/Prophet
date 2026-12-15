@@ -522,8 +522,16 @@ through, with direction, size, horizon and order, and which channel dominates.
 It then judges each affected security against those measurements: not priced,
 partly priced, fully priced, overreaction, or cannot tell. The judgement is
 stored as an implication with its channels, its dominant-channel assessment,
-and per-security assessments that keep the measurement they were given. Today
-shows it under the story.
+and per-security assessments that keep the measurement they were given, with
+the direction the channels push each security. Today shows it under the story.
+
+Twenty closes after a judgement, the same job reads what followed, against the
+security's typical difference from the benchmark over twenty closes. A
+not-priced or partly-priced call holds if the security then moved beyond that
+range the way the channels push; a fully-priced call holds if it did not; an
+overreaction holds if the reaction reversed beyond it. Smaller moves leave the
+call unclear, and "cannot tell" is never scored. Decisions shows the share of
+decided calls that held.
 Broad Chat research uses the same verified passages from retained releases.
 Their event dates and evidence links remain available during a search outage.
 Fresh feed checks retain their own coverage window.

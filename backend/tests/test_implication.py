@@ -16,6 +16,7 @@ from investos.models.implication import (
     Implication,
     PricedInAssessment,
 )
+from investos.models.reasoning import ReasoningRun
 from investos.models.source import Source
 from investos.services import implication as implication_module
 from investos.services import market_data
@@ -265,3 +266,123 @@ def test_the_typical_move_comes_from_earlier_windows_of_the_same_length():
     one = implication_module._measure(stock, bench, public=public, now=days[22])
     assert one["since"]["closes"] == 1
     assert one["since"]["typical_excess"] == pytest.approx(0.0199, abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("assessment", "implied", "reaction", "move", "expected"),
+    [
+        # Not or partly priced: the rest of the move had to come, the way the
+        # channels push.
+        ("not_priced", "up", 0.0, 0.08, "validated"),
+        ("partially_priced", "down", -0.02, -0.08, "validated"),
+        ("not_priced", "up", 0.0, -0.08, "invalidated"),
+        ("not_priced", "up", 0.0, 0.03, "indeterminate"),
+        # Fully priced: nothing further beyond the usual range.
+        ("fully_priced", "up", 0.05, 0.03, "validated"),
+        ("fully_priced", "up", 0.05, 0.08, "invalidated"),
+        ("fully_priced", "up", 0.05, -0.08, "indeterminate"),
+        # Overreaction: the reaction then reversed.
+        ("overreaction", "up", 0.12, -0.08, "validated"),
+        ("overreaction", "up", 0.12, 0.08, "invalidated"),
+        ("overreaction", "up", 0.12, -0.03, "indeterminate"),
+        # No direction, no check.
+        ("not_priced", "unclear", 0.0, 0.08, "indeterminate"),
+    ],
+)
+def test_a_judgement_is_checked_only_by_moves_beyond_the_usual_range(
+    assessment, implied, reaction, move, expected
+):
+    after = {"excess_return": move, "typical_excess": 0.05}
+    assert (
+        implication_module.outcome_of(assessment, implied, reaction, after) == expected
+    )
+
+
+async def test_judgements_are_scored_once_their_following_closes_settle(
+    workflow_session, monkeypatch  # noqa: F811
+):
+    session = workflow_session
+    runtime = RuntimeSettingsStore.load()
+    runtime.portfolio.default_benchmark_ticker = "SYNIDX"
+    runtime.market_data.enabled = True
+    runtime.market_data.provider = "yahoo_finance"
+    monkeypatch.setattr(RuntimeSettingsStore, "load", lambda: runtime)
+    monkeypatch.setattr(market_data, "_DAILY_CHARTS", {})
+    monkeypatch.setattr(implication_module, "read_briefing", lambda: None)
+    ticker = f"PS{uuid4().hex[:5].upper()}"
+    days = [
+        datetime(2026, 1, 1, 21, tzinfo=UTC) + timedelta(days=i) for i in range(160)
+    ]
+    # The security wobbles 1% around a flat benchmark until the judgement,
+    # then climbs 20% over the next 20 closes.
+    made = 130
+    prices = [
+        (
+            (100.0 if i % 2 == 0 else 101.0)
+            if i <= made
+            else 100.0 * (1 + 0.01 * (i - made))
+        )
+        for i in range(len(days))
+    ]
+    charts = {
+        "SYNIDX": {"adjusted_series": [(d, 100.0) for d in days]},
+        ticker: {"adjusted_series": list(zip(days, prices))},
+    }
+
+    async def chart(self, symbol, **_kwargs):
+        return charts.get(symbol, {"series": [], "adjusted_series": []})
+
+    monkeypatch.setattr(
+        "investos.services.market_data.MarketDataService.fetch_chart_series", chart
+    )
+    run = ReasoningRun(run_type="implication", model_used="fixture")
+    session.add(run)
+    await session.flush()
+    implication = Implication(
+        title="t",
+        summary="s",
+        reasoning_run_id=run.id,
+        overall_confidence=0.5,
+        overall_time_horizon="multi_month",
+        already_priced_in_assessment="x",
+    )
+    session.add(implication)
+    await session.flush()
+    measurement = {
+        "benchmark": "SYNIDX",
+        "since": {"to": days[made].isoformat(), "excess_return": 0.0},
+    }
+    call = PricedInAssessment(
+        implication_id=implication.id,
+        ticker=ticker,
+        assessment="not_priced",
+        implied_direction="up",
+        confidence=0.5,
+        reasoning="",
+        measurement=measurement,
+    )
+    no_call = PricedInAssessment(
+        implication_id=implication.id,
+        ticker=ticker,
+        assessment="cannot_tell",
+        implied_direction="up",
+        confidence=0.5,
+        reasoning="",
+        measurement=measurement,
+    )
+    session.add_all([call, no_call])
+    await session.flush()
+    service = ImplicationService(session)
+
+    # Ten closes later the window has not settled: nothing is scored.
+    assert await service.score_outcomes(now=days[made + 10] + timedelta(days=1)) == 0
+    assert call.outcome_status is None
+
+    later = days[made + 25] + timedelta(days=1)
+    assert (await service.refresh(now=later))["outcomes_scored"] == 1
+    assert call.outcome_status == "validated"
+    assert call.outcome_measurement["closes"] == 20
+    assert call.outcome_measurement["excess_return"] == pytest.approx(0.2, abs=0.011)
+    assert no_call.outcome_status is None
+    # Scored once.
+    assert await service.score_outcomes(now=later) == 0

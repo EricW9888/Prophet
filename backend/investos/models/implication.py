@@ -146,6 +146,16 @@ class PricedInAssessment(Base):
     # Which way the channels, taken together, push this security against the
     # benchmark (up|down|unclear): what a later outcome is checked against.
     implied_direction: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    # How it turned out over the closes after it was made: validated,
+    # invalidated or indeterminate. A "cannot tell" is not a call and is never
+    # scored.
+    outcome_status: Mapped[Optional[str]] = mapped_column(
+        String, nullable=True, index=True
+    )
+    outcome_measurement: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
+    outcome_assessed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     assessment: Mapped[str] = mapped_column(
         String

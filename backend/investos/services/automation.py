@@ -2418,17 +2418,29 @@ class AutomationCoordinator:
                     or "nothing_due"
                 )
                 assessed = result.get("assessed", 0)
-                telemetry.summary = (
-                    f"Assessed whether {_counted(assessed, 'development')} "
-                    "on Today are already priced in."
-                    if assessed
+                scored = result.get("outcomes_scored", 0)
+                done = " ".join(
+                    part
+                    for part in (
+                        assessed
+                        and f"Assessed whether {_counted(assessed, 'development')} "
+                        "on Today are already priced in.",
+                        scored
+                        and f"Scored {_counted(scored, 'earlier priced-in judgement')} "
+                        "against the closes that followed.",
+                    )
+                    if part
+                )
+                telemetry.summary = done or (
+                    "Market data is off, so nothing was measured."
+                    if result.get("market_data_off")
                     else (
                         "Waiting for a market close after Today's newest developments."
                         if result.get("waiting_for_close")
                         else "No development on Today needed a priced-in assessment."
                     )
                 )
-                if assessed:
+                if done:
                     self._log_job_action(
                         job_name="implication_refresh",
                         status="ok",

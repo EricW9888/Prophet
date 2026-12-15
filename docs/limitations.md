@@ -253,7 +253,10 @@ the development implies. Prices move for many reasons. A move over the same
 days is not shown to be caused by the development, and the typical-move
 comparison only says whether a move stands out from ordinary variation. A
 development received rather than published at a known time is measured from
-when Prophet received it, so part of the reaction can be missed.
+when Prophet received it, so part of the reaction can be missed. A priced-in
+call scored as held or not held reflects the price over the following twenty
+closes, which other news also moves; it is a track record to read over many
+calls, not proof about any one development.
 
 Pattern-discovery receipts retain proposals, including rejected and duplicate
 ones, only from deployment of that feature onward. Previously discarded model
