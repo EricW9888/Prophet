@@ -2473,6 +2473,12 @@ class ShadowService:
                     account_equity=account_equity,
                     reference_price=price,
                 )
+                model_action = action
+                if action in {"buy", "sell"} and desired_quantity <= 0:
+                    # The plan's size is already met, so there is nothing to
+                    # trade: the step records the hold it actually was.
+                    rationale = f"{rationale} {self._size_already_met(action, plan_decision, shadow_quantity_before, price, account_equity)}"
+                    action = "hold"
                 trade_quantity = 0.0
                 order_status = "not_submitted"
                 order_rejection_reason = None
@@ -2571,6 +2577,7 @@ class ShadowService:
                         "ticker": ticker,
                         "entity_name": entity_name,
                         "action": action,
+                        "model_action": model_action,
                         "quantity": round(trade_quantity, 4),
                         "price": round(price, 4),
                         "order_status": order_status,
@@ -5759,6 +5766,24 @@ class ShadowService:
             trim_fraction = max(0.0, min(1.0, float(multiplier or 0.0)))
             return max(0.0, current_quantity * trim_fraction)
         return 0.0
+
+    @staticmethod
+    def _size_already_met(
+        action: str,
+        plan_decision: dict[str, Any] | None,
+        quantity: float,
+        price: float,
+        account_equity: float,
+    ) -> str:
+        done = "bought" if action == "buy" else "sold"
+        target = (plan_decision or {}).get("target_weight_pct")
+        if isinstance(target, (int, float)) and price > 0 and account_equity > 0:
+            held = quantity * price / account_equity * 100.0
+            return (
+                f"The paper account already holds {held:.1f}% against the plan's "
+                f"{float(target):.1f}%, so nothing was {done}."
+            )
+        return f"The plan's size was already met, so nothing was {done}."
 
     @staticmethod
     def _paper_buying_power(shadow_state: dict[str, Any]) -> float:
