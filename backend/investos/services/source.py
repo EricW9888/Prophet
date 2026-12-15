@@ -1146,7 +1146,10 @@ class SourceService:
         record.assessment_attempt_count = int(record.assessment_attempt_count or 0) + 1
         record.last_assessment_attempt_at = now
         record.next_assessment_at = next_assessment_at
+        # An attempt updates its own fields only: the metadata also keeps the
+        # record's history, such as a verdict that was reopened.
         record.assessment_metadata = {
+            **(record.assessment_metadata or {}),
             "attempt_count": record.assessment_attempt_count,
             "attempted_at": now.isoformat(),
             "next_assessment_at": next_assessment_at.isoformat(),
