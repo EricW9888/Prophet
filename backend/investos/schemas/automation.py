@@ -11,6 +11,7 @@ class AutomationJobStatus(BaseModel):
     enabled: bool
     is_running: bool = False
     provider_deferred: bool = False
+    watching: bool = False
     interval_seconds: Optional[int] = None
     last_run_at: Optional[datetime] = None
     last_status: str = "idle"

@@ -21,6 +21,14 @@ An instant-deposit availability notice is not proof of a settled deposit.
   imported. Supported templates still run within the scan budget; the same scan
   does not repeatedly call an unavailable model. Deferred messages remain pending
   for the next run. Partial/busy runs are warnings, not completed imports.
+- A model answer that cannot be used for one message defers only that message;
+  the rest of the scan keeps using the model.
+- New mail is read as it arrives. While sync is on, Prophet holds an IMAP IDLE
+  session (RFC 2177) on the saved folder, read-only, and starts a scan when the
+  server announces a new message. The session is renewed within 29 minutes, as
+  the RFC asks, and mail that arrived between sessions is found by the folder's
+  next UID. The daily scan remains as the fallback, and is the only schedule on
+  a server without IDLE. Settings shows which applies.
 - Deferred receipts retain their source text and last attempt time privately.
   A bounded scan handles never-attempted receipts first, then the least-recently
   attempted retries, so an unavailable classifier cannot permanently hide later
