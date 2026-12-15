@@ -125,9 +125,13 @@ source bytes remain available for inspection. Legacy completed sources retain
 unknown coverage; this does not silently replay completed backfill jobs.
 
 New extracted facts, claims and events carry a supporting quotation in their
-existing creation-audit record. A unique whitespace-tolerant text match binds
-the original spelling to Unicode codepoint offsets and a source hash; the
-assertion hash prevents an edited statement from inheriting an old anchor.
+existing creation-audit record. A unique text match binds the original
+spelling to Unicode codepoint offsets and a source hash. The match ignores
+whitespace and the spelling of quotation marks and dashes, which models
+retype; a quotation that elides text with an ellipsis binds each part
+separately, and each part must occur once. The shown passage is the source's
+own text, its parts joined by an ellipsis. Research answers bind the same way.
+The assertion hash prevents an edited statement from inheriting an old anchor.
 Ambiguous, missing or stale matches remain explicit gaps. Graph details and
 retrieval use the same projection, including source context before and after
 the quote. Prompt compaction keeps the quotation intact. Context is an excerpt,
