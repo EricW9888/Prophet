@@ -26,7 +26,6 @@ from investos.schemas.profile import (
     UnresolvedQuestionResponse,
 )
 from investos.services.fundamentals import FundamentalMetricService
-from investos.services.historical import HistoricalEpisodeService
 from investos.services.market_setup import MarketSetupSignalService
 from investos.services.question_lifecycle import ACTIVE_QUESTION_STATUSES
 
@@ -191,11 +190,6 @@ class ProfileService:
             recent_evidence=await self._recent_evidence(
                 profile.subject_type, profile.subject_id
             ),
-            historical_analogy_lenses=await self._historical_analogy_lenses(
-                profile=profile,
-                subject_name=subject_name,
-                conclusion=conclusion,
-            ),
             fundamental_metrics=await FundamentalMetricService(
                 self.session
             ).relevant_metrics(
@@ -213,60 +207,6 @@ class ProfileService:
             ),
             updated_at=profile.updated_at,
         )
-
-    async def _historical_analogy_lenses(
-        self,
-        *,
-        profile: Profile,
-        subject_name: str,
-        conclusion: ConclusionState | None,
-    ) -> list[dict]:
-        query = self._historical_analogy_query(
-            profile=profile,
-            subject_name=subject_name,
-            conclusion=conclusion,
-        )
-        if not query:
-            return []
-        svc = HistoricalEpisodeService(self.session)
-        analogies = await svc.find_analogies(query, limit=3)
-        if not analogies:
-            return []
-        return HistoricalEpisodeService.application_lenses(
-            analogies,
-            query_text=query,
-            subject_name=subject_name,
-            portfolio_context=await self._portfolio_context_for_lenses(),
-            limit=3,
-        )
-
-    @staticmethod
-    def _historical_analogy_query(
-        *,
-        profile: Profile,
-        subject_name: str,
-        conclusion: ConclusionState | None,
-    ) -> str:
-        parts: list[str] = [
-            subject_name,
-            profile.subject_type,
-            profile.executive_summary or "",
-            profile.business_model or "",
-            profile.bull_case or "",
-            profile.bear_case or "",
-            profile.key_drivers or "",
-            profile.competitor_landscape or "",
-            " ".join(profile.active_contradictions or []),
-        ]
-        if conclusion:
-            parts.extend(
-                [
-                    conclusion.current_stance or "",
-                    conclusion.current_thesis_summary or "",
-                    " ".join(conclusion.what_would_falsify or []),
-                ]
-            )
-        return " ".join(part.strip() for part in parts if part and part.strip())
 
     async def _portfolio_context_for_lenses(self) -> dict:
         rows = (

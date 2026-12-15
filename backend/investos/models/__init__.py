@@ -3,7 +3,6 @@ from .base import Base, TimestampMixin, utcnow
 from .benchmark import Benchmark, BenchmarkConstituent
 from .business_map import BusinessDriver
 from .catalog import (
-    HistoricalEpisode,
     SourceClaimRecord,
     SourcePerformanceHistory,
     SourceProfile,
@@ -98,7 +97,6 @@ __all__ = [
     "utcnow",
     "Benchmark",
     "BenchmarkConstituent",
-    "HistoricalEpisode",
     "SourceProfile",
     "SourceTrustProfile",
     "SourceValueProfile",

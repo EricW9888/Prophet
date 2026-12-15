@@ -9,35 +9,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 from .base import Base, utcnow
 
 
-class HistoricalEpisode(Base):
-    __tablename__ = "historical_episodes"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    name: Mapped[str] = mapped_column(String, index=True)
-    description: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    episode_type: Mapped[str] = mapped_column(String, index=True)
-
-    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    end_time: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-
-    affected_sectors: Mapped[Optional[list[str]]] = mapped_column(
-        ARRAY(String), nullable=True
-    )
-    affected_themes: Mapped[Optional[list[str]]] = mapped_column(
-        ARRAY(String), nullable=True
-    )
-    dominant_channel: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-
-    notes: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utcnow
-    )
-
-
 class SourceProfile(Base):
     __tablename__ = "source_profiles"
 

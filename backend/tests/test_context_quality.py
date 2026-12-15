@@ -10,11 +10,7 @@ import pytest
 from investos.core.prompting import compact_evidence_nodes, compact_packet_context
 from investos.models.coverage import CoverageMap, UnresolvedQuestion
 from investos.models.evidence import RawEvidence
-from investos.schemas.agent import (
-    AgentConversationEntryResponse,
-    AgentTurnRequest,
-    AgentTurnResponse,
-)
+from investos.schemas.agent import AgentTurnRequest
 from investos.schemas.graph import GraphConnectionResponse
 from investos.schemas.integrations import ResearchUsageSnapshot
 from investos.services.agent import AgentService
@@ -84,33 +80,6 @@ async def test_graph_node_detail_still_assembles_after_search_extension():
     assert result is not None
     assert result.label == "A source-backed graph fact"
     assert result.properties["direct_portfolio_link"] is False
-
-
-@pytest.mark.asyncio
-async def test_historical_episode_graph_detail_explains_channel_and_dates():
-    episode = SimpleNamespace(
-        episode_type="capex_cycle",
-        name="Telecom buildout",
-        description="Capacity expanded ahead of realized demand.",
-        dominant_channel="Capital intensity outran end demand.",
-        notes="Equity timing lagged infrastructure deployment.",
-        start_time=datetime(1997, 1, 1, tzinfo=timezone.utc),
-        end_time=datetime(2002, 12, 31, tzinfo=timezone.utc),
-        affected_sectors=["technology"],
-        affected_themes=["telecom"],
-    )
-    service = GraphService.__new__(GraphService)
-
-    properties = await service._node_properties(
-        "historical_episode", uuid4(), episode, {}
-    )
-
-    assert service._node_label("historical_episode", episode) == "Telecom buildout"
-    assert service._node_subtitle("historical_episode", episode) == (
-        "capex_cycle · 1997-2002"
-    )
-    assert properties["dominant_channel"] == ("Capital intensity outran end demand.")
-    assert "Dominant channel" in service._node_body("historical_episode", episode)
 
 
 @pytest.mark.asyncio
@@ -715,7 +684,6 @@ async def test_question_research_planner_scopes_macro_comparison_before_retrieva
             "external_research_required": True,
             "research_mode": "focused_external",
             "portfolio_context_role": "secondary_read_through",
-            "use_historical_analogies": True,
             "reason": "The question is historical and macro, not primarily about existing holdings.",
         }
 
@@ -730,7 +698,6 @@ async def test_question_research_planner_scopes_macro_comparison_before_retrieva
     assert plan["research_mode"] == "focused_external"
     assert plan["external_research_required"] is True
     assert plan["portfolio_context_role"] == "secondary_read_through"
-    assert plan["use_historical_analogies"] is True
     assert "current AI profitability" in " ".join(plan["information_needs"])
 
 
@@ -748,7 +715,6 @@ async def test_question_research_planner_routes_opportunity_request_to_universe(
             "external_research_required": True,
             "research_mode": "opportunity_universe",
             "portfolio_context_role": "secondary_read_through",
-            "use_historical_analogies": False,
             "reason": "A new-opportunity request requires a universe scan, not a holdings recap.",
         }
 
@@ -762,23 +728,6 @@ async def test_question_research_planner_routes_opportunity_request_to_universe(
 
     assert plan["research_mode"] == "opportunity_universe"
     assert plan["portfolio_context_role"] == "secondary_read_through"
-    assert plan["use_historical_analogies"] is False
-
-
-def test_question_plan_removes_unrequested_historical_analogies():
-    packet = {
-        "historical_analogies": [{"name": "Dot-com bust"}],
-        "historical_analogy_context": "Dot-com context",
-        "historical_analogy_lenses": [{"name": "Dot-com bust"}],
-    }
-
-    AgentService._apply_question_research_plan(
-        packet,
-        {"use_historical_analogies": False, "research_mode": "stored_context"},
-    )
-
-    assert packet["historical_analogies"] == []
-    assert packet["historical_analogy_lenses"] == []
 
 
 def test_question_plan_fallback_preserves_capability_routes_during_provider_outage():
@@ -804,7 +753,6 @@ def test_question_plan_fallback_preserves_capability_routes_during_provider_outa
     )
     assert comparison["research_mode"] == "focused_external"
     assert comparison["external_research_required"] is True
-    assert comparison["use_historical_analogies"] is True
     assert comparison["coverage_scope"] == "question_specific"
     assert opportunity["coverage_scope"] == "question_specific"
 
@@ -1053,7 +1001,6 @@ def test_compact_packet_context_carries_question_plan_and_opportunity_universe()
                 "external_research_required": True,
                 "research_mode": "opportunity_universe",
                 "portfolio_context_role": "secondary_read_through",
-                "use_historical_analogies": False,
                 "reason": "A holdings recap is not a universe scan.",
             },
             "opportunity_context": {
@@ -1180,9 +1127,6 @@ def test_reasoning_prompt_requires_fresh_context_for_current_event_claims():
     assert "ephemeral fresh-search snippets" in prompt
     assert "prior investor expectations" in prompt
     assert "price reaction" in prompt
-    assert "historical_analogy_lenses" in prompt
-    assert "what rhymes" in prompt
-    assert "dominant-channel test" in prompt
     assert "source-dated financial and competitive metrics" in prompt
     assert "debt/leverage" in prompt
     assert "open ontology" in prompt
@@ -1755,9 +1699,6 @@ def test_thin_packet_prompt_avoids_pretend_expert_persona():
     assert "must not provide a generic response" not in prompt
     assert "powerful, dot-connecting investment analyst" not in prompt
     assert "without pretending" in prompt
-    assert "historical_analogy_lenses" in prompt
-    assert "what breaks the analogy" in prompt
-    assert "dominant-channel check" in prompt
 
 
 def test_thin_packet_timeout_respects_configured_interactive_bound(monkeypatch):
@@ -1834,42 +1775,6 @@ async def test_blind_review_persists_only_supported_critique_run_fields(monkeypa
         session.added[0].critique_text
         == "The packet leaves the causal claim unresolved."
     )
-
-
-def test_chat_response_schema_exposes_historical_analogy_lenses():
-    assert "historical_analogy_lenses" in AgentTurnResponse.model_fields
-    assert "historical_analogy_lenses" in AgentConversationEntryResponse.model_fields
-
-
-def test_agent_compacts_historical_analogy_lenses_for_answer_metadata():
-    lenses = AgentService._compact_historical_analogy_lenses(
-        {
-            "historical_analogy_lenses": [
-                {
-                    "name": "Dot-com bust (1999-2001)",
-                    "period": "1999-2001",
-                    "lens_use_policy": "Seed, not checklist: expand or discard based on evidence.",
-                    "current_application_prompt": "Apply the driver only after testing current evidence and exposure.",
-                    "what_rhymes": "AI-capex buildout overlaps through capex supercycle.",
-                    "dominant_channel_test": "Test committed capacity against realized demand and margins.",
-                    "where_analogy_breaks": "Break the analogy if supply discipline and profitability are materially different.",
-                    "portfolio_transmission": "Map the channel to MEMB and MEMA before using it.",
-                    "best_next_check": "Compare capacity additions with demand and utilization.",
-                    "investor_questions": [
-                        "Which current data point confirms the driver?"
-                    ],
-                }
-            ]
-        }
-    )
-
-    assert lenses
-    assert lenses[0]["name"] == "Dot-com bust (1999-2001)"
-    assert lenses[0]["lens_use_policy"].startswith("Seed, not checklist")
-    assert "current evidence" in lenses[0]["current_application_prompt"]
-    assert "committed capacity" in lenses[0]["dominant_channel_test"]
-    assert "MEMB and MEMA" in lenses[0]["portfolio_transmission"]
-    assert lenses[0]["investor_questions"][0].startswith("Which current")
 
 
 def test_reasoning_schema_active_watchers_are_strict_objects():

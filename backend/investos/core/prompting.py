@@ -494,9 +494,6 @@ def compact_packet_context(
                 "portfolio_context_role": (
                     packet_context.get("research_plan") or {}
                 ).get("portfolio_context_role"),
-                "use_historical_analogies": (
-                    packet_context.get("research_plan") or {}
-                ).get("use_historical_analogies"),
                 "reason": compact_context_text(
                     (packet_context.get("research_plan") or {}).get("reason"),
                     max_chars=220,
@@ -604,58 +601,6 @@ def compact_packet_context(
         "historical_evidence_count": len(
             packet_context.get("historical_evidence") or []
         ),
-        "historical_analogies": [
-            {
-                "name": compact_context_text(analogy.get("name"), max_chars=140),
-                "period": analogy.get("period"),
-                "episode_type": analogy.get("episode_type"),
-                "dominant_channel": compact_context_text(
-                    analogy.get("dominant_channel"), max_chars=max_chars
-                ),
-                "lesson": compact_context_text(
-                    analogy.get("lesson"), max_chars=max_chars
-                ),
-                "match_score": analogy.get("match_score"),
-            }
-            for analogy in (packet_context.get("historical_analogies") or [])[:3]
-        ],
-        "historical_analogy_lenses": [
-            {
-                "name": compact_context_text(lens.get("name"), max_chars=140),
-                "period": lens.get("period"),
-                "lens_use_policy": compact_context_text(
-                    lens.get("lens_use_policy"), max_chars=max_chars
-                ),
-                "current_application_prompt": compact_context_text(
-                    lens.get("current_application_prompt"),
-                    max_chars=max_chars,
-                ),
-                "what_rhymes": compact_context_text(
-                    lens.get("what_rhymes"), max_chars=max_chars
-                ),
-                "dominant_channel_test": compact_context_text(
-                    lens.get("dominant_channel_test"),
-                    max_chars=max_chars,
-                ),
-                "where_analogy_breaks": compact_context_text(
-                    lens.get("where_analogy_breaks"),
-                    max_chars=max_chars,
-                ),
-                "portfolio_transmission": compact_context_text(
-                    lens.get("portfolio_transmission"),
-                    max_chars=max_chars,
-                ),
-                "best_next_check": compact_context_text(
-                    lens.get("best_next_check"), max_chars=max_chars
-                ),
-                "investor_questions": [
-                    compact_context_text(str(question), max_chars=max_chars)
-                    for question in (lens.get("investor_questions") or [])[:4]
-                    if str(question).strip()
-                ],
-            }
-            for lens in (packet_context.get("historical_analogy_lenses") or [])[:3]
-        ],
         "contradiction_evidence_count": len(
             packet_context.get("contradiction_evidence") or []
         ),

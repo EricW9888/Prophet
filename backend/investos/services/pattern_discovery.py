@@ -22,7 +22,6 @@ from investos.core.prompting import (
 )
 from investos.core.provider_health import hosted_runtime
 from investos.core.providers import normalize_llm_provider
-from investos.models.catalog import HistoricalEpisode
 from investos.models.coverage import CoverageMap, UnresolvedQuestion
 from investos.models.entity import Entity, Security
 from investos.models.evidence import RawEvidence, SourceItem
@@ -65,7 +64,6 @@ PATTERN_DISCOVERY_SCHEMA = {
                 "falsifier": {"type": "string"},
                 "next_test": {"type": "string"},
                 "why_now": {"type": "string"},
-                "historical_episode_id": {"type": "string"},
                 "confidence": {"type": "number"},
             },
             "required": [
@@ -79,7 +77,6 @@ PATTERN_DISCOVERY_SCHEMA = {
                 "falsifier",
                 "next_test",
                 "why_now",
-                "historical_episode_id",
                 "confidence",
             ],
             "additionalProperties": False,
@@ -130,7 +127,6 @@ class PatternDiscoveryService:
                 "independent_lineages": len(independent_lineages),
             }
 
-        episodes = await self._historical_episodes()
         # Short packet-local labels avoid asking the model to transcribe UUIDs.
         # Resolution is exact and captured; durable references remain canonical.
         reference_map = {
@@ -153,7 +149,6 @@ class PatternDiscoveryService:
             "peer_exposures": await PortfolioPeerContextService(
                 self.session
             ).peer_exposures(limit=12),
-            "historical_episodes": episodes,
             "source_dated_signals": list(model_evidence.values()),
         }
         # Freeze exactly what this invocation saw, not a later reconstruction.
@@ -189,7 +184,7 @@ class PatternDiscoveryService:
                 "selection_cutoff": now.isoformat(),
                 "availability_policy": (
                     "Observed in Prophet at capture; not proof it was available before a historical market move. "
-                    "Unknown publication times remain unknown. Historical episodes are analogy seeds."
+                    "Unknown publication times remain unknown."
                 ),
                 "input": payload,
                 "source_reference_map": reference_map,
@@ -273,7 +268,6 @@ class PatternDiscoveryService:
                 result=result,
                 evidence=evidence,
                 tracked=tracked,
-                episodes=episodes,
                 now=now,
                 apply=apply,
                 policy=policy,
@@ -327,7 +321,6 @@ class PatternDiscoveryService:
         result,
         evidence,
         tracked,
-        episodes,
         now,
         apply,
         policy,
@@ -338,7 +331,6 @@ class PatternDiscoveryService:
             result=result,
             evidence_registry=model_evidence,
             tracked_tickers=set(tracked),
-            historical_episode_ids={item["id"] for item in episodes},
             minimum_confidence=policy["minimum_confidence"],
             minimum_independent_sources=policy["minimum_independent_sources"],
         )
@@ -410,14 +402,14 @@ class PatternDiscoveryService:
     def _system_prompt() -> str:
         return (
             "You are Prophet's pattern-discovery analyst. Generate hypotheses, not facts or predictions. "
-            "Look across source-dated signals, tracked holdings, peer exposure, the current regime, and historical episodes. "
+            "Look across source-dated signals, tracked holdings, peer exposure, and the current regime. "
             "Name pattern_type in your own words; there is no fixed taxonomy. "
             "A useful pattern must connect multiple observations through a plausible investment mechanism that could affect "
             "future earnings, expectations, valuation, timing, or portfolio risk. Correlation alone is not causation. "
             "Use only the exact short ref labels in source_dated_signals (for example signal:1); never abbreviate or invent references. "
             "Use only affected tracked tickers. Cite at least two genuinely independent source "
-            "lineages. State what would falsify the mechanism and the next source-backed test. Historical episodes are analogy "
-            "seeds only and cannot count as current evidence. Return actionable=false when the evidence is thin, copied, stale, "
+            "lineages. State what would falsify the mechanism and the next source-backed test. "
+            "Return actionable=false when the evidence is thin, copied, stale, "
             "already explained, or lacks a concrete portfolio transmission route."
         )
 
@@ -428,7 +420,6 @@ class PatternDiscoveryService:
         result: dict[str, Any],
         evidence_registry: dict[str, dict[str, Any]],
         tracked_tickers: set[str],
-        historical_episode_ids: set[str],
         minimum_confidence: float,
         minimum_independent_sources: int,
     ) -> tuple[dict[str, Any] | None, str | None]:
@@ -476,12 +467,6 @@ class PatternDiscoveryService:
         if any(not value for value in required_text.values()):
             return None, "pattern_missing_testable_fields"
 
-        historical_episode_id = cls._clean_text(
-            raw.get("historical_episode_id"), limit=80
-        )
-        if historical_episode_id not in historical_episode_ids:
-            historical_episode_id = ""
-
         return (
             {
                 **required_text,
@@ -490,7 +475,6 @@ class PatternDiscoveryService:
                 or "uncertain",
                 "evidence_refs": evidence_refs,
                 "lineage_keys": sorted(lineages),
-                "historical_episode_id": historical_episode_id or None,
                 "confidence": confidence,
             },
             None,
@@ -662,37 +646,6 @@ class PatternDiscoveryService:
             }
         return registry
 
-    async def _historical_episodes(self) -> list[dict[str, Any]]:
-        rows = list(
-            (
-                await self.session.execute(
-                    select(HistoricalEpisode)
-                    .order_by(desc(HistoricalEpisode.created_at))
-                    .limit(12)
-                )
-            )
-            .scalars()
-            .all()
-        )
-        return [
-            {
-                "id": str(row.id),
-                "name": row.name,
-                "episode_type": row.episode_type,
-                "period": "-".join(
-                    str(value.year)
-                    for value in (row.start_time, row.end_time)
-                    if value is not None
-                ),
-                "affected_sectors": row.affected_sectors or [],
-                "affected_themes": row.affected_themes or [],
-                "dominant_channel": row.dominant_channel,
-                "lesson": row.notes,
-                "use_policy": "Analogy seed only; current evidence must independently establish the mechanism.",
-            }
-            for row in rows
-        ]
-
     async def _current_regime(self) -> dict[str, Any] | None:
         row = (
             await self.session.execute(
@@ -767,7 +720,6 @@ class PatternDiscoveryService:
                 "source_lineages": hypothesis["lineage_keys"],
                 "proposed_mechanism": hypothesis["proposed_mechanism"],
                 "falsifier": hypothesis["falsifier"],
-                "historical_episode_id": hypothesis["historical_episode_id"],
                 "derivation_policy": (
                     "Model-proposed hypothesis; deterministic multi-lineage and portfolio-route validation applied."
                 ),
@@ -812,17 +764,6 @@ class PatternDiscoveryService:
                     "origin": "pattern_discovery",
                     "lineage_key": item["lineage_key"],
                 },
-            )
-        if hypothesis["historical_episode_id"]:
-            await self.edge_state.ensure_edge(
-                source_type="market_setup_signal",
-                source_id=signal.id,
-                target_type="historical_episode",
-                target_id=UUID(hypothesis["historical_episode_id"]),
-                relationship_type="rhymes_with",
-                confidence=min(0.7, hypothesis["confidence"]),
-                reasoning="Historical analogy is a hypothesis seed, not current evidence.",
-                properties={"origin": "pattern_discovery", "evidence_role": "analogy"},
             )
         question = await self._ensure_research_question(
             signal=signal,

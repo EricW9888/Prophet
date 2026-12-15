@@ -18,7 +18,6 @@ def mock_analysis_turn(monkeypatch, *, route="analyze"):
         external_research_required=False,
         portfolio_context_role="not_needed",
         coverage_scope="question_specific",
-        use_historical_analogies=False,
         reason="Synthetic question",
     )
     seen = {"contexts": [], "router": [], "planner": []}

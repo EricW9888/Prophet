@@ -3,7 +3,6 @@ from __future__ import annotations
 
 def durable_graph_model_map() -> dict[str, type]:
     """Return the canonical registry for graph nodes backed by durable rows."""
-    from investos.models.catalog import HistoricalEpisode
     from investos.models.conclusion import ConclusionState
     from investos.models.coverage import CoverageMap, UnresolvedQuestion
     from investos.models.entity import Entity, Security
@@ -27,7 +26,6 @@ def durable_graph_model_map() -> dict[str, type]:
         "experiment_result": ExperimentResult,
         "fact": Fact,
         "fundamental_metric": FundamentalMetric,
-        "historical_episode": HistoricalEpisode,
         "lesson": Lesson,
         "market_setup_signal": MarketSetupSignal,
         "position": Position,

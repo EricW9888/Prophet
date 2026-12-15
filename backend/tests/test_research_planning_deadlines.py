@@ -26,7 +26,6 @@ def portfolio_plan():
         "research_mode": "focused_external",
         "portfolio_context_role": "primary_evidence",
         "coverage_scope": "portfolio_wide",
-        "use_historical_analogies": False,
         "reason": "The question asks for current priorities across the book.",
     }
 

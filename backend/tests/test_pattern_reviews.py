@@ -93,7 +93,6 @@ async def discovery(pattern_session, monkeypatch):
     await session.commit()
     service = PatternDiscoveryService(session)
     monkeypatch.setattr(service, "_tracked_universe", AsyncMock(return_value=tracked))
-    monkeypatch.setattr(service, "_historical_episodes", AsyncMock(return_value=[]))
     monkeypatch.setattr(service, "_current_regime", AsyncMock(return_value=None))
     monkeypatch.setattr(
         "investos.services.pattern_discovery.PortfolioPeerContextService.peer_exposures",
@@ -101,7 +100,6 @@ async def discovery(pattern_session, monkeypatch):
     )
     refs = [f"signal:{index}" for index, _signal in enumerate(signals, start=1)]
     result = _result(evidence_refs=refs)
-    result["hypothesis"]["historical_episode_id"] = ""
     model = AsyncMock(return_value=result)
     monkeypatch.setattr("investos.services.pattern_discovery.call_llm_json", model)
     return service, model, signals

@@ -25,7 +25,6 @@ def _result(*, evidence_refs=None, affected_tickers=None, confidence=0.88):
             "falsifier": "Independent capacity data shows renewed oversupply while contract prices weaken.",
             "next_test": "Compare supplier capacity plans, contract pricing, and estimate revisions.",
             "why_now": "The holdings share a memory-cycle exposure before the next reported quarter.",
-            "historical_episode_id": "episode-one",
             "confidence": confidence,
         },
     }
@@ -55,7 +54,6 @@ def test_pattern_validation_requires_independent_source_lineages():
         result=_result(),
         evidence_registry=_registry(same_lineage=True),
         tracked_tickers={"MEMB", "MEMA"},
-        historical_episode_ids={"episode-one"},
         minimum_confidence=0.78,
         minimum_independent_sources=2,
     )
@@ -69,7 +67,6 @@ def test_pattern_validation_preserves_testable_portfolio_hypothesis():
         result=_result(affected_tickers=["memb", "MEMA", "OUTSIDE"]),
         evidence_registry=_registry(),
         tracked_tickers={"MEMB", "MEMA"},
-        historical_episode_ids={"episode-one"},
         minimum_confidence=0.78,
         minimum_independent_sources=2,
     )
@@ -81,7 +78,6 @@ def test_pattern_validation_preserves_testable_portfolio_hypothesis():
         "publisher:one.example",
         "publisher:two.example",
     ]
-    assert hypothesis["historical_episode_id"] == "episode-one"
     assert "oversupply" in hypothesis["falsifier"]
     assert "estimate revisions" in hypothesis["next_test"]
 
@@ -91,7 +87,6 @@ def test_pattern_validation_rejects_unknown_evidence_and_low_confidence():
         result=_result(evidence_refs=["setup:one", "setup:missing"]),
         evidence_registry=_registry(),
         tracked_tickers={"MEMB", "MEMA"},
-        historical_episode_ids=set(),
         minimum_confidence=0.78,
         minimum_independent_sources=2,
     )
@@ -99,7 +94,6 @@ def test_pattern_validation_rejects_unknown_evidence_and_low_confidence():
         result=_result(confidence=0.4),
         evidence_registry=_registry(),
         tracked_tickers={"MEMB", "MEMA"},
-        historical_episode_ids=set(),
         minimum_confidence=0.78,
         minimum_independent_sources=2,
     )
@@ -115,7 +109,6 @@ def test_pattern_fingerprint_is_stable_across_ticker_order():
         result=_result(affected_tickers=["MEMB", "MEMA"]),
         evidence_registry=_registry(),
         tracked_tickers={"MEMB", "MEMA"},
-        historical_episode_ids={"episode-one"},
         minimum_confidence=0.78,
         minimum_independent_sources=2,
     )
@@ -123,7 +116,6 @@ def test_pattern_fingerprint_is_stable_across_ticker_order():
         result=_result(affected_tickers=["MEMA", "MEMB"]),
         evidence_registry=_registry(),
         tracked_tickers={"MEMB", "MEMA"},
-        historical_episode_ids={"episode-one"},
         minimum_confidence=0.78,
         minimum_independent_sources=2,
     )

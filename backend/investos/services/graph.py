@@ -26,7 +26,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
 from investos.models.catalog import (
-    HistoricalEpisode,
     SourceProfile,
     SourceTrustProfile,
     SourceValueProfile,
@@ -890,17 +889,6 @@ class GraphService:
                 (),
             ),
             ("lesson", Lesson, (Lesson.title, Lesson.summary), ()),
-            (
-                "historical_episode",
-                HistoricalEpisode,
-                (
-                    HistoricalEpisode.name,
-                    HistoricalEpisode.description,
-                    HistoricalEpisode.dominant_channel,
-                    HistoricalEpisode.notes,
-                ),
-                (),
-            ),
             ("source_item", SourceItem, (SourceItem.summary,), ()),
             (
                 "raw_evidence",
@@ -2105,7 +2093,6 @@ class GraphService:
             "theme",
             "fundamental_metric",
             "market_setup_signal",
-            "historical_episode",
         }:
             return "knowledge"
         if node_type == "position":
@@ -2248,16 +2235,6 @@ class GraphService:
             properties = {
                 "status": node.status,
                 "description": node.description,
-            }
-        elif node_type == "historical_episode":
-            properties = {
-                "episode_type": node.episode_type,
-                "start_time": node.start_time.isoformat(),
-                "end_time": node.end_time.isoformat() if node.end_time else None,
-                "affected_sectors": node.affected_sectors or [],
-                "affected_themes": node.affected_themes or [],
-                "dominant_channel": node.dominant_channel,
-                "notes": node.notes,
             }
         elif node_type == "position":
             properties = {
@@ -3361,8 +3338,6 @@ class GraphService:
             return node.name
         if node_type == "theme":
             return node.name
-        if node_type == "historical_episode":
-            return node.name
         if node_type == "position":
             security = getattr(node, "security", None)
             entity_name = getattr(getattr(security, "entity", None), "name", None)
@@ -3489,19 +3464,6 @@ class GraphService:
             if str(node.description or "").strip() == _RECLASSIFIED_THEME_DESCRIPTION:
                 return None
             return self._compact_body(node.description)
-        if node_type == "historical_episode":
-            parts = [
-                node.description,
-                (
-                    f"Dominant channel: {node.dominant_channel}"
-                    if node.dominant_channel
-                    else None
-                ),
-                f"Lesson notes: {node.notes}" if node.notes else None,
-            ]
-            return self._compact_body(
-                " ".join(part for part in parts if part), max_chars=1200
-            )
         if node_type == "position":
             security = getattr(node, "security", None)
             ticker = getattr(security, "ticker", None) or "This position"
@@ -3571,9 +3533,6 @@ class GraphService:
             return node.entity_type
         if node_type == "theme":
             return node.status
-        if node_type == "historical_episode":
-            end = node.end_time.year if node.end_time else "present"
-            return f"{node.episode_type} · {node.start_time.year}-{end}"
         if node_type == "position":
             quantity = float(node.quantity or 0.0)
             return f"{node.list_type.replace('_', ' ')} · {quantity:.2f} shares"
