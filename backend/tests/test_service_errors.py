@@ -41,3 +41,49 @@ def test_other_failures_keep_their_own_message():
 def test_an_error_page_is_not_quoted():
     page = b"<!DOCTYPE html><html><body><h1>403 Forbidden</h1></body></html>"
     assert describe_failure(refusal(403, content=page)) == "HTTP 403 Forbidden"
+
+
+def test_a_quota_refusal_says_which_limit_was_reached():
+    # The shape Google's Gemini API returns when a free tier's daily
+    # requests for one model are used up.
+    exc = refusal(
+        429,
+        json=[
+            {
+                "error": {
+                    "code": 429,
+                    "message": "You exceeded your current quota, please check "
+                    "your plan and billing details.",
+                    "status": "RESOURCE_EXHAUSTED",
+                    "details": [
+                        {"@type": "type.googleapis.com/google.rpc.Help", "links": []},
+                        {
+                            "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                            "violations": [
+                                {
+                                    "description": "Generate content requests per "
+                                    "day limit exceeded on Free Tier.",
+                                    "quotaValue": "20",
+                                }
+                            ],
+                        },
+                        {
+                            "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                            "retryDelay": "63386s",
+                        },
+                    ],
+                }
+            }
+        ],
+    )
+    assert service_explanation(exc.response) == (
+        "Generate content requests per day limit exceeded on Free Tier."
+    )
+
+
+def test_a_refusal_without_quota_details_keeps_its_message():
+    exc = refusal(
+        429,
+        json={"error": {"message": "Slow down.", "details": [{"@type": "x.Other"}]}},
+    )
+    assert service_explanation(exc.response) == "Slow down."
