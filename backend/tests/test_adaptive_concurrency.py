@@ -210,6 +210,8 @@ async def test_a_window_that_fills_mid_answer_waits_for_a_slot_instead_of_readin
     sent = []
 
     def answer(request):
+        if request.url.path == "/props":
+            return httpx.Response(404)  # a server that does not report its window
         sent.append(1)
         stream = (
             'data: {"choices":[{"delta":{"reasoning_content":"Weighing"}}]}\n\n'
@@ -237,5 +239,87 @@ async def test_a_window_that_fills_mid_answer_waits_for_a_slot_instead_of_readin
         assert sent == [1]  # not re-sent into the same full window
         assert limiter.slots == 1
         limiter.release()
+    finally:
+        active_connection.reset(token)
+
+
+async def test_a_shared_window_admits_what_fits_and_runs_unknown_costs_alone():
+    limiter = AsyncRateLimiter(rate_per_minute=0, max_concurrency=1, adaptive=True)
+    limiter.use_window(100, 4)
+    assert limiter.slots == 4
+    # Nothing reported yet: the first request holds the whole window.
+    assert limiter.window_cost(300) is None
+    first = await limiter.acquire(cost=None)
+    waiting = asyncio.ensure_future(limiter.acquire(cost=10))
+    await asyncio.sleep(0)
+    assert not waiting.done()
+    limiter.learn(300, {"prompt_tokens": 100, "completion_tokens": 40})
+    limiter.release(first)
+    assert await waiting == 10
+    # 3 characters a token, room for a 40-token answer.
+    assert limiter.window_cost(30) == 50
+    second = await limiter.acquire(cost=limiter.window_cost(30))
+    assert limiter._reserved == 60
+    # 60 + 50 does not fit in 100: it waits, and so does a small one behind it.
+    large = asyncio.ensure_future(limiter.acquire(cost=50))
+    small = asyncio.ensure_future(limiter.acquire(cost=1))
+    await asyncio.sleep(0)
+    assert not large.done() and not small.done()
+    assert limiter.is_full()
+    limiter.release(second)
+    await asyncio.sleep(0)
+    assert large.done() and small.done()
+    assert limiter._reserved == 10 + 50 + 1
+
+
+async def test_the_window_and_slots_come_from_the_local_server(
+    isolated_health, monkeypatch  # noqa: F811
+):
+    from investos.core.llm import _limiter_for, _nvidia_chat_json_text
+
+    local = synthetic_connection(name="local")
+    local.base_url = "http://127.0.0.1:8080/v1"
+    local.max_concurrency = 1
+    monkeypatch.setattr("investos.core.llm._connection_limiters", {})
+    sent = []
+
+    def answer(request):
+        if request.url.path == "/props":
+            return httpx.Response(
+                200,
+                json={
+                    "total_slots": 4,
+                    "default_generation_settings": {"n_ctx": 131072},
+                },
+            )
+        sent.append(__import__("json").loads(request.content))
+        stream = (
+            'data: {"choices":[{"delta":{"content":"{}"}}]}\n\n'
+            'data: {"choices":[{"delta":{},"finish_reason":"stop"}],'
+            '"usage":{"prompt_tokens":10,"completion_tokens":200}}\n\n'
+            "data: [DONE]\n\n"
+        )
+        return httpx.Response(
+            200, text=stream, headers={"content-type": "text/event-stream"}
+        )
+
+    token = active_connection.set(local)
+    try:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+            await _nvidia_chat_json_text(
+                client=client,
+                base_url=local.base_url,
+                api_key="",
+                payload={
+                    "model": "m",
+                    "messages": [{"role": "user", "content": "x" * 40}],
+                },
+            )
+        limiter = _limiter_for(local)
+        assert (limiter.window, limiter.slots) == (131072, 4)
+        assert sent[0]["stream_options"] == {"include_usage": True}
+        # 4 characters a token: 10 prompt tokens and room for a 200-token answer.
+        assert limiter.window_cost(40) == 10 + 200
+        assert limiter._reserved == 0 and limiter._in_flight == 0
     finally:
         active_connection.reset(token)
