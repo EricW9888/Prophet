@@ -453,6 +453,15 @@ The main state groups are:
   evaluates all successful inspections including those completed before the
   interruption. Query drafting receives that run's UTC clock to anchor recency.
   Deferred work is exposed as deferred in automation telemetry.
+  The packet a discovery review reads takes prices, metrics and market setups
+  as available at the run's capture time. Rebuilt for a past date
+  (`build_discovery_context(..., as_it_stood=True)`), every input is read as
+  it stood then: holdings and cash are replayed from the ledger, valued at the
+  last frozen price capture by that date (unknown without one); an accepted
+  view changed since keeps only the stance and confidence its revisions
+  record; and inputs without history (peer exposures, experiment families,
+  learned lessons) are withheld and named in the packet. Live discovery keeps
+  reading the current view and holdings.
   A run whose owner lease is still occupied reports `busy` and its lease-expiry
   time. The coordinator wakes that exact run at expiry, independently of the
   cadence for new scans. Resumption uses the same fenced claim and cannot create
