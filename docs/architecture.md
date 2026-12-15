@@ -923,9 +923,11 @@ Background work, which nobody waits on, is judged by progress instead:
 structured requests are streamed, and each token, reasoning included, gives the
 call its full limit again. A thinking model that keeps producing tokens is not
 cut off; one that produces nothing for the limit fails as a timeout. The
-model's own output limit bounds a long answer. A Chat turn, a health check,
-and a caller asking for less than the configured default keep a limit on the
-whole call. Cancellation closes transport contexts and releases admission.
+model's own output limit bounds a long answer. A Chat turn, the one-line
+reachability check, and a caller asking for less than the configured default
+keep a limit on the whole call. A connection Test that sends the document
+reader's real request is timed as that request is, by progress, so a thinking
+model passes the Test when its real work would succeed. Cancellation closes transport contexts and releases admission.
 Each connection keeps its last 50 calls, each with its duration and whether
 it answered. A timeout counts as a call that needed longer than it was given:
 a censored observation, estimated with Kaplan-Meier. Counting only answers
