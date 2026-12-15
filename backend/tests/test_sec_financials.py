@@ -192,7 +192,7 @@ async def test_refresh_records_the_table_the_packet_carries(
         .where(FundamentalMetric.entity_id == company.id)
     )
     await SecFinancialsService(session, fetch=fake_fetch).refresh_entity(
-        company, security.ticker, {security.ticker: 77}
+        company.id, security.ticker, {security.ticker: 77}
     )
     again = {row["line"]: row for row in await reported_financials(session, company.id)}
     assert len(again["Revenue"]["quarters"]) == 4
@@ -215,7 +215,7 @@ async def test_refresh_records_the_table_the_packet_carries(
     )
     pages[COMPANYFACTS_URL.format(cik=77)] = json.dumps(restated)
     await SecFinancialsService(session, fetch=fake_fetch).refresh_entity(
-        company, security.ticker, {security.ticker: 77}
+        company.id, security.ticker, {security.ticker: 77}
     )
     table = {row["line"]: row for row in await reported_financials(session, company.id)}
     september = [
@@ -350,3 +350,48 @@ def test_growth_compares_each_period_with_the_same_period_a_year_earlier():
     # From a loss there is no meaningful percentage: none is shown.
     assert lines["Net income growth"]["years"] == []
     assert lines["Diluted EPS growth"]["years"] == []
+
+
+async def test_one_company_failing_does_not_stop_the_rest(
+    workflow_session, monkeypatch, tmp_path
+):
+    """A failed read rolls back, which expires every loaded row. The next
+    company must still be recorded (2026-12-14: reading its id needed a lazy
+    load outside the async context, and the whole run failed)."""
+    session = workflow_session
+    monkeypatch.setattr(settings, "STORAGE_DIR", str(tmp_path))
+    monkeypatch.setattr(business_map, "REQUEST_SPACING_SECONDS", 0)
+    tag = uuid4().hex[:5].upper()
+    tickers = []
+    for name, prefix, value in (("Unreachable", "UR", 20), ("Unlisted", "UL", 10)):
+        company = Entity(name=f"{name} Filer {tag}", entity_type="company")
+        session.add(company)
+        await session.flush()
+        security = Security(
+            entity_id=company.id,
+            ticker=f"{prefix}{tag}",
+            asset_class="equity",
+            instrument_type="common_stock",
+        )
+        session.add(security)
+        await session.flush()
+        session.add(
+            Position(
+                security_id=security.id,
+                direction="long",
+                list_type="holding",
+                quantity=1,
+                market_value=value,
+            )
+        )
+        tickers.append(security.ticker)
+    # Committed, so the rows are persistent and a rollback expires them.
+    await session.commit()
+
+    async def fake_fetch(url):
+        if url == business_map.TICKERS_URL:
+            return json.dumps({"0": {"ticker": tickers[0], "cik_str": 88}})
+        raise OSError("SEC did not answer")
+
+    outcomes = await SecFinancialsService(session, fetch=fake_fetch).refresh(limit=50)
+    assert outcomes == {"fetch_failed": 1, "no_sec_filer": 1}

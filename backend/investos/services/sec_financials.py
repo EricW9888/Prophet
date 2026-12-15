@@ -21,11 +21,12 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from investos.models.entity import Entity, Security
+from investos.models.entity import Security
 from investos.models.fundamental import FundamentalMetric
 from investos.services.business_map import BusinessMapService, Fetch
 
@@ -344,7 +345,7 @@ class SecFinancialsService:
         self.sec = BusinessMapService(session, fetch=fetch)
 
     async def refresh_entity(
-        self, entity: Entity, ticker: str, ciks: dict[str, int]
+        self, entity_id: UUID, ticker: str, ciks: dict[str, int]
     ) -> str:
         cik = ciks.get(ticker.upper())
         if cik is None:
@@ -354,7 +355,7 @@ class SecFinancialsService:
         if not figures:
             return "no_reported_financials"
         security = await self.session.scalar(
-            select(Security).where(Security.entity_id == entity.id).limit(1)
+            select(Security).where(Security.entity_id == entity_id).limit(1)
         )
         # Every filed version is kept. A figure a later filing restates, or one
         # no longer reported, is retired rather than deleted, so what Prophet
@@ -365,7 +366,7 @@ class SecFinancialsService:
             for row in (
                 await self.session.scalars(
                     select(FundamentalMetric).where(
-                        FundamentalMetric.entity_id == entity.id,
+                        FundamentalMetric.entity_id == entity_id,
                         FundamentalMetric.source_kind == SOURCE_KIND,
                         FundamentalMetric.is_deprecated.is_(False),
                     )
@@ -382,8 +383,8 @@ class SecFinancialsService:
             self.session.add(
                 FundamentalMetric(
                     subject_type="entity",
-                    subject_id=entity.id,
-                    entity_id=entity.id,
+                    subject_id=entity_id,
+                    entity_id=entity_id,
                     security_id=security.id if security else None,
                     ticker=ticker.upper(),
                     metric_name=figure.line.label,
@@ -431,29 +432,29 @@ class SecFinancialsService:
         checks = self.sec._read_state("sec_financials_checks.json")
         now = datetime.now(UTC)
         due = [
-            (entity, ticker)
-            for entity, ticker in await self.sec.candidates()
-            if not checks.get(str(entity.id))
-            or checks[str(entity.id)].get("parser") != PARSER_VERSION
-            or now - datetime.fromisoformat(checks[str(entity.id)]["checked_at"])
+            filer
+            for filer in await self.sec.candidates()
+            if not checks.get(str(filer.entity_id))
+            or checks[str(filer.entity_id)].get("parser") != PARSER_VERSION
+            or now - datetime.fromisoformat(checks[str(filer.entity_id)]["checked_at"])
             >= RECHECK_AFTER
         ]
         # Never-read companies first; holdings stay first within each group.
-        due.sort(key=lambda item: str(item[0].id) in checks)
+        due.sort(key=lambda filer: str(filer.entity_id) in checks)
         due = due[:limit]
         outcomes: dict[str, int] = {}
         if not due:
             return outcomes
         ciks = await self.sec.ticker_ciks()
-        for entity, ticker in due:
+        for filer in due:
             try:
-                outcome = await self.refresh_entity(entity, ticker, ciks)
+                outcome = await self.refresh_entity(filer.entity_id, filer.ticker, ciks)
             except Exception:
                 await self.session.rollback()
                 outcome = "fetch_failed"
             outcomes[outcome] = outcomes.get(outcome, 0) + 1
             if outcome != "fetch_failed":
-                checks[str(entity.id)] = {
+                checks[str(filer.entity_id)] = {
                     "checked_at": now.isoformat(),
                     "outcome": outcome,
                     "parser": PARSER_VERSION,
