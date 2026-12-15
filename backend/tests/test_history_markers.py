@@ -51,7 +51,19 @@ async def test_only_evidence_about_held_companies_marks_the_history(workflow_ses
     own_filing = evidence(
         "10-Q - SYNTHETIC HELD INC", metadata_json={"entity_id": str(held.id)}
     )
-    session.add_all([about, unrelated, own_filing])
+    # A research capture stored before captures kept their page's title.
+    run_name = "Autonomous Discovery: Determine whether the supplied evidence..."
+    captured = evidence(
+        run_name,
+        url="https://news.example/held-raises-guidance",
+        metadata_json={
+            "entity_id": str(held.id),
+            "search_title": run_name,
+            "page_title": "Held company raises its guidance",
+            "content_origin": "direct_page",
+        },
+    )
+    session.add_all([about, unrelated, own_filing, captured])
     await session.flush()
     item = SourceItem(raw_evidence_id=about.id, source_id=raw.source_id)
     session.add(item)
@@ -88,6 +100,9 @@ async def test_only_evidence_about_held_companies_marks_the_history(workflow_ses
     assert "Held company signs a supply agreement" in research
     assert "10-Q - SYNTHETIC HELD INC" in research
     assert "How to apologize to your partner" not in research
+    # Named by its page, never by the research run that fetched it.
+    assert "Held company raises its guidance" in research
+    assert run_name not in research
 
 
 async def test_a_late_received_report_is_marked_where_it_was_published(

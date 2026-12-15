@@ -997,3 +997,39 @@ async def test_research_tries_deeper_pages_before_a_site_front_page(monkeypatch)
     # The page keeps its rank in the search, for later measurement.
     stored = service.ingestion.ingest_text.await_args
     assert "'discovery_result_rank': 2" in repr(stored)
+
+
+def test_a_page_named_capture_still_counts_as_the_same_research_run():
+    from types import SimpleNamespace
+
+    run = "Research on Synthetic Co: memory pricing"
+    capture = SimpleNamespace(
+        title="Memory prices rise again",
+        url="https://news.example/memory",
+        metadata_json={"search_title": run, "page_title": "Memory prices rise again"},
+    )
+    key = ResearchService._comparison_key
+    # Without a URL: the run already ran.
+    assert (
+        ResearchService._recent_duplicate(
+            [capture], title_key=key(run), query_key="", url_key=""
+        )
+        is capture
+    )
+    # With a URL: this page was already captured for this run.
+    assert (
+        ResearchService._recent_duplicate(
+            [capture], title_key=key(run), query_key="", url_key=capture.url
+        )
+        is capture
+    )
+    # Another run that happens to share the page's title is not this run.
+    assert (
+        ResearchService._recent_duplicate(
+            [capture],
+            title_key=key("Memory prices rise again"),
+            query_key="",
+            url_key="",
+        )
+        is None
+    )

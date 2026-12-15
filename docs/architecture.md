@@ -226,6 +226,10 @@ front page seldom holds the release, filing or figure a question asks about.
 A result counts as already captured only when the same page was captured for
 the same research. A capture judged irrelevant does not stop the question from
 being researched again.
+A capture is named by its page's own title, read from the page or else the
+search result, with character references decoded as a browser shows them. The
+research that found it is recorded beside it, so lists and timelines show what
+the document is rather than the question that led to it.
 URL submissions, external research results, and publisher feeds share the
 source reader. It reads PDF text with page boundaries and captures public
 caption tracks for YouTube video links. The receipt identifies the original

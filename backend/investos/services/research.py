@@ -1519,8 +1519,12 @@ class ResearchService:
         """
         for evidence in recent:
             metadata = evidence.metadata_json or {}
+            # A capture is named by its page; the run that made it, by
+            # search_title.
             same_title = bool(
-                title_key and cls._comparison_key(evidence.title) == title_key
+                title_key
+                and cls._comparison_key(metadata.get("search_title") or evidence.title)
+                == title_key
             )
             same_query = bool(
                 query_key
@@ -1758,6 +1762,13 @@ class ResearchService:
                         preferred_type=source_item_type,
                         description=f"Auto-discovered via {RESEARCH_PROVIDER_CAPABILITIES[provider].label}.",
                     )
+                    # The page's own title, from the page or else the search
+                    # result. It is what the capture is called everywhere; the
+                    # research run's name stays in search_title.
+                    page_title = (
+                        str(document_title or candidate.get("title") or "").strip()
+                        or None
+                    )
                     evidence_metadata = {
                         "content_type": "text/plain",
                         **(metadata_json or {}),
@@ -1765,12 +1776,7 @@ class ResearchService:
                         "normalized_query": query,
                         "effective_query": discovery.query,
                         "search_title": title,
-                        # The page's own title, as the search result gave it;
-                        # the evidence title is the research run's name.
-                        "page_title": str(
-                            document_title or candidate.get("title") or ""
-                        ).strip()
-                        or None,
+                        "page_title": page_title,
                         "discovery_provider": provider,
                         "discovery_request_id": discovery.request_id,
                         "discovery_result_rank": rank,
@@ -1784,7 +1790,7 @@ class ResearchService:
                     }
                     evidence = await self.ingestion.ingest_text(
                         RawEvidenceCreate(
-                            title=title,
+                            title=page_title or title,
                             source_id=source_context.source.id,
                             source_item_type=document_item_type
                             or source_context.inferred_type,
