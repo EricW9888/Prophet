@@ -502,6 +502,8 @@ def retry_with_backoff(
                 try:
                     return await func(*args, **kwargs)
                 except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                    if too_many_at_once(exc):
+                        raise  # its connection already sends fewer at once
                     last_exc = exc
                     status_code = None
                     if isinstance(exc, httpx.HTTPStatusError):
@@ -2397,6 +2399,28 @@ async def _nvidia_chat_json_text(
     )
 
 
+def _raise_streamed_failure(response, error: dict) -> None:
+    """A server that fails a request after its answer began says so inside the
+    stream. llama-server does this when requests together outgrow the window
+    they share: it cancels each of them mid-answer (measured 2026-12-15). Read
+    as the same failure at the start of a request, so a full window means
+    fewer at once, and the request waits for a slot here instead of being
+    read as an empty answer."""
+    code = error.get("code")
+    failed = httpx.Response(
+        code if isinstance(code, int) and 400 <= code < 600 else 500,
+        json={"error": error},
+        request=response.request,
+    )
+    if shared_window_full(failed) and _limiter_for_call().ease_off(holding=True):
+        raise _too_many_at_once_error(failed)
+    raise httpx.HTTPStatusError(
+        "The server failed the request while answering",
+        request=response.request,
+        response=failed,
+    )
+
+
 async def _read_chat_stream(response) -> tuple[str, str | None, dict | None, dict]:
     """The answer, finish reason, usage and stream facts from an OpenAI-style
     event stream.
@@ -2409,9 +2433,9 @@ async def _read_chat_stream(response) -> tuple[str, str | None, dict | None, dic
     tail: deque[str] = deque(maxlen=REPETITION_WINDOW)
     chunks = 0
     async for line in response.aiter_lines():
-        if not line.startswith("data:"):
+        if not line.startswith(("data:", "error:")):
             continue
-        data = line[5:].strip()
+        data = line.split(":", 1)[1].strip()
         if data == "[DONE]":
             break
         try:
@@ -2420,6 +2444,8 @@ async def _read_chat_stream(response) -> tuple[str, str | None, dict | None, dic
             continue
         if not isinstance(chunk, dict):
             continue
+        if isinstance(chunk.get("error"), dict):
+            _raise_streamed_failure(response, chunk["error"])
         if isinstance(chunk.get("usage"), dict):
             usage = chunk["usage"]
         choices = chunk.get("choices") or []

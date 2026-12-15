@@ -194,3 +194,48 @@ async def test_a_refusal_the_limit_cannot_explain_still_cools_the_connection(
     finally:
         active_connection.reset(token)
     assert ProviderHealthStore._read().records[key].state == "open"
+
+
+async def test_a_window_that_fills_mid_answer_waits_for_a_slot_instead_of_reading_empty(
+    isolated_health, monkeypatch  # noqa: F811
+):
+    """llama-server cancels every request mid-answer when together they outgrow
+    the window they share; the stream carries the error after reasoning began."""
+    from investos.core.llm import _limiter_for, _nvidia_chat_json_text
+
+    local = synthetic_connection(name="local")
+    local.base_url = "http://127.0.0.1:8080/v1"
+    local.max_concurrency = 2
+    monkeypatch.setattr("investos.core.llm._connection_limiters", {})
+    sent = []
+
+    def answer(request):
+        sent.append(1)
+        stream = (
+            'data: {"choices":[{"delta":{"reasoning_content":"Weighing"}}]}\n\n'
+            'data: {"choices":[{"delta":{"reasoning_content":" the holdings"}}]}\n\n'
+            'data: {"error":{"code":500,"message":"Context size has been exceeded.",'
+            '"type":"server_error"}}\n\n'
+        )
+        return httpx.Response(
+            200, text=stream, headers={"content-type": "text/event-stream"}
+        )
+
+    token = active_connection.set(local)
+    try:
+        limiter = _limiter_for(local)
+        await limiter._take_slot()  # another long request is still running
+        async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+            with pytest.raises(httpx.HTTPStatusError) as raised:
+                await _nvidia_chat_json_text(
+                    client=client,
+                    base_url=local.base_url,
+                    api_key="",
+                    payload={"model": "m", "messages": []},
+                )
+        assert raised.value.too_many_at_once
+        assert sent == [1]  # not re-sent into the same full window
+        assert limiter.slots == 1
+        limiter.release()
+    finally:
+        active_connection.reset(token)
