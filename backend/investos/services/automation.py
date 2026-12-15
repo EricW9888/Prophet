@@ -98,6 +98,8 @@ class JobTelemetry:
     last_trigger: str | None = None
     is_running: bool = False
     provider_deferred: bool = False
+    # Woken as work arrives (mail by IMAP IDLE), with the interval as fallback.
+    watching: bool = False
 
 
 # What a pattern search that proposed nothing found, for Settings.
@@ -154,6 +156,7 @@ class AutomationCoordinator:
             "shadow_refresh",
         ),
         "mail_remaining": ("gmail_sync",),
+        "mail_arrived": ("gmail_sync",),
         "queue_catchup": (
             "news_capture",
             "evidence_processing",
@@ -198,6 +201,8 @@ class AutomationCoordinator:
         self._job_functions: dict[str, Callable[[], object]] = {}
         self._shutting_down = False
         self._signal_listener: asyncio.Task | None = None
+        self._mail_watch: asyncio.Task | None = None
+        self._mail_watch_key: tuple | None = None
         self._pending_signals: dict[str, str] = {}
         # Holdings whose accepted view changed, for the next paper-run review.
         self._holding_changes: dict[str, dict] = {}
@@ -640,6 +645,7 @@ class AutomationCoordinator:
             self._signal_listener.cancel()
             await asyncio.gather(self._signal_listener, return_exceptions=True)
             self._signal_listener = None
+        await self._stop_mail_watch()
         self._pending_signals.clear()
 
     def status(self) -> list[JobTelemetry]:
@@ -931,9 +937,10 @@ class AutomationCoordinator:
         self._sync_job(
             "gmail_sync",
             self._run_gmail_sync,
-            86400,  # once a day
+            86400,  # once a day; the mail watch wakes it as mail arrives
             runtime.gmail.enabled,
         )
+        self._sync_mail_watch(runtime.gmail)
         self._sync_job(
             "brokerage_reconcile",
             self._run_brokerage_reconcile,
@@ -989,6 +996,46 @@ class AutomationCoordinator:
         telemetry.last_status = "disabled"
         telemetry.detail = "runtime_disabled"
         telemetry.summary = "Turned off in Settings."
+
+    def _sync_mail_watch(self, gmail) -> None:
+        """Keep one IMAP IDLE watch while Gmail sync is on. A watch that ended
+        by itself (no IDLE on the server) is not restarted for the same
+        account; changing the account or the switch starts a new one."""
+        key = (
+            (gmail.imap_host, gmail.imap_port, gmail.username, gmail.folder)
+            if gmail.enabled and gmail.username and gmail.password
+            else None
+        )
+        if key == self._mail_watch_key:
+            return
+        if self._mail_watch is not None:
+            self._mail_watch.cancel()
+            self._mail_watch = None
+            self._set_mail_watching(False)
+        self._mail_watch_key = key
+        if key is None or not self.scheduler.running or self._shutting_down:
+            self._mail_watch_key = None
+            return
+        from investos.services.mailbox import watch_for_mail
+
+        self._mail_watch = asyncio.create_task(
+            watch_for_mail(
+                lambda: self.signal_ready_work("mail_arrived"),
+                self._set_mail_watching,
+            )
+        )
+
+    def _set_mail_watching(self, watching: bool) -> None:
+        telemetry = self.telemetry.get("gmail_sync")
+        if telemetry is not None:
+            telemetry.watching = watching
+
+    async def _stop_mail_watch(self) -> None:
+        task, self._mail_watch, self._mail_watch_key = self._mail_watch, None, None
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        self._set_mail_watching(False)
 
     def _log_job_action(
         self,

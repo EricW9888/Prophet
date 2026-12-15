@@ -614,6 +614,8 @@ export type AutomationStatus = {
     enabled: boolean;
     is_running?: boolean;
     provider_deferred?: boolean;
+    /** Woken as work arrives (mail over IMAP IDLE); the interval is the fallback. */
+    watching?: boolean;
     interval_seconds?: number | null;
     last_run_at?: string | null;
     last_status: string;

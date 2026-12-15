@@ -7,10 +7,12 @@ import json
 import logging
 import re
 import ssl
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from email.header import decode_header, make_header
 from email.message import Message
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import httpx
@@ -101,6 +103,126 @@ ORDER_CONFIRMATION_SCHEMA = {
 GMAIL_OPERATIONAL_SOURCE_NAME = "Gmail Operational Inbox"
 RECONCILIATION_DOCUMENT_TYPES = {"account_transfer"}
 RECONCILIATION_CORPORATE_ACTIONS = {"merger", "spinoff", "exercise", "assign", "expire"}
+
+
+# RFC 2177: a client should end IDLE and issue it again at least every 29
+# minutes, or the server may log it off as inactive.
+IDLE_RENEW_SECONDS = 29 * 60
+_IDLE_TAG = b"PIDLE"
+
+
+class MailWatch(NamedTuple):
+    """One IDLE session on the receipts folder."""
+
+    # The folder's next UID when the session began and when it ended. A
+    # difference between one session's end and the next one's start is mail
+    # that arrived while no session was open.
+    began_at_uid: str | None
+    ended_at_uid: str | None
+    arrived: bool
+
+
+def _next_uid(mailbox: imaplib.IMAP4) -> str | None:
+    _, data = mailbox.response("UIDNEXT")
+    if data and isinstance(data[0], bytes):
+        return data[0].decode("ascii")
+    return None
+
+
+def idle_for_mail(runtime, *, renew_seconds: float = IDLE_RENEW_SECONDS):
+    """Wait on the receipts folder until the server announces new mail or the
+    IDLE period ends (RFC 2177). Returns None when the server has no IDLE.
+
+    Blocking; run it in a thread."""
+    mailbox = imaplib.IMAP4_SSL(
+        runtime.imap_host,
+        runtime.imap_port,
+        ssl_context=ssl.create_default_context(),
+        timeout=30,
+    )
+    try:
+        mailbox.login(runtime.username, runtime.password)
+        status, _ = mailbox.select(runtime.folder, readonly=True)
+        if status != "OK":
+            raise RuntimeError("gmail_folder_unavailable")
+        began = _next_uid(mailbox)
+        status, capabilities = mailbox.capability()
+        if status != "OK" or b"IDLE" not in b" ".join(capabilities).upper().split():
+            return None
+        mailbox.send(_IDLE_TAG + b" IDLE\r\n")
+        arrived = False
+        while True:
+            line = mailbox.readline()
+            if not line:
+                raise ConnectionError("imap_connection_closed")
+            if line.startswith(b"+"):
+                break
+            if line.startswith(_IDLE_TAG):
+                raise RuntimeError("imap_idle_refused")
+            arrived = arrived or line.rstrip().upper().endswith(b" EXISTS")
+        deadline = time.monotonic() + renew_seconds
+        try:
+            while not arrived and (remaining := deadline - time.monotonic()) > 0:
+                mailbox.socket().settimeout(remaining)
+                line = mailbox.readline()
+                if not line:
+                    raise ConnectionError("imap_connection_closed")
+                arrived = line.rstrip().upper().endswith(b" EXISTS")
+        except TimeoutError:
+            # Nothing arrived this period. A socket that timed out cannot be
+            # read again, so this session closes and the next one logs in.
+            return MailWatch(began, began, False)
+        mailbox.socket().settimeout(30)
+        mailbox.send(b"DONE\r\n")
+        while not (line := mailbox.readline()).startswith(_IDLE_TAG):
+            if not line:
+                raise ConnectionError("imap_connection_closed")
+        status, _ = mailbox.select(runtime.folder, readonly=True)
+        ended = _next_uid(mailbox) if status == "OK" else None
+        mailbox.logout()
+        return MailWatch(began, ended, arrived)
+    finally:
+        try:
+            mailbox.shutdown()
+        except OSError:
+            pass
+
+
+async def watch_for_mail(
+    on_new_mail: Callable[[], None], on_watching: Callable[[bool], None]
+) -> None:
+    """Hold an IDLE session on the receipts folder and wake the mail sync when
+    mail arrives. The sync's own interval still runs, as the fallback."""
+    from investos.services.runtime_settings import RuntimeSettingsStore
+
+    last_uid: str | None = None
+    failures = 0
+    while True:
+        runtime = RuntimeSettingsStore.load().gmail
+        if not (runtime.enabled and runtime.username and runtime.password):
+            on_watching(False)
+            return
+        try:
+            watch = await asyncio.to_thread(idle_for_mail, runtime)
+        except (OSError, EOFError, RuntimeError, imaplib.IMAP4.error) as exc:
+            on_watching(False)
+            failures += 1
+            if failures == 1:
+                logger.warning("Mail watch interrupted: %s", exc)
+            # Back off from 15 seconds up to one IDLE period, so a refused
+            # login is not retried in a tight loop.
+            await asyncio.sleep(min(15 * 2 ** (failures - 1), IDLE_RENEW_SECONDS))
+            continue
+        if watch is None:
+            logger.info("The mail server has no IDLE; mail is read on its interval.")
+            on_watching(False)
+            return
+        failures = 0
+        on_watching(True)
+        missed = last_uid is not None and watch.began_at_uid != last_uid
+        last_uid = watch.ended_at_uid
+        if watch.arrived or missed:
+            on_new_mail()
 
 
 class GmailMailboxService:

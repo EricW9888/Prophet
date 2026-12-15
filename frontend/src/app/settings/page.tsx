@@ -272,7 +272,9 @@ function SettingsWorkspace() {
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
           <span className="inline-flex items-center gap-1">
             <Clock className="h-3 w-3" />
-            {formatInterval(job.interval_seconds)}
+            {job.watching
+              ? `As it arrives, and ${formatInterval(job.interval_seconds).toLowerCase()}`
+              : formatInterval(job.interval_seconds)}
           </span>
           <span>{formatJobTime(job.last_run_at)}</span>
           {automation?.automation_enabled && job.enabled ? <button type="button"
