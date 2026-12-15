@@ -239,7 +239,7 @@ class OperatingLoopService:
             return {"triggered": False, "reason": "trigger_threshold_not_met"}
 
         shadow_service = ShadowService(self.session)
-        active = await shadow_service.find_subject_experiment(
+        active_runs = await shadow_service.find_subject_experiments(
             subject_type=subject_type,
             subject_id=subject_id,
             security_id=security.id,
@@ -251,9 +251,12 @@ class OperatingLoopService:
             triggers.append("high_confidence_state")
         if contradiction_spike:
             triggers.append("contradiction_pressure")
-        if active is not None:
-            event = await shadow_service.queue_subject_evidence_event(
-                experiment=active,
+        # Every active run this holding's evidence concerns is woken, not
+        # only the newest: a run on this holding and a run on the whole
+        # portfolio each decide from it.
+        events = [
+            await shadow_service.queue_subject_evidence_event(
+                experiment=run,
                 subject_type=subject_type,
                 subject_id=subject_id,
                 security_id=security.id,
@@ -267,6 +270,15 @@ class OperatingLoopService:
                     "contradictions": contradiction_count,
                 },
             )
+            for run, _ in active_runs
+        ]
+        on_this_holding = [
+            (run, event)
+            for (run, whole_portfolio), event in zip(active_runs, events)
+            if not whole_portfolio
+        ]
+        if on_this_holding:
+            active, event = on_this_holding[0]
             return {
                 "triggered": False,
                 "reason": "active_shadow_woken_by_evidence",
@@ -274,6 +286,7 @@ class OperatingLoopService:
                 "run_status": self._normalized_shadow_status(active.run_status),
                 "triggers": triggers,
                 "evidence_event": event,
+                "evidence_events": events,
             }
 
         recent = await shadow_service.find_subject_experiment(
@@ -306,6 +319,7 @@ class OperatingLoopService:
             "ticker": security.ticker,
             "subject_name": subject_name,
             "triggers": triggers,
+            "evidence_events": events,
             "change": run_reason(
                 trigger_reason,
                 triggers=triggers,

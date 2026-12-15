@@ -230,7 +230,7 @@ async def test_operating_loop_wakes_active_subject_experiment(monkeypatch):
             )
         ),
     )
-    find = AsyncMock(return_value=active)
+    find = AsyncMock(return_value=[(active, False)])
     queue = AsyncMock(
         return_value={
             "event_id": str(uuid4()),
@@ -239,7 +239,7 @@ async def test_operating_loop_wakes_active_subject_experiment(monkeypatch):
             "deduplicated": False,
         }
     )
-    monkeypatch.setattr(ShadowService, "find_subject_experiment", find)
+    monkeypatch.setattr(ShadowService, "find_subject_experiments", find)
     monkeypatch.setattr(ShadowService, "queue_subject_evidence_event", queue)
 
     result = await service._maybe_trigger_shadow(
@@ -1192,6 +1192,9 @@ async def test_a_holding_change_goes_to_the_review_not_a_fixed_run(monkeypatch):
                 SimpleNamespace(id=security_id, ticker="TEST"),
             )
         ),
+    )
+    monkeypatch.setattr(
+        ShadowService, "find_subject_experiments", AsyncMock(return_value=[])
     )
     monkeypatch.setattr(
         ShadowService, "find_subject_experiment", AsyncMock(return_value=None)

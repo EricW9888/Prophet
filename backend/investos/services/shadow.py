@@ -640,6 +640,53 @@ class ShadowService:
                 return True
         return False
 
+    async def find_subject_experiments(
+        self,
+        *,
+        subject_type: str,
+        subject_id: UUID,
+        security_id: UUID | None,
+    ) -> list[tuple[ShadowExperiment, bool]]:
+        """Every active run that evidence about this holding concerns.
+
+        A run concerns it when the run names the subject or its security, or
+        when the run's family covers the whole portfolio (its only subject is
+        the portfolio) and Prophet decides its trades. A manual account waits
+        for the owner's orders and is not woken. Each run comes with whether it
+        covers the whole portfolio. The caller has established that the
+        subject is an active holding."""
+        rows = (
+            await self.session.execute(
+                select(ShadowExperiment, ExperimentFamilyState.identity_json)
+                .outerjoin(
+                    ExperimentFamilyState,
+                    ExperimentFamilyState.id == ShadowExperiment.family_id,
+                )
+                .where(
+                    ShadowExperiment.run_status.in_({"queued", "pending", "running"})
+                )
+                .order_by(ShadowExperiment.created_at.desc())
+            )
+        ).all()
+        found: list[tuple[ShadowExperiment, bool]] = []
+        for experiment, identity in rows:
+            if self._experiment_matches_subject(
+                experiment,
+                subject_type=subject_type,
+                subject_id=subject_id,
+                security_id=security_id,
+            ):
+                found.append((experiment, False))
+                continue
+            context = (experiment.initial_portfolio_state_json or {}).get(
+                "experiment_context"
+            ) or {}
+            if (identity or {}).get("subjects") == ["portfolio"] and (
+                context.get("execution_mode") != "manual"
+            ):
+                found.append((experiment, True))
+        return found
+
     async def find_subject_experiment(
         self,
         *,
@@ -2742,9 +2789,10 @@ class ShadowService:
                     ]
                 )
                 remaining_evidence_events = []
-            should_continue = not deadline_reached and (
-                step_number < target_steps or bool(remaining_evidence_events)
-            )
+            # A run decides until its end date. Its step count sets how often
+            # scheduled checks come, not how many decisions it may make:
+            # evidence wakes it in between.
+            should_continue = not deadline_reached
             if not should_continue:
                 shadow_state = await self._close_paper_window(
                     experiment,
