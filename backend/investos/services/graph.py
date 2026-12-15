@@ -3487,6 +3487,14 @@ class GraphService:
                 f"{quantity:.2f} shares, ${market_value:,.2f} market value, and "
                 f"{pnl:+,.2f} unrealized P&L."
             )
+        if node_type == "security":
+            entity_name = getattr(getattr(node, "entity", None), "name", None)
+            kind = readable_name(node.instrument_type) or "security"
+            if not entity_name:
+                return None
+            return self._compact_body(
+                f"{node.ticker} · {entity_name}, listed as {kind.lower()}."
+            )
         if node_type == "source_item":
             return self._compact_body(
                 node.summary or node.extracted_text, max_chars=1100

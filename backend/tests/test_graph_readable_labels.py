@@ -80,6 +80,9 @@ async def test_a_security_on_the_map_is_named_by_its_ticker_and_company():
         node = await service._load_node("security", security.id)
         assert service._node_label("security", node) == security.ticker
         assert service._node_subtitle("security", node) == "Compression Partners LP"
+        assert service._node_body("security", node) == (
+            f"{security.ticker} · Compression Partners LP, listed as common stock."
+        )
         await session.rollback()
 
 
