@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import ARRAY, DateTime, Float, ForeignKey, Integer, String
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, utcnow
@@ -24,6 +24,11 @@ class Implication(Base):
     trigger_fact_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         ForeignKey("facts.id"), nullable=True
     )
+    # The document and the exact statement the assessment was made for.
+    trigger_evidence_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("raw_evidence.id"), nullable=True, index=True
+    )
+    trigger_statement: Mapped[Optional[str]] = mapped_column(String, nullable=True)
 
     title: Mapped[str] = mapped_column(String)
     summary: Mapped[str] = mapped_column(String)
@@ -134,6 +139,10 @@ class PricedInAssessment(Base):
     security_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         ForeignKey("securities.id"), nullable=True
     )
+    ticker: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    # What code measured: the security's and the benchmark's close-to-close
+    # moves since the development became public, and over the days before.
+    measurement: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
 
     assessment: Mapped[str] = mapped_column(
         String

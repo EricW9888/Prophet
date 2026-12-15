@@ -168,6 +168,7 @@ class AutomationCoordinator:
             "question_resolution",
             "relation_review",
             "briefing_refresh",
+            "implication_refresh",
             "agent_reflection",
             "shadow_discovery",
             "opportunity_discovery",
@@ -511,6 +512,10 @@ class AutomationCoordinator:
         # What matters now, ranked relative to the portfolio; skips the model
         # when the candidates have not changed.
         self._register_job("briefing_refresh", self._run_briefing_refresh, 900, True)
+        # Whether Today's dangers and opportunities are already priced in.
+        self._register_job(
+            "implication_refresh", self._run_implication_refresh, 1800, True
+        )
         self._register_job("agent_reflection", self._run_agent_reflection, 900, True)
         self._register_job(
             "shadow_refresh",
@@ -2393,6 +2398,49 @@ class AutomationCoordinator:
                     job_name="briefing_refresh",
                     error=exc,
                     summary=f"Briefing ranking failed: {describe_failure(exc)}",
+                )
+
+    async def _run_implication_refresh(self) -> None:
+        from investos.services.implication import ImplicationService
+
+        telemetry = self.telemetry["implication_refresh"]
+        telemetry.last_run_at = datetime.now(UTC)
+        async with async_session_maker() as session:
+            try:
+                result = await ImplicationService(session).refresh()
+                telemetry.last_status = "ok"
+                telemetry.detail = (
+                    ", ".join(
+                        f"{key}={value}"
+                        for key, value in sorted(result.items())
+                        if value
+                    )
+                    or "nothing_due"
+                )
+                assessed = result.get("assessed", 0)
+                telemetry.summary = (
+                    f"Assessed whether {_counted(assessed, 'development')} "
+                    "on Today are already priced in."
+                    if assessed
+                    else (
+                        "Waiting for a market close after Today's newest developments."
+                        if result.get("waiting_for_close")
+                        else "No development on Today needed a priced-in assessment."
+                    )
+                )
+                if assessed:
+                    self._log_job_action(
+                        job_name="implication_refresh",
+                        status="ok",
+                        summary=telemetry.summary,
+                        metadata={"implication_refresh": result},
+                    )
+            except Exception as exc:
+                await session.rollback()
+                self._record_job_failure(
+                    job_name="implication_refresh",
+                    error=exc,
+                    summary=f"Priced-in assessment failed: {describe_failure(exc)}",
                 )
 
     async def _run_relation_review(self) -> None:

@@ -177,6 +177,38 @@ export type BriefingStory = {
   related_reporting?: BriefingReference[];
   next_check?: string | null;
   upcoming?: { statement: string; source_name: string; evidence_id: string } | null;
+  /** Whether the development is already priced in, channel by channel. */
+  implication?: BriefingImplication | null;
+};
+export type BriefingChannel = {
+  name: string;
+  direction: string;
+  magnitude: string;
+  order: string;
+  time_horizon: string;
+  reasoning: string;
+  dominant: boolean;
+};
+export type BriefingPricedIn = {
+  ticker: string;
+  assessment: string;
+  reasoning: string;
+  benchmark?: string | null;
+  /** Close to close since the development became public. */
+  stock_return?: number | null;
+  benchmark_return?: number | null;
+  measured_from?: string | null;
+  measured_to?: string | null;
+  /** Its usual difference from the benchmark over as many closes. */
+  typical_excess?: number | null;
+};
+export type BriefingImplication = {
+  summary: string;
+  assessed_at: string;
+  dominant_reasoning?: string | null;
+  evidence_needed?: string | null;
+  channels: BriefingChannel[];
+  priced_in: BriefingPricedIn[];
 };
 export type Briefing = {
   basis: "model" | "recall";

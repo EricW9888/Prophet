@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import asyncio
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-import httpx
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,15 +20,11 @@ from investos.schemas.decision import (
     DecisionReviewResponse,
 )
 from investos.schemas.lesson import LessonResponse
-from investos.services.market_data import MarketDataService, close_to_close_return
+from investos.services.market_data import close_to_close_return, daily_charts
 from investos.services.retrieval import RetrievalService
 from investos.services.runtime_settings import RuntimeSettingsStore
 
 TRADE_ACTIONS = ("buy", "sell")
-# Daily closes settle once a day, so one fetch per ticker per day serves every
-# view of the journal. Keyed by (ticker, day, earliest start).
-_CHART_CACHE: dict[tuple[str, date, date], dict[str, object]] = {}
-_CHART_FETCHES = 6
 
 
 class DecisionService:
@@ -68,8 +62,8 @@ class DecisionService:
         if prices_on and rows and benchmark:
             earliest = min(trade.executed_at for trade, _ in rows)
             tickers = sorted({str(ticker).upper() for _, ticker in rows if ticker})
-            charts = await self._daily_charts(
-                [benchmark, *tickers], start=earliest, now=now
+            charts = await daily_charts(
+                self.session, [benchmark, *tickers], start=earliest, now=now
             )
         index_chart = charts.get(benchmark)
         trades = []
@@ -188,33 +182,6 @@ class DecisionService:
                 if transaction_id in wanted:
                     notes[transaction_id] = entry.rationale
         return notes
-
-    async def _daily_charts(
-        self, tickers: list[str], *, start: datetime, now: datetime
-    ) -> dict[str, dict[str, object] | None]:
-        period_start = start - timedelta(days=10)
-        period_end = datetime(now.year, now.month, now.day, tzinfo=UTC)
-        market = MarketDataService(self.session)
-        gate = asyncio.Semaphore(_CHART_FETCHES)
-
-        async def one(ticker: str) -> dict[str, object] | None:
-            key = (ticker, now.date(), period_start.date())
-            if key in _CHART_CACHE:
-                return _CHART_CACHE[key]
-            async with gate:
-                try:
-                    chart = await market.fetch_chart_series(
-                        ticker, period_start=period_start, period_end=period_end
-                    )
-                except (httpx.HTTPError, ValueError):
-                    return None
-            for stale in [k for k in _CHART_CACHE if k[0] == ticker]:
-                del _CHART_CACHE[stale]
-            _CHART_CACHE[key] = chart
-            return chart
-
-        fetched = await asyncio.gather(*(one(ticker) for ticker in tickers))
-        return dict(zip(tickers, fetched))
 
     async def list_decisions(self) -> list[DecisionJournalResponse]:
         decisions = list(

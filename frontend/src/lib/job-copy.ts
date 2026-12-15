@@ -4,6 +4,7 @@
 
 export const AUTOMATION_JOB_COPY: Record<string, { label: string; description: string }> = {
   briefing_refresh: { label: "What matters now", description: "Ranks the newest stories by what they could change for your holdings and watchlist, for Today's What matters now." },
+  implication_refresh: { label: "Priced in?", description: "For each danger and opportunity on Today, names how it could act on your holdings and compares each holding's move since it became public with what it implies." },
   opportunity_discovery: { label: "Idea search", description: "Looks at companies outside your holdings for ideas worth researching, and sends promising ones to Ideas." },
   news_intake: { label: "News feeds", description: "Checks the news feeds you follow for new or updated headlines." },
   news_capture: { label: "News articles", description: "Saves the article behind each new headline so Prophet can read it. It runs without a model; reading and relevance come later." },

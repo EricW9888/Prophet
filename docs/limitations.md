@@ -248,6 +248,13 @@ signals, and inferred relationships are investigation aids. They are not
 predictions or independent proof. Material decisions require inspection of the
 underlying dated sources and contrary evidence.
 
+A priced-in assessment compares a measured move with what the model judges
+the development implies. Prices move for many reasons. A move over the same
+days is not shown to be caused by the development, and the typical-move
+comparison only says whether a move stands out from ordinary variation. A
+development received rather than published at a known time is measured from
+when Prophet received it, so part of the reaction can be missed.
+
 Pattern-discovery receipts retain proposals, including rejected and duplicate
 ones, only from deployment of that feature onward. Previously discarded model
 output cannot be recovered. A model's confidence score is uncalibrated; passing
