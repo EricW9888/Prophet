@@ -211,3 +211,82 @@ async def _holdings_at_a_past_date(session):
     assert listed[ids["SYNTHEN"]]["weight_pct"] is None
     assert packet["portfolio"]["total_market_value"] is None
     assert ids["SYNLATE"] not in listed
+
+
+async def test_a_past_packet_holds_only_what_was_known_then_and_no_later_judgement(
+    monkeypatch,
+):
+    from investos.services.fundamentals import FundamentalMetricService
+    from investos.services.market_setup import MarketSetupSignalService
+    from tests.test_opportunity_discovery import _cleanup_catalog, _seed_universe_member
+
+    def record(name, *, known, public=None, **extra):
+        return {
+            "id": str(uuid4()),
+            "value_text": name,
+            "public_time": (public or known).isoformat() if (public or known) else None,
+            "eligible_action_time": known.isoformat() if known else None,
+            **extra,
+        }
+
+    before, after = START - timedelta(days=2), START + timedelta(days=5)
+    metrics = [
+        record(
+            "known before",
+            known=before,
+            stale_after=(START - timedelta(days=1)).isoformat(),
+            freshness_status="current",
+        ),
+        record("no time recorded", known=None),
+        # Published before the date, but Prophet only had it afterwards.
+        record("received after", known=after, public=before),
+    ]
+    setups = [
+        record(
+            "setup known before",
+            known=before,
+            outcome_status="confirmed",
+            outcome_score=0.9,
+            outcome_notes="The move came a week later.",
+        )
+    ]
+
+    async def given(items):
+        return [dict(item) for item in items]
+
+    monkeypatch.setattr(
+        FundamentalMetricService,
+        "relevant_metrics",
+        lambda self, **kwargs: given(metrics),
+    )
+    monkeypatch.setattr(
+        MarketSetupSignalService,
+        "relevant_signals",
+        lambda self, **kwargs: given(setups),
+    )
+    entity, security, member = await _seed_universe_member()
+    try:
+        async with async_session_maker() as session:
+            past = await ShadowService(session).build_discovery_context(
+                captured_at=START,
+                additional_security_ids=[security.id],
+                as_it_stood=True,
+            )
+        candidate = next(
+            item
+            for item in past["candidates"]
+            if item["security_id"] == str(security.id)
+        )
+        signals = candidate
+        assert [item["value_text"] for item in signals["fundamental_metrics"]] == [
+            "known before"
+        ]
+        # Stale as of the date, whatever its status now.
+        assert signals["fundamental_metrics"][0]["freshness_status"] == "stale"
+        [setup] = signals["market_setup_signals"]
+        assert setup["value_text"] == "setup known before"
+        assert not {"outcome_status", "outcome_score", "outcome_notes"} & set(setup)
+    finally:
+        await _cleanup_catalog(
+            entity_id=entity.id, security_id=security.id, member_id=member.id
+        )

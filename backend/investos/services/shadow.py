@@ -1277,10 +1277,24 @@ class ShadowService:
                 subject_id=position.id if position is not None else entity.id,
                 limit=4,
             )
-            metrics = [
-                item for item in metrics if self._available_by(item, captured_at)
-            ]
-            setups = [item for item in setups if self._available_by(item, captured_at)]
+            if as_it_stood:
+                metrics = [
+                    self._as_it_stood(item, captured_at)
+                    for item in metrics
+                    if self._known_by(item, captured_at)
+                ]
+                setups = [
+                    self._as_it_stood(item, captured_at)
+                    for item in setups
+                    if self._known_by(item, captured_at)
+                ]
+            else:
+                metrics = [
+                    item for item in metrics if self._available_by(item, captured_at)
+                ]
+                setups = [
+                    item for item in setups if self._available_by(item, captured_at)
+                ]
             metric_context = [
                 self._with_evidence_ref(item, prefix="fundamental") for item in metrics
             ]
@@ -1295,6 +1309,7 @@ class ShadowService:
             conclusion_evidence = await self._conclusion_evidence_context(
                 conclusion if view and view["complete"] else None,
                 captured_at=captured_at,
+                known_only=as_it_stood,
             )
             tape = tape_by_ticker.get(str(security.ticker or "").upper())
             if tape:
@@ -1729,6 +1744,7 @@ class ShadowService:
         conclusion: ConclusionState | None,
         *,
         captured_at: datetime,
+        known_only: bool = False,
     ) -> list[dict[str, Any]]:
         if conclusion is None:
             return []
@@ -1773,7 +1789,11 @@ class ShadowService:
                 ),
             }
             payload.update(await self._knowledge_source_context(resolved))
-            if self._available_by(payload, captured_at):
+            if (
+                self._known_by(payload, captured_at)
+                if known_only
+                else self._available_by(payload, captured_at)
+            ):
                 rows.append(payload)
         return rows
 
@@ -1865,6 +1885,52 @@ class ShadowService:
             or item.get("setup_context")
             or item.get("value_text"),
         }
+
+    # Judgements made after a record was written: an outcome assessed later,
+    # and freshness as judged now. A packet as it stood on a past date has
+    # neither; freshness is restated as of that date.
+    _LATER_JUDGEMENTS = frozenset(
+        {
+            "outcome_status",
+            "outcome_notes",
+            "outcome_score",
+            "outcome_assessment",
+            "outcome_assessment_attempt",
+            "freshness_status",
+        }
+    )
+
+    @classmethod
+    def _as_it_stood(cls, item: dict[str, Any], captured_at: datetime) -> dict:
+        kept = {
+            key: value
+            for key, value in item.items()
+            if key not in cls._LATER_JUDGEMENTS
+        }
+        stale_after = cls._parsed_time(item.get("stale_after"))
+        if "freshness_status" in item and stale_after is not None:
+            kept["freshness_status"] = (
+                "stale" if stale_after <= captured_at else "current"
+            )
+        return kept
+
+    @staticmethod
+    def _parsed_time(value: Any) -> datetime | None:
+        if not value:
+            return None
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+    @classmethod
+    def _known_by(cls, item: dict[str, Any], captured_at: datetime) -> bool:
+        """Known to Prophet by the date: the record says when it became
+        actionable (the latest of publication, intake and extraction). A
+        record that says nothing about when is not known to have been."""
+        available_at = cls._parsed_time(item.get("eligible_action_time"))
+        return available_at is not None and available_at <= captured_at
 
     @staticmethod
     def _available_by(item: dict[str, Any], captured_at: datetime) -> bool:
