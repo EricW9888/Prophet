@@ -13,7 +13,7 @@ import Link from "next/link";
 import ReviewItemActions, { reviewFixLink } from "@/components/ReviewItemActions";
 import { groupReviewItems } from "@/lib/review-groups";
 import { reviewItemKind, reviewPriority, reviewTag } from "@/lib/review-labels";
-import ReviewDomainFilters, { reviewDomain, reviewDomainLabel, reviewPagePath, reviewSelectionKey, reviewWork } from "@/components/ReviewDomainFilters";
+import ReviewDomainFilters, { reviewDomain, reviewDomainLabel, reviewEmptyState, reviewPagePath, reviewSelectionKey, reviewWork } from "@/components/ReviewDomainFilters";
 import { isRecordId, reviewResearchQuestion, reviewSubject, selectReviewContext } from "@/lib/workflows";
 import { API_BASE, apiFetch, ProfileListItem, ReviewDomain, ReviewQueueCounts, ReviewQueueItem, ReviewQueuePage, ReviewWork, VerificationResult } from "@/lib/api";
 
@@ -373,14 +373,13 @@ function VerificationWorkspace() {
             </section>}
             <div className="mt-4 space-y-3">
               {showReceipts && <h2 className="text-base font-semibold">{loadedDomain === "portfolio_data" ? "Other portfolio checks" : "Other review items"}</h2>}
-              {queue.length === 0 && !linkedConcern ? (
-                <WorkspaceState
-                  kind="empty"
-                  compact
-                  title={showReceipts ? "No other checks pending" : loadedWork === "prophet" ? "Prophet has no work of its own queued" : "Nothing needs your decision"}
-                  description={showReceipts ? "Brokerage email comparisons are listed below." : "New concerns will appear here."}
-                />
-              ) : (
+              {queue.length === 0 && !linkedConcern ? (() => {
+                const empty = reviewEmptyState({ domain: loadedDomain, work: loadedWork, counts: queueCounts, showReceipts });
+                return <>
+                  <WorkspaceState kind="empty" compact title={empty.title} description={empty.description} />
+                  {empty.elsewhere && <Link href={`/verification?domain=${empty.elsewhere}`} className="inline-block text-sm text-action underline">Open {reviewDomainLabel(empty.elsewhere)}</Link>}
+                </>;
+              })() : (
                 shownEntries.map((entry) => entry.kind === "item" ? renderReviewItem(entry.item) : (
                   <details key={entry.key} className="border border-line p-4">
                     <summary className="cursor-pointer">

@@ -1048,7 +1048,9 @@ test("Review offers a challenge only when it has a usable target", async ({ page
     return reviewFixture(url);
   });
   await page.goto("/verification");
-  await expect(page.getByText("Nothing needs your decision")).toBeVisible();
+  // Investment is empty, but portfolio records still wait: say so, never "nothing".
+  await expect(page.getByText("No investment decisions pending")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Portfolio data" })).toHaveAttribute("href", "/verification?domain=portfolio_data");
   await expect(page.getByRole("button", { name: "Challenge a view" })).toHaveCount(0);
   accepted = true;
   await page.reload();
