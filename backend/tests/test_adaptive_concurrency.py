@@ -1,0 +1,138 @@
+"""Each hosted connection finds how many requests it takes at once."""
+
+import asyncio
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+
+from investos.core.llm import AsyncRateLimiter
+from investos.core.provider_health import (
+    ProviderHealthStore,
+    active_connection,
+    guarded_provider_call,
+)
+from tests.test_provider_health import isolated_health  # noqa: F401
+from tests.test_provider_health import synthetic_connection
+
+
+def _too_many():
+    request = httpx.Request("POST", "https://synthetic.test/v1/chat/completions")
+    error = httpx.HTTPStatusError(
+        "Too many requests at once",
+        request=request,
+        response=httpx.Response(429, request=request),
+    )
+    error.too_many_at_once = True
+    return error
+
+
+async def test_the_limit_rises_while_work_waits_and_halves_once_when_refused():
+    limiter = AsyncRateLimiter(6000, 2, adaptive=True)
+    await limiter._take_slot()
+    await limiter._take_slot()
+    waiting = asyncio.create_task(limiter._take_slot())
+    await asyncio.sleep(0)
+    assert limiter.is_full() and not waiting.done()
+
+    limiter.answered()  # 2.5
+    limiter.answered()  # 2.9
+    assert limiter.slots == 2 and not waiting.done()
+    limiter.answered()  # 3.24: one more at once, and the waiting work starts
+    await asyncio.wait_for(waiting, 1)
+    assert limiter.slots == 3
+
+    # A refusal with others in flight asks for fewer at once: halve.
+    assert limiter.ease_off(holding=True)
+    assert limiter.slots == 1
+    # The other two were sent under the old limit: no second halving.
+    assert limiter.ease_off(holding=True)
+    assert limiter.slots == 1
+    for _ in range(3):
+        limiter.release()
+
+
+async def test_no_rise_without_waiting_work_and_a_lone_refusal_is_a_real_limit():
+    limiter = AsyncRateLimiter(6000, 4, adaptive=True)
+    await limiter._take_slot()
+    limiter.answered()
+    assert limiter.slots == 4  # room was unused: no reason to allow more
+    assert not limiter.ease_off(holding=True)  # nothing else in flight
+    limiter.release()
+
+
+async def test_a_local_server_keeps_its_slots():
+    limiter = AsyncRateLimiter(6000, 1, adaptive=False)
+    await limiter._take_slot()
+    waiting = asyncio.create_task(limiter._take_slot())
+    await asyncio.sleep(0)
+    for _ in range(5):
+        limiter.answered()
+    assert limiter.slots == 1 and not waiting.done()
+    assert not limiter.ease_off(holding=True)
+    limiter.release()
+    await asyncio.wait_for(waiting, 1)
+    limiter.release()
+
+
+async def test_too_many_at_once_waits_on_the_same_model_without_a_cooldown(
+    isolated_health, monkeypatch  # noqa: F811
+):
+    from investos.core.llm import _with_failover, answered_by
+
+    runtime = isolated_health.llm
+    runtime.connections = [
+        synthetic_connection(name="preferred"),
+        synthetic_connection(name="later"),
+    ]
+    monkeypatch.setattr("investos.core.llm._connection_limiters", {})
+    monkeypatch.setattr("investos.core.llm._record_model_call", AsyncMock())
+    monkeypatch.setattr("investos.core.llm.random.uniform", lambda *_: 0)
+    refusals = [_too_many()]
+    dispatched = []
+
+    async def call(route, _timeout):
+        dispatched.append(route.name)
+        token = active_connection.set(route)
+        try:
+            return await guarded_provider_call(fake_request)()
+        finally:
+            active_connection.reset(token)
+
+    async def fake_request():
+        if refusals:
+            raise refusals.pop()
+        return {"ok": True}
+
+    assert await _with_failover(call, role="bulk", public=False) == {"ok": True}
+    assert dispatched == ["preferred", "preferred"]
+    assert answered_by.get()[0] == "preferred"
+    token = active_connection.set(runtime.connections[0])
+    try:
+        key, _provider = ProviderHealthStore.configuration()
+    finally:
+        active_connection.reset(token)
+    record = ProviderHealthStore._read().records.get(key)
+    assert record is None or record.state != "open"
+
+
+@pytest.mark.parametrize("retry_after", [None, "120"])
+async def test_a_refusal_the_limit_cannot_explain_still_cools_the_connection(
+    isolated_health, retry_after  # noqa: F811
+):
+    request = httpx.Request("POST", "https://synthetic.test/v1/chat/completions")
+    headers = {"retry-after": retry_after} if retry_after else {}
+    error = httpx.HTTPStatusError(
+        "limited",
+        request=request,
+        response=httpx.Response(429, headers=headers, request=request),
+    )
+    connection = isolated_health.llm.connections[0]
+    token = active_connection.set(connection)
+    try:
+        with pytest.raises(httpx.HTTPStatusError):
+            await guarded_provider_call(AsyncMock(side_effect=error))()
+        key, _provider = ProviderHealthStore.configuration()
+    finally:
+        active_connection.reset(token)
+    assert ProviderHealthStore._read().records[key].state == "open"

@@ -43,6 +43,7 @@ from investos.core.provider_health import (
     retry_after_seconds,
     retryable_provider_failure,
     route_status,
+    too_many_at_once,
     typical_seconds,
     work_for,
 )
@@ -125,20 +126,93 @@ class AsyncRateLimiter:
 
     Two independent bounds:
     - pacing: at most `rate_per_minute` acquisitions, evenly spaced
-    - concurrency: at most `max_concurrency` requests in flight at once
+    - concurrency: requests in flight at once. A fixed `max_concurrency`, or,
+      when `adaptive`, a limit that starts there and follows the provider:
+      it rises while answers keep coming and work is waiting, and halves when
+      the provider asks for fewer at once (additive increase, multiplicative
+      decrease, as TCP congestion control does).
 
     This is the single throttle that keeps the manual Gmail backfill and the
     dozen background automation jobs from collectively blowing past the
     provider's per-minute quota (the cause of the 429 storms).
     """
 
-    def __init__(self, rate_per_minute: int, max_concurrency: int) -> None:
+    def __init__(
+        self, rate_per_minute: int, max_concurrency: int, *, adaptive: bool = False
+    ) -> None:
         self._interval = (
             60.0 / rate_per_minute if rate_per_minute and rate_per_minute > 0 else 0.0
         )
         self._lock = asyncio.Lock()
-        self._sem = asyncio.Semaphore(max(1, max_concurrency))
         self._next_allowed = 0.0
+        self.adaptive = adaptive
+        self._limit = float(max(1, max_concurrency))
+        self._slots = int(self._limit)
+        self._in_flight = 0
+        self._waiters: deque[asyncio.Future] = deque()
+        # Some request had to wait for a slot since the limit last rose.
+        self._work_waited = False
+
+    @property
+    def slots(self) -> int:
+        """Requests allowed at once right now."""
+        return self._slots
+
+    async def _take_slot(self) -> None:
+        if self._in_flight < self._slots and not self._waiters:
+            self._in_flight += 1
+            return
+        self._work_waited = True
+        granted = asyncio.get_running_loop().create_future()
+        self._waiters.append(granted)
+        try:
+            await granted
+        except asyncio.CancelledError:
+            if granted.done() and not granted.cancelled():
+                self._give_slot()  # granted, then cancelled before running
+            else:
+                self._waiters.remove(granted)
+            raise
+
+    def _give_slot(self) -> None:
+        self._in_flight -= 1
+        self._admit_waiting()
+
+    def _admit_waiting(self) -> None:
+        while self._waiters and self._in_flight < self._slots:
+            granted = self._waiters.popleft()
+            if not granted.done():
+                self._in_flight += 1
+                granted.set_result(None)
+
+    def answered(self) -> None:
+        """A request on this connection was answered. If work was waiting for
+        a slot, allow about one more at once per round of answers."""
+        if not self.adaptive or not self._work_waited:
+            return  # Nothing had to wait: more room would not be used.
+        self._work_waited = bool(self._waiters)
+        self._limit += 1 / self._limit
+        if int(self._limit) > self._slots:
+            self._slots = int(self._limit)
+            self._admit_waiting()
+
+    def ease_off(self, *, holding: bool) -> bool:
+        """The provider refused a request as too many. True when other requests
+        were in flight, so the refusal asks for fewer at once rather than
+        reporting an outage: the limit halves, once per round, and the request
+        can wait for a slot on this connection again. ``holding`` says whether
+        the refused request still holds its slot."""
+        if not self.adaptive:
+            return False
+        others = self._in_flight - (1 if holding else 0)
+        if others < 1:
+            return False
+        if others + 1 <= self._slots:
+            # Sent within the current limit, not under an older, higher one
+            # that has already come down: ease off.
+            self._limit = max(1.0, self._limit / 2)
+            self._slots = int(self._limit)
+        return True
 
     async def acquire(self, *, check: Callable[[], Any] | None = None) -> None:
         if check:
@@ -163,11 +237,11 @@ class AsyncRateLimiter:
         with observe_local_admission():
             while True:
                 await _yield_to_interactive()
-                await self._sem.acquire()
+                await self._take_slot()
                 # A turn may have started while this caller waited in line.
                 if _interactive_call.get() or not interactive_turn_active():
                     break
-                self._sem.release()
+                self._give_slot()
             try:
                 if check:
                     check()
@@ -187,15 +261,15 @@ class AsyncRateLimiter:
                     state[2] = True
                     reschedule_request_deadline(state, state[1], phase_changed=True)
             except BaseException:
-                self._sem.release()
+                self._give_slot()
                 raise
 
     def release(self) -> None:
-        self._sem.release()
+        self._give_slot()
 
     def is_full(self) -> bool:
         """Whether a new request would have to wait for a slot."""
-        return self._sem.locked()
+        return bool(self._waiters) or self._in_flight >= self._slots
 
     async def __aenter__(self) -> "AsyncRateLimiter":
         await self.acquire()
@@ -323,6 +397,9 @@ def _limiter_for(connection) -> AsyncRateLimiter:
         _connection_limiters[key] = AsyncRateLimiter(
             rate_per_minute=connection.rate_per_minute,
             max_concurrency=connection.max_concurrency,
+            # A server on this computer has the slots it was started with; a
+            # hosted provider's limit is found from its answers.
+            adaptive=not connection_is_local(connection),
         )
     return _connection_limiters[key]
 
@@ -409,6 +486,13 @@ def retry_with_backoff(
 
                     if status_code == 429:
                         retry_after = _retry_after_seconds(exc)
+                        if retry_after is None and _limiter_for_call().ease_off(
+                            holding=False
+                        ):
+                            # Too many at once, not an outage: the caller
+                            # waits for a slot on this connection again.
+                            exc.too_many_at_once = True
+                            raise
                         cooldown_seconds = (
                             retry_after
                             if retry_after is not None
@@ -1230,8 +1314,20 @@ async def _with_failover(
                 job=work_for.get(),
                 role=recorded_role,
             ):
-                result = await call(route, attempt_timeout)
+                while True:
+                    try:
+                        result = await call(route, attempt_timeout)
+                        break
+                    except Exception as exc:
+                        # The provider asked for fewer at once and this
+                        # connection's limit came down: wait for a slot here
+                        # rather than move the work to a later model.
+                        if not too_many_at_once(exc) or time.monotonic() >= deadline:
+                            raise
+                        await asyncio.sleep(random.uniform(0.5, 2.0))
             outcome = "ok"
+            if route is not None:
+                _limiter_for(route).answered()
             return result
         except asyncio.CancelledError:
             deadline_error = expired_request_deadline_error()
@@ -2416,11 +2512,21 @@ async def _call_nvidia_json_streaming(
             ) as response:
                 if response.status_code == 429:
                     await response.aread()
-                    cooldown_seconds = (
-                        provider_retry_seconds(response) or RATE_LIMIT_COOLDOWN_SECONDS
-                    )
+                    retry_after = provider_retry_seconds(response)
+                    if retry_after is None and _limiter_for_call().ease_off(
+                        holding=True
+                    ):
+                        error = httpx.HTTPStatusError(
+                            "Too many requests at once",
+                            request=response.request,
+                            response=response,
+                        )
+                        error.too_many_at_once = True
+                        raise error
                     _open_provider_cooldown(
-                        "nvidia_nim", cooldown_seconds, request_model
+                        "nvidia_nim",
+                        retry_after or RATE_LIMIT_COOLDOWN_SECONDS,
+                        request_model,
                     )
                 if response.status_code == 400:
                     await response.aread()

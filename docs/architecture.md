@@ -945,6 +945,17 @@ From that record and the connections' free slots, the router does four things:
   own "Requests at once". It waits in the configured order only when every
   connection is busy. A Chat turn and a health check keep the configured
   order, so a busy preferred model is waited for, not passed over.
+- A hosted connection's "Requests at once" is where it starts, not a cap.
+  While answers keep coming and work had to wait for a slot, the limit rises
+  by about one per round of answers. A 429 while other requests are in flight
+  asks for fewer at once: the limit halves, once per round, and the refused
+  request waits for a slot on the same connection rather than moving to a
+  later model. This is additive increase and multiplicative decrease, as in
+  TCP congestion control. A 429 with nothing else in flight, or with a time
+  to wait, is a real limit and cools the connection down as before. A server
+  on this computer keeps the slot count it is set to, the number it was
+  started with. The current limit shows on each connection in Settings. It
+  is kept in memory, so a restart begins again from the saved value.
 - For non-streamed work, it can reserve time for a later eligible connection
   when both attempts fit their typical durations.
 
