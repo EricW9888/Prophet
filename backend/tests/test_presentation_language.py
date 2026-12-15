@@ -360,3 +360,7 @@ def test_every_human_facing_field_is_written_as_prophet():
     instruction = presentation_instruction("assistant_message")
     assert "You write as Prophet" in instruction
     assert "Never say you are stateless" in instruction
+    # It speaks to the user about their records, not about its own inputs, and
+    # says what a code means rather than quoting it.
+    assert "Never describe your own inputs" in instruction
+    assert "plain words instead of quoting it" in instruction
