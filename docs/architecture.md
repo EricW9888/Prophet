@@ -931,7 +931,7 @@ it answered. A timeout counts as a call that needed longer than it was given:
 a censored observation, estimated with Kaplan-Meier. Counting only answers
 would make a connection whose calls mostly time out look fast.
 
-From that record, the router does three things:
+From that record and the connections' free slots, the router does four things:
 
 - It skips a short-limit call when the connection answers within that limit
   less than a tenth of the time.
@@ -940,6 +940,11 @@ From that record, the router does three things:
   total limit, is ranked by whether a connection answers at all. The configured order holds
   within each group. A moved connection is still tried when time remains,
   and the model chosen in Chat keeps its place.
+- Work nobody is waiting on starts on the first connection in that order
+  that can take it now: admitted by its health, with a free slot under its
+  own "Requests at once". It waits in the configured order only when every
+  connection is busy. A Chat turn and a health check keep the configured
+  order, so a busy preferred model is waited for, not passed over.
 - For non-streamed work, it can reserve time for a later eligible connection
   when both attempts fit their typical durations.
 
