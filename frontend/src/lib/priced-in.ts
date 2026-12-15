@@ -1,4 +1,4 @@
-import type { BriefingChannel, BriefingPricedIn } from "./api";
+import type { BriefingChannel, BriefingPricedIn, PricedInJudgement } from "./api";
 
 export const PRICED_IN_LABEL: Record<string, string> = {
   not_priced: "not yet priced in",
@@ -7,6 +7,12 @@ export const PRICED_IN_LABEL: Record<string, string> = {
   overreaction: "moved more than this implies",
   cannot_tell: "can't tell from prices",
 };
+
+/** "Partly priced in" */
+export function judgementLabel(assessment: string): string {
+  const text = PRICED_IN_LABEL[assessment] ?? assessment.replaceAll("_", " ");
+  return `${text[0]?.toUpperCase() ?? ""}${text.slice(1)}`;
+}
 
 const DIRECTION: Record<string, string> = {
   positive: "raises value",
@@ -68,4 +74,20 @@ export function channelText(channel: BriefingChannel): string {
       .filter(Boolean)
       .join(" · "),
   ].join(": ");
+}
+
+/**
+ * "Held: +8.1% against SPY over the next 20 closes, beyond its usual 5.2%."
+ * A "can't tell" is not a call and is never checked.
+ */
+export function judgementOutcomeText(judgement: PricedInJudgement): string {
+  if (judgement.assessment === "cannot_tell") return "Not a call, so not checked.";
+  if (!judgement.outcome_status) return "Checked 20 closes after the judgement.";
+  const label = { validated: "Held", invalidated: "Did not hold", indeterminate: "Unclear" }[judgement.outcome_status] ?? judgement.outcome_status;
+  if (judgement.outcome_excess == null) return `${label}.`;
+  const against = judgement.benchmark ? ` against ${judgement.benchmark}` : "";
+  const usual = judgement.outcome_typical_excess != null
+    ? `, ${Math.abs(judgement.outcome_excess) > judgement.outcome_typical_excess ? "beyond" : "inside"} its usual ${(judgement.outcome_typical_excess * 100).toFixed(1)}%`
+    : "";
+  return `${label}: ${signed(judgement.outcome_excess)}${against} over the next 20 closes${usual}.`;
 }

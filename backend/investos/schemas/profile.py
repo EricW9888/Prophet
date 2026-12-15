@@ -122,6 +122,28 @@ class MarketSetupContextResponse(BaseModel):
     url: Optional[str] = None
 
 
+class PricedInJudgementResponse(BaseModel):
+    """Whether a development was already priced in for this company's stock."""
+
+    ticker: str
+    statement: Optional[str] = None
+    evidence_id: Optional[UUID] = None
+    summary: Optional[str] = None
+    assessment: str
+    implied_direction: Optional[str] = None
+    reasoning: str
+    assessed_at: datetime
+    benchmark: Optional[str] = None
+    stock_return: Optional[float] = None
+    benchmark_return: Optional[float] = None
+    typical_excess: Optional[float] = None
+    measured_from: Optional[str] = None
+    # How it turned out over the closes that followed, once scored.
+    outcome_status: Optional[str] = None
+    outcome_excess: Optional[float] = None
+    outcome_typical_excess: Optional[float] = None
+
+
 class ProfileDetailResponse(BaseModel):
     id: UUID
     subject_type: str
@@ -142,4 +164,5 @@ class ProfileDetailResponse(BaseModel):
     historical_analogy_lenses: list[HistoricalAnalogyLensResponse] = []
     fundamental_metrics: list[FundamentalMetricContextResponse] = []
     market_setup_signals: list[MarketSetupContextResponse] = []
+    priced_in: list[PricedInJudgementResponse] = []
     updated_at: datetime

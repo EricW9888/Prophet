@@ -722,6 +722,48 @@ class ImplicationService:
         return implication
 
 
+async def subject_judgements(
+    session: AsyncSession, entity_id: UUID, *, limit: int = 8
+) -> list[dict]:
+    """The latest priced-in judgements on this company's stock, newest first."""
+    rows = (
+        await session.execute(
+            select(PricedInAssessment, Implication)
+            .join(Implication, Implication.id == PricedInAssessment.implication_id)
+            .join(Security, Security.id == PricedInAssessment.security_id)
+            .where(Security.entity_id == entity_id)
+            .order_by(PricedInAssessment.assessed_at.desc())
+            .limit(limit)
+        )
+    ).all()
+    judgements = []
+    for assessment, implication in rows:
+        measurement = assessment.measurement or {}
+        since = measurement.get("since") or {}
+        after = assessment.outcome_measurement or {}
+        judgements.append(
+            {
+                "ticker": assessment.ticker or "",
+                "statement": implication.trigger_statement,
+                "evidence_id": implication.trigger_evidence_id,
+                "summary": implication.summary,
+                "assessment": assessment.assessment,
+                "implied_direction": assessment.implied_direction,
+                "reasoning": assessment.reasoning,
+                "assessed_at": assessment.assessed_at,
+                "benchmark": measurement.get("benchmark"),
+                "stock_return": since.get("stock_return"),
+                "benchmark_return": since.get("benchmark_return"),
+                "typical_excess": since.get("typical_excess"),
+                "measured_from": since.get("from"),
+                "outcome_status": assessment.outcome_status,
+                "outcome_excess": after.get("excess_return"),
+                "outcome_typical_excess": after.get("typical_excess"),
+            }
+        )
+    return judgements
+
+
 async def story_implications(
     session: AsyncSession, stories: list[BriefingStory]
 ) -> dict[str, BriefingImplication]:
