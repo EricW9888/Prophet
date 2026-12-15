@@ -1736,6 +1736,12 @@ class AutomationCoordinator:
                 graph_repair = await service.restore_investment_object_edges(
                     limit=settings.INTEGRITY_INVESTMENT_EDGE_REPAIR_BATCH_SIZE,
                 )
+                from investos.services.source_passages import SourcePassageService
+
+                rebound = await SourcePassageService(session).rebind_unbound(
+                    limit=settings.SOURCE_PASSAGE_REBIND_BATCH_SIZE
+                )
+                await session.commit()
                 # Self-heal every pass so neither the graph nor portfolio/canonical
                 # state accumulates rot. repair_state is idempotent; it covers
                 # classes the graph audit's `ok` flag doesn't track (e.g. stale
@@ -1747,6 +1753,7 @@ class AutomationCoordinator:
                     f"repaired={repair['total_repaired']} "
                     f"investment_edges_restored={graph_repair['edges_created']} "
                     f"lineage_enriched={lineage['enriched']} "
+                    f"quotations_rebound={rebound['bound']}/{rebound['checked']} "
                     f"coverage_duplicates={len(audit.duplicate_coverage_subjects)} "
                     f"conclusion_duplicates={len(audit.duplicate_conclusion_subjects)} "
                     f"edge_duplicates={len(audit.duplicate_edges)} "
@@ -1820,12 +1827,19 @@ class AutomationCoordinator:
                             else "The data check found no duplicate records or broken links, "
                             f"and recorded where {_counted(lineage['enriched'], 'source')} came from."
                         )
+                    )
+                    + (
+                        f" Found {_counted(rebound['bound'], 'earlier unmatched quotation')} "
+                        f"in its source, of {rebound['checked']} checked again."
+                        if rebound["checked"]
+                        else ""
                     ),
                     metadata={
                         **audit.model_dump(mode="json"),
                         "repair": repair,
                         "investment_edge_repair": graph_repair,
                         "lineage_backfill": lineage,
+                        "quotation_rebind": rebound,
                     },
                 )
             except Exception as exc:

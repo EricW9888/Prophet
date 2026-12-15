@@ -358,3 +358,102 @@ def test_every_elided_part_must_be_found_once(quote):
         {"supporting_quote": quote}, "derived", text, source_item=retained_item(text)
     )
     assert binding["status"] == "unbound"
+
+
+def _earlier_unbound(item, text, statement, quote):
+    """A binding as the first matcher stored it when it found no match."""
+    return {
+        "version": 1,
+        "status": "unbound",
+        "assertion_hash": text_digest(statement),
+        "source_item_id": str(item.id),
+        "raw_evidence_id": str(item.raw_evidence_id),
+        "document_hash": text_digest(text),
+        "coordinate_unit": "unicode_codepoints",
+        "semantic_verification": False,
+        "proposed_quote": quote,
+        "reason": "The passage could not be located uniquely in the submitted text.",
+    }
+
+
+async def test_quotations_an_older_matcher_left_unbound_are_checked_again(
+    workflow_session, monkeypatch
+):
+    session = workflow_session
+    text = (
+        "Overview. The board said “Helix will not seek approval” this year. "
+        "Later, the board said “Helix will not seek approval” again."
+    )
+    evidence, item = await source_fixture(session, text)
+    second = text.rindex("Later")
+    retyped = '"Helix will not seek approval"'
+    rows = {
+        name: KnowledgeMutation(
+            node_type="fact",
+            node_id=uuid4(),
+            change_type="created",
+            metadata_json=metadata,
+        )
+        for name, metadata in {
+            # Retyped marks, in a window holding only the second mention.
+            "windowed": {
+                "source_passage": _earlier_unbound(item, text, "No approval", retyped),
+                "source_text_window": {"input_start": second, "end": len(text)},
+            },
+            # The same quotation over the whole text is ambiguous: two mentions.
+            "whole": {
+                "source_passage": _earlier_unbound(item, text, "No approval", retyped)
+            },
+            # Proposed against text that has since changed.
+            "changed": {
+                "source_passage": _earlier_unbound(
+                    item, text + " Amended.", "No approval", retyped
+                )
+            },
+            # Already bound: not this pass's business.
+            "bound": {
+                "source_passage": bind_source_passage(
+                    {"supporting_quote": "Overview."},
+                    "Overview",
+                    text,
+                    source_item=item,
+                )
+            },
+        }.items()
+    }
+    session.add_all(rows.values())
+    await session.flush()
+    monkeypatch.setattr(
+        "investos.services.translation.TranslationService.original",
+        AsyncMock(side_effect=LookupError),
+    )
+
+    result = await SourcePassageService(session).rebind_unbound(limit=100)
+
+    assert result == {"checked": 3, "bound": 1, "source_changed": 1}
+    windowed = rows["windowed"].metadata_json
+    assert windowed["source_passage"]["status"] == "bound"
+    assert windowed["source_passage"]["start"] > second
+    assert windowed["source_passage"]["assertion_hash"] == text_digest("No approval")
+    assert windowed["superseded_source_passages"][0]["status"] == "unbound"
+    nodes = [
+        {
+            "id": rows["windowed"].node_id,
+            "type": "fact",
+            "text": "No approval",
+            "source": {"source_item_id": str(item.id)},
+        }
+    ]
+    await SourcePassageService(session).attach(nodes)
+    # The source's own words; enclosing quotation marks are not part of them.
+    assert nodes[0]["source_passage"]["quote_selector"]["exact"] == (
+        "Helix will not seek approval"
+    )
+    assert rows["whole"].metadata_json["source_passage"]["status"] == "unbound"
+    changed = rows["changed"].metadata_json["source_passage"]
+    assert changed["status"] == "unbound" and "changed" in changed["reason"]
+    assert "superseded_source_passages" not in rows["bound"].metadata_json
+
+    # Each record is checked once by a matcher.
+    again = await SourcePassageService(session).rebind_unbound(limit=100)
+    assert again["checked"] == 0
