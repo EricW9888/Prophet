@@ -12,7 +12,7 @@ from sqlalchemy.pool import NullPool
 from investos.config import settings
 from investos.models.entity import Entity, Security
 from investos.models.portfolio import Position, Transaction
-from investos.services import decision as decision_module
+from investos.services import market_data
 from investos.services.decision import DecisionService
 from investos.services.runtime_settings import RuntimeSettingsStore
 
@@ -47,7 +47,7 @@ async def test_each_trade_is_measured_against_the_index_since(
     runtime.market_data.enabled = True
     runtime.market_data.provider = "yahoo_finance"
     monkeypatch.setattr(RuntimeSettingsStore, "load", lambda: runtime)
-    monkeypatch.setattr(decision_module, "_CHART_CACHE", {})
+    monkeypatch.setattr(market_data, "_DAILY_CHARTS", {})
     ticker = f"SYN{uuid4().hex[:5].upper()}"
     charts = {
         "SYNIDX": _closes(100.0, 104.0, 110.0, 117.0, 999.0),

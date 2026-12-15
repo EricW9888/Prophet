@@ -1073,3 +1073,37 @@ class MarketDataService:
         except (TypeError, ValueError):
             return None
         return number if math.isfinite(number) else None
+
+
+# Daily closes settle once a day, so one fetch per ticker per day serves every
+# reader: the trade journal and the priced-in assessments. Each ticker keeps the
+# chart reaching furthest back; a later request starting earlier replaces it.
+_DAILY_CHARTS: dict[str, tuple[date, date, dict[str, object]]] = {}
+_DAILY_CHART_FETCHES = 6
+
+
+async def daily_charts(
+    session: AsyncSession, tickers: list[str], *, start: datetime, now: datetime
+) -> dict[str, dict[str, object] | None]:
+    """Daily charts from shortly before ``start`` to ``now``; None when unavailable."""
+    period_start = start - timedelta(days=10)
+    period_end = datetime(now.year, now.month, now.day, tzinfo=UTC)
+    market = MarketDataService(session)
+    gate = asyncio.Semaphore(_DAILY_CHART_FETCHES)
+
+    async def one(ticker: str) -> dict[str, object] | None:
+        held = _DAILY_CHARTS.get(ticker)
+        if held and held[0] == now.date() and held[1] <= period_start.date():
+            return held[2]
+        async with gate:
+            try:
+                chart = await market.fetch_chart_series(
+                    ticker, period_start=period_start, period_end=period_end
+                )
+            except (httpx.HTTPError, ValueError):
+                return None
+        _DAILY_CHARTS[ticker] = (now.date(), period_start.date(), chart)
+        return chart
+
+    fetched = await asyncio.gather(*(one(ticker) for ticker in tickers))
+    return dict(zip(tickers, fetched))

@@ -25,6 +25,7 @@ import { dayChangeTotal } from "@/lib/positions-table";
 import { isFinishedPaperRun, shadowCheckpointActivity, shadowCheckpointFellBack, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { rankedBy } from "@/lib/briefing-label";
+import { channelText, pricedInFigures, pricedInSummary } from "@/lib/priced-in";
 import { briefingResearchHref, reviewChallengeHref, reviewConcernHref, reviewRecordLink, reviewSubject } from "@/lib/workflows";
 
 const KIND_LABEL = { danger: "Potential risk", opportunity: "Potential opportunity", context: "Context" } as const;
@@ -179,6 +180,30 @@ export default function TodayPage() {
                         <p className="mt-1 text-sm leading-relaxed text-muted">
                           <span className="font-medium text-foreground">What it could change</span>{" "}{story.why_it_matters}
                         </p>
+                      ) : null}
+                      {story.implication?.priced_in.length ? (
+                        <div className="mt-1 text-sm leading-relaxed text-muted">
+                          <p>
+                            <span className="font-medium text-foreground">Priced in?</span>{" "}
+                            {pricedInSummary(story.implication.priced_in)}
+                          </p>
+                          <details className="mt-1 text-xs">
+                            <summary className="cursor-pointer font-medium text-action">How it could act</summary>
+                            {story.implication.summary ? <p className="mt-1">{story.implication.summary}</p> : null}
+                            <ul className="mt-1 space-y-1">
+                              {story.implication.channels.map((channel) => (
+                                <li key={channel.name}>
+                                  <span className="font-medium text-foreground">{channelText(channel)}.</span> {channel.reasoning}
+                                </li>
+                              ))}
+                            </ul>
+                            {story.implication.priced_in.map((entry) => (
+                              <p key={entry.ticker} className="mt-1"><span className="font-medium text-foreground">{pricedInFigures(entry)}</span> {entry.reasoning}</p>
+                            ))}
+                            {story.implication.evidence_needed ? <p className="mt-1"><span className="font-medium text-foreground">Would settle it:</span> {story.implication.evidence_needed}</p> : null}
+                            <p className="mt-1">Moves are close to close against the benchmark since the source became public. Prices move for many reasons, so a move is compared with what this development implies and with how much the security usually moves, not taken as its effect.</p>
+                          </details>
+                        </div>
                       ) : null}
                       {story.next_check ? (
                         <p className="mt-1 text-sm leading-relaxed text-muted">

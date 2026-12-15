@@ -510,6 +510,20 @@ their ordinary candidate limits. The event needs a passage bound to the same
 current publisher receipt. A partly read document can qualify through its stored
 event. The briefing ends its database read transaction before model ranking
 and review.
+
+For each danger and opportunity in the briefing, a background job
+(`services/implication.py`) asks whether the development is already priced in.
+Code measures each holding, and the story's own company, against the benchmark
+close to close. It uses three windows: the first two closes after the source
+became public, every close since, and the five before. Each window comes with
+the security's typical difference from the benchmark over earlier windows of
+the same length. The model names the economic channels the development acts
+through, with direction, size, horizon and order, and which channel dominates.
+It then judges each affected security against those measurements: not priced,
+partly priced, fully priced, overreaction, or cannot tell. The judgement is
+stored as an implication with its channels, its dominant-channel assessment,
+and per-security assessments that keep the measurement they were given. Today
+shows it under the story.
 Broad Chat research uses the same verified passages from retained releases.
 Their event dates and evidence links remain available during a search outage.
 Fresh feed checks retain their own coverage window.

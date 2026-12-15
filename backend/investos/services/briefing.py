@@ -238,6 +238,41 @@ class BriefingReportedDate(BaseModel):
     evidence_id: str
 
 
+class BriefingChannel(BaseModel):
+    name: str
+    direction: str
+    magnitude: str
+    order: str
+    time_horizon: str
+    reasoning: str
+    dominant: bool = False
+
+
+class BriefingPricedIn(BaseModel):
+    ticker: str
+    assessment: str
+    reasoning: str
+    benchmark: str | None = None
+    # Close to close since the development became public.
+    stock_return: float | None = None
+    benchmark_return: float | None = None
+    measured_from: str | None = None
+    measured_to: str | None = None
+    # Its usual difference from the benchmark over as many closes.
+    typical_excess: float | None = None
+
+
+class BriefingImplication(BaseModel):
+    """Whether a development is already priced in, channel by channel."""
+
+    summary: str
+    assessed_at: datetime
+    dominant_reasoning: str | None = None
+    evidence_needed: str | None = None
+    channels: list[BriefingChannel] = Field(default_factory=list)
+    priced_in: list[BriefingPricedIn] = Field(default_factory=list)
+
+
 class BriefingStory(BaseModel):
     key: str
     title: str | None = None
@@ -265,6 +300,9 @@ class BriefingStory(BaseModel):
     related_reporting: list[BriefingReference] = Field(default_factory=list)
     next_check: str | None = None
     upcoming: BriefingReportedDate | None = None
+    # Attached when read, from the stored assessment; never written with the
+    # ranking.
+    implication: BriefingImplication | None = None
 
 
 class Briefing(BaseModel):
@@ -993,10 +1031,24 @@ async def current_briefing(session: AsyncSession) -> Briefing:
         and all(story.lead_statement in story.statements for story in stored.stories)
     ):
         stored = await _label_saved_publishers(session, stored)
-        return _without_dismissed(await _add_stored_dates(session, stored))
-    stories = await candidate_stories(session)
-    return _without_dismissed(
-        await _add_stored_dates(
-            session, Briefing(basis="recall", stories=stories[:RANKED_STORIES])
+        return await _with_implications(
+            session, _without_dismissed(await _add_stored_dates(session, stored))
         )
+    stories = await candidate_stories(session)
+    return await _with_implications(
+        session,
+        _without_dismissed(
+            await _add_stored_dates(
+                session, Briefing(basis="recall", stories=stories[:RANKED_STORIES])
+            )
+        ),
     )
+
+
+async def _with_implications(session: AsyncSession, briefing: Briefing) -> Briefing:
+    from investos.services.implication import story_implications
+
+    found = await story_implications(session, briefing.stories)
+    for story in briefing.stories:
+        story.implication = found.get(story.key)
+    return briefing
