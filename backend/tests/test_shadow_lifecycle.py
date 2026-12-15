@@ -1083,3 +1083,91 @@ async def test_a_checkpoint_without_a_model_plan_waits_and_a_later_plan_runs_it(
     assert details["progress"]["step_count"] == 2
     assert "checkpoint_deferral" not in details
     assert [entry["plan_source"] for entry in details["checkpoint_log"]] == ["provider"]
+
+
+async def test_a_planned_trade_whose_size_is_already_met_is_recorded_as_a_hold(
+    session, monkeypatch
+):
+    now = datetime.now(UTC)
+    position = SimpleNamespace(
+        security_id=uuid4(),
+        quantity=1,
+        avg_cost_basis=100,
+        current_price=100,
+        market_value=100,
+        list_type="holding",
+    )
+    # The paper account starts from the real holding.
+    state = snapshot(now)
+    state["shadow_state"]["positions"] = [
+        {
+            "security_id": str(position.security_id),
+            "quantity": 1.0,
+            "avg_cost_basis": 100.0,
+            "current_price": 100.0,
+            "marked_at": None,
+        }
+    ]
+    row = ShadowExperiment(
+        name="Capped catalyst",
+        policy_description="Buy ahead of the print, at most the current position",
+        start_point=now - timedelta(days=1),
+        end_point=now + timedelta(days=30),
+        initial_portfolio_state_json=deepcopy(state),
+        run_status="queued",
+    )
+    session.add(row)
+    await session.flush()
+    service = setup_service(session, monkeypatch, state)
+    monkeypatch.setattr(
+        service, "_positions_with_stance", AsyncMock(return_value=[(position, None)])
+    )
+    monkeypatch.setattr(service, "_security_ticker", AsyncMock(return_value="HELD"))
+    monkeypatch.setattr(service, "_security_name", AsyncMock(return_value="Held"))
+    monkeypatch.setattr(service, "_resolve_guidance", AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        service,
+        "_build_checkpoint_plan",
+        AsyncMock(
+            return_value={
+                "_checkpoint_source": "provider",
+                "decisions": [
+                    {
+                        "ticker": "HELD",
+                        "action": "buy",
+                        "position_multiplier": 1,
+                        "rationale": "Hold the position already in place.",
+                    }
+                ],
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        service, "_maybe_run_shadow_research", AsyncMock(return_value=None)
+    )
+
+    await service.run_experiment(row.id)
+
+    step = row.final_portfolio_state_json["run_details"]["run_log"][0]
+    assert step["action"] == "hold"
+    assert step["model_action"] == "buy"
+    assert "already met, so nothing was bought" in step["rationale"]
+    checkpoint = row.final_portfolio_state_json["run_details"]["checkpoint_log"][0]
+    assert "HELD: buy" not in checkpoint["summary"]
+    assert (
+        await session.scalar(
+            sa.select(sa.func.count())
+            .select_from(ShadowOrder)
+            .where(ShadowOrder.experiment_id == row.id)
+        )
+        == 0
+    )
+
+
+def test_a_met_target_weight_says_what_is_held_against_it():
+    assert ShadowService._size_already_met(
+        "buy", {"target_weight_pct": 4.5}, 10, 100.0, 11_000.0
+    ) == (
+        "The paper account already holds 9.1% against the plan's 4.5%, "
+        "so nothing was bought."
+    )
