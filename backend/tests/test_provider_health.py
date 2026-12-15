@@ -2606,7 +2606,9 @@ async def test_a_passed_check_that_read_a_document_is_recorded_as_real_work(
     sent = []
 
     async def answer(**kwargs):
-        sent.append(kwargs)
+        from investos.core.llm import _judged_by_progress
+
+        sent.append({**kwargs, "by_progress": _judged_by_progress(300)})
         return {"primary_subject": "Example Co."}
 
     monkeypatch.setattr(
@@ -2619,13 +2621,19 @@ async def test_a_passed_check_that_read_a_document_is_recorded_as_real_work(
     assert status["last_probe_kind"] == "real_work"
     assert sent[0]["user_prompt"] == request["user_prompt"]
     assert sent[0]["timeout_seconds"] == 300
+    assert sent[0]["by_progress"]  # timed as the real work is
 
 
 async def test_without_a_stored_document_the_check_says_only_reachable(monkeypatch):
     async def nothing():
         return None
 
+    timed_by_progress = []
+
     async def answer(**kwargs):
+        from investos.core.llm import _judged_by_progress
+
+        timed_by_progress.append(_judged_by_progress(300))
         return {"ok": True}
 
     monkeypatch.setattr(provider_health_module, "_connection_check_request", nothing)
@@ -2635,6 +2643,7 @@ async def test_without_a_stored_document_the_check_says_only_reachable(monkeypat
     assert status["state"] == "recovering"
     assert status["last_probe_kind"] == "reachability"
     assert ProviderHealthStore.read().last_probe_kind == "reachability"
+    assert timed_by_progress == [False]
 
 
 def test_a_stale_retry_time_is_not_shown_for_a_refusal_that_needs_a_person():

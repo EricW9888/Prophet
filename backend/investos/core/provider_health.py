@@ -34,6 +34,8 @@ from investos.core.service_errors import service_explanation
 logger = logging.getLogger(__name__)
 _call_depth = ContextVar("provider_call_depth", default=0)
 _probe_call = ContextVar("provider_probe_call", default=False)
+# A check that sends Prophet's real work is timed as that work is.
+_real_work_check = ContextVar("provider_real_work_check", default=False)
 _admission_interrupted = ContextVar("provider_admission_interrupted", default=False)
 RECOVERY_LEASE_GRACE_SECONDS = 30
 
@@ -1257,13 +1259,19 @@ async def probe_llm_provider(*, provider=None, model=None, manual=False):
         if request is not None:
             # The check is the document reader's own request: its prompt,
             # schema and time limit over a stored public document. It reaches
-            # only this connection (an explicit provider bypasses failover).
-            async with request_deadline(request["timeout_seconds"]):
-                result = await call_llm_json(
-                    **request,
-                    provider_override=provider,
-                    **({"model": model} if model else {}),
-                )
+            # only this connection (an explicit provider bypasses failover),
+            # and is timed as that work is, by progress: a thinking model
+            # that keeps producing tokens passes as its real work would.
+            real_work = _real_work_check.set(True)
+            try:
+                async with request_deadline(request["timeout_seconds"]):
+                    result = await call_llm_json(
+                        **request,
+                        provider_override=provider,
+                        **({"model": model} if model else {}),
+                    )
+            finally:
+                _real_work_check.reset(real_work)
             if not isinstance(result, dict) or not result:
                 raise ValueError("The check returned no structured result")
         else:

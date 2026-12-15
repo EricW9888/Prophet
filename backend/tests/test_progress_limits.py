@@ -9,7 +9,11 @@ import pytest
 from investos.config import settings
 from investos.core import llm
 from investos.core.llm import AsyncRateLimiter
-from investos.core.provider_health import _probe_call, request_deadline
+from investos.core.provider_health import (
+    _probe_call,
+    _real_work_check,
+    request_deadline,
+)
 
 
 @pytest.fixture
@@ -52,6 +56,16 @@ async def test_a_health_check_keeps_its_total_limit(one_second_limit):
                 await _tokens_for(2.1)
     finally:
         _probe_call.reset(token)
+
+
+async def test_a_check_sending_real_work_is_timed_like_that_work(one_second_limit):
+    probe, real_work = _probe_call.set(True), _real_work_check.set(True)
+    try:
+        async with request_deadline(1):
+            await _tokens_for(2.1)
+    finally:
+        _real_work_check.reset(real_work)
+        _probe_call.reset(probe)
 
 
 async def test_a_caller_asking_for_a_quick_answer_keeps_its_total_limit(

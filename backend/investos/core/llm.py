@@ -26,6 +26,7 @@ from investos.core.provider_health import (
     LLMProviderCooldownError,
     ProviderHealthStore,
     _probe_call,
+    _real_work_check,
     active_connection,
     current_deadline,
     exceeds_context_window,
@@ -96,11 +97,12 @@ def _judged_by_progress(budget: float | None) -> bool:
     producing tokens is working, however long its answer takes, and a request
     fails when nothing arrives for its limit. A person's request (a Chat turn),
     a health check, and a caller that asked for a quicker answer than the
-    general limit keep a limit on the whole request."""
+    general limit keep a limit on the whole request. A check that sends real
+    work is timed as that work."""
     shared = settings.LLM_TIMEOUT_SECONDS or settings.CODEX_TIMEOUT_SECONDS
     return (
         not _interactive_call.get()
-        and not _probe_call.get()
+        and (not _probe_call.get() or _real_work_check.get())
         and budget is not None
         and budget >= shared
     )
