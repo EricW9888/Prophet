@@ -132,6 +132,10 @@ retype; a quotation that elides text with an ellipsis binds each part
 separately, and each part must occur once. The shown passage is the source's
 own text, its parts joined by an ellipsis. Research answers bind the same way.
 The assertion hash prevents an edited statement from inheriting an old anchor.
+Each binding records the matcher version that made it. When the matcher
+improves, the hourly data check searches again for quotations an older version
+left unbound, in the same text (confirmed by its hash) and the same window the
+model was shown, and keeps the earlier binding beside the new one.
 Ambiguous, missing or stale matches remain explicit gaps. Graph details and
 retrieval use the same projection, including source context before and after
 the quote. Prompt compaction keeps the quotation intact. Context is an excerpt,

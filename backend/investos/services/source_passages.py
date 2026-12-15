@@ -5,7 +5,7 @@ from hashlib import sha256
 from types import SimpleNamespace
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Integer, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.models.evidence import SourceItem
@@ -14,6 +14,13 @@ from investos.models.knowledge_mutation import KnowledgeMutation
 
 def text_digest(text: str) -> str:
     return sha256(text.encode("utf-8")).hexdigest()
+
+
+# The quotation matcher's version, apart from the locator format ("version").
+# 2: whitespace, quotation marks and dashes are folded, and an elided quotation
+# binds part by part. A quotation an older matcher left unbound is checked
+# again by the current one, against the same text (`rebind_unbound`).
+MATCHER_VERSION = 2
 
 
 def bind_source_passage(
@@ -28,6 +35,7 @@ def bind_source_passage(
     quote = payload.get("supporting_quote")
     base = {
         "version": 1,
+        "matcher": MATCHER_VERSION,
         "status": "unbound",
         "assertion_hash": text_digest(statement),
         "source_item_id": str(source_item.id),
@@ -315,3 +323,93 @@ class SourcePassageService:
                     retained.get(item_id),
                     document_hash=digests.get(item_id),
                 )
+
+    async def _text_for(self, item: SourceItem | None, document_hash: str | None):
+        """The text a quotation was proposed against, or None if it changed."""
+        if item is None or not document_hash:
+            return None
+        text = item.extracted_text or ""
+        if text_digest(text) == document_hash:
+            return text
+        from investos.services.translation import TranslationService
+
+        try:
+            _, content, digest = await TranslationService(self.session).original(
+                item.raw_evidence_id
+            )
+        except (LookupError, ValueError):
+            return None
+        return content if digest == document_hash else None
+
+    async def rebind_unbound(self, *, limit: int) -> dict:
+        """Check quotations an older matcher left unbound with the current one.
+
+        Each is searched in the same text, confirmed by its document hash, and
+        the same window the model was shown. The earlier binding is kept in
+        `superseded_source_passages`. A record is checked once per matcher."""
+        passage = KnowledgeMutation.metadata_json["source_passage"]
+        rows = (
+            await self.session.scalars(
+                select(KnowledgeMutation)
+                .where(
+                    KnowledgeMutation.change_type == "created",
+                    passage["status"].astext == "unbound",
+                    func.coalesce(passage["matcher"].astext.cast(Integer), 1)
+                    < MATCHER_VERSION,
+                )
+                .order_by(KnowledgeMutation.created_at, KnowledgeMutation.id)
+                .limit(max(1, limit))
+            )
+        ).all()
+        item_ids = {
+            self._item_id(row.metadata_json["source_passage"]) for row in rows
+        } - {None}
+        items = (
+            {
+                item.id: item
+                for item in await self.session.scalars(
+                    select(SourceItem).where(SourceItem.id.in_(item_ids))
+                )
+            }
+            if item_ids
+            else {}
+        )
+        texts: dict[tuple[UUID | None, str | None], str | None] = {}
+        result = {"checked": len(rows), "bound": 0, "source_changed": 0}
+        for row in rows:
+            earlier = row.metadata_json["source_passage"]
+            item_id = self._item_id(earlier)
+            key = (item_id, earlier.get("document_hash"))
+            if key not in texts:
+                texts[key] = await self._text_for(items.get(item_id), key[1])
+            text = texts[key]
+            if text is None:
+                result["source_changed"] += 1
+                current = {
+                    **earlier,
+                    "matcher": MATCHER_VERSION,
+                    "reason": "The source text changed after the quotation was proposed.",
+                }
+            else:
+                current = bind_source_passage(
+                    {"supporting_quote": earlier.get("proposed_quote")},
+                    "",
+                    text,
+                    source_item=SimpleNamespace(
+                        id=item_id, raw_evidence_id=earlier.get("raw_evidence_id")
+                    ),
+                    window=row.metadata_json.get("source_text_window"),
+                    document_hash=earlier.get("document_hash"),
+                )
+                current["assertion_hash"] = earlier.get("assertion_hash")
+                result["bound"] += current["status"] == "bound"
+            row.metadata_json = {
+                **row.metadata_json,
+                "source_passage": current,
+                "superseded_source_passages": [
+                    *(row.metadata_json.get("superseded_source_passages") or []),
+                    earlier,
+                ],
+            }
+        await self.session.flush()
+        return result
