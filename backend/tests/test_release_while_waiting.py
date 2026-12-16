@@ -1,5 +1,6 @@
-"""A reader gives its database connection back before waiting on a model."""
+"""Model calls give the caller's database connections back while they wait."""
 
+import asyncio
 from uuid import uuid4
 
 from sqlalchemy import delete, func, select, update
@@ -66,26 +67,63 @@ async def test_a_transaction_that_wrote_is_left_for_its_owner():
         await engine.dispose()
 
 
-async def test_the_reader_holds_no_transaction_while_the_model_answers(monkeypatch):
-    from investos.workers.extraction import ExtractionWorker
-
+async def test_a_transaction_holding_a_lock_is_left_open():
     engine = await _engine()
-    seen = []
-
-    async def model(**_request):
-        seen.append(session.in_transaction())
-        return {}
-
-    monkeypatch.setattr("investos.workers.extraction.call_llm_json", model)
     try:
-        async with AsyncSession(engine, expire_on_commit=False) as session:
-            await session.scalar(select(func.count()).select_from(Source))
-            try:
-                await ExtractionWorker(session)._extract_structured_data(
-                    "A synthetic filing", "Synthetic Corp reported revenue."
-                )
-            except Exception:  # noqa: BLE001 - only the call's moment matters
-                pass
-            assert seen == [False]
+        for lock in ("row", "advisory", "savepoint"):
+            async with AsyncSession(engine, expire_on_commit=False) as session:
+                if lock == "row":
+                    await session.scalar(select(Source.id).limit(1).with_for_update())
+                elif lock == "advisory":
+                    await session.execute(
+                        select(func.pg_advisory_xact_lock(func.hashtext("synthetic")))
+                    )
+                else:
+                    await session.begin_nested()
+                    await session.scalar(select(Source.id).limit(1))
+                assert not await end_read_only_transaction(session), lock
+                assert session.in_transaction(), lock
+                await session.rollback()
     finally:
         await engine.dispose()
+
+
+async def test_a_model_call_lets_go_of_the_callers_read_only_transactions():
+    from investos.core import llm
+    from investos.db import async_session_maker
+    from investos.db import engine as shared_engine
+
+    seen = []
+
+    async def call(*_route):
+        seen.append(session.in_transaction())
+        return {"ok": True}
+
+    # Connections pooled by earlier tests belong to their event loops.
+    await shared_engine.dispose()
+    try:
+        async with async_session_maker() as session:
+            await session.scalar(select(func.count()).select_from(Source))
+            assert session.in_transaction()
+            await llm._with_failover(call, role="bulk", public=True, allowed=False)
+        assert seen == [False]
+    finally:
+        await shared_engine.dispose()
+
+
+async def test_a_child_task_leaves_its_parents_session_alone():
+    from investos.db import async_session_maker
+    from investos.db import engine as shared_engine
+    from investos.db import release_idle_sessions
+
+    # Connections pooled by earlier tests belong to their event loops.
+    await shared_engine.dispose()
+    try:
+        async with async_session_maker() as session:
+            await session.scalar(select(func.count()).select_from(Source))
+            await asyncio.create_task(release_idle_sessions())
+            assert session.in_transaction()
+            await release_idle_sessions()
+            assert not session.in_transaction()
+    finally:
+        await shared_engine.dispose()

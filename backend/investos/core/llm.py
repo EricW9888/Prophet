@@ -1397,6 +1397,11 @@ async def _with_failover(
     in the owner's order, moving on when one is cooling down or rate-limited. Each has its own health circuit and rate
     limiter. One record covers each route, including any retries within it.
     An explicit provider bypasses the configured fallback order."""
+    from investos.db import release_idle_sessions
+
+    # A model can take minutes: the caller's read-only transactions should
+    # not hold database connections meanwhile.
+    await release_idle_sessions()
     last: Exception | None = None
     budget = (
         timeout_seconds
@@ -1825,6 +1830,9 @@ async def call_llm_json_streaming(
     provider_override: str | None = None,
     role: str | None = None,
 ) -> dict[str, Any]:
+    from investos.db import release_idle_sessions
+
+    await release_idle_sessions()
     provider = normalize_llm_provider(provider_override or _runtime_llm_provider())
     capability = _assert_llm_provider_allowed(provider)
     timeout = (
