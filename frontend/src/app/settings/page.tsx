@@ -389,7 +389,7 @@ function SettingsWorkspace() {
                                 {targetTab ? (
                                   <Link
                                     href={`/settings?tab=${targetTab}`}
-                                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-action hover:underline"
                                   >
                                     {step.action_label ?? "Open settings"}
                                     <ArrowRight className="h-3.5 w-3.5" />
@@ -397,7 +397,7 @@ function SettingsWorkspace() {
                                 ) : step.href ? (
                                   <a
                                     href={step.href}
-                                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-action hover:underline"
                                   >
                                     {step.action_label ?? "Open"}
                                     <ArrowRight className="h-3.5 w-3.5" />
@@ -446,7 +446,7 @@ function SettingsWorkspace() {
                                 {targetTab ? (
                                   <Link
                                     href={`/settings?tab=${targetTab}`}
-                                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-action hover:underline"
                                   >
                                     {step.action_label ?? "Open settings"}
                                     <ArrowRight className="h-3.5 w-3.5" />
@@ -454,7 +454,7 @@ function SettingsWorkspace() {
                                 ) : step.href ? (
                                   <a
                                     href={step.href}
-                                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-action hover:underline"
                                   >
                                     {step.action_label ?? "Open"}
                                     <ArrowRight className="h-3.5 w-3.5" />

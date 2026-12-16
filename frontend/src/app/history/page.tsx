@@ -152,7 +152,7 @@ export default function HistoryPage() {
                 <span className={gmailHealth.tone === "ok" ? "text-positive" : gmailHealth.tone === "warn" ? "text-negative" : "text-muted"}>
                   {gmailHealth.label}: {gmailHealth.detail}
                 </span>
-                <a href="#statement-reconcile" className="inline-flex items-center gap-1.5 border border-line px-2.5 py-1 font-medium text-action hover:border-line-strong">
+                <a href="#statement-reconcile" className="workspace-control">
                   <ClipboardCheck className="h-3 w-3" />
                   Compare a broker statement
                 </a>

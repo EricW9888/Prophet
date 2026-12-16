@@ -389,7 +389,7 @@ function VerificationWorkspace() {
                     <summary className="cursor-pointer">
                       <span className="font-medium">{(typeCounts[entry.items[0].item_type] && entry.key === entry.items[0].item_type ? typeCounts[entry.items[0].item_type] : entry.items.length).toLocaleString()} {entry.key === entry.items[0].item_type ? "" : "items: "}{entry.label}</span>
                       <span className="mt-1 block text-sm text-muted">{entry.key === entry.items[0].item_type ? "One task, done on one screen." : "The same check for each."} Next step: {entry.items[0].next_action}</span>
-                      {reviewFixLink(entry.items[0]) ? <Link href={reviewFixLink(entry.items[0])!.href} className="mt-3 inline-block border border-line px-3 py-2 text-xs font-medium text-action hover:border-line-strong">{reviewFixLink(entry.items[0])!.label}</Link> : null}
+                      {reviewFixLink(entry.items[0]) ? <Link href={reviewFixLink(entry.items[0])!.href} className="workspace-control mt-3">{reviewFixLink(entry.items[0])!.label}</Link> : null}
                     </summary>
                     <div className="mt-3 space-y-3">{entry.items.map((item) => renderReviewItem(item))}</div>
                   </details>

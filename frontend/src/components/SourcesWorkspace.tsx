@@ -1180,7 +1180,7 @@ function RecentEvidence({
               <div className="flex shrink-0 items-center gap-2">
                 <Link
                   href={`/sources/evidence/${item.id}`}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-900"
+                  className="workspace-control h-9 w-9 px-0"
                   title="Open evidence receipt"
                 >
                   <ExternalLink className="h-4 w-4" />

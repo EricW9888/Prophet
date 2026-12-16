@@ -211,7 +211,7 @@ function HoldingsTable({ holdings }: { holdings: Position[] }) {
                   <span className="flex min-w-0 items-baseline gap-2">
                     <Link href={knowledgeRecordHref("position", pos.id)} aria-label={`What Prophet knows about ${pos.ticker ?? pos.entity_name ?? "this holding"}`} className="font-semibold text-action hover:underline">{pos.ticker ?? pos.security_id}</Link>
                     {pos.entity_name ? <span className="hidden truncate text-xs text-muted sm:inline" title={pos.entity_name}>{pos.entity_name}</span> : null}
-                    <Link href={researchHref({ subject_id: pos.id, subject_type: "position", subject_name: pos.ticker ?? pos.entity_name ?? "Holding" })} aria-label={`Ask Prophet about ${pos.ticker ?? pos.entity_name ?? "this holding"}`} className="ml-auto shrink-0 text-xs text-muted hover:text-action">Ask</Link>
+                    <Link href={researchHref({ subject_id: pos.id, subject_type: "position", subject_name: pos.ticker ?? pos.entity_name ?? "Holding" })} aria-label={`Ask Prophet about ${pos.ticker ?? pos.entity_name ?? "this holding"}`} className="ml-auto shrink-0 text-xs font-medium text-action hover:underline">Ask in Chat</Link>
                   </span>
                 </td>
                 <td className="py-2 text-right tabular-nums">{safeFormatQuantity(pos.quantity)}</td>

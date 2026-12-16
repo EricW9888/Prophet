@@ -966,7 +966,7 @@ function GraphWorkspace() {
                 </div>
                 <Link
                   href={`/chat?session_id=${graphAskResult.session_id}`}
-                  className="inline-flex items-center justify-center rounded-none border border-line-strong px-3 py-1.5 text-xs text-slate-600 hover:border-slate-400 dark:text-slate-300"
+                  className="workspace-control"
                 >
                   Open in chat
                 </Link>

@@ -118,7 +118,7 @@ function Receipt({ evidenceId }: { evidenceId: string }) {
                   href={originalUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm font-semibold text-slate-600 hover:border-line-strong hover:text-slate-900 dark:text-slate-300"
+                  className="workspace-control shrink-0"
                 >
                   {primaryFilingUrl ? "Filing index" : "Open source"}
                   <ExternalLink className="h-4 w-4" />
