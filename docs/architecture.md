@@ -621,6 +621,15 @@ capability registry in `core/providers.py`. The default path uses a hosted
 provider. Local providers remain disabled unless explicitly enabled; Prophet
 does not start Ollama or another local model process.
 
+Switching a connection off, removing it, pointing it at another model, turning
+local models off or resetting settings releases what Prophet holds there. Calls
+still running on that connection stop, and their work fails over to the next
+connection as if the provider had failed (`withdraw_calls` in
+`core/provider_health.py`). A local model server is then no longer asked for
+anything. Ollama models are unloaded at once with `keep_alive: 0`. Another
+local server frees its model under its own idle setting, such as llama.cpp's
+`--sleep-idle-seconds`.
+
 Model output is treated as a proposal. `services/reasoning.py` records the
 analysis result and visible trace. `services/corroboration.py`,
 `services/canonical_state.py`, inference policy, coverage state, and
