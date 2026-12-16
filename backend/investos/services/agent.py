@@ -6643,7 +6643,15 @@ class AgentService:
                 "reason": "The research step named what is still missing.",
             }
         else:
-            research_plan = await self._auto_research_plan(
+            # The answer's review names what is missing; search for those gaps
+            # before asking a planner for other wording.
+            research_plan = self._reviewed_gap_plan(
+                message=payload.message,
+                subject_type=resolved_subject_type,
+                subject_name=resolved_subject_name,
+                reasoning_result=reasoning_result,
+                prior_queries=prior_queries,
+            ) or await self._auto_research_plan(
                 message=payload.message,
                 subject_type=resolved_subject_type,
                 subject_name=resolved_subject_name,
@@ -6710,6 +6718,39 @@ class AgentService:
             "information_needs": research_plan.get("information_needs") or [],
             "plan_reason": research_plan.get("reason"),
         }
+
+    def _reviewed_gap_plan(
+        self,
+        *,
+        message: str,
+        subject_type: str,
+        subject_name: str,
+        reasoning_result: dict[str, Any],
+        prior_queries: tuple[str, ...] = (),
+    ) -> dict[str, Any] | None:
+        """A search for the first gap the answer's review named that has not
+        been searched yet, or None when there is none."""
+        tried = {" ".join(query.casefold().split()) for query in prior_queries}
+        gaps = (reasoning_result.get("answerability") or {}).get(
+            "missing_information"
+        ) or []
+        for gap in gaps:
+            gap = " ".join(str(gap).split())
+            if not gap:
+                continue
+            query = gap if subject_type == "portfolio" else f"{subject_name}: {gap}"
+            if " ".join(query.casefold().split()) in tried:
+                continue
+            return {
+                "should_research": True,
+                "query": query,
+                "target_label": self._auto_research_target_label(
+                    message, subject_name, subject_type
+                ),
+                "information_needs": [gap],
+                "reason": "The answer's review named this as missing.",
+            }
+        return None
 
     async def _auto_research_plan(
         self,
