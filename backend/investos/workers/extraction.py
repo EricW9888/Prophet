@@ -2775,6 +2775,19 @@ class ExtractionWorker:
             cleaned = _UNCLASSIFIED_SUBJECT
             subject_type = "theme"
         subject_name = cleaned
+        # Documents are read side by side. Two that name the same new subject
+        # would each find it missing and add it; one at a time, the second
+        # finds the first's. Held until this document's next save.
+        await self.session.execute(
+            select(
+                func.pg_advisory_xact_lock(
+                    func.hashtext(
+                        f"{'theme' if subject_type == 'theme' else 'entity'}:"
+                        f"{subject_name}"
+                    )
+                )
+            )
+        )
 
         if subject_type == "theme":
             theme = (

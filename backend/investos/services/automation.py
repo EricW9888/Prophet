@@ -16,7 +16,7 @@ from sqlalchemy import desc, select, tuple_
 
 from investos.config import settings
 from investos.core.dates import parse_iso_datetime
-from investos.core.llm import compact_exception_message, model_route_available
+from investos.core.llm import compact_exception_message, model_route_available, room_for
 from investos.core.provider_health import (
     LLMProviderCooldownError,
     ProviderHealthStore,
@@ -2620,41 +2620,86 @@ class AutomationCoordinator:
                 )
 
     async def _run_evidence_processing(self) -> None:
+        """Read waiting documents side by side: as many at once as the models
+        that read them can take now (``room_for``), starting the next as each
+        finishes. A run ends when nothing is due, or when a document could
+        not advance (deferred for a model, or failed); the interval or a
+        signal starts the next."""
         telemetry = self.telemetry["evidence_processing"]
         telemetry.last_run_at = datetime.now(UTC)
+        reading: dict[asyncio.Task, UUID] = {}
+        keep_starting = True
+        try:
+            while True:
+                while keep_starting and len(reading) < room_for("bulk"):
+                    evidence = await self._next_document(
+                        exclude=set(reading.values()), idle=not reading
+                    )
+                    if evidence is None:
+                        keep_starting = False
+                        break
+                    task = asyncio.create_task(self._read_document(evidence.id))
+                    reading[task] = evidence.id
+                if not reading:
+                    return
+                done, _ = await asyncio.wait(
+                    reading, return_when=asyncio.FIRST_COMPLETED
+                )
+                for task in done:
+                    reading.pop(task)
+                    # Reading advanced: there may be more due, so look again.
+                    keep_starting = task.result()
+        except asyncio.CancelledError:
+            for task in reading:
+                task.cancel()
+            await asyncio.gather(*reading, return_exceptions=True)
+            raise
+
+    async def _next_document(self, *, exclude: set, idle: bool):
+        """The next document due, other than those being read. With nothing
+        being read and nothing due, says why on the job's status."""
+        telemetry = self.telemetry["evidence_processing"]
+        private_available = model_route_available(role="bulk")
+        public_only = not private_available and model_route_available(
+            role="bulk", public=True
+        )
+        model_available = private_available or public_only
+        async with async_session_maker() as session:
+            evidence = await EvidenceProcessingService(session).next_due_evidence(
+                model_available=model_available,
+                prefer_recent_publisher=self._recent_publisher_turn,
+                exclude=exclude,
+                **({"public_only": True} if public_only else {}),
+            )
+        if evidence is not None:
+            if model_available:
+                self._recent_publisher_turn = not self._recent_publisher_turn
+            return evidence
+        if idle:
+            health = overall_status()
+            telemetry.provider_deferred = not model_available
+            telemetry.last_status = "no_new_evidence" if model_available else "deferred"
+            telemetry.detail = (
+                "no_pending_evidence"
+                if model_available
+                else f"model_extraction_deferred:{health['state']}; sources read without a model are still added"
+            )
+            telemetry.summary = (
+                "No new documents are waiting to be read."
+                if model_available
+                else "Waiting for a model to read new documents; sources that need no model are still added."
+            )
+        return None
+
+    async def _read_document(self, evidence_id) -> bool:
+        """Read one document, in its own session. True when reading advanced,
+        so more may be due."""
+        telemetry = self.telemetry["evidence_processing"]
         async with async_session_maker() as session:
             try:
-                health = overall_status()
-                private_available = model_route_available(role="bulk")
-                public_only = not private_available and model_route_available(
-                    role="bulk", public=True
-                )
-                model_available = private_available or public_only
-                queue = EvidenceProcessingService(session)
-                evidence = await queue.next_due_evidence(
-                    model_available=model_available,
-                    prefer_recent_publisher=self._recent_publisher_turn,
-                    **({"public_only": True} if public_only else {}),
-                )
-                if not evidence:
-                    telemetry.provider_deferred = not model_available
-                    telemetry.last_status = (
-                        "no_new_evidence" if model_available else "deferred"
-                    )
-                    telemetry.detail = (
-                        "no_pending_evidence"
-                        if model_available
-                        else f"model_extraction_deferred:{health['state']}; sources read without a model are still added"
-                    )
-                    telemetry.summary = (
-                        "No new documents are waiting to be read."
-                        if model_available
-                        else "Waiting for a model to read new documents; sources that need no model are still added."
-                    )
-                    return
                 loop_detail = await ExtractionWorker(
                     session, background_subject_refresh=True
-                ).process_evidence(evidence.id)
+                ).process_evidence(evidence_id)
                 processing = (loop_detail or {}).get("processing") or {}
                 processing_status = processing.get("overall_status") or "unknown"
                 partial = bool(loop_detail and loop_detail.get("partial"))
@@ -2675,61 +2720,48 @@ class AutomationCoordinator:
                     status == "deferred"
                     and telemetry.last_status == "deferred"
                     and telemetry.detail
-                    and f"evidence={evidence.id}" in telemetry.detail
+                    and f"evidence={evidence_id}" in telemetry.detail
                 )
                 telemetry.last_status = status
-                telemetry.detail = f"evidence={evidence.id} outcome={outcome} processing={processing_status}"
+                telemetry.detail = f"evidence={evidence_id} outcome={outcome} processing={processing_status}"
                 telemetry.provider_deferred = bool(
                     loop_detail and loop_detail.get("outcome") == "provider_deferred"
                 )
                 if processing.get("subject_refresh_status") == "pending":
                     self.signal_ready_work("subject_refresh_ready")
-                # Coalesced arrival signals only wake one dispatch. Keep working
-                # while durable attempts advance and another attempt is eligible.
                 state = processing.get("extraction_status")
-                if partial or state in {
+                advanced = partial or state in {
                     "completed",
                     "not_applicable",
                     "retry_scheduled",
                     "retry_exhausted",
                     "blocked_missing_content",
-                }:
-                    if model_available:
-                        self._recent_publisher_turn = not self._recent_publisher_turn
-                    private_available = model_route_available(role="bulk")
-                    public_only = not private_available and model_route_available(
-                        role="bulk", public=True
-                    )
-                    model_available = private_available or public_only
-                    telemetry.provider_deferred = not model_available
-                    if await queue.next_due_evidence(
-                        model_available=model_available,
-                        **({"public_only": True} if public_only else {}),
-                    ):
-                        self.signal_ready_work("evidence_backlog")
+                }
                 outcome_words = EVIDENCE_OUTCOME_WORDS.get(
                     outcome, f"Evidence work: {outcome.replace('_', ' ')}."
                 )
                 if repeated_defer:
                     # Already listed on Activity; Settings still says it.
                     telemetry.summary = outcome_words
-                    return
+                    return advanced
                 self._log_job_action(
                     job_name="evidence_processing",
                     status=telemetry.last_status,
                     summary=outcome_words,
                     metadata={
-                        "evidence_id": str(evidence.id),
+                        "evidence_id": str(evidence_id),
                         "loop_detail": loop_detail,
                         "outcome": outcome,
                     },
                 )
+                return advanced
             except Exception as exc:
                 self._record_job_failure(
                     job_name="evidence_processing",
                     error=exc,
                     summary=f"Evidence processing failed: {describe_failure(exc)}",
                 )
+                return False
 
     async def _run_evidence_subject_refresh(self) -> None:
         name = "evidence_subject_refresh"

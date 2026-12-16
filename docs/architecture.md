@@ -103,7 +103,13 @@ objects are suppressed without merging conflicting statements.
 When a window's structured output overruns the model's output limit, that
 document's window halves for its next attempt, down to `MIN_WINDOW_CHARS`, and
 keeps the narrower size in its source-text progress. Narrowing does not use a
-failure attempt. From a financial table the prompt asks for headline results
+failure attempt.
+Documents are read side by side: the extraction job keeps as many going as
+the connections that can take reading work allow at once (`room_for` in
+`core/llm.py`, their adaptive limits added), starting the next as each
+finishes, so a waiting request lets those limits rise. Each document is claimed
+before it is read. A new company or theme is created under a lock on its name,
+held until that document's next save, so two documents cannot both add it. From a financial table the prompt asks for headline results
 and figures that change a view, not a row-by-row transcription.
 
 Historical investment-object and relationship reindexing use the same windows
