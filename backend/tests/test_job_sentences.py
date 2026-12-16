@@ -30,10 +30,14 @@ def _registered_jobs():
     return jobs
 
 
-def _writes_a_sentence(func: ast.AST) -> bool:
+def _writes_a_sentence(func: ast.AST, methods=None, seen=None) -> bool:
     """A sentence is written outside error handling: telemetry.summary is
     assigned, or the run is logged with a summary. Logging the run without
-    one does not count: Settings would show its telemetry instead."""
+    one does not count: Settings would show its telemetry instead. A helper
+    the job calls (``self._name(...)``) writes it for the job."""
+    methods = methods or {}
+    seen = seen if seen is not None else set()
+    seen.add(id(func))
     in_handlers = {
         id(inner)
         for node in ast.walk(func)
@@ -62,6 +66,16 @@ def _writes_a_sentence(func: ast.AST) -> bool:
             )
         ):
             return True
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "self"
+            and node.func.attr in methods
+            and id(methods[node.func.attr]) not in seen
+            and _writes_a_sentence(methods[node.func.attr], methods, seen)
+        ):
+            return True
     return False
 
 
@@ -75,7 +89,9 @@ def test_every_registered_job_writes_a_sentence_for_a_normal_run():
     jobs = _registered_jobs()
     assert len(jobs) >= 30
     silent = sorted(
-        name for name, method in jobs.items() if not _writes_a_sentence(methods[method])
+        name
+        for name, method in jobs.items()
+        if not _writes_a_sentence(methods[method], methods)
     )
     assert silent == []
 

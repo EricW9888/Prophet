@@ -479,6 +479,24 @@ def _get_rate_limiter() -> AsyncRateLimiter:
 _connection_limiters: dict[tuple, AsyncRateLimiter] = {}
 
 
+def room_for(role: str) -> int:
+    """How many requests for this work the connections that can take it now
+    allow at once: their limits added, each as the limiter has found it so
+    far. Work kept at this level always has a request waiting when a slot
+    frees, which is what lets an adaptive limit rise. At least one."""
+    from investos.core.provider_health import ProviderHealthStore, route_status
+
+    for public in (False, True):
+        room = sum(
+            _limiter_for(connection).slots
+            for connection in _routes(role, public)
+            if ProviderHealthStore.can_admit_work(route_status(connection))
+        )
+        if room:
+            return room
+    return 1
+
+
 def _limiter_for_call() -> AsyncRateLimiter:
     """The main provider's limiter, or the active extra connection's own."""
     connection = active_connection.get()

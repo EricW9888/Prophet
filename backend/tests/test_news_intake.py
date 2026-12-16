@@ -1047,15 +1047,17 @@ async def test_unattended_extraction_interleaves_new_publisher_work_with_backlog
     )
     monkeypatch.setattr(coordinator, "_log_job_action", lambda **kwargs: None)
 
-    await coordinator._run_evidence_processing()
-    assert attempts == older[:1]
     health["state"] = "open"
     await coordinator._run_evidence_processing()
-    assert attempts == older[:1]
+    assert attempts == []
     assert coordinator.telemetry["evidence_processing"].last_status == "deferred"
     health["state"] = "healthy"
-    for _ in range(4):
-        await coordinator._run_evidence_processing()
+    # One run reads every document due, one at a time here (room for one),
+    # alternating new publisher work with the backlog.
+    monkeypatch.setattr("investos.services.automation.room_for", lambda role: 1)
+    await coordinator._run_evidence_processing()
+    assert len(attempts) == 5
+    assert attempts[0] == older[0]
     assert attempts[2] == older[1]
     assert {attempts[1], attempts[3]} == {records[url] for url in new_urls}
     assert attempts[4] == records[backfill]

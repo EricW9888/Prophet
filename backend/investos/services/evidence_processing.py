@@ -387,8 +387,11 @@ class EvidenceProcessingService:
         model_available: bool = True,
         prefer_recent_publisher: bool = False,
         public_only: bool = False,
+        exclude: set | None = None,
     ) -> RawEvidence | None:
-        """Select eligible work, optionally favoring timely publisher first passes."""
+        """Select eligible work, optionally favoring timely publisher first passes.
+        ``exclude`` names documents already being read, which another reader
+        must not pick before their claim is written."""
 
         now = datetime.now(UTC)
         stale_after = _claim_timeout()
@@ -594,6 +597,7 @@ class EvidenceProcessingService:
                 await self.session.execute(
                     eligible_evidence.where(RawEvidence.is_processed.is_(False))
                     .where(RawEvidence.raw_content_ref.is_not(None))
+                    .where(RawEvidence.id.not_in(exclude or ()))
                     .where(model_eligible)
                     .where(
                         or_(

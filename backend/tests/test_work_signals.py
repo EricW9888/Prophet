@@ -157,9 +157,11 @@ async def test_extraction_drains_ready_work_after_one_wake_and_yields_on_deferra
     attempts = []
     deferred = asyncio.Event()
 
-    async def next_due(_service, *, model_available, prefer_recent_publisher=False):
+    async def next_due(
+        _service, *, model_available, prefer_recent_publisher=False, exclude=None
+    ):
         assert model_available
-        return waiting[0]
+        return next((item for item in waiting if item.id not in (exclude or ())), None)
 
     async def extract(_worker, evidence_id):
         attempts.append(evidence_id)
@@ -181,7 +183,8 @@ async def test_extraction_drains_ready_work_after_one_wake_and_yields_on_deferra
         coordinator.signal_ready_work("evidence_arrived")
         await asyncio.wait_for(deferred.wait(), timeout=10)
         telemetry = coordinator.telemetry["evidence_processing"]
-        assert telemetry.last_trigger == "signal:evidence_backlog"
+        # One wake reads both; the deferral ends the run.
+        assert telemetry.last_trigger == "signal:evidence_arrived"
         assert telemetry.last_status == "deferred"
         assert attempts == [first.id, second.id]
         assert "evidence_processing" not in coordinator._pending_signals
