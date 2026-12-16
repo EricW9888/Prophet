@@ -24,12 +24,15 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
+from investos.models.catalog import SourceClaimRecord
+from investos.models.coverage import UnresolvedQuestion
 from investos.models.evidence import (
     EvidenceProcessingState,
     RawEvidence,
     ResearchDiscoveryObservation,
     SourceItem,
 )
+from investos.models.market_setup import MarketSetupSignal
 from investos.models.news import PublisherFeed
 from investos.models.source import Source
 from investos.models.watcher import ActiveWatcher, WatcherEvidenceEvaluation
@@ -41,6 +44,7 @@ from investos.services.edgar_intake import (
     is_edgar_current_report,
     is_edgar_routine_filing,
 )
+from investos.services.question_lifecycle import ACTIVE_QUESTION_STATUSES
 from investos.services.source_text import source_text_coverage
 
 # A current report announcing a material event (results, an acquisition, a
@@ -168,6 +172,32 @@ class SubjectRefreshClaim:
     lease_until: datetime
     persisted_object_count: int
     context: dict[str, Any]
+
+
+def awaited_by_open_work():
+    """A document Prophet fetched for work that is still waiting on it: a
+    research question still open, a source-claim check still pending, a market
+    setup whose outcome is still unscored. Each uses its own check's rule for
+    waiting. Unread, such a document holds its question back until the
+    question gives up waiting and spends another research attempt."""
+    meta = RawEvidence.metadata_json
+    return or_(
+        meta["question_id"].astext.in_(
+            select(cast(UnresolvedQuestion.id, String)).where(
+                UnresolvedQuestion.status.in_(ACTIVE_QUESTION_STATUSES)
+            )
+        ),
+        meta["source_claim_record_id"].astext.in_(
+            select(cast(SourceClaimRecord.id, String)).where(
+                SourceClaimRecord.assessment == "pending"
+            )
+        ),
+        meta["market_setup_signal_id"].astext.in_(
+            select(cast(MarketSetupSignal.id, String)).where(
+                MarketSetupSignal.outcome_status == "unscored"
+            )
+        ),
+    )
 
 
 class EvidenceProcessingService:
@@ -472,7 +502,8 @@ class EvidenceProcessingService:
                 )
             ),
         )
-        followed_tier = case((followed_filing, 0), else_=1)
+        # So does a document that open work is waiting on.
+        followed_tier = case((or_(followed_filing, awaited_by_open_work()), 0), else_=1)
         order = (
             followed_tier,
             ready_key,
