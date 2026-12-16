@@ -23,6 +23,7 @@ import httpx
 from investos.config import settings
 from investos.core.processes import run_process
 from investos.core.provider_health import (
+    ConnectionWithdrawn,
     LLMProviderCooldownError,
     ProviderHealthStore,
     _probe_call,
@@ -1260,6 +1261,8 @@ def model_route_available(
 
 def _worth_failing_over(exc: Exception) -> bool:
     """Retry another route for provider unavailability, not rejected input."""
+    if isinstance(exc, ConnectionWithdrawn):
+        return True
     if exceeds_context_window(exc):
         return True  # A connection with a longer window can take it.
     cause = provider_failure_cause(exc)
@@ -1426,11 +1429,20 @@ async def _with_failover(
                 identity[0] if identity else None,
                 job=work_for.get(),
                 role=recorded_role,
-            ):
+            ) as running:
                 while True:
                     try:
                         result = await call(route, attempt_timeout)
                         break
+                    except asyncio.CancelledError:
+                        # Switched off while running: move on, as from a
+                        # provider that failed. Any other cancellation stands.
+                        if running is not None and running.stopped_by_withdrawal():
+                            raise ConnectionWithdrawn(
+                                f"{running.connection_name} was switched off "
+                                "while this call ran"
+                            ) from None
+                        raise
                     except Exception as exc:
                         # The provider asked for fewer at once and this
                         # connection's limit came down: wait for a slot here
@@ -1547,6 +1559,8 @@ def _outcome_code(exc: BaseException) -> str:
     """Why a model did not answer, short enough to group by."""
     from investos.core.provider_health import provider_failure_cause
 
+    if isinstance(exc, ConnectionWithdrawn):
+        return "withdrawn"
     cause = provider_failure_cause(exc) or exc
     if isinstance(cause, httpx.HTTPStatusError):
         return f"http_{cause.response.status_code}"

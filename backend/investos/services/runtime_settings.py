@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from investos.config import settings
 from investos.core.local_models import release_local_models
 from investos.core.presentation_language import PresentationLanguage
+from investos.core.provider_health import withdraw_calls
 from investos.core.providers import (
     LLM_PROVIDER_CAPABILITIES,
     LLMConnectionProvider,
@@ -385,8 +386,10 @@ class RuntimeSettingsStore:
 
     @classmethod
     async def reset(cls) -> IntegrationSettingsResponse:
+        llm_before = cls.load().llm
         runtime = RuntimeSettings()
         cls.save(runtime)
+        await cls._release_what_stopped(llm_before, runtime.llm)
         return await cls.get_public_settings()
 
     @classmethod
@@ -652,9 +655,7 @@ class RuntimeSettingsStore:
             )
         cls._validate(runtime)
         cls.save(runtime)
-        # A local model this change stopped using is unloaded now, not when
-        # Ollama's own timer expires.
-        await release_local_models(llm_before, runtime.llm)
+        await cls._release_what_stopped(llm_before, runtime.llm)
         return await cls.get_public_settings()
 
     @staticmethod
@@ -717,6 +718,46 @@ class RuntimeSettingsStore:
             data["password_set"] = True
 
         return GmailRuntimeSettings.model_validate(data)
+
+    @classmethod
+    async def _release_what_stopped(cls, before, after) -> None:
+        """Calls still running on a connection this change switched off stop
+        now, and a local model it stopped using is unloaded now, not when the
+        server's own idle timer expires."""
+        withdraw_calls(cls._connections_withdrawn(before, after))
+        await release_local_models(before, after)
+
+    @staticmethod
+    def _connections_withdrawn(before, after) -> set[str]:
+        """Connections that could take work before and no longer can, as they
+        were: switched off, removed, made unusable (local models turned off)
+        or pointed at another server or model."""
+        from investos.core.llm import connection_usable
+
+        def serving(connection, llm) -> bool:
+            return connection.enabled and connection_usable(
+                connection, local_allowed=llm.allow_local_models
+            )
+
+        def target(connection) -> tuple:
+            return (
+                connection.provider,
+                connection.base_url,
+                connection.model,
+                connection.vision_model,
+            )
+
+        now = {connection.name: connection for connection in after.connections}
+        return {
+            connection.name
+            for connection in before.connections
+            if serving(connection, before)
+            and (
+                connection.name not in now
+                or not serving(now[connection.name], after)
+                or target(now[connection.name]) != target(connection)
+            )
+        }
 
     @staticmethod
     def _update_llm(
