@@ -1335,6 +1335,8 @@ export type ConnectionHealth = {
   next_probe_at?: string | null;
   /** Its wait is over; the next real request tries it. */
   trial_due?: boolean;
+  /** Until when a request testing it runs. */
+  lease_until?: string | null;
   /** What the last passed Test sent: the document reader's real request, or a one-line prompt. */
   last_probe_kind?: "real_work" | "reachability" | null;
   last_success_at?: string | null;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { automaticLabel, meanwhileLine, shortModel, unavailableReason, type ModelChoice } from "../src/components/ChatModelMenu";
+import { automaticLabel, choiceNames, meanwhileLine, shortModel, unavailableReason, type ModelChoice } from "../src/components/ChatModelMenu";
 
 const base: ModelChoice = { key: "x", label: "x", kind: "nvidia_nim", state: "healthy", private_context: true, available: true };
 
@@ -32,4 +32,15 @@ test("a chosen model that cannot answer says why and which model answers instead
 test("Automatic names the model it would use, or says none can answer now", () => {
   assert.equal(automaticLabel("vendor/large-model"), "Automatic · large-model");
   assert.equal(automaticLabel(null), "Automatic · no model available now");
+});
+
+test("two choices that would read the same are told apart by their place in Settings", () => {
+  const names = choiceNames([
+    { ...base, key: "a", label: "gemini-4-hydrogen", position: 2 },
+    { ...base, key: "b", label: "gemini-4-hydrogen", position: 3 },
+    { ...base, key: "c", label: "vendor/large-model", position: 1 },
+  ]);
+  assert.equal(names.get("a"), "gemini-4-hydrogen · #2 in Settings");
+  assert.equal(names.get("b"), "gemini-4-hydrogen · #3 in Settings");
+  assert.equal(names.get("c"), "large-model");
 });

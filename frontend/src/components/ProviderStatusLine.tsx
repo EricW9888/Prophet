@@ -90,7 +90,7 @@ export function describeModelChecks(health: Pick<ConnectionHealth, "relationship
   }
   return parts.length ? parts.join("; ") : undefined;
 }
-type ModelHealth = Pick<ConnectionHealth, "state" | "configuration_issue" | "failure_code" | "next_probe_at" | "trial_due" | "last_probe_kind" | "last_success_at" | "last_probe_success_at" | "rarely_answers" | "recent_attempt_count" | "recent_answered_count"> & { failure_detail?: { kind?: string; message?: string } | null };
+type ModelHealth = Pick<ConnectionHealth, "state" | "configuration_issue" | "failure_code" | "next_probe_at" | "trial_due" | "lease_until" | "last_probe_kind" | "last_success_at" | "last_probe_success_at" | "rarely_answers" | "recent_attempt_count" | "recent_answered_count"> & { failure_detail?: { kind?: string; message?: string } | null };
 
 export function describeModelHealth(health: ModelHealth): { label: string; tone: StatusTone; detail?: string } {
   const answered = clock(health.last_success_at);
@@ -110,13 +110,17 @@ export function describeModelHealth(health: ModelHealth): { label: string; tone:
       if (health.trial_due) {
         return { label: "Trying again", tone: "caution", detail: `Last failed because ${failureWords(health.failure_code)}. The next request tests it.` };
       }
+      // A real request is that test, now.
+      if (health.lease_until && Date.parse(health.lease_until) > Date.now()) {
+        return { label: "Trying again", tone: "caution", detail: `A request is testing it now. It last failed because ${failureWords(health.failure_code)}.` };
+      }
       // A test that read a real document makes a connection usable. A one-line
       // check shows only that the key and address work: after such a check the
       // next real request failed 189 times in 453 (7 days to 2026-12-08). A
       // backup gets work only when the connections above it cannot answer, so
       // "no work since" is normal.
       if (health.last_probe_kind !== "real_work") {
-        return { label: "Reachable", tone: "caution", detail: "The key and address work. It has not yet done real work." };
+        return { label: "Reachable", tone: "caution", detail: answered ? `The key and address work. Last answered ${answered}.` : "The key and address work. It has not yet done real work." };
       }
       return { label: "Ready", tone: "positive", detail: `Test read a real document${passed ? ` at ${passed}` : ""}. No work since.` };
     case "open": {

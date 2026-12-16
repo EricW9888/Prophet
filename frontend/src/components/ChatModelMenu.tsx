@@ -19,6 +19,8 @@ export type ModelChoice = {
   health?: Partial<ConnectionHealth> | null;
   private_context: boolean;
   available: boolean;
+  /** Its place in the Settings list. */
+  position?: number;
 };
 
 export type ModelChoices = { automatic_now: string | null; choices: ModelChoice[] };
@@ -26,6 +28,16 @@ export type ModelChoices = { automatic_now: string | null; choices: ModelChoice[
 /** "nvidia/nemotron-3-ultra" -> "nemotron-3-ultra"; a connection keeps its name. */
 export function shortModel(label: string): string {
   return label.split(" · ").map((part) => modelName(part) || part).join(" · ");
+}
+
+/** Each choice's name; where two would read the same, their place in Settings tells them apart. */
+export function choiceNames(choices: ModelChoice[]): Map<string, string> {
+  const counts = new Map<string, number>();
+  for (const choice of choices) counts.set(shortModel(choice.label), (counts.get(shortModel(choice.label)) ?? 0) + 1);
+  return new Map(choices.map((choice) => {
+    const name = shortModel(choice.label);
+    return [choice.key, (counts.get(name) ?? 0) > 1 && choice.position ? `${name} · #${choice.position} in Settings` : name];
+  }));
 }
 
 /** "Automatic · <model>", or that no model can answer now. */
@@ -68,6 +80,7 @@ export default function ChatModelMenu({ value, onChange, disabled }: { value: st
   if (!choices) return null;
   const known = value && choices.choices.some((choice) => choice.key === value) ? value : "";
   const meanwhile = meanwhileLine(choices.choices.find((choice) => choice.key === known), choices.automatic_now);
+  const names = choiceNames(choices.choices);
   return (
     <>
     <label className="inline-flex min-w-0 items-center gap-1 rounded px-2 py-1.5 text-xs font-medium text-muted hover:text-foreground">
@@ -84,7 +97,7 @@ export default function ChatModelMenu({ value, onChange, disabled }: { value: st
           const reason = unavailableReason(choice);
           return (
             <option key={choice.key} value={choice.key} disabled={!choice.private_context || choice.state === "waiting_for_config"} title={reason.detail || undefined}>
-              {shortModel(choice.label)}{reason.label ? ` · ${reason.label}` : ""}
+              {names.get(choice.key)}{reason.label ? ` · ${reason.label}` : ""}
             </option>
           );
         })}
