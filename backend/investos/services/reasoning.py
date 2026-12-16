@@ -16,6 +16,7 @@ from investos.core.llm import (
     call_llm_json,
     compact_exception_message,
     model_route_available,
+    produced_by,
 )
 from investos.core.prompting import (
     compact_packet_context,
@@ -353,8 +354,7 @@ class ReasoningService:
 
     @staticmethod
     def _answering_model() -> str | None:
-        answer = answered_by.get()
-        return answer[2] if answer is not None else None
+        return (produced_by() or {}).get("model")
 
     def _model_used_label(self, result: dict | None = None) -> str:
         if (result or {}).get("is_fallback"):
@@ -363,9 +363,9 @@ class ReasoningService:
             ).strip()
             return f"fallback:{reason}"
         provider = self._provider_label()
-        answer = answered_by.get()
-        if answer is not None and answer[1] != provider:
-            return answer[1]
+        answered = (produced_by() or {}).get("provider")
+        if answered and answered != provider:
+            return answered
         mode = str((result or {}).get("recovery_mode") or "").strip()
         if mode == "reduced_context":
             return f"{provider}:reduced_context"

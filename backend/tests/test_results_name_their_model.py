@@ -7,13 +7,6 @@ from uuid import UUID
 import investos
 from investos.core.llm import SET_BY_PERSON, answered_by, answered_call, produced_by
 
-# Reasoning runs keep a model label in a column of their own; moving them onto
-# ``produced_by`` needs a schema change of its own. Nothing else may be added.
-READ_DIRECTLY = {
-    "investos/services/implication.py",
-    "investos/services/reasoning.py",
-}
-
 
 def test_who_answered_is_read_only_through_produced_by():
     root = Path(investos.__file__).parent
@@ -23,7 +16,7 @@ def test_who_answered_is_read_only_through_produced_by():
         if path.name != "llm.py"
         and re.search(r"\b(answered_by|served_by)\.get\(", path.read_text("utf-8"))
     }
-    assert readers == READ_DIRECTLY, (
+    assert not readers, (
         "Record who produced a result with core.llm.produced_by(), "
         "not by reading answered_by or served_by."
     )
