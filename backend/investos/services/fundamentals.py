@@ -172,6 +172,7 @@ class FundamentalMetricService:
         subject_id: UUID | None,
         position_details: dict[UUID, dict] | None = None,
         limit: int = 12,
+        known_by: datetime | None = None,
     ) -> list[dict[str, Any]]:
         clauses = []
         ticker_filter: set[str] = set()
@@ -245,12 +246,32 @@ class FundamentalMetricService:
             clauses.append(FundamentalMetric.security_id.in_(security_filter))
         if not clauses:
             return []
+        known: list[Any] = []
+        if known_by is not None:
+            # As it stood on a past date: stored by then, and not stated to
+            # have become public or actionable later. Ranked among those, so
+            # a past date gets the best of what was known, not what is left
+            # of today's choice.
+            known.extend(
+                [
+                    FundamentalMetric.created_at <= known_by,
+                    or_(
+                        FundamentalMetric.eligible_action_time.is_(None),
+                        FundamentalMetric.eligible_action_time <= known_by,
+                    ),
+                    or_(
+                        FundamentalMetric.public_time.is_(None),
+                        FundamentalMetric.public_time <= known_by,
+                    ),
+                ]
+            )
 
         rows = (
             (
                 await self.session.execute(
                     select(FundamentalMetric)
                     .where(
+                        *known,
                         FundamentalMetric.is_deprecated.is_(False),
                         # Reported statements travel as their own table
                         # (subject_reported_financials), not as loose rows

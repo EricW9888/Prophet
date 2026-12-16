@@ -213,58 +213,85 @@ async def _holdings_at_a_past_date(session):
     assert ids["SYNLATE"] not in listed
 
 
-async def test_a_past_packet_holds_only_what_was_known_then_and_no_later_judgement(
-    monkeypatch,
-):
-    from investos.services.fundamentals import FundamentalMetricService
-    from investos.services.market_setup import MarketSetupSignalService
+async def test_a_past_packet_holds_only_what_was_known_then_and_no_later_judgement():
+    from investos.models.fundamental import FundamentalMetric
+    from investos.models.market_setup import MarketSetupSignal
     from tests.test_opportunity_discovery import _cleanup_catalog, _seed_universe_member
 
-    def record(name, *, known, public=None, **extra):
-        return {
-            "id": str(uuid4()),
-            "value_text": name,
-            "public_time": (public or known).isoformat() if (public or known) else None,
-            "eligible_action_time": known.isoformat() if known else None,
-            **extra,
-        }
-
     before, after = START - timedelta(days=2), START + timedelta(days=5)
-    metrics = [
-        record(
+    entity, security, member = await _seed_universe_member()
+
+    def metric(name, *, stored, period, **times):
+        return FundamentalMetric(
+            subject_type="entity",
+            subject_id=entity.id,
+            entity_id=entity.id,
+            ticker=security.ticker,
+            metric_name=name,
+            metric_family="growth",
+            value_text=name,
+            as_of=period,
+            created_at=stored,
+            **times,
+        )
+
+    known = [
+        metric(
             "known before",
-            known=before,
-            stale_after=(START - timedelta(days=1)).isoformat(),
+            stored=before,
+            period=before,
+            eligible_action_time=before,
+            stale_after=START - timedelta(days=1),
             freshness_status="current",
         ),
-        record("no time recorded", known=None),
-        # Published before the date, but Prophet only had it afterwards.
-        record("received after", known=after, public=before),
+        # Research rows often state no publication time: when Prophet stored
+        # them is when it knew them.
+        metric("stored before, no time stated", stored=before, period=before),
+        *[
+            metric(
+                f"known before {n}", stored=before, period=before - timedelta(days=n)
+            )
+            for n in range(1, 4)
+        ],
+    ]
+    later = [
+        # Published before the date, but extracted afterwards: newer periods,
+        # so they would take every slot if chosen first and filtered after.
+        *[
+            metric(
+                f"extracted after {n}",
+                stored=after,
+                period=after - timedelta(days=n),
+                public_time=before,
+            )
+            for n in range(5)
+        ],
+        metric(
+            "stored before, published after",
+            stored=before,
+            period=after,
+            public_time=after,
+        ),
     ]
     setups = [
-        record(
-            "setup known before",
-            known=before,
+        MarketSetupSignal(
+            subject_type="entity",
+            subject_id=entity.id,
+            entity_id=entity.id,
+            ticker=security.ticker,
+            signal_name=name,
+            signal_family="volume",
+            value_text=name,
+            created_at=stored,
             outcome_status="confirmed",
             outcome_score=0.9,
             outcome_notes="The move came a week later.",
         )
+        for name, stored in (("setup known before", before), ("setup after", after))
     ]
-
-    async def given(items):
-        return [dict(item) for item in items]
-
-    monkeypatch.setattr(
-        FundamentalMetricService,
-        "relevant_metrics",
-        lambda self, **kwargs: given(metrics),
-    )
-    monkeypatch.setattr(
-        MarketSetupSignalService,
-        "relevant_signals",
-        lambda self, **kwargs: given(setups),
-    )
-    entity, security, member = await _seed_universe_member()
+    async with async_session_maker() as session:
+        session.add_all([*known, *later, *setups])
+        await session.commit()
     try:
         async with async_session_maker() as session:
             past = await ShadowService(session).build_discovery_context(
@@ -277,16 +304,32 @@ async def test_a_past_packet_holds_only_what_was_known_then_and_no_later_judgeme
             for item in past["candidates"]
             if item["security_id"] == str(security.id)
         )
-        signals = candidate
-        assert [item["value_text"] for item in signals["fundamental_metrics"]] == [
-            "known before"
-        ]
+        names = [item["value_text"] for item in candidate["fundamental_metrics"]]
+        # The four best of what was known, not what is left of today's four.
+        assert len(names) == 4
+        assert set(names) <= {item.metric_name for item in known}
+        assert "stored before, no time stated" in names
+        by_name = {
+            item["value_text"]: item for item in candidate["fundamental_metrics"]
+        }
         # Stale as of the date, whatever its status now.
-        assert signals["fundamental_metrics"][0]["freshness_status"] == "stale"
-        [setup] = signals["market_setup_signals"]
+        assert by_name["known before"]["freshness_status"] == "stale"
+        [setup] = candidate["market_setup_signals"]
         assert setup["value_text"] == "setup known before"
         assert not {"outcome_status", "outcome_score", "outcome_notes"} & set(setup)
     finally:
+        async with async_session_maker() as session:
+            await session.execute(
+                delete(FundamentalMetric).where(
+                    FundamentalMetric.entity_id == entity.id
+                )
+            )
+            await session.execute(
+                delete(MarketSetupSignal).where(
+                    MarketSetupSignal.entity_id == entity.id
+                )
+            )
+            await session.commit()
         await _cleanup_catalog(
             entity_id=entity.id, security_id=security.id, member_id=member.id
         )

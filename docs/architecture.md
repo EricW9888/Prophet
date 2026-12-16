@@ -473,9 +473,11 @@ The main state groups are:
   view changed since keeps only the stance and confidence its revisions
   record; and inputs without history (peer exposures, experiment families,
   learned lessons) are withheld and named in the packet. A metric, setup or
-  view evidence item enters only if it records when it became actionable (the
-  latest of publication, intake and extraction) and that is by the date; one
-  that records no time is left out. Judgements made later are removed: a
+  view evidence item enters only if Prophet had stored it by the date and it
+  does not state a later publication or actionable time; a record extracted
+  after the date is left out however early its source was published. Metrics
+  and setups are ranked among what was known then, so a past date gets the
+  best of its own records. Judgements made later are removed: a
   setup's assessed outcome, and freshness as judged now, which is restated as
   of the date. Live discovery keeps reading the current view and holdings.
   A run whose owner lease is still occupied reports `busy` and its lease-expiry
