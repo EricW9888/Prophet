@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { activityStatus, activityTrigger, foldSteps, groupRepeats, stepsLine } from "../src/lib/activity-feed";
+import { activityStatus, activityTrigger, answeredByDetail, answeredByLine, foldSteps, groupRepeats, stepsLine } from "../src/lib/activity-feed";
 
 test("statuses read as words with a tone; unknown codes stay readable", () => {
   assert.deepEqual(activityStatus("ok"), { label: "Done", tone: "positive" });
@@ -66,4 +66,20 @@ test("a completed housekeeping run is a step named by its job; a flagged one is 
   const first = runs[0];
   assert.ok(first.kind === "steps");
   assert.deepEqual(first.counts.map(([label]) => label).sort(), ["entity hygiene", "news capture", "reading the source"]);
+});
+
+test("a step names the models that did it, and a step no model did names none", () => {
+  const one = { answered_by: [{ connection: "connection-2", provider: "openai_compatible", model: "synthetic-large", calls: 2 }] };
+  assert.equal(answeredByLine(one), "synthetic-large");
+  assert.equal(answeredByDetail(one), "Answered by synthetic-large (2 answers)");
+  const two = { answered_by: [
+    { connection: "a", provider: "x", model: "synthetic-large", calls: 1 },
+    { connection: "b", provider: "y", model: null, calls: 1 },
+  ] };
+  assert.equal(answeredByLine(two), "synthetic-large and b");
+  assert.equal(answeredByDetail(two), "Answered by synthetic-large (1 answer), b (1 answer)");
+  const many = { answered_by: ["m1", "m2", "m3"].map((model) => ({ model, calls: 1 })) };
+  assert.equal(answeredByLine(many), "m1 and 2 other models");
+  assert.equal(answeredByLine({}), null);
+  assert.equal(answeredByDetail({ answered_by: "not a list" }), null);
 });

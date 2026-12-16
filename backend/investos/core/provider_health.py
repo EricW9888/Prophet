@@ -953,6 +953,26 @@ active_connection: ContextVar = ContextVar("active_connection", default=None)
 # question asked in Chat. Set by whoever starts the work, read by every call
 # made inside it.
 work_for: ContextVar[str | None] = ContextVar("model_work_for", default=None)
+# Who answered the model calls made for that work since it last logged an
+# action: (connection, provider kind, model) -> calls. Logged actions record
+# it, so each says which models did it.
+models_answered: ContextVar[dict | None] = ContextVar("models_answered", default=None)
+
+
+@contextmanager
+def doing_work(name: str | None):
+    """Mark the work model calls are for, and count who answers them. Work
+    started inside other work (a job asking Chat) keeps the outer count."""
+    work = work_for.set(name)
+    tally = models_answered.set({}) if models_answered.get() is None else None
+    try:
+        yield
+    finally:
+        if tally is not None:
+            models_answered.reset(tally)
+        work_for.reset(work)
+
+
 # Calls waiting on or running at each connection, by connection name.
 _in_flight: dict[str, dict[str, dict]] = {}
 

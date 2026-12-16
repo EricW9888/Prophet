@@ -35,6 +35,7 @@ from investos.core.provider_health import (
     guarded_provider_call,
     hosted_runtime,
     model_work,
+    models_answered,
     observe_local_admission,
     provider_failure_cause,
     provider_retry_seconds,
@@ -1463,6 +1464,9 @@ async def _with_failover(
                         served_by.set(identity[0])
                         answered_by.set(identity)
                         answered_call.set(call_id)
+                        tally = models_answered.get()
+                        if tally is not None:
+                            tally.setdefault(tuple(identity), []).append(str(call_id))
                     await _record_model_call(
                         call_id,
                         identity,

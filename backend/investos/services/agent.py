@@ -32,6 +32,7 @@ from investos.core.prompting import (
 from investos.core.provider_health import (
     LLMProviderCooldownError,
     describe_failure,
+    doing_work,
     provider_failure_cause,
     retryable_provider_failure,
     waiting_for_provider,
@@ -683,8 +684,7 @@ class AgentService:
 
         async def run():
             # A question asked in Chat, unless a background job is asking.
-            work = work_for.set(work_for.get() or "chat")
-            try:
+            with doing_work(work_for.get() or "chat"):
                 return await self._handle_turn_once(
                     payload,
                     progress_callback,
@@ -692,8 +692,6 @@ class AgentService:
                     review_trigger=review_trigger,
                     conversation_request_id=conversation_request_id,
                 )
-            finally:
-                work_for.reset(work)
 
         response = await state.run(
             "response",
