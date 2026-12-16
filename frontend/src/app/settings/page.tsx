@@ -257,7 +257,7 @@ function SettingsWorkspace() {
             )}
           </div>
           <span className={`shrink-0 text-xs font-medium ${statusView.text}`} title={`Raw status: ${job.last_status}`}>
-            {formatStatusText(job.last_status)}
+            {job.is_running ? "Running" : formatStatusText(job.last_status)}
           </span>
         </div>
         {detail && !compact ? (
@@ -276,7 +276,7 @@ function SettingsWorkspace() {
               ? `As it arrives, and ${formatInterval(job.interval_seconds).toLowerCase()}`
               : formatInterval(job.interval_seconds)}
           </span>
-          <span>{formatJobTime(job.last_run_at)}</span>
+          <span>{formatJobTime(job.last_run_at, job.is_running)}</span>
           {automation?.automation_enabled && job.enabled ? <button type="button"
             disabled={runningJob !== null || job.is_running} onClick={() => void runAutomationJob(job.name)}
             aria-label={`Run ${jobLabel(job.name)} now`} className="workspace-control ml-auto">
@@ -1168,11 +1168,12 @@ function formatInterval(seconds?: number | null): string {
   return `Every ${days}d`;
 }
 
-function formatJobTime(value?: string | null): string {
-  if (!value) return "Not run yet";
+function formatJobTime(value?: string | null, running?: boolean): string {
+  if (!value) return running ? "Running" : "Not run yet";
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Last run time unknown";
-  return `Last run ${date.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+  if (Number.isNaN(date.getTime())) return running ? "Start time unknown" : "Last run time unknown";
+  // A run's time is when it started: for a run in progress, say so.
+  return `${running ? "Started" : "Last run"} ${date.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
 }
 
 function TabLink({ tab, active, label, icon }: { tab: SettingsTab; active: boolean; label: string; icon: React.ReactNode }) {
