@@ -148,6 +148,18 @@ def _claim_timeout() -> timedelta:
     return timedelta(seconds=max(settings.LLM_TIMEOUT_SECONDS * 2, 300))
 
 
+def _reading_now(state: EvidenceProcessingState, now: datetime | None = None) -> bool:
+    """Whether a reader holds this document. A claim older than the claim
+    timeout was left by a reader that stopped (a restart or a crash), and the
+    document is waiting to be read again."""
+    return (
+        state.extraction_status == "running"
+        and state.last_extraction_attempt_at is not None
+        and state.last_extraction_attempt_at
+        > (now or datetime.now(UTC)) - _claim_timeout()
+    )
+
+
 def _retry_delay(attempts: int) -> timedelta:
     return timedelta(
         seconds=min(
@@ -385,13 +397,7 @@ class EvidenceProcessingService:
             and not force
         ):
             return ExtractionClaim(False, "retry_not_due", state)
-        stale_after = _claim_timeout()
-        if (
-            status == "running"
-            and state.last_extraction_attempt_at is not None
-            and state.last_extraction_attempt_at > now - stale_after
-            and not force
-        ):
+        if _reading_now(state, now) and not force:
             return ExtractionClaim(False, "already_running", state)
 
         previous_status = state.extraction_status
@@ -850,7 +856,7 @@ class EvidenceProcessingService:
                 "reason": "already_complete",
                 **self.summary(state),
             }
-        if state.extraction_status == "running":
+        if _reading_now(state):
             return {
                 "scheduled": False,
                 "reason": "already_running",
@@ -878,6 +884,8 @@ class EvidenceProcessingService:
         if state is None:
             return None
         status = state.extraction_status
+        if status == "running" and not _reading_now(state):
+            status = "pending"
         if status == "completed":
             overall = (
                 "quarantined"
@@ -913,7 +921,7 @@ class EvidenceProcessingService:
             ),
             "content_status": state.content_status,
             "transcript_status": state.transcript_status,
-            "extraction_status": state.extraction_status,
+            "extraction_status": status,
             "investment_object_status": state.investment_object_status,
             "cleanup_status": state.cleanup_status,
             "extraction_attempt_count": int(state.extraction_attempt_count or 0),
