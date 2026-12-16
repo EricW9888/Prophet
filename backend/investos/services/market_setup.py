@@ -12,6 +12,7 @@ from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.core.llm import call_llm_json, compact_exception_message
+from investos.core.packet_labels import PacketLabels
 from investos.core.provider_health import retryable_provider_failure
 from investos.models.entity import Entity, Security
 from investos.models.evidence import RawEvidence, SourceItem
@@ -334,6 +335,10 @@ class MarketSetupSignalService:
                 "recommended_research_query": self._outcome_followup_query(signal),
             }
 
+        # Short labels: a model shortens long IDs it is asked to repeat.
+        labels = PacketLabels(
+            (item["id"] for item in follow_up_evidence), kind="evidence"
+        )
         prompt_payload = {
             "task": "Assess whether an earlier market setup or expectation was validated by later evidence.",
             "allowed_assessments": list(MARKET_SETUP_OUTCOMES),
@@ -356,7 +361,7 @@ class MarketSetupSignalService:
                 "next_test": signal.next_test,
             },
             "subjects": subjects,
-            "later_evidence": follow_up_evidence,
+            "later_evidence": labels.relabel(follow_up_evidence),
             "instructions": [
                 "Use only later_evidence IDs from this payload as assessment_evidence_ids.",
                 "Judge the stated setup, expected channel, timing, and magnitude rather than whether the broad story sounds plausible.",
@@ -395,7 +400,12 @@ class MarketSetupSignalService:
             }
 
         proposal = self._sanitize_assessment_proposal(
-            raw,
+            {
+                **raw,
+                "assessment_evidence_ids": labels.resolve(
+                    raw.get("assessment_evidence_ids")
+                )[0],
+            },
             allowed_evidence_ids={UUID(item["id"]) for item in follow_up_evidence},
             min_confidence=min_confidence,
         )

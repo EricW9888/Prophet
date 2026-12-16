@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
 from investos.core.llm import LLMProviderCooldownError, call_llm_json
+from investos.core.packet_labels import PacketLabels
 from investos.core.prompting import (
     estimate_tokens_from_payload,
     estimate_tokens_from_text,
@@ -127,12 +128,7 @@ class PatternDiscoveryService:
                 "independent_lineages": len(independent_lineages),
             }
 
-        # Short packet-local labels avoid asking the model to transcribe UUIDs.
-        # Resolution is exact and captured; durable references remain canonical.
-        reference_map = {
-            f"signal:{index}": canonical_ref
-            for index, canonical_ref in enumerate(evidence, start=1)
-        }
+        reference_map = PacketLabels(evidence, kind="signal").ref_for
         model_evidence = {
             ref: {**deepcopy(evidence[canonical_ref]), "ref": ref}
             for ref, canonical_ref in reference_map.items()

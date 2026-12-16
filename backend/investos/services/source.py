@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from investos.core.llm import call_llm_json, compact_exception_message
+from investos.core.packet_labels import PacketLabels
 from investos.core.provider_health import retryable_provider_failure
 from investos.models.catalog import (
     SourceClaimRecord,
@@ -652,6 +653,10 @@ class SourceService:
                 "recommended_research_query": recommended_query,
             }
 
+        # Short labels: a model shortens long IDs it is asked to repeat.
+        labels = PacketLabels(
+            (item["id"] for item in follow_up_evidence), kind="evidence"
+        )
         prompt_payload = {
             "task": "Assess whether an older source claim was correct using only the provided later evidence.",
             "allowed_assessments": [
@@ -689,7 +694,7 @@ class SourceService:
                 "claim_kind": claim.claim_kind,
             },
             "subjects": bundle["subjects"],
-            "later_evidence": follow_up_evidence,
+            "later_evidence": labels.relabel(follow_up_evidence),
             "instructions": [
                 "Use only later_evidence IDs from this payload as assessment_evidence_ids.",
                 "Return indeterminate if evidence is adjacent, too vague, or does not directly test the original claim.",
@@ -734,7 +739,12 @@ class SourceService:
             }
 
         proposal = self._sanitize_claim_assessment_proposal(
-            raw,
+            {
+                **raw,
+                "assessment_evidence_ids": labels.resolve(
+                    raw.get("assessment_evidence_ids")
+                )[0],
+            },
             allowed_evidence_ids={UUID(item["id"]) for item in follow_up_evidence},
             min_confidence=min_confidence,
         )
