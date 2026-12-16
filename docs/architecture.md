@@ -636,7 +636,9 @@ starts it again if it exits (at most three times an hour, the launcher's rule
 for its own services), and stops it when the connection is switched off,
 removed or repointed, its command changes, local models are turned off, or
 Prophet stops. A server Prophet did not start, already listening at that
-address, is left alone. Its output goes to
+address, is left alone. Once a server Prophet started is listening, a wait its
+connection began because the server could not be reached ends, so the next
+real request tests it. Its output goes to
 `.prophet-local/runtime/model-server-<connection>.log`. This is the pattern of
 Ollama, LM Studio and llama-swap: start what is wanted, release what is not.
 The command runs with Prophet's own permissions, so it can be changed only

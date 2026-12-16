@@ -599,6 +599,21 @@ class ProviderHealthStore:
     NEEDS_PERSON = frozenset({"http_401", "http_402", "http_403", "provider_refused"})
 
     @classmethod
+    def end_unreachable_wait(cls, key) -> bool:
+        with cls._lock:
+            registry = cls._read()
+            record = registry.records.get(key)
+            if (
+                record is None
+                or record.state != "open"
+                or record.failure_code != "network_error"
+            ):
+                return False
+            record.next_probe_at = datetime.now(UTC)
+            cls._write(registry)
+            return True
+
+    @classmethod
     def trial_due(cls, record, now=None):
         """An open connection's wait is over: the next real request is its trial.
 
@@ -1090,6 +1105,26 @@ def hosted_runtime(runtime):
         connection.api_key,
         connection.vision_model,
     )
+
+
+def server_ready(connection) -> bool:
+    """A local server Prophet started is now listening: end its wait.
+
+    Requests made while it was stopped or still loading its model could not
+    connect, and opened the connection's circuit. The next real request now
+    tests it, as after any wait (the half-open state). Only a wait caused by
+    an unreachable server ends; any other failure keeps its own."""
+    ended = False
+    token = active_connection.set(connection)
+    try:
+        for model in {connection.model, connection.vision_model} - {"", None}:
+            key, _ = ProviderHealthStore.configuration(
+                _connection_provider(connection), model
+            )
+            ended = ProviderHealthStore.end_unreachable_wait(key) or ended
+    finally:
+        active_connection.reset(token)
+    return ended
 
 
 def route_status(connection, model=None):

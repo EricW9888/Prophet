@@ -111,6 +111,37 @@ def _launch(name: str, command: str) -> subprocess.Popen:
         log.close()
 
 
+def _ready(name: str) -> None:
+    """The connection can be tried again now that its server answers."""
+    from investos.core.provider_health import server_ready
+    from investos.services.runtime_settings import RuntimeSettingsStore
+
+    for connection in RuntimeSettingsStore.load().llm.connections:
+        if connection.name == name and server_ready(connection):
+            logger.info("%s is listening; its next request tests it", name)
+
+
+def _announce_when_listening(server: _Server, process: subprocess.Popen) -> None:
+    # llama.cpp opens its port once the model has loaded.
+    while process.poll() is None and not server.stopping:
+        if _listening(server.address):
+            try:
+                _ready(server.name)
+            except Exception:
+                logger.exception("Could not mark %s ready", server.name)
+            return
+        time.sleep(0.5)
+
+
+def _started(server: _Server) -> None:
+    threading.Thread(
+        target=_announce_when_listening,
+        args=(server, server.process),
+        name=f"model-server-ready-{server.name}",
+        daemon=True,
+    ).start()
+
+
 def _stop(server: _Server) -> None:
     server.stopping = True
     process = server.process
@@ -162,6 +193,7 @@ def _watch(server: _Server) -> None:
                 code,
             )
             server.process = _launch(server.name, server.command)
+            _started(server)
 
 
 def sync_local_servers(llm) -> None:
@@ -195,6 +227,7 @@ def sync_local_servers(llm) -> None:
             _external.discard(name)
             server = _Server(name, command, address, _launch(name, command))
             _servers[name] = server
+            _started(server)
             logger.info("Started the local model server for %s", name)
             threading.Thread(
                 target=_watch, args=(server,), name=f"model-server-{name}", daemon=True
