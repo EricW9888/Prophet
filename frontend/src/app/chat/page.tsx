@@ -1472,19 +1472,19 @@ function ChatWorkspace() {
           </div> : null}
           {researchView === "Chats" ? <>
           <div className="border-b border-line p-4">
-            <p className="mb-3 text-xs font-medium text-muted">
-              Saved chats
-            </p>
             <button
               type="button"
               onClick={() => {
                 startNewChat();
                 setMobileWorkspaceOpen(false);
               }}
-              className="w-full rounded-lg bg-sky-600 px-4 py-3 text-sm font-medium text-white"
+              className="workspace-control w-full"
             >
               Start new chat
             </button>
+            <p className="mt-4 text-xs font-medium text-muted">
+              Saved chats
+            </p>
           </div>
           <RunningChats
             jobs={activeJobs}
