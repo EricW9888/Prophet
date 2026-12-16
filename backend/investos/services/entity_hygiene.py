@@ -55,6 +55,7 @@ class CanonicalCompanyIndex:
     by_name: dict[str, list[dict]]
     by_ticker: dict[str, list[dict]]
     entity_ids: set[UUID]
+    by_full_name: dict[str, list[dict]]
 
 
 class EntityHygieneService:
@@ -285,7 +286,11 @@ class EntityHygieneService:
         ticker_words = {ticker.casefold() for ticker in tickers}
         by_name: dict[str, list[dict]] = defaultdict(list)
         by_ticker: dict[str, list[dict]] = defaultdict(list)
+        by_full_name: dict[str, list[dict]] = defaultdict(list)
         for entry in canonical_entries:
+            full_name = cls._full_name_key(entry.get("name"))
+            if full_name:
+                by_full_name[full_name].append(entry)
             name = cls._entity_name_key(
                 str(entry.get("name") or ""), ticker_words=ticker_words
             )
@@ -299,7 +304,12 @@ class EntityHygieneService:
             by_name,
             by_ticker,
             {entry["entity_id"] for entry in canonical_entries if "entity_id" in entry},
+            by_full_name,
         )
+
+    @staticmethod
+    def _full_name_key(name: str | None) -> str:
+        return " ".join(str(name or "").split()).casefold()
 
     @classmethod
     def _duplicate_entity_target_name(
@@ -313,6 +323,15 @@ class EntityHygieneService:
             if isinstance(canonical_entries, CanonicalCompanyIndex)
             else cls._index_canonical_companies(canonical_entries)
         )
+        # The same full name as exactly one listed company is that company,
+        # even when its words are also tickers ("AGCO Corporation").
+        same_name = index.by_full_name.get(cls._full_name_key(candidate_name), [])
+        same_entities = {entry.get("entity_id") or id(entry) for entry in same_name}
+        if len(same_entities) == 1:
+            result = dict(same_name[0])
+            result["match_reason"] = "same name"
+            result["match_score"] = 100
+            return result
         explicit_tickers = cls._explicit_ticker_mentions(candidate_name, index.tickers)
         if len(explicit_tickers) > 1:
             return None
@@ -1189,6 +1208,16 @@ class EntityHygieneService:
                 changed["aliases_added"] = sorted(
                     set(merged_aliases) - set(target_aliases)
                 )
+        # "META" and "Meta" are one name; keep the one written as words.
+        if (
+            source.name
+            and target.name
+            and source.name.casefold() == target.name.casefold()
+            and target.name.isupper()
+            and not source.name.isupper()
+        ):
+            changed["name"] = source.name
+            target.name = source.name
         for field in ("sector", "industry", "country", "description"):
             source_value = getattr(source, field)
             if not getattr(target, field) and source_value:
@@ -1309,6 +1338,39 @@ class EntityHygieneService:
         await self.session.execute(delete(Entity).where(Entity.id == entity.id))
         return {"theme_id": str(theme.id), "theme_name": theme.name, "moved": moved}
 
+    async def _name_listed_issuers(self, *, dry_run: bool) -> list[dict]:
+        """A company created from an exchange listing was named with the
+        listing's security name ("Example Inc. Common Stock"). Name it for its
+        issuer, keeping the old name as an alias. Only a name still exactly
+        equal to its listing's is changed, so an edited name is kept."""
+        from investos.models.opportunity import ResearchListing
+        from investos.services.listing_directory import issuer_name
+
+        rows = (
+            await self.session.execute(
+                select(Entity, ResearchListing.name)
+                .join(Security, Security.entity_id == Entity.id)
+                .join(ResearchListing, ResearchListing.symbol == Security.ticker)
+                .where(Entity.name == ResearchListing.name)
+                .distinct()
+            )
+        ).all()
+        renamed: list[dict] = []
+        for entity, listed in rows:
+            issuer = issuer_name(listed)
+            if issuer == entity.name:
+                continue
+            renamed.append({"id": str(entity.id), "from": entity.name, "to": issuer})
+            if not dry_run:
+                aliases = list(entity.aliases or [])
+                if entity.name not in aliases:
+                    aliases.append(entity.name)
+                entity.aliases = aliases
+                entity.name = issuer
+        if renamed and not dry_run:
+            await self.session.flush()
+        return renamed
+
     async def run(
         self,
         *,
@@ -1320,6 +1382,7 @@ class EntityHygieneService:
         """mode: 'conservative' deletes only artifact-class junk; 'aggressive'
         also deletes unusable-class junk. Portfolio-linked nodes are never
         deleted in either mode."""
+        issuers_named = await self._name_listed_issuers(dry_run=dry_run)
         duplicate_merges = (
             await self._merge_duplicate_entities(dry_run=dry_run)
             if merge_duplicate_entities
@@ -1423,6 +1486,8 @@ class EntityHygieneService:
             "reclassify_topics": reclassify_topics,
             "merge_duplicate_entities": merge_duplicate_entities,
             "scanned": len(entities),
+            "issuers_named_count": len(issuers_named),
+            "issuers_named": issuers_named,
             "duplicate_merge_count": len(duplicate_merges),
             "deleted_count": len(deleted),
             "reclassified_count": len(reclassified),

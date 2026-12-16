@@ -9,8 +9,9 @@ import { patternInvestigationHref, record, text } from "@/lib/pattern-reviews";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import RecordFields from "./RecordFields";
 import DeferredDisclosure from "./DeferredDisclosure";
+import { formatWhen } from "@/lib/dates";
 
-const date = (value: unknown) => text(value) && !Number.isNaN(new Date(text(value)).getTime()) ? new Date(text(value)).toLocaleString() : "Unknown";
+const date = (value: unknown) => text(value) && !Number.isNaN(new Date(text(value)).getTime()) ? formatWhen(text(value)) : "Unknown";
 const button = "border border-line px-3 py-2 text-sm hover:bg-panel-muted disabled:opacity-50";
 const statusLabel = (status: string) => ({provisional: "Provisional hypothesis", rejected: "Not admitted", duplicate: "Duplicate", generating: "No completed proposal", validating: "Review not completed", deferred: "Provider deferred", failed: "Failed", interrupted: "Interrupted"}[status] || formatUserLabel(status));
 const subscribeHash = (listener: () => void) => {

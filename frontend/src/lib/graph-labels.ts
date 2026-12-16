@@ -66,5 +66,8 @@ export function nodeTypeLabel(nodeType: string): string {
   if (nodeType === "experiment_result") return "Result";
   if (nodeType === "coverage_map") return "Coverage status";
   if (nodeType === "raw_evidence") return "Source document";
+  if (nodeType === "security") return "Security";
+  if (nodeType === "portfolio") return "Portfolio";
+  if (nodeType === "unresolved_question") return "Open question";
   return nodeType.replaceAll("_", " ");
 }

@@ -41,6 +41,7 @@ import { CENTER_X, CENTER_Y, HEIGHT, WIDTH, nodeVisualRadius, type PositionedNod
 import { graphEdgeLayers } from "@/lib/graph-edge-layers";
 import type { GraphLayoutRequest } from "@/lib/graph-layout";
 import { useGraphCamera } from "@/lib/use-graph-camera";
+import { formatDay } from "@/lib/dates";
 
 type GraphViewBox = {
   x: number;
@@ -1469,7 +1470,7 @@ function GraphWorkspace() {
                     <div className="mt-3 space-y-2 border-t border-line pt-3">
                       <div className="flex flex-wrap justify-between gap-1 text-xs text-muted">
                         <h4 className="font-semibold">Research profile</h4>
-                        {typeof selectedDetail.properties.profile_updated_at === "string" && <time dateTime={selectedDetail.properties.profile_updated_at}>Updated {new Date(selectedDetail.properties.profile_updated_at).toLocaleDateString()}</time>}
+                        {typeof selectedDetail.properties.profile_updated_at === "string" && <time dateTime={selectedDetail.properties.profile_updated_at}>Updated {formatDay(selectedDetail.properties.profile_updated_at)}</time>}
                       </div>
                       {propertyText(selectedDetail.properties.profile_business_model) ? (
                         <p className="text-sm leading-relaxed text-foreground"><strong className="font-semibold">What it does</strong><br />{propertyText(selectedDetail.properties.profile_business_model)}</p>

@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from investos.services.graph import GraphService
 from investos.services.ownership_signals import OwnershipSignalService
 
@@ -53,3 +55,55 @@ async def test_an_ownership_signal_is_named_by_its_own_sentence(monkeypatch):
         evidence, SimpleNamespace(source_type="filing")
     )
     assert created["signal_name"] == evidence.title
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_security_on_the_map_is_named_by_its_ticker_and_company():
+    from uuid import uuid4
+
+    from investos.db import async_session_maker
+    from investos.models.entity import Entity, Security
+
+    async with async_session_maker() as session:
+        entity = Entity(name="Compression Partners LP", entity_type="company")
+        session.add(entity)
+        await session.flush()
+        security = Security(
+            entity_id=entity.id,
+            ticker=f"C{uuid4().hex[:5].upper()}",
+            asset_class="equity",
+            instrument_type="common_stock",
+        )
+        session.add(security)
+        await session.flush()
+        service = GraphService(session)
+        node = await service._load_node("security", security.id)
+        assert service._node_label("security", node) == security.ticker
+        assert service._node_subtitle("security", node) == "Compression Partners LP"
+        assert service._node_body("security", node) == (
+            f"{security.ticker} · Compression Partners LP, listed as common stock."
+        )
+        await session.rollback()
+
+
+def test_every_record_type_the_map_loads_has_a_name_on_screen():
+    """A type without its own name shows its raw ID or internal name."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from investos.services.graph_registry import durable_graph_model_map
+
+    labels = (
+        Path(__file__).resolve().parents[2] / "frontend/src/lib/graph-labels.ts"
+    ).read_text(encoding="utf-8")
+    types = {*durable_graph_model_map(), "portfolio"}
+    unnamed = sorted(t for t in types if f'nodeType === "{t}"' not in labels)
+    assert unnamed == []
+    record = SimpleNamespace(id="raw-id")
+    service = GraphService(None)
+    for node_type in types:
+        try:
+            label = service._node_label(node_type, record)
+        except AttributeError:
+            continue  # the type has its own case, which reads its own fields
+        assert label != "raw-id", node_type

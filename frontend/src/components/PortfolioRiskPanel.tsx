@@ -6,9 +6,10 @@ import Link from "next/link";
 import { API_BASE, apiFetch, PortfolioRiskState } from "@/lib/api";
 import { riskCaptureReceiptHref } from "@/lib/workflows";
 import PortfolioDataReviewNotice from "@/components/PortfolioDataReviewNotice";
+import { formatWhen } from "@/lib/dates";
 
 const money = (value: number | null | undefined) => value == null ? "Unavailable" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
-const date = (value: string | null | undefined) => value ? new Date(value).toLocaleString() : "Not yet checked";
+const date = (value: string | null | undefined) => value ? formatWhen(value) : "Not yet checked";
 // A market session is a calendar date, not an instant: format it without a time zone shift.
 const session = (value: string) => new Date(`${value}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
 
@@ -137,7 +138,7 @@ export default function PortfolioRiskPanel() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <caption className="text-left pb-2"><span className="font-semibold">Which holdings drive it</span><span className="text-muted"> · each holding&apos;s part in the worst single day, largest first</span></caption>
-                <thead><tr className="border-b border-line text-left"><th className="py-2 pr-4">Holding</th><th className="pr-4">Share of invested money</th><th className="pr-4">Loss on the worst day</th><th className="pr-4">Last day&apos;s move</th><th>Trading volume vs usual</th></tr></thead>
+                <thead><tr className="border-b border-line text-left"><th className="py-2 pr-4">Holding</th><th className="pr-4">Share of invested money</th><th className="pr-4">Loss on the worst day</th><th className="pr-4">{result?.latest_session_date ? `Move on ${session(result.latest_session_date)}` : "Last day\u2019s move"}</th><th>Trading volume vs usual</th></tr></thead>
                 <tbody>{drivers.map((position, index) => <tr key={`${position.security_id}-${index}`} className="border-b border-line"><td className="py-2 pr-4 font-medium">{position.ticker}</td><td className="pr-4">{position.weight_pct.toFixed(1)}%</td><td className="pr-4">{money(position.worst_session_impact)}</td><td className="pr-4">{position.return_1d_pct == null ? "Unavailable" : `${position.return_1d_pct.toFixed(2)}%`}</td><td>{position.volume_ratio == null ? "Unavailable" : `${position.volume_ratio.toFixed(2)}×`}</td></tr>)}</tbody>
               </table>
             </div>

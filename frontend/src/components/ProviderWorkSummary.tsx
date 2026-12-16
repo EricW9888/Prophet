@@ -1,6 +1,7 @@
 "use client";
 
 import type { ProviderHealth } from "@/lib/api";
+import { formatWhen } from "@/lib/dates";
 
 /** "Recent responses took about 48s (fastest tenth 31s), over the last 50 successful requests." */
 export function responseTimes(seconds: number[]): string {
@@ -21,13 +22,13 @@ export default function ProviderWorkSummary({ health }: { health: ProviderHealth
       {health.admission_timeout_count ? (
         <p className="mt-2 text-muted">
           {health.admission_timeout_count} requests timed out while waiting for a local model slot.
-          {health.last_admission_timeout_at ? ` Latest at ${new Date(health.last_admission_timeout_at).toLocaleString()}.` : ""}
+          {health.last_admission_timeout_at ? ` Latest at ${formatWhen(health.last_admission_timeout_at)}.` : ""}
         </p>
       ) : null}
       {health.caller_timeout_count ? (
         <p className="mt-2 text-muted">
           {health.caller_timeout_count} requests reached their own time limit across retained history.
-          {health.last_caller_timeout_at ? ` Latest at ${new Date(health.last_caller_timeout_at).toLocaleString()}.` : ""}
+          {health.last_caller_timeout_at ? ` Latest at ${formatWhen(health.last_caller_timeout_at)}.` : ""}
           {health.last_caller_timeout_seconds != null ? ` The latest request had a ${health.last_caller_timeout_seconds}s request limit.` : ""}
         </p>
       ) : null}

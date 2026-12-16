@@ -27,6 +27,7 @@ import PageHeader from "@/components/PageHeader";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { WorkspaceRead } from "@/components/WorkspaceState";
 import { evidenceProcessingTone as processingTone } from "@/lib/evidence-state";
+import { formatWhen } from "@/lib/dates";
 
 type NoteForm = {
   title: string;
@@ -1671,7 +1672,7 @@ function formatDate(value?: string | null) {
   if (!value) return "unknown time";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "unknown time";
-  return date.toLocaleString();
+  return formatWhen(date);
 }
 
 function formatVideoDuration(value: number) {
