@@ -336,16 +336,13 @@ async def replay(
     profile, actionable, reason = await service.evaluate_discovery_context(
         context, focus_tickers=focus_tickers
     )
-    who = llm.answered_by.get()
     receipt: dict[str, Any] = {
         "captured_at": captured_at.isoformat(),
         "packet_sha256": packet_hash(model_packet),
         "packet": model_packet,
         "withheld": (context.get("as_it_stood") or {}).get("withheld"),
         "names_hidden": hidden,
-        "answered_by": (
-            {"connection": who[0], "kind": who[1], "model": who[2]} if who else None
-        ),
+        "answered_by": llm.produced_by(),
         "answer": profile,
         "actionable": actionable,
         "declined_because": reason,
