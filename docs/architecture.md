@@ -630,6 +630,18 @@ capability registry in `core/providers.py`. The default path uses a hosted
 provider. Local providers remain disabled unless explicitly enabled; Prophet
 does not start Ollama or another local model process.
 
+Every stored result names who produced it in one shape, `produced_by` from
+`core/llm.py`: the model, its connection and provider, and the model-call
+record. A result a person set by hand records `{"person": true}` instead. The
+briefing ranking and its review, paper-run checkpoint plans and guidance, claim
+verdicts and their attempts, market-setup outcome assessments, answered
+research questions, each window of a document the reader extracts from, and
+the pages it reads from an attached image carry it. Records passed back to a
+model leave it out. Screens name the model through `lib/produced-by.ts`. A
+test fails when other code reads who answered directly. A lint rule fails when
+a page shortens a model name itself. Reasoning runs still keep their own model
+label column.
+
 Switching a connection off, removing it, pointing it at another model, turning
 local models off or resetting settings releases what Prophet holds there. Calls
 still running on that connection stop, and their work fails over to the next

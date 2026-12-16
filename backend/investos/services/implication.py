@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.core.dates import parse_iso_datetime
-from investos.core.llm import answered_by, call_llm_json
+from investos.core.llm import call_llm_json, produced_by
 from investos.core.providers import StructuredGenerationError
 from investos.models.entity import Security
 from investos.models.evidence import RawEvidence
@@ -579,7 +579,7 @@ class ImplicationService:
             )
         except StructuredGenerationError:
             return "invalid_answer"
-        _connection, _provider, model = answered_by.get() or (None, None, None)
+        model = (produced_by() or {}).get("model")
         await self._store(
             result,
             story=story,

@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from investos.core.llm import call_llm_json, compact_exception_message
+from investos.core.llm import call_llm_json, compact_exception_message, produced_by
 from investos.core.provider_health import retryable_provider_failure
 from investos.models.entity import Entity, Security
 from investos.models.evidence import RawEvidence, SourceItem
@@ -373,6 +373,7 @@ class MarketSetupSignalService:
                 user_prompt=json.dumps(prompt_payload, ensure_ascii=True, default=str),
                 schema=MARKET_SETUP_ASSESSMENT_SCHEMA,
             )
+            answered = produced_by()
         except Exception as exc:
             provider_deferred = retryable_provider_failure(exc)
             return {
@@ -410,10 +411,11 @@ class MarketSetupSignalService:
                 else self._outcome_followup_query(signal)
             ),
         }
+        result["produced_by"] = answered
         if apply and proposal["should_apply"]:
             result["applied"] = await self._apply_outcome_assessment(
                 signal=signal,
-                proposal=proposal,
+                proposal={**proposal, "produced_by": answered},
                 evidence_lookup={UUID(item["id"]): item for item in follow_up_evidence},
             )
         return result
@@ -637,6 +639,7 @@ class MarketSetupSignalService:
             "attempt_count": previous_count + 1,
             "attempted_at": now.isoformat(),
             "next_retry_at": (now + retry_delay).isoformat(),
+            "produced_by": result.get("produced_by"),
             "assessment": result.get("assessment"),
             "confidence": float(result.get("confidence") or 0.0),
             "rationale": self._bounded_text(result.get("rationale"), 1000),
@@ -671,6 +674,7 @@ class MarketSetupSignalService:
             "limitations": proposal["limitations"],
             "assessment_evidence_ids": [str(item) for item in evidence_ids],
             "assessor": "market_setup_outcome_assessor",
+            "produced_by": proposal.get("produced_by"),
         }
         signal.outcome_status = proposal["assessment"]
         signal.outcome_score = MARKET_SETUP_OUTCOMES[proposal["assessment"]]

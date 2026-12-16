@@ -9,7 +9,12 @@ from sqlalchemy import and_, delete, desc, func, or_, select, true, tuple_, upda
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from investos.core.llm import call_llm_json, compact_exception_message
+from investos.core.llm import (
+    SET_BY_PERSON,
+    call_llm_json,
+    compact_exception_message,
+    produced_by,
+)
 from investos.core.provider_health import retryable_provider_failure
 from investos.models.catalog import (
     SourceClaimRecord,
@@ -576,7 +581,11 @@ class SourceService:
         notes: str | None = None,
         assessment_evidence: list[UUID] | None = None,
         horizon_days: int | None = None,
+        set_by: dict | None = None,
     ) -> dict | None:
+        """Set a claim's verdict. ``set_by`` names who reached it: the model's
+        ``produced_by`` record, or SET_BY_PERSON (the default) for a verdict
+        given by hand."""
         clean_assessment = assessment.strip().lower()
         if clean_assessment not in SOURCE_CLAIM_ASSESSMENTS:
             raise ValueError(
@@ -598,6 +607,10 @@ class SourceService:
         record.assessment_time = (
             None if clean_assessment == "pending" else datetime.now(UTC)
         )
+        record.assessment_metadata = {
+            **(record.assessment_metadata or {}),
+            "produced_by": set_by or SET_BY_PERSON,
+        }
         record.next_assessment_at = None
         await self.session.flush()
         history = await self.recompute_source_performance(
@@ -708,6 +721,7 @@ class SourceService:
                 user_prompt=json.dumps(prompt_payload, ensure_ascii=True, default=str),
                 schema=SOURCE_CLAIM_ASSESSMENT_SCHEMA,
             )
+            answered = produced_by()
         except Exception as exc:
             provider_deferred = retryable_provider_failure(exc)
             return {
@@ -760,6 +774,7 @@ class SourceService:
             "should_apply": proposal["should_apply"],
             "applied": False,
             "notes": notes,
+            "produced_by": answered,
             "performance_history": None,
             "follow_up_evidence_count": len(follow_up_evidence),
             "recommended_research_query": (
@@ -775,6 +790,7 @@ class SourceService:
                 notes=notes,
                 assessment_evidence=proposal["assessment_evidence"],
                 horizon_days=record.horizon_days,
+                set_by=answered,
             )
             result["applied"] = applied is not None
             result["performance_history"] = (
@@ -1152,6 +1168,7 @@ class SourceService:
             **(record.assessment_metadata or {}),
             "attempt_count": record.assessment_attempt_count,
             "attempted_at": now.isoformat(),
+            "attempt_produced_by": result.get("produced_by"),
             "next_assessment_at": next_assessment_at.isoformat(),
             "assessment": result.get("assessment"),
             "confidence": float(result.get("confidence") or 0.0),
