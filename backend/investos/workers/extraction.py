@@ -24,6 +24,7 @@ from investos.core.llm import (
 )
 from investos.core.prompting import compact_text
 from investos.core.storage import LocalStorage
+from investos.db import end_read_only_transaction
 from investos.models.catalog import SourceClaimRecord
 from investos.models.entity import Entity, Security
 from investos.models.evidence import RawEvidence, SourceItem
@@ -1710,6 +1711,7 @@ class ExtractionWorker:
         self, title: str, text_content: str, *, public: bool = False
     ) -> list[dict]:
         """The same source-binding contract for a retained-source repair pass."""
+        await end_read_only_transaction(getattr(self, "session", None))
         result = await call_llm_json(
             role="bulk",
             system_prompt=SOURCE_RELATIONSHIP_INSTRUCTIONS,
@@ -2250,6 +2252,7 @@ class ExtractionWorker:
         fallback_type = self._subject_type(fallback_subject, title)
         target_context = target_context or {}
         target_subject = compact_text(target_context.get("subject_name"), max_chars=120)
+        await end_read_only_transaction(getattr(self, "session", None))
         extracted = await call_llm_json(
             **self.structured_extraction_request(
                 title, text_content, target_context=target_context, public=public
@@ -2365,6 +2368,7 @@ class ExtractionWorker:
         profiles, or conclusions. It reuses the live extraction definitions while
         keeping the write boundary in the backfill service.
         """
+        await end_read_only_transaction(getattr(self, "session", None))
         extracted = await call_llm_json(
             role="bulk",
             system_prompt=(
