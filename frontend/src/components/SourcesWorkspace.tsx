@@ -515,7 +515,7 @@ export default function SourcesWorkspace() {
         </div>
       ) : null}
 
-      <div className="mb-6 flex flex-wrap gap-2 border border-line bg-panel p-1" role="group" aria-label="Sources views">
+      <div className="mb-6 flex gap-x-6 overflow-x-auto border-b border-line" role="group" aria-label="Sources views">
         <WorkspaceTabButton
           active={activeWorkspace === "review"}
           label="Sources"
@@ -679,11 +679,11 @@ function WorkspaceTabButton({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className="workspace-control"
+      className="workspace-tab"
     >
       <span>{label}</span>
       {count !== null ? (
-        <span className="bg-panel-muted px-1.5 py-0.5 text-xs tabular-nums text-muted">
+        <span className="tabular-nums text-muted">
           {count}
         </span>
       ) : null}
