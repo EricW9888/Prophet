@@ -30,7 +30,9 @@ jobs:
       LLM_ALLOW_LOCAL_PROVIDER: "false"
     services:
       postgres:
-        image: postgres:16@sha256:e17e86066e5ef83e0952a9347f5c792b7ece00972e2aa787a6986f471b3dd3d5
+        # Docker's official image, from AWS's mirror: Docker Hub limits anonymous
+        # pulls from shared runners. The digest pins the same image either way.
+        image: public.ecr.aws/docker/library/postgres:16@sha256:e17e86066e5ef83e0952a9347f5c792b7ece00972e2aa787a6986f471b3dd3d5
         env:
           POSTGRES_USER: investos
           POSTGRES_PASSWORD: investos
