@@ -1,7 +1,7 @@
 """Replay discovery on past dates, and score the ideas it would have proposed.
 
     replay_discovery.py run --database NAME --date 2026-11-20 [--date ...]
-        --out DIR [--ticker T ...] [--connection NAME]
+        --out DIR [--ticker T ...] [--connection NAME] [--hide-names]
     replay_discovery.py score --database NAME --out DIR
         [--training-cutoff MODEL=YYYY-MM-DD ...]
 
@@ -15,6 +15,12 @@ with ``createdb`` and ``pg_restore``; the running instance's own database is
 refused. The replay reads in a read-only transaction either way. Model calls
 are recorded in that copy's model-call record, and provider cooldowns go to a
 temporary file, so the running instance's routing is unchanged.
+
+``--hide-names`` replaces company, product, brand, fund and person names in
+the packet with placeholders before the model reads it, and keeps the key in
+the receipt. Hiding uses the names and aliases in Prophet's records, so a name
+the records do not hold stays visible. ``score`` reports runs with names
+shown and hidden apart, so the two can be compared.
 
 A bare date means the start of that day in UTC: what was known by then.
 """
@@ -70,6 +76,11 @@ def arguments(argv=None):
         "--connection",
         help="Only this connection from Settings, with no fallback",
     )
+    run.add_argument(
+        "--hide-names",
+        action="store_true",
+        help="Replace company, product and person names with placeholders",
+    )
     score = sub.choices["score"]
     score.add_argument(
         "--training-cutoff",
@@ -87,7 +98,7 @@ async def run(args) -> None:
     from investos.core.provider_health import ProviderHealthStore
     from investos.db import async_session_maker
     from investos.models.entity import Security
-    from investos.services.discovery_replay import replay
+    from investos.services.discovery_replay import name_key, replay
     from investos.services.runtime_settings import RuntimeSettingsStore
 
     if args.out.exists():
@@ -110,6 +121,11 @@ async def run(args) -> None:
             item.start()
         try:
             ProviderHealthStore._write(snapshot)
+            names = None
+            if args.hide_names:
+                async with async_session_maker() as session:
+                    names = await name_key(session)
+                    await session.rollback()
             for when in sorted(args.date):
                 async with async_session_maker() as session:
                     ids = (
@@ -133,6 +149,7 @@ async def run(args) -> None:
                         benchmark_ticker=benchmark,
                         security_ids=ids,
                         focus_tickers=args.ticker or None,
+                        names=names,
                     )
                     await session.rollback()
                 path = args.out / f"{when.strftime('%Y%m%dT%H%M%SZ')}.json"
