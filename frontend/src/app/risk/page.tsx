@@ -127,7 +127,7 @@ export default function RiskPage() {
           title="Risk and benchmark"
           description="How much a bad day could cost you, where your money is concentrated, and how your holdings compare with the market."
           actions={(
-            <button onClick={() => { void refreshState(); void reanalyse(Number(windowDays) || 21); }} disabled={refreshing} className="rounded border border-line-strong px-3 py-2 text-sm font-medium disabled:opacity-50">
+            <button onClick={() => { void refreshState(); void reanalyse(Number(windowDays) || 21); }} disabled={refreshing} className="workspace-control">
               {refreshing ? "Refreshing..." : "Refresh snapshot"}
             </button>
           )}
@@ -223,7 +223,7 @@ export default function RiskPage() {
                 <option value="custom">Custom</option>
               </select>
               <textarea value={form.description} onChange={(e) => setForm((current) => ({ ...current, description: e.target.value }))} rows={3} placeholder="Why this benchmark matters" className={inputClass} />
-              <button disabled={saving || !form.ticker.trim()} className="rounded-lg bg-sky-600 px-4 py-3 text-white disabled:opacity-50">
+              <button disabled={saving || !form.ticker.trim()} className="workspace-primary">
                 {saving ? "Saving..." : "Add benchmark"}
               </button>
             </form>
@@ -302,7 +302,7 @@ function PerformanceAttributionPanel({
               className="mt-1 w-28 rounded-md border border-line-strong bg-white px-3 py-2 text-sm dark:bg-slate-900"
             />
           </label>
-          <button onClick={onAnalyze} disabled={loading} className="rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+          <button onClick={onAnalyze} disabled={loading} className="workspace-primary">
             {loading ? "Calculating..." : "Recalculate"}
           </button>
         </div>

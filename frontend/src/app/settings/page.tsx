@@ -311,7 +311,7 @@ function SettingsWorkspace() {
           className="mb-4"
           title="Settings"
         />
-        <nav aria-label="Settings sections" className="mb-6 flex overflow-x-auto border-b border-line">
+        <nav aria-label="Settings sections" className="mb-6 flex gap-x-6 overflow-x-auto border-b border-line">
           {settingsTabs.map(({ id, label, Icon }) => (
             <TabLink key={id} tab={id} active={activeTab === id} label={label} icon={<Icon className="size-4 shrink-0" />} />
           ))}
@@ -1003,7 +1003,7 @@ function PlaidConnectionControl({
           type="button"
           onClick={() => void reconcile()}
           disabled={busy}
-          className="rounded-md bg-foreground px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950"
+          className="workspace-primary"
         >
           {busy ? "Reconciling..." : "Reconcile now"}
         </button>
@@ -1059,7 +1059,7 @@ function PlaidLinkLauncher({
       type="button"
       onClick={() => open()}
       disabled={!ready || busy || !linkToken || Boolean(error)}
-      className="rounded-md bg-foreground px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950"
+      className="workspace-primary"
       title={error ? "Plaid Link is unavailable right now." : undefined}
     >
       {busy ? "Connecting..." : error ? "Plaid unavailable" : "Connect brokerage"}
@@ -1182,9 +1182,7 @@ function TabLink({ tab, active, label, icon }: { tab: SettingsTab; active: boole
       href={`/settings?tab=${tab}`}
       aria-current={active ? "page" : undefined}
       scroll={false}
-      className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors sm:px-4 ${
-        active ? "border-action text-foreground" : "border-transparent text-muted hover:text-foreground"
-      }`}
+      className="workspace-tab"
     >
       {icon}
       {label}

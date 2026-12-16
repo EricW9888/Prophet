@@ -90,7 +90,7 @@ export default function PortfolioRiskPanel() {
           <p className="text-xs text-muted">Your holdings · bad-day check</p>
           <h2 id="portfolio-risk-title" className="mt-1 text-xl font-semibold">Could a bad day exceed your loss budget?</h2>
         </div>
-        <button type="button" disabled={busy} onClick={() => { void mutate("/risk/portfolio/refresh", "POST"); }} className="rounded border border-line-strong px-3 py-2 text-sm disabled:opacity-50">{busy ? "Working…" : "Check portfolio risk"}</button>
+        <button type="button" disabled={busy} onClick={() => { void mutate("/risk/portfolio/refresh", "POST"); }} className="workspace-control">{busy ? "Working…" : "Check portfolio risk"}</button>
       </div>
 
       {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
@@ -122,7 +122,7 @@ export default function PortfolioRiskPanel() {
               <label>Effective date<input aria-label="Symbol effective date" required type="date" value={identity.effectiveDate} onChange={event => setIdentity(current => ({...current, effectiveDate:event.target.value}))} className="mt-1 block w-full rounded border border-line bg-background p-2" /></label>
               <label>Exchange or issuer notice<input aria-label="Symbol change source" required type="url" value={identity.reference} onChange={event => setIdentity(current => ({...current, reference:event.target.value}))} className="mt-1 block w-full rounded border border-line bg-background p-2" /></label>
               <label className="sm:col-span-2">Why this is the same instrument<input aria-label="Symbol change reason" required minLength={10} maxLength={1000} value={identity.reason} onChange={event => setIdentity(current => ({...current, reason:event.target.value}))} className="mt-1 block w-full rounded border border-line bg-background p-2" /></label>
-              <button disabled={busy} className="justify-self-start rounded border border-line-strong px-3 py-2 disabled:opacity-50">Save verified symbol correction</button>
+              <button disabled={busy} className="workspace-control justify-self-start">Save verified symbol correction</button>
             </form>
           </details>}
 
@@ -158,8 +158,8 @@ export default function PortfolioRiskPanel() {
             <form onSubmit={event => { event.preventDefault(); void mutate("/risk/portfolio/watch", "PUT", { enabled: true, loss_budget: Number(budget), max_age_hours: Number(age) }); }} className="flex flex-wrap items-end gap-3">
               <label className="text-sm">Loss budget (USD)<input aria-label="Loss budget (USD)" required type="number" min="0.01" step="0.01" value={budget} onChange={event => setBudget(event.target.value)} placeholder={watch ? String(watch.policy.loss_budget) : "Your budget"} className="block mt-1 w-48 rounded border border-line bg-background px-3 py-2" /></label>
               <label className="text-sm">Treat prices as too old after (hours)<input aria-label="Maximum close age (hours)" required type="number" min="1" max="168" value={age} onChange={event => setAge(event.target.value)} className="block mt-1 w-48 rounded border border-line bg-background px-3 py-2" /></label>
-              <button disabled={busy || !Number.isFinite(Number(budget)) || Number(budget) <= 0} className="rounded bg-foreground text-background px-4 py-2 text-sm disabled:opacity-50">{watch?.status === "triggered" ? "Rearm alert" : watch ? "Save budget" : "Set budget and turn on alert"}</button>
-              {watch?.enabled && <button type="button" disabled={busy} onClick={() => { void mutate("/risk/portfolio/watch", "PUT", { ...watch.policy, enabled: false }); }} className="rounded border border-line px-4 py-2 text-sm disabled:opacity-50">Turn off alert</button>}
+              <button disabled={busy || !Number.isFinite(Number(budget)) || Number(budget) <= 0} className="workspace-primary">{watch?.status === "triggered" ? "Rearm alert" : watch ? "Save budget" : "Set budget and turn on alert"}</button>
+              {watch?.enabled && <button type="button" disabled={busy} onClick={() => { void mutate("/risk/portfolio/watch", "PUT", { ...watch.policy, enabled: false }); }} className="workspace-control">Turn off alert</button>}
             </form>
             <p className="text-xs text-muted">After it goes off, the alert stays off until you rearm it. If a bad day still costs more than the budget then, it goes off again at the next check. Holdings without recent prices block the answer rather than count as zero.</p>
           </div>

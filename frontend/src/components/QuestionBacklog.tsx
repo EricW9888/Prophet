@@ -128,8 +128,8 @@ export default function QuestionBacklog() {
               <input value={reason} onChange={event => setReason(event.target.value)} maxLength={500} className="mt-1 w-full rounded border border-line bg-transparent p-2" />
             </label>
             <div className="flex flex-wrap gap-3 text-xs">
-              <button disabled={busy || !reason.trim()} onClick={() => void decide(question.id, "renew")} className="rounded border border-line px-3 py-2 disabled:opacity-50">Renew research budget</button>
-              <button disabled={busy || !reason.trim()} onClick={() => void decide(question.id, "retire")} className="rounded border border-line px-3 py-2 disabled:opacity-50">Retire to history</button>
+              <button disabled={busy || !reason.trim()} onClick={() => void decide(question.id, "renew")} className="workspace-control">Renew research budget</button>
+              <button disabled={busy || !reason.trim()} onClick={() => void decide(question.id, "retire")} className="workspace-control">Retire to history</button>
             </div>
             <p className="text-xs text-muted">Renewal schedules another research attempt. Retirement keeps the investigation in history.</p>
           </div>}

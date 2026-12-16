@@ -154,10 +154,10 @@ function ActivityWorkspace() {
       <AppNav active="activity" />
       <main className="workspace-frame py-8">
         <PageHeader title="Activity" />
-        <nav aria-label="Activity sections" className="my-4 flex flex-wrap gap-2 border-b border-line pb-3">
+        <nav aria-label="Activity sections" className="my-4 flex gap-x-6 overflow-x-auto border-b border-line">
           {ACTIVITY_SECTIONS.map(({ id, label, href }) => (
             <Link key={id} href={href} aria-current={section.id === id ? "page" : undefined}
-              className={`workspace-control ${section.id === id ? "border-action text-action" : ""}`} prefetch={false}>{label}</Link>
+              className="workspace-tab" prefetch={false}>{label}</Link>
           ))}
         </nav>
         {section.id === "alerts" ? <AlertInbox /> : section.id === "model-work" ? (

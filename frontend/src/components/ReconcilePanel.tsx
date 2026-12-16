@@ -89,7 +89,7 @@ export default function ReconcilePanel({ id, initiallyOpen = false }: ReconcileP
               type="button"
               onClick={() => void run(false)}
               disabled={Boolean(busy) || !text.trim()}
-              className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-sky-700 disabled:opacity-50"
+              className="workspace-primary"
             >
               <ClipboardCheck className="h-4 w-4" />
               {busy === "compare" ? "Comparing…" : "Compare statement"}

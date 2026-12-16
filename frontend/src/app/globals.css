@@ -116,7 +116,25 @@
   font-weight: 500;
   &:hover { background: var(--panel-muted); border-color: var(--line-strong); }
   &:disabled { opacity: 0.5; }
-  &[aria-pressed="true"] { border-color: var(--action); color: var(--action-strong); }
+  /* A selected filter or option: two cues, border and text colour. */
+  &[aria-pressed="true"], &[aria-current]:not([aria-current="false"]) { border-color: var(--action); color: var(--action-strong); }
+}
+
+/* One view among a page's views. The selected tab has two cues, a 2px
+   underline and full-strength text (NN/g, "Tabs, Used Right"). */
+@utility workspace-tab {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+  padding: 0.5rem 0.25rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  &:hover { color: var(--foreground); }
+  &[aria-selected="true"], &[aria-pressed="true"], &[aria-current]:not([aria-current="false"]) { border-bottom-color: var(--action); color: var(--foreground); }
 }
 
 /* Unlayered rules outrank every utility class, so a class added to these

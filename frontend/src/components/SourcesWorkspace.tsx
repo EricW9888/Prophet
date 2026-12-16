@@ -515,7 +515,7 @@ export default function SourcesWorkspace() {
         </div>
       ) : null}
 
-      <div className="mb-6 flex flex-wrap gap-2 border border-line bg-panel p-1" role="group" aria-label="Sources views">
+      <div className="mb-6 flex gap-x-6 overflow-x-auto border-b border-line" role="group" aria-label="Sources views">
         <WorkspaceTabButton
           active={activeWorkspace === "review"}
           label="Sources"
@@ -679,11 +679,11 @@ function WorkspaceTabButton({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className="workspace-control"
+      className="workspace-tab"
     >
       <span>{label}</span>
       {count !== null ? (
-        <span className="bg-panel-muted px-1.5 py-0.5 text-xs tabular-nums text-muted">
+        <span className="tabular-nums text-muted">
           {count}
         </span>
       ) : null}
@@ -1255,7 +1255,7 @@ function AddSourcePanel({
           <input type="checkbox" checked={form.is_trusted} onChange={(e) => setForm((current) => ({ ...current, is_trusted: e.target.checked }))} />
           Trust immediately
         </label>
-        <button disabled={saving || !form.name.trim()} className="w-full rounded-lg bg-sky-600 px-4 py-3 text-sm font-medium text-white disabled:opacity-50">
+        <button disabled={saving || !form.name.trim()} className="workspace-primary w-full">
           {saving ? "Saving..." : "Create source"}
         </button>
       </div>
@@ -1336,7 +1336,7 @@ function MediaCapabilityPanel({
           />
           <button
             disabled={!mediaUrl.trim() || jobActive}
-            className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            className="workspace-primary shrink-0"
           >
             {jobActive ? "Reading the video…" : "Add video"}
           </button>
@@ -1555,7 +1555,7 @@ function AddNotePanel({
           className={inputClass}
         />
         <textarea value={form.content} onChange={(e) => setForm((current) => ({ ...current, content: e.target.value }))} rows={5} placeholder="Write the note, test, assumption, or calculation..." className={inputClass} />
-        <button disabled={saving || !form.content.trim()} className="w-full rounded-lg bg-foreground px-4 py-3 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950">
+        <button disabled={saving || !form.content.trim()} className="workspace-primary w-full">
           {saving ? "Saving..." : "Save note"}
         </button>
       </div>

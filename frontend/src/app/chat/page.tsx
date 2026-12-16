@@ -1455,9 +1455,9 @@ function ChatWorkspace() {
               </button>
             </div>
           ) : null}
-          <div role="group" aria-label="Research views" className="grid grid-cols-3 gap-1 border-b border-line p-2">
+          <div role="group" aria-label="Research views" className="flex justify-around gap-x-4 border-b border-line px-2">
             {RESEARCH_VIEWS.map((view) => (
-              <button key={view} type="button" aria-pressed={view === researchView} className={`min-w-0 border px-1 py-2 text-xs font-medium ${view === researchView ? "border-line-strong bg-background text-foreground" : "border-transparent text-muted hover:text-foreground"}`}
+              <button key={view} type="button" aria-pressed={view === researchView} className="workspace-tab"
                 onClick={() => {
                   setResearchView(view);
                   if (view === "Autonomous") void loadConversations(false);
@@ -1542,7 +1542,7 @@ function ChatWorkspace() {
                           <button
                             type="submit"
                             disabled={renameBusy || !renameTitle.trim()}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-sky-600 text-white disabled:opacity-50"
+                            className="workspace-primary h-9 w-9 shrink-0 px-0"
                             title="Save chat name"
                           >
                             <Check className="h-4 w-4" />
@@ -1551,7 +1551,7 @@ function ChatWorkspace() {
                           <button
                             type="button"
                             onClick={cancelRename}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line text-muted"
+                            className="workspace-control h-9 w-9 shrink-0 px-0 text-muted"
                             title="Cancel rename"
                           >
                             <X className="h-4 w-4" />
@@ -1652,7 +1652,7 @@ function ChatWorkspace() {
                     <button
                       type="submit"
                       disabled={renameBusy || !renameTitle.trim()}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-sky-600 text-white disabled:opacity-50"
+                      className="workspace-primary h-9 w-9 shrink-0 px-0"
                       title="Save chat name"
                     >
                       <Check className="h-4 w-4" />
@@ -1790,7 +1790,7 @@ function ChatWorkspace() {
                   Ask a question, attach evidence, or open a saved conversation. You can investigate a development, test a thesis, or review what changed.
                 </p>
                 <div className="mt-8 flex flex-wrap justify-center gap-3">
-                  {(pinnedSubject ? ["What evidence would strengthen or weaken this view?", "What changed recently for this subject, and why does it matter?"] : ["What needs my attention in this portfolio?", "Which investment assumptions need checking?"]).map(question => <button key={question} type="button" onClick={() => editDraft(question)} className="border border-line bg-panel px-4 py-2 text-sm text-muted hover:border-line-strong hover:text-foreground">{question}</button>)}
+                  {(pinnedSubject ? ["What evidence would strengthen or weaken this view?", "What changed recently for this subject, and why does it matter?"] : ["What needs my attention in this portfolio?", "Which investment assumptions need checking?"]).map(question => <button key={question} type="button" onClick={() => editDraft(question)} className="workspace-control">{question}</button>)}
                 </div>
               </div>
             ) : (
@@ -1826,7 +1826,7 @@ function ChatWorkspace() {
                             <p>{m.content.replace("Enable state updates first.", "")}</p>
                             <button
                               onClick={() => setAllowActions(true)}
-                              className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-700"
+                              className="workspace-primary"
                             >
                               Enable state updates
                             </button>
@@ -1915,7 +1915,7 @@ function ChatWorkspace() {
                                 <button
                                   type="button"
                                   onClick={() => void toggleTrace(m.meta!.reasoning_run_id!)}
-                                  className="rounded-lg border border-line px-3 py-2 text-sm"
+                                  className="workspace-control"
                                 >
                                   {openTraceRunId === m.meta.reasoning_run_id ? "Hide analysis detail" : "View analysis detail"}
                                 </button>
@@ -2038,7 +2038,7 @@ function ChatWorkspace() {
                       type="submit"
                       aria-label="Send message"
                       disabled={fileInputs.blocked || referenceBlocked || reviewBlocked || Boolean(activeJob && isActiveTurnJob(activeJob)) || !input.trim()}
-                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center bg-foreground text-background hover:opacity-80 disabled:opacity-40"
+                      className="workspace-primary h-9 w-9 shrink-0 px-0"
                     ><ArrowUp className="h-4 w-4" aria-hidden="true" /></button>}
                   </div>
                 </div>

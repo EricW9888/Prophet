@@ -381,11 +381,8 @@ export default function HistoryPage() {
                     key={filter.key}
                     type="button"
                     onClick={() => setLedgerFilter(filter.key as "all" | "active" | "archived")}
-                    className={`rounded-none border px-3 py-1 text-xs font-semibold transition-colors ${
-                      ledgerFilter === filter.key
-                        ? "border-sky-300 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-300"
-                        : "border-slate-300 text-slate-600 hover:border-slate-400 dark:border-slate-700 dark:text-slate-300"
-                    }`}
+                    aria-pressed={ledgerFilter === filter.key}
+                    className="workspace-control"
                   >
                     {filter.label}
                   </button>

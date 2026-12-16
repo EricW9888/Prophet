@@ -308,7 +308,7 @@ export default function PushNotificationSettings() {
             type="button"
             onClick={() => void enable()}
             disabled={busy}
-            className="rounded-md bg-foreground px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950"
+            className="workspace-primary"
           >
             {busy ? "Working..." : "Enable on this device"}
           </button>
@@ -317,7 +317,7 @@ export default function PushNotificationSettings() {
               type="button"
               onClick={() => void test()}
               disabled={busy}
-              className="inline-flex items-center gap-2 rounded-md bg-foreground px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950"
+              className="workspace-control"
             >
               <Send className="h-4 w-4" />
               Send test
@@ -326,7 +326,7 @@ export default function PushNotificationSettings() {
               type="button"
               onClick={() => void disable()}
               disabled={busy}
-              className="rounded-md border border-line-strong px-4 py-2.5 text-sm font-medium text-slate-700 disabled:opacity-50 dark:text-slate-200"
+              className="workspace-control"
             >
               Turn off
         </button>}

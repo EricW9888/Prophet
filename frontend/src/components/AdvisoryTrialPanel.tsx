@@ -92,7 +92,7 @@ export default function AdvisoryTrialPanel() {
           <h2 id="advisory-trial-title" className="text-xl font-semibold">Early warning paper trial</h2>
           <p className="mt-2 text-sm text-muted">Compare a source-backed warning with holding and the existing market trend rule. Each response is simulated using later session prices.</p>
         </div>
-        <button type="button" disabled={busy} onClick={() => void request(path)} className="rounded border border-line-strong px-3 py-2 text-sm disabled:opacity-50">Refresh trial</button>
+        <button type="button" disabled={busy} onClick={() => void request(path)} className="workspace-control">Refresh trial</button>
       </div>
       {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
       {!state && !error && <p role="status" className="text-sm text-muted">Loading paper trial…</p>}
@@ -106,7 +106,7 @@ export default function AdvisoryTrialPanel() {
         </details>
       )}
       {state && !active && (
-        <button type="button" disabled={busy || !state.protocol.benchmark_ticker} onClick={() => void request(path, "POST")} className="rounded border border-line-strong px-3 py-2 text-sm disabled:opacity-50">
+        <button type="button" disabled={busy || !state.protocol.benchmark_ticker} onClick={() => void request(path, "POST")} className="workspace-control">
           Start {state.protocol.duration_days}-day paper trial
         </button>
       )}
@@ -117,7 +117,7 @@ export default function AdvisoryTrialPanel() {
             <p className="text-muted">{trial.phase === "settling"
               ? `Checking outcomes through ${formatWhen(trial.declaration.score_until)}`
               : `Observation deadline ${formatWhen(trial.declaration.collect_until)}`}</p>
-            {active && <button type="button" disabled={busy} onClick={() => void request(path + "/" + trial.id + "/stop", "POST")} className="rounded border border-line-strong px-3 py-2 text-sm disabled:opacity-50">Stop trial</button>}
+            {active && <button type="button" disabled={busy} onClick={() => void request(path + "/" + trial.id + "/stop", "POST")} className="workspace-control">Stop trial</button>}
           </div>
           <p className="text-sm text-muted">{trial.last_capture_detail ?? "Waiting for the next risk capture."} {trial.last_checked_at && "Last check " + formatWhen(trial.last_checked_at) + "."}</p>
           <p className="text-sm text-muted">{trial.observations.length} captured · {trial.scored_sessions} scored · {unscorable} unscorable{trial.adverse_sessions > 0 ? ` · ${trial.adverse_sessions} adverse outcomes` : ""}{trial.missed_sessions?.length ? ` · ${trial.missed_sessions.length} benchmark sessions missed` : ""}</p>

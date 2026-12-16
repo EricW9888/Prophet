@@ -59,7 +59,7 @@ export default function ReviewDomainFilters({ domain, counts, targetKey }: { dom
       const params = new URLSearchParams(targetKey);
       params.set("domain", value ?? "all");
       const count = value ? counts[value] : counts.investment + counts.portfolio_data;
-      return <Link key={value ?? "all"} href={`/verification${params.size ? `?${params}` : ""}`} aria-current={domain === value ? "page" : undefined} className={`rounded border px-3 py-2 text-sm ${domain === value ? "border-action bg-action/10 text-action" : "border-line text-muted"}`}>
+      return <Link key={value ?? "all"} href={`/verification${params.size ? `?${params}` : ""}`} aria-current={domain === value ? "page" : undefined} className="workspace-control">
         {reviewDomainLabel(value)} · {count}
       </Link>;
     })}

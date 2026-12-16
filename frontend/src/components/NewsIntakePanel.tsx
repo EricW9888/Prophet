@@ -128,12 +128,12 @@ export default function NewsIntakePanel() {
               <p className={feed.status === "error" ? "text-red-400" : "text-muted"}>{feed.enabled ? feed.status === "ok" ? `${feed.entry_count} entries · ${feed.new_count} new on last check` : feed.status.replaceAll("_", " ") : "Paused"}</p>
               <p className="text-xs text-muted">Last checked {displayTime(feed.last_checked_at)} · last successful {displayTime(feed.last_success_at)}</p>
               {feed.error ? <p className="max-w-prose break-words text-red-400">{feed.error}</p> : null}
-            </div><button type="button" disabled={busy} className="border border-line px-3 py-1 disabled:opacity-50" onClick={() => void changeFeed(feed)}>{feed.enabled ? "Pause" : "Resume"}</button>
+            </div><button type="button" disabled={busy} className="workspace-control" onClick={() => void changeFeed(feed)}>{feed.enabled ? "Pause" : "Resume"}</button>
           </div>)}</div>
           <form onSubmit={addFeed} className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
             <input aria-label="Feed name" placeholder="Publisher name" required maxLength={120} className="min-w-0 border border-line bg-background px-2 py-2 text-sm" value={name} onChange={e => setName(e.target.value)} />
             <input aria-label="Feed URL" placeholder="RSS or Atom URL" required type="url" maxLength={2000} className="min-w-0 border border-line bg-background px-2 py-2 text-sm" value={url} onChange={e => setUrl(e.target.value)} />
-            <button disabled={busy} className="border border-line px-3 py-1 text-sm disabled:opacity-50">Add feed</button>
+            <button disabled={busy} className="workspace-control">Add feed</button>
           </form>
         </details>
         {error ? <p role="alert" className="mb-3 text-sm text-red-400">{error}</p> : null}
