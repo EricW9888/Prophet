@@ -339,3 +339,25 @@ async def test_a_replay_with_names_hidden_reads_placeholders_and_predicts_the_re
     assert asked[0]["focus"] and security.ticker not in asked[0]["focus"]
     assert receipt["names_hidden"]["Company 1"] == entity.name
     assert receipt["prediction"]["ticker"] == security.ticker
+
+
+async def test_a_receipt_says_which_record_each_label_stands_for(monkeypatch):
+    refs = [
+        "fundamental:3340439d-c28d-4fbd-8865-ba21a1e9a3b8",
+        "setup:47477650-c168-4a79-9e86-5e667c73c6a2",
+    ]
+
+    async def frozen(session, captured_at, *, security_ids=None):
+        return {"candidates": [], "available_evidence_refs": refs}
+
+    async def evaluate(self, context, *, focus_tickers=None):
+        return {"evidence_refs": [refs[1]]}, False, "no idea"
+
+    monkeypatch.setattr(discovery_replay, "frozen_packet", frozen)
+    monkeypatch.setattr(ShadowService, "evaluate_discovery_context", evaluate)
+    receipt = await discovery_replay.replay(None, DAY, benchmark_ticker="SPY")
+
+    shown = receipt["packet"]["available_evidence_refs"]
+    assert shown == ["fundamental:1", "setup:1"]
+    assert [receipt["labels"][label] for label in shown] == refs
+    assert set(receipt["answer"]["evidence_refs"]) <= set(receipt["labels"].values())
