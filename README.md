@@ -101,7 +101,9 @@ python3 scripts/prophet.py            # Windows: py -3.11 scripts\prophet.py
 The first run checks prerequisites, creates a private `.env`, starts the
 database, installs pinned dependencies, applies migrations, builds the
 frontend and opens [Prophet](http://127.0.0.1:3000). Later runs reuse all of
-it. Prophet never installs or starts a local model server.
+it. Prophet never installs a local model server. If you give a local
+connection the command that starts its server, Prophet runs it while that
+connection is on and stops it when it is off.
 
 Then add at least one AI model in **Settings → Models**.
 

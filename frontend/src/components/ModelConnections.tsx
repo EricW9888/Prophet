@@ -28,6 +28,9 @@ export type ModelConnection = {
   private_context?: boolean;
   /** The model this connection reads images with; blank: it does not read them. */
   vision_model?: string;
+  /** For a server on this computer: the command Prophet runs while the connection is on. */
+  server_command?: string;
+  server_status?: string | null;
   api_key_set?: boolean;
   model_catalog_available?: boolean;
   api_key?: string;
@@ -73,6 +76,15 @@ export function cloudModelId(tag: string): string {
 
 /** An address on this computer: a model server there is a local model,
  * whatever program runs it. The backend decides the same way. */
+/** What Prophet is doing with a connection's local server, in plain words. */
+export function serverStatusWords(status?: string | null): string | null {
+  if (status === "running") return "Prophet is running this server.";
+  if (status === "restarting") return "The server stopped; Prophet is starting it again.";
+  if (status === "gave_up") return "The server kept stopping, so Prophet stopped starting it. Its log is in .prophet-local/runtime. Save a change to try again.";
+  if (status === "external") return "Another program already serves this address, so Prophet leaves it running and does not stop it.";
+  return null;
+}
+
 export function isLoopbackUrl(url: string): boolean {
   let host: string;
   try {
@@ -325,6 +337,12 @@ export default function ModelConnections({
             <label className="text-xs text-muted">Image model ID<input className={inputClass} value={connection.vision_model ?? ""} placeholder="Blank: does not read images" onChange={(e) => update(index, { vision_model: e.target.value })} /></label>
             {!FIXED_ADDRESS_KINDS.includes(kind) && (
               <label className="text-xs text-muted sm:col-span-2">Base URL<input className={inputClass} value={connection.base_url} placeholder={kind === "nvidia_nim" ? NVIDIA_URL : kind === "gemini" ? GEMINI_URL : "https://api.example.com/v1"} onChange={(e) => update(index, { base_url: e.target.value, api_key_set: false, model_catalog_available: false })} /></label>
+            )}
+            {kind === "openai_compatible" && isLoopbackUrl(connection.base_url) && (
+              <div className="space-y-1 sm:col-span-2">
+                <label className="block text-xs text-muted">Start command (optional)<input className={inputClass} value={connection.server_command ?? ""} placeholder="For example: C:\llama.cpp\llama-server.exe -m model.gguf --port 8080" onChange={(e) => update(index, { server_command: e.target.value })} /></label>
+                <p className="text-xs text-muted">Prophet runs this while the connection is on and local models are allowed, and stops it when either is turned off or Prophet stops. Blank: start the server yourself.{serverStatusWords(connection.server_status) ? ` ${serverStatusWords(connection.server_status)}` : ""}</p>
+              </div>
             )}
           </div>
         ) : null}

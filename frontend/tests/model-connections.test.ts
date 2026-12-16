@@ -55,3 +55,11 @@ test("requests at once: found from a hosted provider's answers, fixed for a serv
   assert.match(requestsAtOnceHint({ ...local, max_concurrency: 4 }, { name: "c", model: "m", requests_at_once: 4 }), /as many as it was started with\. Prophet sends fewer[^.]*\.$/);
   assert.match(requestsAtOnceHint({ ...local, max_concurrency: 4 }, { name: "c", model: "m", requests_at_once: 2 }), /Now 2\.$/);
 });
+
+test("a server Prophet runs says what Prophet is doing with it", async () => {
+  const { serverStatusWords } = await import("../src/components/ModelConnections");
+  assert.equal(serverStatusWords("running"), "Prophet is running this server.");
+  assert.match(serverStatusWords("gave_up") ?? "", /stopped starting it/);
+  assert.match(serverStatusWords("external") ?? "", /does not stop it/);
+  assert.equal(serverStatusWords(null), null);
+});

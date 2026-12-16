@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from investos.config import settings
 from investos.core.local_models import release_local_models
+from investos.core.local_servers import stop_local_servers, sync_local_servers
 from investos.core.loop_monitor import start_loop_monitor
 from investos.core.request_security import api_request_allowed
 from investos.core.tls import shared_ssl_context
@@ -53,6 +54,10 @@ async def lifespan(app: FastAPI):
         automation.start()
     except Exception:
         logger.exception("Failed to start automation")
+    try:
+        await asyncio.to_thread(sync_local_servers, RuntimeSettingsStore.load().llm)
+    except Exception:
+        logger.exception("Failed to start local model servers")
 
     yield
 
@@ -67,6 +72,10 @@ async def lifespan(app: FastAPI):
         await release_local_models(RuntimeSettingsStore.load().llm, None)
     except Exception:
         logger.exception("Failed to release local models")
+    try:
+        await asyncio.to_thread(stop_local_servers)
+    except Exception:
+        logger.exception("Failed to stop local model servers")
 
 
 app = FastAPI(
