@@ -104,6 +104,9 @@ async def test_the_choices_list_marks_what_chat_can_use(isolated_health):  # noq
     assert keys == ["connection-0", "private", "public-only"]
     public = next(item for item in result["choices"] if item["key"] == "public-only")
     assert public["available"] is False and public["private_context"] is False
+    # Each choice carries its health as Settings shows it, so Chat can use
+    # the same words.
+    assert all(item["health"]["name"] == item["key"] for item in result["choices"])
 
 
 async def test_automatic_ignores_manual_only_routes_and_checks_the_chat_model(
