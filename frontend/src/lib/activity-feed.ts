@@ -1,6 +1,7 @@
 import { readableMachineText } from "@/lib/formatting";
 import { readableSourceTitle } from "@/lib/source-title";
 import { isRecordId } from "@/lib/workflows";
+import { modelName } from "@/lib/produced-by";
 import type { AgentActionLogItem } from "@/lib/api";
 
 export type Tone = "positive" | "caution" | "negative" | "neutral";
@@ -217,4 +218,30 @@ export function foldSteps<T extends StepInput>(items: T[], weight: (item: T) => 
 export function stepsLine(counts: Array<[string, number]>): string {
   const total = counts.reduce((sum, [, n]) => sum + n, 0);
   return `${total} step${total === 1 ? "" : "s"}: ${counts.map(([label, n]) => `${n} ${label}`).join(", ")}`;
+}
+
+type Answer = { connection?: string | null; provider?: string | null; model?: string | null; calls?: number };
+
+function answers(metadata: Record<string, unknown> | undefined): Answer[] {
+  const value = metadata?.answered_by;
+  return Array.isArray(value) ? value.filter((item): item is Answer => typeof item === "object" && item !== null) : [];
+}
+
+const answerName = (answer: Answer) => modelName(answer.model) || answer.connection || answer.provider || "an unnamed model";
+
+/** Who did a step: the models that answered for it ("qwen4-35b-a3b"), or
+ * null when no model was asked. */
+export function answeredByLine(metadata: Record<string, unknown> | undefined): string | null {
+  const names = [...new Set(answers(metadata).map(answerName))];
+  if (names.length === 0) return null;
+  return names.length <= 2 ? names.join(" and ") : `${names[0]} and ${names.length - 1} other models`;
+}
+
+/** The same, with how many answers each gave: "Answered by qwen4-35b-a3b (2 answers)". */
+export function answeredByDetail(metadata: Record<string, unknown> | undefined): string | null {
+  const parts = answers(metadata).map((answer) => {
+    const calls = Number(answer.calls ?? 0);
+    return calls > 0 ? `${answerName(answer)} (${calls} ${calls === 1 ? "answer" : "answers"})` : answerName(answer);
+  });
+  return parts.length ? `Answered by ${parts.join(", ")}` : null;
 }

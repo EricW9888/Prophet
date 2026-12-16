@@ -21,10 +21,10 @@ from investos.core.provider_health import (
     LLMProviderCooldownError,
     ProviderHealthStore,
     describe_failure,
+    doing_work,
     overall_status,
     retryable_provider_failure,
     waiting_for_provider,
-    work_for,
 )
 from investos.core.research_providers import configured_research_providers
 from investos.core.work_signals import listen_for_work_signals
@@ -798,13 +798,10 @@ class AutomationCoordinator:
             if telemetry is not None:
                 telemetry.provider_deferred = False
                 telemetry.last_run_at = datetime.now(UTC)
-            work = work_for.set(name)
-            try:
+            with doing_work(name):
                 result = func()
                 if hasattr(result, "__await__"):
                     await result
-            finally:
-                work_for.reset(work)
             if telemetry is not None:
                 if telemetry.last_status in {"ok", "warning"} and not telemetry.summary:
                     # Settings would fall back to the job's telemetry codes.

@@ -1834,6 +1834,10 @@ class ShadowService:
             "created_at",
             "updated_at",
             "ingest_time",
+            # Work-queue state of an outcome judgement not yet made (attempt
+            # count, retry time, provider errors); a made judgement travels
+            # as outcome_assessment.
+            "outcome_assessment_attempt",
         }
     )
 

@@ -953,24 +953,74 @@ active_connection: ContextVar = ContextVar("active_connection", default=None)
 # question asked in Chat. Set by whoever starts the work, read by every call
 # made inside it.
 work_for: ContextVar[str | None] = ContextVar("model_work_for", default=None)
+# Who answered the model calls made for that work since it last logged an
+# action: (connection, provider kind, model) -> calls. Logged actions record
+# it, so each says which models did it.
+models_answered: ContextVar[dict | None] = ContextVar("models_answered", default=None)
+
+
+@contextmanager
+def doing_work(name: str | None):
+    """Mark the work model calls are for, and count who answers them. Work
+    started inside other work (a job asking Chat) keeps the outer count."""
+    work = work_for.set(name)
+    tally = models_answered.set({}) if models_answered.get() is None else None
+    try:
+        yield
+    finally:
+        if tally is not None:
+            models_answered.reset(tally)
+        work_for.reset(work)
+
+
 # Calls waiting on or running at each connection, by connection name.
 _in_flight: dict[str, dict[str, dict]] = {}
+
+
+class ConnectionWithdrawn(Exception):
+    """The connection was switched off, removed or changed while a call was
+    running on it. The call stops and the work moves to the next connection."""
+
+
+class RunningCall:
+    """One call in flight, which can be withdrawn while it runs."""
+
+    def __init__(self, connection_name: str) -> None:
+        self.connection_name = connection_name
+        self.task = asyncio.current_task()
+        self.withdrawn = False
+
+    def withdraw(self) -> None:
+        if self.task is not None and not self.task.done():
+            self.withdrawn = True
+            self.task.cancel()
+
+    def stopped_by_withdrawal(self) -> bool:
+        """After a cancellation: whether it was this withdrawal, which the
+        task then stops treating as a cancellation of its own."""
+        if not self.withdrawn or self.task is None:
+            return False
+        self.withdrawn = False
+        self.task.uncancel()
+        return True
 
 
 @contextmanager
 def model_work(connection_name, *, job, role):
     """Mark one model call as in flight at a connection while it runs."""
     if not connection_name:
-        yield
+        yield None
         return
     key = uuid4().hex
+    running = RunningCall(connection_name)
     _in_flight.setdefault(connection_name, {})[key] = {
         "job": job,
         "role": role,
         "started_at": datetime.now(UTC),
+        "call": running,
     }
     try:
-        yield
+        yield running
     finally:
         entries = _in_flight.get(connection_name, {})
         entries.pop(key, None)
@@ -980,8 +1030,23 @@ def model_work(connection_name, *, job, role):
 
 def work_in_progress(connection_name) -> list[dict]:
     """The calls at a connection now, oldest first."""
-    entries = list(_in_flight.get(connection_name, {}).values())
+    entries = [
+        {key: value for key, value in entry.items() if key != "call"}
+        for entry in _in_flight.get(connection_name, {}).values()
+    ]
     return sorted(entries, key=lambda entry: entry["started_at"])
+
+
+def withdraw_calls(connection_names) -> int:
+    """Stop the calls running at these connections. Each fails over as if its
+    provider had failed, so the work goes on elsewhere; the server, no longer
+    asked, stops generating and can release what it holds."""
+    stopped = 0
+    for name in connection_names:
+        for entry in list(_in_flight.get(name, {}).values()):
+            entry["call"].withdraw()
+            stopped += 1
+    return stopped
 
 
 class HostedEndpoint(NamedTuple):

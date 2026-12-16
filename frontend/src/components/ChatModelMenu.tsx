@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 
-import { failureWords, modelConfigurationLabel } from "@/components/ProviderStatusLine";
-import { apiFetch } from "@/lib/api";
+import { describeModelHealth } from "@/components/ProviderStatusLine";
+import { apiFetch, type ConnectionHealth } from "@/lib/api";
 import { modelName } from "@/lib/produced-by";
 
 export type ModelChoice = {
@@ -15,6 +15,8 @@ export type ModelChoice = {
   failure_code?: string | null;
   configuration_issue?: string | null;
   next_probe_at?: string | null;
+  /** Its health as Settings shows it. */
+  health?: Partial<ConnectionHealth> | null;
   private_context: boolean;
   available: boolean;
 };
@@ -26,26 +28,26 @@ export function shortModel(label: string): string {
   return label.split(" · ").map((part) => modelName(part) || part).join(" · ");
 }
 
-function clock(value?: string | null) {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
 /** "Automatic · <model>", or that no model can answer now. */
 export function automaticLabel(now: string | null): string {
   return now ? `Automatic · ${shortModel(now)}` : "Automatic · no model available now";
 }
 
-/** Why a model cannot take this chat now, in a few words; empty when it can. */
-export function unavailableReason(choice: ModelChoice): string {
-  if (!choice.private_context) return "public documents only";
-  if (choice.available) return "";
-  if (choice.state === "waiting_for_config") return modelConfigurationLabel(choice.configuration_issue);
-  if (choice.state === "recovering" || choice.state === "probing") return "checking availability";
-  if (choice.state === "storage_unavailable") return "health record unavailable";
-  const retry = clock(choice.next_probe_at);
-  return `${failureWords(choice.failure_code)}${retry ? `, retries ${retry}` : ""}`;
+/** Why a model cannot take this chat now, in Settings' words: a short label
+ *  and its detail. Empty when it can. */
+export function unavailableReason(choice: ModelChoice): { label: string; detail: string } {
+  if (!choice.private_context) return { label: "public documents only", detail: "" };
+  if (choice.available) return { label: "", detail: "" };
+  const health = describeModelHealth({ ...choice, ...choice.health, state: choice.health?.state ?? choice.state } as Parameters<typeof describeModelHealth>[0]);
+  return { label: health.label.charAt(0).toLowerCase() + health.label.slice(1), detail: health.detail ?? "" };
+}
+
+/** Beside a chosen model that cannot answer now: why, and which model answers instead. */
+export function meanwhileLine(chosen: ModelChoice | undefined, automaticNow: string | null): string {
+  if (!chosen || chosen.available) return "";
+  const { detail } = unavailableReason(chosen);
+  const instead = automaticNow ? `${shortModel(automaticNow)} answers meanwhile.` : "No model can answer now.";
+  return [detail, instead].filter(Boolean).join(" ");
 }
 
 /**
@@ -65,7 +67,9 @@ export default function ChatModelMenu({ value, onChange, disabled }: { value: st
   }, []);
   if (!choices) return null;
   const known = value && choices.choices.some((choice) => choice.key === value) ? value : "";
+  const meanwhile = meanwhileLine(choices.choices.find((choice) => choice.key === known), choices.automatic_now);
   return (
+    <>
     <label className="inline-flex min-w-0 items-center gap-1 rounded px-2 py-1.5 text-xs font-medium text-muted hover:text-foreground">
       <span className="sr-only">Model</span>
       <select
@@ -79,12 +83,14 @@ export default function ChatModelMenu({ value, onChange, disabled }: { value: st
         {choices.choices.map((choice) => {
           const reason = unavailableReason(choice);
           return (
-            <option key={choice.key} value={choice.key} disabled={!choice.private_context || choice.state === "waiting_for_config"}>
-              {shortModel(choice.label)}{reason ? ` · ${reason}` : ""}
+            <option key={choice.key} value={choice.key} disabled={!choice.private_context || choice.state === "waiting_for_config"} title={reason.detail || undefined}>
+              {shortModel(choice.label)}{reason.label ? ` · ${reason.label}` : ""}
             </option>
           );
         })}
       </select>
     </label>
+    {meanwhile ? <span className="min-w-0 truncate text-xs text-muted" role="status" title={meanwhile}>{meanwhile}</span> : null}
+    </>
   );
 }

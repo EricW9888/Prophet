@@ -480,6 +480,25 @@ The main state groups are:
   best of its own records. Judgements made later are removed: a
   setup's assessed outcome, and freshness as judged now, which is restated as
   of the date. Live discovery keeps reading the current view and holdings.
+  `scripts/replay_discovery.py` uses that packet to ask what discovery would
+  have proposed on past dates. `run` writes one receipt per date (the packet
+  the model read, its SHA-256, the answer, the connection and model that gave
+  it, and the prediction against the configured benchmark); rebuilding a date
+  gives the same hash. `score` settles each prediction with the rule ideas use
+  and reports, by horizon, the hit rate and the excess return in the
+  predicted direction with its spread, split by whether the date falls before
+  the answering model's stated training cutoff, and whether names were
+  hidden. With `--hide-names` the model reads the packet with company,
+  product, brand, fund and person names replaced by placeholders ("Company
+  3", ticker "CO3"), so it cannot draw on what it knows happened to a named
+  company, or let the name colour the evidence (Glasserman & Lin, 2023). The
+  replacement draws on the names and aliases in Prophet's records, plus a
+  packet company's leading word ("Micron") unless the packet uses that word
+  as an ordinary one; a name the records do not hold stays visible, and
+  prices are kept. The benchmark keeps its name; the receipt keeps the key.
+  It reads a restored copy of the database in a read-only transaction,
+  refuses the running instance's database, and keeps provider cooldowns out
+  of the instance's routing.
   A run whose owner lease is still occupied reports `busy` and its lease-expiry
   time. The coordinator wakes that exact run at expiry, independently of the
   cadence for new scans. Resumption uses the same fenced claim and cannot create
@@ -622,6 +641,15 @@ model leave it out. Screens name the model through `lib/produced-by.ts`. A
 test fails when other code reads who answered directly. A lint rule fails when
 a page shortens a model name itself. Reasoning runs still keep their own model
 label column.
+
+Switching a connection off, removing it, pointing it at another model, turning
+local models off or resetting settings releases what Prophet holds there. Calls
+still running on that connection stop, and their work fails over to the next
+connection as if the provider had failed (`withdraw_calls` in
+`core/provider_health.py`). A local model server is then no longer asked for
+anything. Ollama models are unloaded at once with `keep_alive: 0`. Another
+local server frees its model under its own idle setting, such as llama.cpp's
+`--sleep-idle-seconds`.
 
 Model output is treated as a proposal. `services/reasoning.py` records the
 analysis result and visible trace. `services/corroboration.py`,
