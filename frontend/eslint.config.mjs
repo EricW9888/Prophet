@@ -15,6 +15,10 @@ const eslintConfig = defineConfig([
         { selector: "CallExpression[callee.property.name=/^toLocale(Date|Time)String$/][arguments.length=0]", message: "Write dates with formatWhen or formatDay from @/lib/dates." },
         { selector: "CallExpression[callee.property.name='toLocaleString'][arguments.length=0][callee.object.type='NewExpression'][callee.object.callee.name='Date']", message: "Write dates with formatWhen or formatDay from @/lib/dates." },
         { selector: "CallExpression[callee.property.name='pop'][callee.object.type='CallExpression'][callee.object.callee.property.name='split'][callee.object.arguments.0.value='/']", message: "Name a model with modelName or producedByName from @/lib/produced-by." },
+        // A solid button is the view's one primary action, drawn by workspace-primary;
+        // others use workspace-control, and views use workspace-tab (globals.css).
+        { selector: "JSXOpeningElement[name.name=/^(button|Link|a)$/] > JSXAttribute[name.name='className'] Literal[value=/(^|\\s)(bg-(sky|blue)-[5-9]00|bg-foreground|bg-slate-900|bg-action)(\\s|$)/]", message: "Use workspace-primary for the one primary action, workspace-control or workspace-tab otherwise." },
+        { selector: "JSXOpeningElement[name.name=/^(button|Link|a)$/] > JSXAttribute[name.name='className'] TemplateElement[value.raw=/(^|\\s)(bg-(sky|blue)-[5-9]00|bg-foreground|bg-slate-900|bg-action)(\\s|$)/]", message: "Use workspace-primary for the one primary action, workspace-control or workspace-tab otherwise." },
       ],
     },
   },

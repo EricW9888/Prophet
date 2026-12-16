@@ -99,7 +99,7 @@ export default function PositionsTable({ view = "positions" }: { view?: "overvie
                 <button onClick={() => setIsResearchModalOpen(true)} className="rounded-md border border-line-strong px-3 py-2 text-sm font-medium transition-colors hover:bg-panel-muted">
                   Track name
                 </button>
-                <button onClick={() => setIsTransactionModalOpen(true)} className="rounded-md bg-sky-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-sky-700">
+                <button onClick={() => setIsTransactionModalOpen(true)} className="workspace-primary">
                   Add holding
                 </button>
               </div>

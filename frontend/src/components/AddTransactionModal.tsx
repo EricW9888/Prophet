@@ -118,7 +118,7 @@ export default function AddTransactionModal({
             <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-foreground hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md transition-colors border border-line-strong">
               Cancel
             </button>
-            <button disabled={submitting || !ticker || !executedAt || !quantity || !price} type="submit" className="px-4 py-2 text-sm font-medium text-white bg-sky-600 hover:bg-sky-700 rounded-md transition-colors disabled:opacity-50">
+            <button disabled={submitting || !ticker || !executedAt || !quantity || !price} type="submit" className="workspace-primary">
               {submitting ? "Saving..." : "Save Transaction"}
             </button>
           </div>

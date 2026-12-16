@@ -1542,7 +1542,7 @@ function ChatWorkspace() {
                           <button
                             type="submit"
                             disabled={renameBusy || !renameTitle.trim()}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-sky-600 text-white disabled:opacity-50"
+                            className="workspace-primary h-9 w-9 shrink-0 px-0"
                             title="Save chat name"
                           >
                             <Check className="h-4 w-4" />
@@ -1551,7 +1551,7 @@ function ChatWorkspace() {
                           <button
                             type="button"
                             onClick={cancelRename}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line text-muted"
+                            className="workspace-control h-9 w-9 shrink-0 px-0 text-muted"
                             title="Cancel rename"
                           >
                             <X className="h-4 w-4" />
@@ -1652,7 +1652,7 @@ function ChatWorkspace() {
                     <button
                       type="submit"
                       disabled={renameBusy || !renameTitle.trim()}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-sky-600 text-white disabled:opacity-50"
+                      className="workspace-primary h-9 w-9 shrink-0 px-0"
                       title="Save chat name"
                     >
                       <Check className="h-4 w-4" />
@@ -1826,7 +1826,7 @@ function ChatWorkspace() {
                             <p>{m.content.replace("Enable state updates first.", "")}</p>
                             <button
                               onClick={() => setAllowActions(true)}
-                              className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-700"
+                              className="workspace-primary"
                             >
                               Enable state updates
                             </button>
@@ -2038,7 +2038,7 @@ function ChatWorkspace() {
                       type="submit"
                       aria-label="Send message"
                       disabled={fileInputs.blocked || referenceBlocked || reviewBlocked || Boolean(activeJob && isActiveTurnJob(activeJob)) || !input.trim()}
-                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center bg-foreground text-background hover:opacity-80 disabled:opacity-40"
+                      className="workspace-primary h-9 w-9 shrink-0 px-0"
                     ><ArrowUp className="h-4 w-4" aria-hidden="true" /></button>}
                   </div>
                 </div>

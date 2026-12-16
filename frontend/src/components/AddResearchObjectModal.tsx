@@ -143,7 +143,7 @@ export default function AddResearchObjectModal({
             <button type="button" onClick={onClose} className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800">
               Cancel
             </button>
-            <button disabled={submitting || !ticker.trim()} type="submit" className="rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-sky-700 disabled:opacity-50">
+            <button disabled={submitting || !ticker.trim()} type="submit" className="workspace-primary">
               {submitting ? "Creating..." : "Track name"}
             </button>
           </div>

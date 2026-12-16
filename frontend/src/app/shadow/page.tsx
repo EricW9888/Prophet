@@ -306,18 +306,18 @@ export default function ShadowPage() {
         <PageHeader
           title="Simulate"
           description="Test a policy against your portfolio or place simulated orders in a paper account."
-          actions={showLaunch ? undefined : <a href="#launch-experiment" className="workspace-control bg-foreground text-background hover:bg-foreground/90">New simulation</a>}
+          actions={showLaunch ? undefined : <a href="#launch-experiment" className="workspace-primary">New simulation</a>}
         />
 
-        <nav aria-label="Simulation views" className="flex gap-x-6 overflow-x-auto border-b border-line text-sm">
+        <nav aria-label="Simulation views" className="flex gap-x-6 overflow-x-auto border-b border-line">
           {[
             { href: "#active-runs", label: "Active runs", count: activeRuns.length, current: !showFinished && !showTrial && !showLaunch },
             { href: "#finished-runs", label: "Finished runs", count: finishedRuns.length, current: showFinished },
             { href: "#early-warning-trial", label: "Early-warning trial", count: null, current: showTrial },
           ].map(({ href, label, count, current }) => (
             <a key={href} href={href} aria-current={current ? "location" : undefined}
-              className={`shrink-0 whitespace-nowrap border-b-2 px-1 py-2 font-medium hover:text-foreground ${current ? "border-action text-foreground" : "border-transparent text-muted"}`}>
-              {label}{loadedOnce && count != null && <span className="ml-2 tabular-nums text-muted">{count}</span>}
+              className="workspace-tab">
+              {label}{loadedOnce && count != null && <span className="tabular-nums text-muted">{count}</span>}
             </a>
           ))}
         </nav>
@@ -808,7 +808,7 @@ export default function ShadowPage() {
               </div> : null}
             </div>
 
-            <button type="submit" disabled={saving || !name.trim() || (autoRun && (!operatorPrompt.trim() || !mechanism.trim() || !counterfactual.trim() || !(Number(horizonDays) > 0 && Number(horizonDays) <= 1825))) || (!autoRun && accountBasis === "cash_only" && !(Number(startingCash) > 0))} className="workspace-control bg-foreground text-background hover:bg-foreground/90">
+            <button type="submit" disabled={saving || !name.trim() || (autoRun && (!operatorPrompt.trim() || !mechanism.trim() || !counterfactual.trim() || !(Number(horizonDays) > 0 && Number(horizonDays) <= 1825))) || (!autoRun && accountBasis === "cash_only" && !(Number(startingCash) > 0))} className="workspace-primary">
               {saving ? "Creating…" : autoRun ? "Start paper test" : "Open paper account"}
             </button>
           </form>
@@ -906,13 +906,14 @@ function PaperBrokerLedger({
             </label>
             <div className="text-xs font-medium text-muted">
               Side
-              <div className="mt-2 flex rounded-md border border-line-strong p-1" role="group" aria-label="Paper order side">
+              <div className="mt-2 flex gap-1" role="group" aria-label="Paper order side">
                 {(["buy", "sell"] as const).map((value) => (
                   <button
                     key={value}
                     type="button"
                     onClick={() => setSide(value)}
-                    className={`rounded px-3 py-1.5 text-sm font-medium ${side === value ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950" : "text-muted"}`}
+                    aria-pressed={side === value}
+                    className="workspace-control px-4"
                   >
                     {value === "buy" ? "Buy" : "Sell"}
                   </button>
@@ -934,7 +935,7 @@ function PaperBrokerLedger({
             <button
               type="submit"
               disabled={submittingOrder || !ticker.trim() || !(Number(quantity) > 0)}
-              className="rounded-md bg-foreground px-4 py-2 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950"
+              className="workspace-primary"
             >
               {submittingOrder ? "Submitting..." : "Submit paper order"}
             </button>

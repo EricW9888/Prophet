@@ -1003,7 +1003,7 @@ function PlaidConnectionControl({
           type="button"
           onClick={() => void reconcile()}
           disabled={busy}
-          className="rounded-md bg-foreground px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950"
+          className="workspace-primary"
         >
           {busy ? "Reconciling..." : "Reconcile now"}
         </button>
@@ -1059,7 +1059,7 @@ function PlaidLinkLauncher({
       type="button"
       onClick={() => open()}
       disabled={!ready || busy || !linkToken || Boolean(error)}
-      className="rounded-md bg-foreground px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950"
+      className="workspace-primary"
       title={error ? "Plaid Link is unavailable right now." : undefined}
     >
       {busy ? "Connecting..." : error ? "Plaid unavailable" : "Connect brokerage"}

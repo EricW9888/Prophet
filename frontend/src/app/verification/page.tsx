@@ -434,7 +434,7 @@ function VerificationWorkspace() {
               <label htmlFor="challenge-text" className="block text-xs text-muted">Question to verify</label>
               <textarea id="challenge-text" disabled={running} value={challengeText} onChange={(e) => setChallengeText(e.target.value)} rows={4} placeholder={concernContext ? "Optional: anything to check beyond the concern" : "Optional: what to check. Leave empty to re-check the current view."} className={inputClass} />
               <p className="text-xs text-muted">Your model checks the evidence already stored for this subject. Open Chat to look for new sources.</p>
-              <button disabled={running || !selectedSubjectId} className="w-full rounded-lg bg-sky-600 px-4 py-3 text-white disabled:opacity-50">
+              <button disabled={running || !selectedSubjectId} className="workspace-primary w-full">
                 {running ? "Verifying..." : "Run verification"}
               </button>
             </form>

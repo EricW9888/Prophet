@@ -34,7 +34,7 @@ export default function FloatingSaveBar({ isDirty, onSave, onDiscard, saving }: 
             type="button"
             onClick={onSave}
             disabled={saving}
-            className="inline-flex items-center gap-2 rounded-md bg-action px-4 py-2 text-sm font-semibold text-background hover:bg-action-strong disabled:opacity-50"
+            className="workspace-primary"
           >
             {saving ? <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-background border-t-transparent" /> : <Save className="h-4 w-4" aria-hidden="true" />}
             {saving ? "Saving…" : "Save changes"}

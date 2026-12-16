@@ -489,7 +489,7 @@ function FeedWorkspace() {
               </select>
               <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" className="w-full px-3 py-2 rounded-lg border border-line-strong bg-white dark:bg-slate-900" />
               <textarea value={content} onChange={(e) => setContent(e.target.value)} rows={10} placeholder="Paste notes, article text, or transcript excerpts here." className="w-full px-3 py-2 rounded-lg border border-line-strong bg-white dark:bg-slate-900" />
-              <button disabled={saving || !content.trim()} className="w-full rounded-lg bg-sky-600 px-4 py-2 text-white disabled:opacity-50">
+              <button disabled={saving || !content.trim()} className="workspace-primary w-full">
                 {saving ? "Processing..." : "Store and Extract"}
               </button>
             </form>
