@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from investos.config import settings
 from investos.core.jsonl_log import newest_first
+from investos.core.provider_health import models_answered
 
 
 class AgentActionLogService:
@@ -74,6 +75,22 @@ class AgentActionLogService:
         session_id: str | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> None:
+        metadata = dict(metadata or {})
+        tally = models_answered.get()
+        if tally:
+            # Who did it: the models that answered this work's calls since its
+            # last logged action, with the model-call records they made.
+            metadata["answered_by"] = [
+                {
+                    "connection": connection,
+                    "provider": provider,
+                    "model": model,
+                    "calls": len(calls),
+                    "model_call_ids": calls,
+                }
+                for (connection, provider, model), calls in tally.items()
+            ]
+            tally.clear()
         entry = {
             "id": str(uuid4()),
             "timestamp": datetime.now(UTC).isoformat(),
@@ -85,7 +102,7 @@ class AgentActionLogService:
             "subject_type": subject_type,
             "subject_name": subject_name,
             "session_id": session_id,
-            "metadata": metadata or {},
+            "metadata": metadata,
         }
         try:
             with cls._log_path().open("a", encoding="utf-8") as handle:

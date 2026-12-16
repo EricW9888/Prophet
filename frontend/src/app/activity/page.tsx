@@ -11,7 +11,7 @@ import ProviderStatusLine from "@/components/ProviderStatusLine";
 import WorkspaceState, { WorkspaceSkeleton } from "@/components/WorkspaceState";
 import AlertInbox from "@/components/AlertInbox";
 import { AgentActionLogItem, apiFetch } from "@/lib/api";
-import { activityStatus, activityTrigger, foldSteps, groupRepeats, isStep, researchActivity, stepsLine, type Repeated, type Tone } from "@/lib/activity-feed";
+import { activityStatus, activityTrigger, answeredByDetail, answeredByLine, foldSteps, groupRepeats, isStep, researchActivity, stepsLine, type Repeated, type Tone } from "@/lib/activity-feed";
 import { formatUserLabel, readableMachineText } from "@/lib/formatting";
 import { activityAlertsHref, isRecordId, modelWorkHref } from "@/lib/workflows";
 import { actionLabel, jobLabel } from "@/lib/job-copy";
@@ -50,7 +50,8 @@ function questionId(item: AgentActionLogItem) {
 
 function activityRepeatKey(item: FeedItem) {
   if (item.metadata?.briefing_publication) return item.id;
-  return JSON.stringify([item.source, item.action_type, item.status, item.displayTitle, item.displaySummary, item.evidenceId, questionId(item)]);
+  // Steps done by different models are not one repeated step.
+  return JSON.stringify([item.source, item.action_type, item.status, item.displayTitle, item.displaySummary, item.evidenceId, questionId(item), answeredByLine(item.metadata)]);
 }
 
 function mergeRelatedActions(items: AgentActionLogItem[]): FeedItem[] {
@@ -337,6 +338,8 @@ function ActivityRow({ item, count, earliest }: Repeated<FeedItem>) {
     stories?: Array<{ evidence_id: string | null; title: string | null; statement: string | null; relevance_evidence_id?: string | null }>;
   } | undefined;
   const trigger = activityTrigger(item.metadata?.automation_trigger, item.source === "research" ? item.metadata?.trigger : null);
+  const who = answeredByLine(item.metadata);
+  const whoDetail = answeredByDetail(item.metadata);
   return (
     <li key={item.id} className="py-2">
       <details>
@@ -348,6 +351,7 @@ function ActivityRow({ item, count, earliest }: Repeated<FeedItem>) {
             <span className="shrink-0">{state.label}</span>
             <span className="min-w-0 line-clamp-2 sm:line-clamp-1">{item.displaySummary}</span>
             {count > 1 ? <span className="shrink-0 tabular-nums">×{count}</span> : null}
+            {who ? <span className="max-w-[16rem] shrink-0 truncate text-xs leading-5" title={whoDetail ?? who}>{who}</span> : null}
           </span>
         </summary>
         <div className="mt-2 space-y-2 text-sm sm:pl-[5.5rem]">
@@ -376,6 +380,7 @@ function ActivityRow({ item, count, earliest }: Repeated<FeedItem>) {
           <p className="text-xs text-muted">
             {item.displaySource}
             {trigger ? ` · ran because ${trigger}` : ""}
+            {whoDetail ? ` · ${whoDetail}` : ""}
             {count > 1 ? ` · happened ${count} times between ${timeOfDay(earliest)} and ${timeOfDay(item.timestamp)}` : ""}
           </p>
           {raw || Object.keys(item.metadata || {}).length > 0 ? (
