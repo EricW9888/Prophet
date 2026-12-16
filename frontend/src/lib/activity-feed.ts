@@ -1,6 +1,7 @@
 import { readableMachineText } from "@/lib/formatting";
 import { readableSourceTitle } from "@/lib/source-title";
 import { isRecordId } from "@/lib/workflows";
+import { modelName } from "@/lib/produced-by";
 import type { AgentActionLogItem } from "@/lib/api";
 
 export type Tone = "positive" | "caution" | "negative" | "neutral";
@@ -226,7 +227,7 @@ function answers(metadata: Record<string, unknown> | undefined): Answer[] {
   return Array.isArray(value) ? value.filter((item): item is Answer => typeof item === "object" && item !== null) : [];
 }
 
-const answerName = (answer: Answer) => answer.model || answer.connection || answer.provider || "an unnamed model";
+const answerName = (answer: Answer) => modelName(answer.model) || answer.connection || answer.provider || "an unnamed model";
 
 /** Who did a step: the models that answered for it ("qwen4-35b-a3b"), or
  * null when no model was asked. */

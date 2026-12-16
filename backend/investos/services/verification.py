@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
+from investos.core.llm import produced_by
 from investos.core.prompting import (
     compact_packet_context,
     estimate_tokens_from_payload,
@@ -154,11 +155,14 @@ class VerificationService:
             schema=VERIFICATION_SCHEMA,
         )
         duration_ms = int((perf_counter() - started_at) * 1000)
+        answered = produced_by() or {}
 
         run = ReasoningRun(
             evidence_packet_id=packet.id,
             run_type="verification",
-            model_used=self._provider_label(),
+            # Who answered, after any move down the list of connections.
+            model_used=answered.get("provider") or self._provider_label(),
+            model_version=answered.get("model"),
             prompt_hash=prompt_hash,
             input_tokens=(
                 estimate_tokens_from_text(system_prompt)

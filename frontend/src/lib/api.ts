@@ -1,3 +1,4 @@
+import type { ProducedBy } from "./produced-by";
 import { API_TIMEOUT_MS } from "./request-timeouts";
 
 export const API_BASE =
@@ -214,10 +215,8 @@ export type Briefing = {
   basis: "model" | "recall";
   refresh_state?: "running" | "waiting_for_model" | "failed" | null;
   generated_at?: string | null;
-  /** The model that wrote the ranking; a connection name when it was not the main one. */
-  model?: string | null;
-  connection?: string | null;
-  provider?: string | null;
+  /** The model that wrote the ranking. */
+  produced_by?: ProducedBy | null;
   stories: BriefingStory[];
 };
 
@@ -582,6 +581,7 @@ export type ProfileDetail = {
     outcome_assessment?: Record<string, unknown> | null;
     outcome_assessment_attempt?: {
       attempt_count?: number | null;
+      produced_by?: ProducedBy | null;
       attempted_at?: string | null;
       next_retry_at?: string | null;
       assessment?: string | null;
@@ -901,6 +901,8 @@ export type ShadowExperiment = {
     decision_history?: Array<{
       step_index: number;
       observed_at?: string | null;
+      /** The model that planned this checkpoint. */
+      produced_by?: ProducedBy | null;
       checkpoint_objective?: string | null;
       portfolio_view?: string | null;
       planned_posture?: string | null;

@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from investos.config import settings
 from investos.core.dates import parse_publication_datetime
 from investos.core.jsonl_log import newest_first
-from investos.core.llm import call_llm_json, compact_exception_message
+from investos.core.llm import call_llm_json, compact_exception_message, produced_by
 from investos.core.research_providers import (
     MAX_NEWS_WINDOW_HOURS,
     RESEARCH_PROVIDER_CAPABILITIES,
@@ -982,6 +982,7 @@ class ResearchService:
                 ),
                 schema=QUESTION_RESOLUTION_SCHEMA,
             )
+            answered = produced_by()
         except Exception as exc:
             if retained:
                 raise
@@ -1047,6 +1048,7 @@ class ResearchService:
                 "retained_source_assessed",
                 evidence_id=str(evidence_id),
                 outcome=outcome,
+                produced_by=answered,
                 source_passage=passage,
                 **(
                     {
@@ -1077,6 +1079,7 @@ class ResearchService:
                 remaining_uncertainty=uncertainty,
                 source_passage=passage,
                 reason=passage.get("reason") if passage else None,
+                produced_by=answered,
             )
             await self.session.commit()
             self._log_research_action(
@@ -1131,6 +1134,7 @@ class ResearchService:
             assessment_summary=assessment_summary,
             remaining_uncertainty=assessment.get("remaining_uncertainty"),
             source_passage=passage,
+            produced_by=answered,
         )
         await self.session.commit()
         self._log_research_action(

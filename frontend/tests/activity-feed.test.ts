@@ -80,6 +80,8 @@ test("a step names the models that did it, and a step no model did names none", 
   assert.equal(answeredByDetail(two), "Answered by synthetic-large (1 answer), b (1 answer)");
   const many = { answered_by: ["m1", "m2", "m3"].map((model) => ({ model, calls: 1 })) };
   assert.equal(answeredByLine(many), "m1 and 2 other models");
+  // Named the way every other screen names a model: without its vendor prefix.
+  assert.equal(answeredByLine({ answered_by: [{ model: "vendor/synthetic-large", calls: 1 }] }), "synthetic-large");
   assert.equal(answeredByLine({}), null);
   assert.equal(answeredByDetail({ answered_by: "not a list" }), null);
 });

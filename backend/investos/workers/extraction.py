@@ -19,6 +19,7 @@ from investos.core.llm import (
     call_llm_json,
     compact_exception_message,
     model_route_available,
+    produced_by,
     record_answer_checks,
 )
 from investos.core.prompting import compact_text
@@ -684,6 +685,9 @@ class ExtractionWorker:
                 },
             )
             extraction_call = answered_call.get()
+            # Each fact, claim and setup from this window carries the window,
+            # and with it the model that read it.
+            window = {**window, "produced_by": produced_by()}
         except (LLMProviderCooldownError, LocalAdmissionTimeout) as exc:
             processing.record_provider_deferral(
                 processing_state, reason=compact_exception_message(exc)

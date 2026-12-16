@@ -23,7 +23,8 @@ import { safeFormatCurrency, safeFormatSignedCurrency } from "@/lib/formatting";
 import { dayChangeTotal } from "@/lib/positions-table";
 import { isFinishedPaperRun, shadowCheckpointActivity, shadowCheckpointFellBack, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
-import { rankedBy } from "@/lib/briefing-label";
+import { formatWhen } from "@/lib/dates";
+import { producedByName } from "@/lib/produced-by";
 import { channelText, pricedInFigures, pricedInSummary } from "@/lib/priced-in";
 import { briefingResearchHref, reviewChallengeHref, reviewConcernHref, reviewRecordLink, reviewSubject } from "@/lib/workflows";
 
@@ -142,7 +143,7 @@ export default function TodayPage() {
                       <span className="font-medium text-foreground">{BRIEFING_REFRESH[briefing.refresh_state]}{" "}</span>
                     ) : null}
                     {briefing.basis === "model" && briefing.generated_at
-                      ? `Ranked for investment relevance${rankedBy(briefing)} ${new Date(briefing.generated_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
+                      ? `Ranked for investment relevance${producedByName(briefing.produced_by) ? ` by ${producedByName(briefing.produced_by)}` : ""} ${formatWhen(briefing.generated_at)}`
                       : "Recent developments are awaiting a ranking."}
                   </p>
                 ) : null}

@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
 from investos.core.dates import parse_iso_datetime
-from investos.core.llm import answered_by, call_llm_json
+from investos.core.llm import call_llm_json, produced_by
 from investos.core.prompting import hash_llm_request
 from investos.core.providers import StructuredGenerationError
 from investos.models.evidence import RawEvidence, SourceItem
@@ -309,16 +309,12 @@ class Briefing(BaseModel):
     basis: Literal["model", "recall"] = "recall"
     refresh_state: Literal["running", "waiting_for_model", "failed"] | None = None
     generated_at: datetime | None = None
-    # The model that wrote this ranking, and whether it was the main
-    # connection or a fallback (2026-12-03: rankings alternated between the
-    # main model and a small local fallback, with nothing saying which).
-    model: str | None = None
-    connection: str | None = None
-    provider: str | None = None
+    # The model that wrote this ranking, and the one that reviewed it.
+    produced_by: dict | None = None
     candidates_hash: str | None = None
     development_ranking: bool = False
     reviewed_at: datetime | None = None
-    review_model: str | None = None
+    reviewed_by: dict | None = None
     stories: list[BriefingStory] = Field(default_factory=list)
 
 
@@ -850,9 +846,9 @@ async def refresh_briefing(session: AsyncSession) -> dict:
     ]
     if model_ranking and not proposals:
         raise StructuredGenerationError("briefing_has_no_supported_statements")
-    connection, provider, model = answered_by.get() or (None, None, None)
+    ranked_by = produced_by()
     reviewed = await review_ranking(proposals, numbered, now=now) if proposals else []
-    review_model = answered_by.get()[2] if proposals and answered_by.get() else None
+    reviewed_by = produced_by() if proposals else None
     ranked = apply_ranking(stories, reviewed)
     reviewed_at = datetime.now(UTC)
     _write(
@@ -862,11 +858,9 @@ async def refresh_briefing(session: AsyncSession) -> dict:
             candidates_hash=digest,
             development_ranking=True,
             reviewed_at=reviewed_at,
-            review_model=review_model,
+            reviewed_by=reviewed_by,
             stories=ranked,
-            model=model,
-            connection=connection,
-            provider=provider,
+            produced_by=ranked_by,
         )
     )
     return {

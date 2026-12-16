@@ -3,7 +3,8 @@ from uuid import uuid4
 
 import pytest
 
-from investos.models.coverage import Resolution
+from investos.core.llm import answered_by, answered_call
+from investos.models.coverage import QuestionHistory, Resolution
 from investos.services.research import ResearchService
 
 
@@ -54,8 +55,11 @@ async def test_processed_source_can_close_research_question(monkeypatch):
         ),
     )
     session = _ResolutionSession(source_item)
+    call_id = uuid4()
 
     async def answer_question(**_kwargs):
+        answered_by.set((None, "synthetic", "synthetic-model"))
+        answered_call.set(call_id)
         return {
             "answered": True,
             "summary": "Memory Beta says planned HBM capacity is committed through 2027.",
@@ -84,6 +88,15 @@ async def test_processed_source_can_close_research_question(monkeypatch):
     assert isinstance(resolution, Resolution)
     assert resolution.resolving_evidence_ids == [evidence_id]
     assert "Remaining uncertainty" in resolution.summary
+    # The answer names the model that gave it.
+    [answered] = [
+        row.detail_json
+        for row in session.added
+        if isinstance(row, QuestionHistory)
+        and row.detail_json.get("status") == "answered"
+    ]
+    assert answered["produced_by"]["model"] == "synthetic-model"
+    assert answered["produced_by"]["model_call_id"] == str(call_id)
 
 
 @pytest.mark.asyncio

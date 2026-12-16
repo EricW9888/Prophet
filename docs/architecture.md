@@ -487,9 +487,18 @@ The main state groups are:
   gives the same hash. `score` settles each prediction with the rule ideas use
   and reports, by horizon, the hit rate and the excess return in the
   predicted direction with its spread, split by whether the date falls before
-  the answering model's stated training cutoff. It reads a restored copy of
-  the database in a read-only transaction, refuses the running instance's
-  database, and keeps provider cooldowns out of the instance's routing.
+  the answering model's stated training cutoff, and whether names were
+  hidden. With `--hide-names` the model reads the packet with company,
+  product, brand, fund and person names replaced by placeholders ("Company
+  3", ticker "CO3"), so it cannot draw on what it knows happened to a named
+  company, or let the name colour the evidence (Glasserman & Lin, 2023). The
+  replacement draws on the names and aliases in Prophet's records, plus a
+  packet company's leading word ("Micron") unless the packet uses that word
+  as an ordinary one; a name the records do not hold stays visible, and
+  prices are kept. The benchmark keeps its name; the receipt keeps the key.
+  It reads a restored copy of the database in a read-only transaction,
+  refuses the running instance's database, and keeps provider cooldowns out
+  of the instance's routing.
   A run whose owner lease is still occupied reports `busy` and its lease-expiry
   time. The coordinator wakes that exact run at expiry, independently of the
   cadence for new scans. Resumption uses the same fenced claim and cannot create
@@ -620,6 +629,18 @@ All model calls go through `backend/investos/core/llm.py` and the provider
 capability registry in `core/providers.py`. The default path uses a hosted
 provider. Local providers remain disabled unless explicitly enabled; Prophet
 does not start Ollama or another local model process.
+
+Every stored result names who produced it in one shape, `produced_by` from
+`core/llm.py`: the model, its connection and provider, and the model-call
+record. A result a person set by hand records `{"person": true}` instead. The
+briefing ranking and its review, paper-run checkpoint plans and guidance, claim
+verdicts and their attempts, market-setup outcome assessments, answered
+research questions, each window of a document the reader extracts from, and
+the pages it reads from an attached image carry it. Records passed back to a
+model leave it out. Screens name the model through `lib/produced-by.ts`. A
+test fails when other code reads who answered directly. A lint rule fails when
+a page shortens a model name itself. Reasoning runs still keep their own model
+label column.
 
 Switching a connection off, removing it, pointing it at another model, turning
 local models off or resetting settings releases what Prophet holds there. Calls

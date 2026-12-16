@@ -1194,6 +1194,31 @@ answered_call: ContextVar[uuid.UUID | None] = ContextVar(
     "llm_answered_call", default=None
 )
 _resolved_model: ContextVar[str | None] = ContextVar("llm_resolved_model", default=None)
+
+
+# What a result records instead when a person, not a model, set it.
+SET_BY_PERSON = {"person": True}
+
+
+def produced_by() -> dict | None:
+    """Who produced the answer this task last received, in the one shape every
+    stored result uses to name its model: the model, its connection (None for
+    the main provider) and provider kind, and the model-call record. Read it
+    right after the call whose answer is being stored. None when no model
+    answered: a caller that clears ``answered_call`` before work that can fall
+    back without a model is not credited to the model before it."""
+    identity, call = answered_by.get(), answered_call.get()
+    if identity is None or call is None:
+        return None
+    connection, provider, model = identity
+    return {
+        "model": model,
+        "connection": connection,
+        "provider": provider,
+        "model_call_id": str(call),
+    }
+
+
 MODEL_HISTORY_WRITE_TIMEOUT_SECONDS = 1.0
 
 
