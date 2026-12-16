@@ -129,6 +129,16 @@ EVIDENCE_OUTCOME_WORDS = {
 }
 
 
+def reading_progress(finished: int, reading: int, latest: str) -> str:
+    """What a reading run has done so far, then its latest document's outcome."""
+    words = (
+        f"{finished} {'document' if finished == 1 else 'documents'} read in this run"
+    )
+    if reading:
+        words += f"; {reading} being read now"
+    return f"{words}. Latest: {latest}"
+
+
 class AutomationCoordinator:
     # Spacing between overdue jobs that catch up after a restart, so they do
     # not all start in the same instant.
@@ -2629,11 +2639,15 @@ class AutomationCoordinator:
         telemetry.last_run_at = datetime.now(UTC)
         reading: dict[asyncio.Task, UUID] = {}
         keep_starting = True
+        finished = 0
         try:
             while True:
                 while keep_starting and len(reading) < room_for("bulk"):
+                    # A run that read something keeps saying so; the next run
+                    # reports the queue's state.
                     evidence = await self._next_document(
-                        exclude=set(reading.values()), idle=not reading
+                        exclude=set(reading.values()),
+                        idle=not reading and not finished,
                     )
                     if evidence is None:
                         keep_starting = False
@@ -2648,7 +2662,10 @@ class AutomationCoordinator:
                 for task in done:
                     reading.pop(task)
                     # Reading advanced: there may be more due, so look again.
-                    keep_starting = task.result()
+                    keep_starting, latest = task.result()
+                    finished += 1
+                if finished > 1 or reading:
+                    telemetry.summary = reading_progress(finished, len(reading), latest)
         except asyncio.CancelledError:
             for task in reading:
                 task.cancel()
@@ -2691,9 +2708,9 @@ class AutomationCoordinator:
             )
         return None
 
-    async def _read_document(self, evidence_id) -> bool:
-        """Read one document, in its own session. True when reading advanced,
-        so more may be due."""
+    async def _read_document(self, evidence_id) -> tuple[bool, str]:
+        """Read one document, in its own session. Returns whether reading
+        advanced, so more may be due, and the sentence saying what happened."""
         telemetry = self.telemetry["evidence_processing"]
         async with async_session_maker() as session:
             try:
@@ -2743,7 +2760,7 @@ class AutomationCoordinator:
                 if repeated_defer:
                     # Already listed on Activity; Settings still says it.
                     telemetry.summary = outcome_words
-                    return advanced
+                    return advanced, outcome_words
                 self._log_job_action(
                     job_name="evidence_processing",
                     status=telemetry.last_status,
@@ -2754,14 +2771,13 @@ class AutomationCoordinator:
                         "outcome": outcome,
                     },
                 )
-                return advanced
+                return advanced, outcome_words
             except Exception as exc:
+                failure = f"Evidence processing failed: {describe_failure(exc)}"
                 self._record_job_failure(
-                    job_name="evidence_processing",
-                    error=exc,
-                    summary=f"Evidence processing failed: {describe_failure(exc)}",
+                    job_name="evidence_processing", error=exc, summary=failure
                 )
-                return False
+                return False, failure
 
     async def _run_evidence_subject_refresh(self) -> None:
         name = "evidence_subject_refresh"

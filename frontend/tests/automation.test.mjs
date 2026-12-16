@@ -24,6 +24,16 @@ for (const status of ["running", "cancelled", "idle", "skipped", "no_new_evidenc
   });
 }
 
+test("a run in progress is described as running, whatever its last step reported", () => {
+  for (const status of ["ok", "error", "deferred", "no_new_evidence"]) {
+    const running = { ...job(status), is_running: true };
+    assert.equal(automationJobOutcome(running), "running");
+    assert.match(automationJobPresentation(running).meaning, /^Running now/);
+    assert.equal(automationJobHealth([running], "gmail_sync", "Inbox").detail, "running");
+  }
+  assert.equal(automationJobOutcome({ ...job("ok"), is_running: true, enabled: false }), "disabled");
+});
+
 test("only a known successful result is healthy", () => {
   assert.equal(automationJobHealth([job("ok")], "gmail_sync", "Inbox").tone, "ok");
 });

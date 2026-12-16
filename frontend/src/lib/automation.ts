@@ -11,7 +11,7 @@ export function automationJobPresentation(job: AutomationJob): { tone: "ok" | "w
     deferred: { tone: "warn", meaning: "Paused until the service it needs is back." },
     rejected: { tone: "warn", meaning: "Its result did not pass review, so nothing was added." },
     idle: { tone: "idle", meaning: "Nothing to do until the next check." },
-    running: { tone: "idle", meaning: "Running now." },
+    running: { tone: "idle", meaning: "Running now. Its latest report is below." },
     cancelled: { tone: "idle", meaning: "Stopped before it finished; nothing was added." },
     skipped: { tone: "idle", meaning: "Nothing needed doing this time." },
     no_new_evidence: { tone: "idle", meaning: "Checked; nothing new found." },
@@ -33,6 +33,8 @@ export function automationOverallHealth(enabled: boolean, jobs: AutomationJob[])
 
 export function automationJobOutcome(job: AutomationJob) {
   if (!job.enabled || job.last_status === "disabled") return "disabled";
+  // A run in progress is described as one, not by its previous step's status.
+  if (job.is_running) return "running";
   switch (job.last_status) {
     case "error":
     case "warning":

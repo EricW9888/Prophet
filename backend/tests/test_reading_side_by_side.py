@@ -66,11 +66,16 @@ async def test_documents_are_read_side_by_side_up_to_the_room(monkeypatch):
     async def next_due(_service, *, exclude=None, **_kwargs):
         return next((item for item in waiting if item.id not in (exclude or ())), None)
 
+    said = []
+
     async def extract(_worker, evidence_id):
         nonlocal most
+        said.append(coordinator.telemetry["evidence_processing"].summary)
         reading.add(evidence_id)
         most = max(most, len(reading))
-        await asyncio.sleep(0.05)
+        # The first finishes at once and the rest take a while, so the run
+        # has one read and two being read when the fourth starts.
+        await asyncio.sleep(0 if len(said) == 1 else 0.3)
         reading.discard(evidence_id)
         waiting[:] = [item for item in waiting if item.id != evidence_id]
         read.append(evidence_id)
@@ -87,9 +92,21 @@ async def test_documents_are_read_side_by_side_up_to_the_room(monkeypatch):
     await asyncio.wait_for(coordinator._run_evidence_processing(), timeout=5)
 
     assert most == 3
+    # While the run goes on, its status says how far it has got.
+    assert any(
+        (words or "").startswith("1 document read in this run; 2 being read now. ")
+        for words in said
+    )
     assert len(read) == 5 and len(set(read)) == 5
-    # The queue is empty when the run ends, and its status says so.
-    assert coordinator.telemetry["evidence_processing"].last_status == "no_new_evidence"
+    # The run's status says what it did, not only its last document.
+    telemetry = coordinator.telemetry["evidence_processing"]
+    assert telemetry.last_status == "ok"
+    assert telemetry.summary.startswith("5 documents read in this run. Latest: ")
+
+    # The next run, with nothing due, reports the queue's state.
+    await coordinator._run_evidence_processing()
+    assert telemetry.last_status == "no_new_evidence"
+    assert telemetry.summary == "No new documents are waiting to be read."
 
 
 async def test_a_document_that_cannot_advance_stops_new_ones(monkeypatch):
