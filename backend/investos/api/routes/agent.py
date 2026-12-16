@@ -153,8 +153,10 @@ async def model_choices():
         private = bool(connection.private_context)
         return {
             "key": connection.name,
-            # The model is what tells two connections of one kind apart.
+            # The model usually tells two connections apart; where two share
+            # one, their place in Settings does.
             "label": connection.model or kind_label,
+            "position": runtime.connections.index(connection) + 1,
             "kind": connection.provider,
             "model": connection.model,
             "state": status.get("state") or "unobserved",

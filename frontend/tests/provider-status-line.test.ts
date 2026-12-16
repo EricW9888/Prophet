@@ -106,3 +106,16 @@ test("with several models the line counts those taking work and names the last t
   assert.equal(none.paused, true);
   assert.equal(none.text, "Models · 0 of 2 taking work");
 });
+
+test("a connection a request is testing now says so, and one that answered never says it has not", () => {
+  const soon = new Date(Date.now() + 60_000).toISOString();
+  const testing = describeModelHealth({ state: "recovering", failure_code: "http_429", lease_until: soon, last_success_at: "2026-12-16T06:04:35Z" });
+  assert.equal(testing.label, "Trying again");
+  assert.match(testing.detail ?? "", /^A request is testing it now\. It last failed because /);
+  const past = new Date(Date.now() - 60_000).toISOString();
+  const checked = describeModelHealth({ state: "recovering", last_probe_kind: "reachability", lease_until: past, last_success_at: "2026-12-16T06:04:35Z" });
+  assert.equal(checked.label, "Reachable");
+  assert.doesNotMatch(checked.detail ?? "", /not yet done real work/);
+  assert.match(checked.detail ?? "", /^The key and address work\. Last answered /);
+  assert.equal(describeModelHealth({ state: "recovering", last_probe_kind: "reachability" }).detail, "The key and address work. It has not yet done real work.");
+});
