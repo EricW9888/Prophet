@@ -23,6 +23,7 @@ export default function RiskPage() {
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const refreshingRef = useRef(false);
+  const [riskRefresh, setRiskRefresh] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [attributionError, setAttributionError] = useState<string | null>(null);
   const [windowDays, setWindowDays] = useState("21");
@@ -48,6 +49,7 @@ export default function RiskPage() {
 
   // Refresh recomputes the figures rather than rereading them, and shows progress.
   async function refreshState() {
+    setRiskRefresh((count) => count + 1);
     refreshingRef.current = true;
     setRefreshing(true);
     try {
@@ -128,7 +130,7 @@ export default function RiskPage() {
           description="How much a bad day could cost you, where your money is concentrated, and how your holdings compare with the market."
           actions={(
             <button onClick={() => { void refreshState(); void reanalyse(Number(windowDays) || 21); }} disabled={refreshing} className="workspace-control">
-              {refreshing ? "Refreshing..." : "Refresh snapshot"}
+              {refreshing ? "Refreshing…" : "Refresh figures"}
             </button>
           )}
         />
@@ -139,7 +141,7 @@ export default function RiskPage() {
           </div>
         ) : null}
 
-        <PortfolioRiskPanel />
+        <PortfolioRiskPanel refreshRequest={riskRefresh} />
         <p className="text-sm text-muted">Open the <Link href="/shadow#early-warning-trial" className="text-action underline">early-warning paper trial</Link>.</p>
 
         {status.benchmarks?.error ? (

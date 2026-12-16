@@ -22,7 +22,8 @@ function basis(result: Result) {
     : `the average of the worst days in the last ${result.matched_returns} trading days, replayed on today's holdings`;
 }
 
-export default function PortfolioRiskPanel() {
+/** The page's Refresh raises `refreshRequest`; each rise rechecks the holdings. */
+export default function PortfolioRiskPanel({ refreshRequest = 0 }: { refreshRequest?: number }) {
   const [state, setState] = useState<PortfolioRiskState | null>(null);
   const [budget, setBudget] = useState("");
   const [age, setAge] = useState("96");
@@ -47,6 +48,12 @@ export default function PortfolioRiskPanel() {
     const timer = window.setInterval(() => { void load(); }, 20000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (refreshRequest > 0) void mutate("/risk/portfolio/refresh", "POST");
+    // A new request is the only trigger; mutate reads current state when it runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshRequest]);
 
   async function mutate(path: string, method: string, body?: object, refreshAfter = false) {
     mutationPending.current = true;
@@ -90,7 +97,7 @@ export default function PortfolioRiskPanel() {
           <p className="text-xs text-muted">Your holdings · bad-day check</p>
           <h2 id="portfolio-risk-title" className="mt-1 text-xl font-semibold">Could a bad day exceed your loss budget?</h2>
         </div>
-        <button type="button" disabled={busy} onClick={() => { void mutate("/risk/portfolio/refresh", "POST"); }} className="workspace-control">{busy ? "Working…" : "Check portfolio risk"}</button>
+        {busy && <p role="status" className="text-sm text-muted">Checking your holdings…</p>}
       </div>
 
       {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
@@ -100,7 +107,7 @@ export default function PortfolioRiskPanel() {
         <>
           <Answer result={result} loss={loss} check={check} hasBudget={!!watch} />
 
-          {(paused || stale) && <p role="status" className="rounded-lg border border-amber-500/50 p-3 text-sm">{paused ? "Background checks are paused in settings, so this answer is not kept current." : "No recent successful check. Check portfolio risk before relying on this answer."}</p>}
+          {(paused || stale) && <p role="status" className="rounded-lg border border-amber-500/50 p-3 text-sm">{paused ? "Background checks are paused in settings, so this answer is not kept current." : "No recent successful check. Refresh the figures before relying on this answer."}</p>}
 
           {result && !ready && (
             <div className="space-y-2 text-sm">
@@ -185,7 +192,7 @@ function Answer({ result, loss, check, hasBudget }: { result: Result | undefined
   let body: string | null = null;
   if (!result) {
     headline = "Not checked yet.";
-    body = "Check portfolio risk to replay your holdings over their recent daily prices.";
+    body = "Refresh the figures to replay your holdings over their recent daily prices.";
   } else if (result.status !== "ready" || loss == null) {
     tone = "border-amber-500/50";
     headline = "Can't tell yet.";
