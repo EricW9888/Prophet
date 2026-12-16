@@ -24,7 +24,7 @@ from investos.core.llm import (
     call_llm_json,
     connection_provider,
     image_reader,
-    served_by,
+    produced_by,
 )
 from investos.core.pdf_text import PDFIUM_LOCK, read_pdf_text
 from investos.core.providers import llm_provider_capability
@@ -200,6 +200,14 @@ def _pdf_page_png(data: bytes, page_number: int) -> bytes:
             return output.getvalue()
         finally:
             bitmap.close()
+
+
+def _reader_model(reader) -> str | None:
+    """The model that read a page: a ``produced_by`` record, or the plain
+    name cached before pages recorded one."""
+    if isinstance(reader, dict):
+        return reader.get("model")
+    return reader or None
 
 
 class ChatAttachmentService:
@@ -407,7 +415,7 @@ class ChatAttachmentService:
                 )
                 # A later connection may have read these pages instead of the
                 # first; record which, so the reading stays attributable.
-                reader = served_by.get() or vision_model
+                reader = produced_by() or {"model": vision_model}
                 observations = observed["pages"]
                 if [item["page"] for item in observations] != pages or any(
                     not item["observations"].strip() for item in observations
@@ -430,7 +438,9 @@ class ChatAttachmentService:
                 {
                     "page": page,
                     "observations": cached["pages"][str(page)],
-                    "read_by": (cached.get("read_by") or {}).get(str(page))
+                    "read_by": _reader_model(
+                        (cached.get("read_by") or {}).get(str(page))
+                    )
                     or cached.get("model"),
                 }
                 for page in range(1, total + 1)

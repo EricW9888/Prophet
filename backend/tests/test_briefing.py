@@ -526,10 +526,13 @@ async def test_changed_market_reaction_invalidates_the_existing_ranking(isolated
 async def test_a_ranking_records_the_model_that_wrote_it(isolated, monkeypatch):
     """Rankings alternated between the main model and a small local fallback,
     with nothing saying which (2026-12-03)."""
-    from investos.core.llm import answered_by
+    from uuid import UUID
+
+    from investos.core.llm import answered_by, answered_call
 
     async def answered_by_fallback(**kwargs):
         answered_by.set(("connection-1", "ollama", "synthetic-local:9b"))
+        answered_call.set(UUID(int=7))
         return {
             "ranked": [
                 {"story": 1, "statement": 1, "kind": "context", "why_it_matters": "x"}
@@ -539,11 +542,12 @@ async def test_a_ranking_records_the_model_that_wrote_it(isolated, monkeypatch):
     monkeypatch.setattr(briefing, "call_llm_json", answered_by_fallback)
     assert (await briefing.refresh_briefing(AsyncMock()))["status"] == "ranked"
     stored = briefing.read_briefing()
-    assert (stored.connection, stored.provider, stored.model) == (
-        "connection-1",
-        "ollama",
-        "synthetic-local:9b",
-    )
+    assert stored.produced_by == {
+        "model": "synthetic-local:9b",
+        "connection": "connection-1",
+        "provider": "ollama",
+        "model_call_id": str(UUID(int=7)),
+    }
 
 
 def test_the_instructions_forbid_added_facts_and_reversed_direction():

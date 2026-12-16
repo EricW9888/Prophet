@@ -19,6 +19,7 @@ import { isRecordId } from "@/lib/workflows";
 import { formatUserLabel, readableMachineText, safeFormatCurrency, withoutRecordIds } from "@/lib/formatting";
 import { isFinishedPaperRun, shadowCheckpointActivity, shadowCheckpointFellBack, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
 import { formatWhen } from "@/lib/dates";
+import { producedByName } from "@/lib/produced-by";
 
 export default function ShadowPage() {
   const [experiments, setExperiments] = useState<ShadowExperiment[]>([]);
@@ -649,6 +650,7 @@ export default function ShadowPage() {
                             <p className="font-medium text-slate-800 dark:text-slate-100">
                               Checkpoint {entry.step_index}
                               {entry.observed_at ? ` · ${formatDate(entry.observed_at)}` : ""}
+                              {producedByName(entry.produced_by) ? ` · planned by ${producedByName(entry.produced_by)}` : ""}
                             </p>
                             {entry.checkpoint_objective ? (
                               <p className="mt-2 text-foreground">{entry.checkpoint_objective}</p>

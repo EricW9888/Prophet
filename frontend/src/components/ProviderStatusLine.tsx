@@ -8,6 +8,7 @@ import ProviderWorkSummary from "@/components/ProviderWorkSummary";
 import { WorkspaceRead } from "@/components/WorkspaceState";
 import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { jobLabel } from "@/lib/job-copy";
+import { modelName } from "@/lib/produced-by";
 
 const PROVIDER_NAMES: Record<string, string> = {
   nvidia_nim: "NVIDIA NIM",
@@ -154,7 +155,7 @@ export function providerStatusSentence(health: ProviderHealth): { paused: boolea
       paused: taking === 0,
       text: [
         `Models · ${taking} of ${connections.length} taking work`,
-        when && latest ? `Last answer ${when} from ${(latest.model ?? latest.name).split("/").pop()}` : null,
+        when && latest ? `Last answer ${when} from ${modelName(latest.model) || latest.name}` : null,
       ].filter(Boolean).join(" · "),
     };
   }

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { failureWords, modelConfigurationLabel } from "@/components/ProviderStatusLine";
 import { apiFetch } from "@/lib/api";
+import { modelName } from "@/lib/produced-by";
 
 export type ModelChoice = {
   key: string;
@@ -22,7 +23,7 @@ export type ModelChoices = { automatic_now: string | null; choices: ModelChoice[
 
 /** "nvidia/nemotron-3-ultra" -> "nemotron-3-ultra"; a connection keeps its name. */
 export function shortModel(label: string): string {
-  return label.split(" · ").map((part) => part.split("/").pop() ?? part).join(" · ");
+  return label.split(" · ").map((part) => modelName(part) || part).join(" · ");
 }
 
 function clock(value?: string | null) {

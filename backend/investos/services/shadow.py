@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
 from investos.core.dates import parse_iso_datetime
-from investos.core.llm import call_llm_json, model_route_available
+from investos.core.llm import call_llm_json, model_route_available, produced_by
 from investos.core.provider_health import (
     BudgetBelowObservedLatency,
     waiting_for_provider,
@@ -1074,6 +1074,7 @@ class ShadowService:
             schema=SHADOW_DISCOVERY_SCHEMA,
         )
         profile = self._normalize_discovery_profile(discovery_result)
+        profile["produced_by"] = produced_by()
         captured_at = str(discovery_context.get("captured_at") or "")
         profile["captured_at"] = captured_at
         profile["portfolio_snapshot"] = discovery_context.get("portfolio") or {}
@@ -1820,6 +1821,7 @@ class ShadowService:
     _MODEL_OMITS = frozenset(
         {
             "id",
+            "produced_by",
             "metadata",
             "metadata_json",
             "position_id",
@@ -2771,6 +2773,11 @@ class ShadowService:
                         if deadline_reached
                         else checkpoint_plan.get("_checkpoint_issue")
                     ),
+                    "produced_by": (
+                        None
+                        if deadline_reached
+                        else checkpoint_plan.get("_checkpoint_model")
+                    ),
                     "checkpoint_objective": checkpoint_plan.get("checkpoint_objective"),
                     "planned_posture": checkpoint_plan.get("planned_posture"),
                     "research_goal": checkpoint_plan.get("research_goal"),
@@ -2813,6 +2820,7 @@ class ShadowService:
                 {
                     "step_index": step_number,
                     "observed_at": now.isoformat(),
+                    "produced_by": checkpoint_plan.get("_checkpoint_model"),
                     "checkpoint_objective": checkpoint_plan.get("checkpoint_objective"),
                     "portfolio_view": checkpoint_plan.get("portfolio_view"),
                     "planned_posture": checkpoint_plan.get("planned_posture"),
@@ -3398,16 +3406,17 @@ class ShadowService:
                     f"Policy description: {experiment.policy_description}\n"
                     f"Experiment context: {context}\n"
                     f"Portfolio snapshot: {snapshot}\n"
-                    f"Guidance: {guidance}\n"
+                    f"Guidance: {self._without_provenance(guidance)}\n"
                     f"Step number: {step_number}\n"
-                    f"Prior checkpoints: {checkpoint_log[-3:]}\n"
-                    f"Prior decision history: {decision_history[-2:]}\n"
+                    f"Prior checkpoints: {self._without_provenance(checkpoint_log[-3:])}\n"
+                    f"Prior decision history: {self._without_provenance(decision_history[-2:])}\n"
                     f"New evidence events awaiting reassessment: {pending_evidence_events}\n"
                     f"Current holdings and thesis state: {holdings_payload}\n"
                 ),
                 schema=SHADOW_CHECKPOINT_SCHEMA,
             )
             result["_checkpoint_source"] = "provider"
+            result["_checkpoint_model"] = produced_by()
             return result
         except Exception as exc:
             if waiting_for_provider(exc):
@@ -6361,6 +6370,20 @@ class ShadowService:
             return "underperformed"
         return "matched"
 
+    @classmethod
+    def _without_provenance(cls, value: Any) -> Any:
+        """A stored record as a model is shown it: which model produced it is
+        for the reader, not part of the evidence."""
+        if isinstance(value, dict):
+            return {
+                key: cls._without_provenance(item)
+                for key, item in value.items()
+                if key != "produced_by"
+            }
+        if isinstance(value, list):
+            return [cls._without_provenance(item) for item in value]
+        return value
+
     async def _resolve_guidance(
         self,
         *,
@@ -6376,7 +6399,7 @@ class ShadowService:
                 "max_position_multiplier": 1.0,
             }
         try:
-            return await call_llm_json(
+            guidance = await call_llm_json(
                 system_prompt=(
                     "You are shaping a shadow portfolio experiment for Prophet. "
                     "Convert the user's guidance into one bounded operating mode. "
@@ -6389,6 +6412,8 @@ class ShadowService:
                 ),
                 schema=SHADOW_GUIDANCE_SCHEMA,
             )
+            guidance["produced_by"] = produced_by()
+            return guidance
         except Exception as exc:
             import logging
 

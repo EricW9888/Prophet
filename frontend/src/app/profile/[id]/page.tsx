@@ -13,6 +13,7 @@ import { readableName } from "@/lib/readable-name";
 import BusinessMapSummary from "@/components/BusinessMapSummary";
 import { judgementLabel, judgementOutcomeText, pricedInFigures } from "@/lib/priced-in";
 import { formatWhen } from "@/lib/dates";
+import { producedByName, type ProducedBy } from "@/lib/produced-by";
 
 function compactDate(value?: string | null) {
   if (!value) return "date unavailable";
@@ -202,6 +203,9 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                           </div>
                           <span className="rounded bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
                             {(signal.outcome_status ?? "unscored").replaceAll("_", " ")}
+                            {signal.outcome_status !== "unscored" && producedByName(signal.outcome_assessment?.produced_by as ProducedBy | undefined)
+                              ? ` · scored by ${producedByName(signal.outcome_assessment?.produced_by as ProducedBy | undefined)}`
+                              : ""}
                           </span>
                         </div>
                         <div className="mt-3 grid gap-3 text-sm leading-relaxed md:grid-cols-2">
@@ -219,6 +223,7 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
                               </span>
                               <span>
                                 Attempt {signal.outcome_assessment_attempt.attempt_count ?? 1}
+                                {producedByName(signal.outcome_assessment_attempt.produced_by) ? ` by ${producedByName(signal.outcome_assessment_attempt.produced_by)}` : ""}
                                 {signal.outcome_assessment_attempt.next_retry_at
                                   ? ` · eligible again ${compactDate(signal.outcome_assessment_attempt.next_retry_at)}`
                                   : ""}

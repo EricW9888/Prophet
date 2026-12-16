@@ -5,6 +5,7 @@ import { apiFetch } from "@/lib/api";
 import Link from "next/link";
 import RecordFields from "./RecordFields";
 import { formatWhen } from "@/lib/dates";
+import { producedByName, type ProducedBy } from "@/lib/produced-by";
 
 type Question = {
   id: string; question_text: string; status: string; owner: string;
@@ -116,7 +117,7 @@ export default function QuestionBacklog() {
           {selected === question.id && <div className="mt-3 space-y-3">
             {busy && !history && <p className="text-xs text-muted">Loading history…</p>}
             {history && <><ol className="max-h-64 space-y-2 overflow-auto text-xs">{history.items.map(item => <li key={item.id}>
-              <p className="font-medium">{label(item.event_type)} · {formatWhen(item.created_at)}</p>
+              <p className="font-medium">{label(item.event_type)} · {formatWhen(item.created_at)}{producedByName(item.detail.produced_by as ProducedBy | undefined) ? ` · by ${producedByName(item.detail.produced_by as ProducedBy | undefined)}` : ""}</p>
               <p className="mt-1 break-words text-muted">{[item.detail.question_text, item.detail.assessment_summary, item.detail.remaining_uncertainty, item.detail.reason, item.detail.evidence_title].filter(value => typeof value === "string" && value).join(" · ") || label(String(item.detail.outcome ?? item.detail.action ?? "Recorded lifecycle event"))}</p>
               {typeof item.detail.evidence_id === "string" && <Link href={`/sources/evidence/${item.detail.evidence_id}`} className="mt-1 inline-block text-sky-600">Open evidence record</Link>}
               <details className="mt-1 text-muted"><summary className="cursor-pointer">Where this came from</summary>

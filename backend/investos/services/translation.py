@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import select, text
 
 from investos.config import settings
-from investos.core.llm import answered_by, call_llm_json, model_route_available
+from investos.core.llm import call_llm_json, model_route_available, produced_by
 from investos.core.presentation_language import LANGUAGES
 from investos.core.provider_health import overall_status
 from investos.core.storage import LocalStorage
@@ -165,7 +165,7 @@ class TranslationService:
                 )
             translated = restore_text(response["translated_text"], spans, original)
             # The kind of model that answered, after any move down the list.
-            provider = (answered_by.get() or (None, "unknown", None))[1]
+            provider = (produced_by() or {}).get("provider") or "unknown"
         except ValueError:
             return {**result, "status": "fidelity_failed"}
         except Exception:
