@@ -12,11 +12,13 @@ from pydantic import BaseModel, Field
 
 from investos.config import settings
 from investos.core.local_models import release_local_models
+from investos.core.local_servers import server_status, sync_local_servers
 from investos.core.presentation_language import PresentationLanguage
 from investos.core.provider_health import withdraw_calls
 from investos.core.providers import (
     LLM_PROVIDER_CAPABILITIES,
     LLMConnectionProvider,
+    is_loopback_url,
     llm_provider_capability,
     normalize_llm_provider,
     selectable_llm_providers,
@@ -114,6 +116,9 @@ class LLMConnection(BaseModel):
     private_context: bool = False
     # The model this connection reads images with; blank: it does not read them.
     vision_model: str = ""
+    # For a server on this computer: the command that starts it. Prophet runs it
+    # while the connection is on and stops it when it is off (core/local_servers).
+    server_command: str = ""
 
 
 class LLMRuntimeSettings(BaseModel):
@@ -389,7 +394,7 @@ class RuntimeSettingsStore:
         llm_before = cls.load().llm
         runtime = RuntimeSettings()
         cls.save(runtime)
-        await cls._release_what_stopped(llm_before, runtime.llm)
+        await cls._apply_connection_change(llm_before, runtime.llm)
         return await cls.get_public_settings()
 
     @classmethod
@@ -523,6 +528,8 @@ class RuntimeSettingsStore:
                         max_concurrency=connection.max_concurrency,
                         private_context=connection.private_context,
                         vision_model=connection.vision_model,
+                        server_command=connection.server_command,
+                        server_status=server_status(connection.name),
                         api_key_set=bool(connection.api_key),
                         model_catalog_available=bool(
                             connection.api_key and catalog_base_url(connection.base_url)
@@ -655,7 +662,7 @@ class RuntimeSettingsStore:
             )
         cls._validate(runtime)
         cls.save(runtime)
-        await cls._release_what_stopped(llm_before, runtime.llm)
+        await cls._apply_connection_change(llm_before, runtime.llm)
         return await cls.get_public_settings()
 
     @staticmethod
@@ -720,12 +727,14 @@ class RuntimeSettingsStore:
         return GmailRuntimeSettings.model_validate(data)
 
     @classmethod
-    async def _release_what_stopped(cls, before, after) -> None:
+    async def _apply_connection_change(cls, before, after) -> None:
         """Calls still running on a connection this change switched off stop
         now, and a local model it stopped using is unloaded now, not when the
-        server's own idle timer expires."""
+        server's own idle timer expires. A local server Prophet runs for a
+        connection starts or stops with it."""
         withdraw_calls(cls._connections_withdrawn(before, after))
         await release_local_models(before, after)
+        await asyncio.to_thread(sync_local_servers, after)
 
     @staticmethod
     def _connections_withdrawn(before, after) -> set[str]:
@@ -745,6 +754,7 @@ class RuntimeSettingsStore:
                 connection.base_url,
                 connection.model,
                 connection.vision_model,
+                connection.server_command,
             )
 
         now = {connection.name: connection for connection in after.connections}
@@ -791,6 +801,24 @@ class RuntimeSettingsStore:
                     )
                 if "model" in needs and not item.model.strip():
                     raise ValueError(f"Model connection {name!r} needs a model name.")
+                server_command = item.server_command.strip()
+                saved_command = (
+                    existing[name].server_command if name in existing else ""
+                )
+                if server_command != saved_command and settings.API_ALLOW_NON_LOOPBACK:
+                    # The command runs with Prophet's permissions; another
+                    # computer must not be able to set it.
+                    raise ValueError(
+                        "A start command can be changed only while Prophet accepts "
+                        "requests from this computer alone."
+                    )
+                if server_command and not (
+                    item.provider == "openai_compatible" and is_loopback_url(base_url)
+                ):
+                    raise ValueError(
+                        f"Model connection {name!r} can start a server only at an "
+                        "address on this computer."
+                    )
                 previous = existing.get(name)
                 same_endpoint = (
                     previous is not None
@@ -817,6 +845,7 @@ class RuntimeSettingsStore:
                         "max_concurrency": item.max_concurrency,
                         "private_context": item.private_context,
                         "vision_model": item.vision_model.strip(),
+                        "server_command": server_command,
                     }
                 )
             data["connections"] = connections

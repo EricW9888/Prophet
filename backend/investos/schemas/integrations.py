@@ -175,6 +175,10 @@ class LLMConnectionView(BaseModel):
     max_concurrency: int = 2
     private_context: bool = False
     vision_model: str = ""
+    server_command: str = ""
+    # running, restarting, gave_up (exited too often), external (already
+    # served by something Prophet did not start), or None.
+    server_status: str | None = None
     api_key_set: bool = False
     model_catalog_available: bool = False
 
@@ -193,6 +197,8 @@ class LLMConnectionUpdate(BaseModel):
     private_context: bool = False
     # The model this connection reads images with; blank: it does not read them.
     vision_model: str = ""
+    # For a server on this computer: the command that starts it.
+    server_command: str = ""
     # Blank keeps the saved key for the same connection and endpoint.
     api_key: str | None = None
 

@@ -627,8 +627,21 @@ unavailable model ended the loop.
 
 All model calls go through `backend/investos/core/llm.py` and the provider
 capability registry in `core/providers.py`. The default path uses a hosted
-provider. Local providers remain disabled unless explicitly enabled; Prophet
-does not start Ollama or another local model process.
+provider. Local providers remain disabled unless explicitly enabled. Prophet
+never starts Ollama. An OpenAI-compatible connection to a server on this
+computer may carry the command that starts that server; while the connection
+is on and local models are allowed, Prophet runs it (`core/local_servers.py`).
+It starts the server when Prophet starts or the connection is switched on,
+starts it again if it exits (at most three times an hour, the launcher's rule
+for its own services), and stops it when the connection is switched off,
+removed or repointed, its command changes, local models are turned off, or
+Prophet stops. A server Prophet did not start, already listening at that
+address, is left alone. Its output goes to
+`.prophet-local/runtime/model-server-<connection>.log`. This is the pattern of
+Ollama, LM Studio and llama-swap: start what is wanted, release what is not.
+The command runs with Prophet's own permissions, so it can be changed only
+while the API accepts requests from this computer alone
+(`API_ALLOW_NON_LOOPBACK` off, the default).
 
 Every stored result names who produced it in one shape, `produced_by` from
 `core/llm.py`: the model, its connection and provider, and the model-call
@@ -647,9 +660,9 @@ local models off or resetting settings releases what Prophet holds there. Calls
 still running on that connection stop, and their work fails over to the next
 connection as if the provider had failed (`withdraw_calls` in
 `core/provider_health.py`). A local model server is then no longer asked for
-anything. Ollama models are unloaded at once with `keep_alive: 0`. Another
-local server frees its model under its own idle setting, such as llama.cpp's
-`--sleep-idle-seconds`.
+anything. Ollama models are unloaded at once with `keep_alive: 0`. A server
+Prophet runs is stopped. Another local server frees its model under its own
+idle setting, such as llama.cpp's `--sleep-idle-seconds`.
 
 Model output is treated as a proposal. `services/reasoning.py` records the
 analysis result and visible trace. `services/corroboration.py`,
