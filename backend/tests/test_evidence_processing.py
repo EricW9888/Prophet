@@ -900,3 +900,84 @@ async def test_a_followed_companys_own_filing_is_read_before_the_backlog(route) 
                     )
                 )
                 await session.commit()
+
+
+@pytest.mark.parametrize("waiting_on", ["question", "market_setup"])
+async def test_a_result_open_work_waits_on_is_read_before_the_backlog(
+    waiting_on,
+) -> None:
+    from investos.models.coverage import CoverageMap, UnresolvedQuestion
+    from investos.models.market_setup import MarketSetupSignal
+
+    created: list = []
+    evidence_ids: list[UUID] = []
+    source_id: UUID | None = None
+    try:
+        async with async_session_maker() as session:
+            source = Source(name=f"Research {uuid4().hex}", source_type="web")
+            session.add(source)
+            await session.flush()
+            source_id = source.id
+            if waiting_on == "question":
+                coverage = CoverageMap(
+                    subject_type="entity",
+                    subject_id=uuid4(),
+                    evidence_class_coverage_json={},
+                )
+                session.add(coverage)
+                await session.flush()
+                work = UnresolvedQuestion(
+                    coverage_map_id=coverage.id,
+                    question_text="What did the synthetic company report?",
+                    status="awaiting_extraction",
+                )
+                created += [work, coverage]
+                link, done = "question_id", ("status", "archived")
+            else:
+                work = MarketSetupSignal(
+                    signal_name="synthetic_setup", signal_family="synthetic"
+                )
+                created.append(work)
+                link, done = "market_setup_signal_id", ("outcome_status", "correct")
+            session.add(work)
+            await session.flush()
+            backlog = RawEvidence(
+                source_id=source.id,
+                source_item_type="news",
+                title="An older general story",
+                raw_content_ref=f"unused/{uuid4().hex}.txt",
+                created_at=datetime(1998, 1, 1, tzinfo=UTC),
+            )
+            result = RawEvidence(
+                source_id=source.id,
+                source_item_type="web_research",
+                title="A research result fetched for the waiting work",
+                raw_content_ref=f"unused/{uuid4().hex}.txt",
+                created_at=datetime(2026, 12, 1, tzinfo=UTC),
+                metadata_json={link: str(work.id)},
+            )
+            session.add_all([backlog, result])
+            await session.flush()
+            evidence_ids = [backlog.id, result.id]
+            service = EvidenceProcessingService(session)
+            for evidence in (backlog, result):
+                await service.ensure_for_evidence(evidence)
+            await session.commit()
+
+            assert (await service.next_due_evidence()).id == result.id
+            # Once nothing waits on it, it is ordinary backlog again.
+            setattr(work, *done)
+            await session.commit()
+            assert (await service.next_due_evidence()).id == backlog.id
+    finally:
+        async with async_session_maker() as session:
+            await session.execute(
+                delete(RawEvidence).where(RawEvidence.id.in_(evidence_ids))
+            )
+            for record in created:
+                await session.execute(
+                    delete(type(record)).where(type(record).id == record.id)
+                )
+            if source_id is not None:
+                await session.execute(delete(Source).where(Source.id == source_id))
+            await session.commit()

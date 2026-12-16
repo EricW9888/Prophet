@@ -288,6 +288,11 @@ the shared intake path. On a company's first read it backfills the latest
 periodic report and earnings release from the last 200 days, with SEC's
 acceptance time as publication time, and queues only filings still inside the
 capture window. These followed-company filings lead ordinary extraction turns.
+So does a document that open work is waiting on: a research result whose
+question is still active, or a follow-up whose source-claim check is still
+pending or whose market setup is still unscored (`awaited_by_open_work` in
+`services/evidence_processing.py`). Left unread, such a result holds its
+question until the question stops waiting and spends another research attempt.
 Extraction wakes again after durable progress when another attempt is ready.
 The worker alternates oldest eligible work with a publisher first pass.
 On publisher turns a time-qualified official release can lead newer reporting.
