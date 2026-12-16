@@ -97,7 +97,7 @@ from investos.services.quantity_evidence import (
     shown_figures,
     validate_quantities,
 )
-from investos.services.reasoning import ReasoningService
+from investos.services.reasoning import ReasoningService, call_llm_citing
 from investos.services.research import SEARCH_BLOCKED_REASONS, ResearchService
 from investos.services.retrieval import RetrievalService
 from investos.services.review import ReviewService
@@ -3037,29 +3037,26 @@ class AgentService:
         indexed = CorroborationService._node_index(packet_context)
         nodes = [node for key, node in indexed.items() if key in ids]
         try:
-            return await call_llm_json(
+            return await call_llm_citing(
+                packet_context,
+                {
+                    "question": payload.message,
+                    **user_supplied_context(packet_context),
+                    "answer_needs": plan.get("answer_information_needs")
+                    or plan.get("information_needs")
+                    or [payload.message],
+                    "material_assertions": assertions,
+                    "assessed_assertions": (review.get("corroboration") or {}).get(
+                        "assertions"
+                    )
+                    or [],
+                    "assumptions": assumptions,
+                    "evidence": compact_evidence_nodes(
+                        nodes, max_items=len(nodes), max_chars=1200
+                    ),
+                },
                 system_prompt=INFORMATION_NEED_REVIEW_RULES
                 + presentation_instruction("answer", "limitation"),
-                user_prompt=json.dumps(
-                    {
-                        "question": payload.message,
-                        **user_supplied_context(packet_context),
-                        "answer_needs": plan.get("answer_information_needs")
-                        or plan.get("information_needs")
-                        or [payload.message],
-                        "material_assertions": assertions,
-                        "assessed_assertions": (review.get("corroboration") or {}).get(
-                            "assertions"
-                        )
-                        or [],
-                        "assumptions": assumptions,
-                        "evidence": compact_evidence_nodes(
-                            nodes, max_items=len(nodes), max_chars=1200
-                        ),
-                    },
-                    ensure_ascii=True,
-                    default=str,
-                ),
                 schema=ANSWER_COVERAGE_SCHEMA,
             )
         except Exception as exc:

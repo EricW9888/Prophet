@@ -995,16 +995,18 @@ async def test_a_long_document_is_read_in_parts_and_a_late_trigger_counts(
 
     async def evaluate(*, user_prompt, **_kwargs):
         sizes.append(len(user_prompt))
-        objects = json.loads(user_prompt)["source_evidence"]["objects"]
-        read.extend(item["id"] for item in objects)
-        found = any(item["id"] == last["id"] for item in objects)
+        sent = json.loads(user_prompt)
+        objects = sent["source_evidence"]["objects"]
+        read.extend(item["text"] for item in objects)
+        # The model cites the labels it was shown.
+        found = next((item for item in objects if item["text"] == last["text"]), None)
         return {
             "evaluations": [
                 {
-                    "watcher_id": str(watcher.id),
+                    "watcher_id": sent["watchers"][0]["watcher_id"],
                     "outcome": "triggered" if found else "no_match",
                     "evidence_refs": (
-                        [{"type": "fact", "id": last["id"]}] if found else []
+                        [{"type": "fact", "id": found["id"]}] if found else []
                     ),
                     "confidence": 0.9 if found else 0.99,
                     "detail": "The last line reports it." if found else "Not here.",
@@ -1028,7 +1030,7 @@ async def test_a_long_document_is_read_in_parts_and_a_late_trigger_counts(
 
     assert len(sizes) > 1
     assert max(sizes) < WatcherEvidenceService.OBJECT_CHARS_PER_CALL + 5_000
-    assert read == [item["id"] for item in candidates["objects"]]
+    assert read == [item["text"] for item in candidates["objects"]]
     assert count == 1
     assert evaluation.status == "triggered"
     assert evaluation.evidence_refs_json == [{"type": "fact", "id": last["id"]}]

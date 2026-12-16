@@ -45,6 +45,17 @@ class PacketLabels:
             return [self.relabel(item) for item in value]
         return value
 
+    def restore(self, value: Any) -> Any:
+        """Return a copy of a model's answer with each cited label replaced by
+        its reference. Prose is kept as written; only whole values change."""
+        if isinstance(value, str):
+            return self.ref_for.get(value.strip(), value)
+        if isinstance(value, dict):
+            return {key: self.restore(item) for key, item in value.items()}
+        if isinstance(value, list | tuple):
+            return [self.restore(item) for item in value]
+        return value
+
     def resolve(self, cited: Iterable[object] | None) -> tuple[list[str], list[str]]:
         """Map cited labels to references: ``(resolved, unresolved)``.
 

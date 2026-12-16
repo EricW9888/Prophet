@@ -701,9 +701,10 @@ class ReasoningService:
         critique_payload = {"packet_context": compact_packet_context(packet_context)}
         try:
             answered_by.set(None)
-            critique = await call_llm_json(
+            critique = await call_llm_citing(
+                packet_context,
+                critique_payload,
                 system_prompt=system_prompt,
-                user_prompt=json_dumps(critique_payload),
                 schema=CRITIQUE_SCHEMA,
             )
         except Exception as exc:
@@ -774,9 +775,10 @@ class ReasoningService:
                 ),
             )
         try:
-            result = await call_llm_json(
+            result = await call_llm_citing(
+                packet_context,
+                packet_context,
                 system_prompt=system_prompt,
-                user_prompt=json_dumps(packet_context),
                 schema=REASONING_SCHEMA,
                 timeout_seconds=settings.REASONING_LLM_TIMEOUT_SECONDS,
                 on_chunk=on_chunk,
@@ -966,9 +968,10 @@ class ReasoningService:
             "lessons": packet_context.get("lessons") or [],
         }
         try:
-            result = await call_llm_json(
+            result = await call_llm_citing(
+                packet_context,
+                thin_payload,
                 system_prompt=self._thin_packet_system_prompt() + QUANTITY_RULES,
-                user_prompt=json_dumps(thin_payload),
                 schema=REASONING_SCHEMA,
                 on_chunk=on_chunk,
             )
@@ -995,9 +998,10 @@ class ReasoningService:
         if recovery_context == packet_context:
             return None
         try:
-            result = await call_llm_json(
+            result = await call_llm_citing(
+                packet_context,
+                recovery_context,
                 system_prompt=system_prompt,
-                user_prompt=json_dumps(recovery_context),
                 schema=REASONING_SCHEMA,
                 on_chunk=on_chunk,
             )
@@ -1548,6 +1552,18 @@ class ReasoningService:
             except ValueError:
                 continue
         return output
+
+
+async def call_llm_citing(packet_context: dict, payload: dict, **kwargs) -> dict:
+    """Call the model with the packet's evidence under short labels.
+
+    The labels it cites come back as evidence IDs (``core/packet_labels.py``).
+    """
+    labels = CorroborationService.evidence_labels(packet_context)
+    result = await call_llm_json(
+        user_prompt=json_dumps(labels.relabel(payload)), **kwargs
+    )
+    return labels.restore(result)
 
 
 def json_dumps(payload: dict) -> str:

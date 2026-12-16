@@ -648,10 +648,13 @@ Explicit `apply=False` previews remain write-free. A process crash can leave an
 unfinished receipt, which is not evidence that a worker is still running.
 The model cites short packet-local signal labels. An exact, frozen reference map
 resolves these labels to canonical signal IDs before persistence and deduplication;
-partial UUIDs and invented labels are rejected rather than guessed. Opportunity
-discovery and the outcome assessment of source claims and market setups use the
-same labels (`core/packet_labels.py`): a model asked to repeat a full identifier
-often shortens it, and an exact match would then drop a correct citation.
+partial UUIDs and invented labels are rejected rather than guessed. Every model
+call that cites records uses the same labels (`core/packet_labels.py`):
+opportunity discovery, outcome assessment of source claims and market setups,
+Chat's answer, its blind review and coverage check, verification, and watch
+evaluation. A model asked to repeat a full identifier often shortens it, and an
+exact match would then drop a correct citation. A test fails on a new call that
+asks for evidence IDs without labels.
 
 `GET /api/reasoning/pattern-reviews` paginates projected summaries; the existing
 run trace endpoint loads the complete capture on demand. Ideas links to Pattern

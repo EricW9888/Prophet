@@ -1,6 +1,7 @@
 """A model cites packet records by short labels, which resolve back exactly."""
 
 import json
+import re
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -171,3 +172,127 @@ async def test_a_setup_verdict_citing_a_label_is_applied_to_its_evidence(monkeyp
     assert prompts[0]["later_evidence"][0]["id"] == "evidence:1"
     assert [str(item) for item in result["assessment_evidence"]] == [evidence_id]
     assert result["should_apply"] is True
+
+
+async def test_chat_cites_evidence_by_label_and_keeps_its_ids(monkeypatch):
+    from investos.services import reasoning as reasoning_module
+
+    first, second = str(uuid4()), str(uuid4())
+    packet = {
+        "direct_evidence": [{"id": first, "text": "Orders rose."}],
+        "historical_evidence": [{"id": second, "text": "Orders fell last year."}],
+    }
+    seen = {}
+
+    async def fake_llm(*, user_prompt, **_):
+        seen["prompt"] = user_prompt
+        return {
+            "supporting_evidence_ids": ["evidence:1"],
+            "material_assertions": [
+                {
+                    "statement": "Orders rose.",
+                    "supporting_evidence_ids": ["evidence:1", "evidence:2"],
+                }
+            ],
+            "reasoning": "evidence:1 is the newer report.",
+        }
+
+    monkeypatch.setattr(reasoning_module, "call_llm_json", fake_llm)
+
+    result = await reasoning_module.call_llm_citing(packet, packet, schema={})
+
+    assert first not in seen["prompt"] and second not in seen["prompt"]
+    assert result["supporting_evidence_ids"] == [first]
+    assert result["material_assertions"][0]["supporting_evidence_ids"] == [
+        first,
+        second,
+    ]
+    assert result["reasoning"] == "evidence:1 is the newer report."
+
+
+async def test_a_watch_and_its_evidence_are_cited_by_label(monkeypatch):
+    from investos.services import watcher_evidence as watcher_module
+    from investos.services.watcher_evidence import WatcherEvidenceService
+
+    watcher = SimpleNamespace(id=uuid4(), ticker="SYNA")
+    item_id = str(uuid4())
+    seen = {}
+
+    async def fake_llm(*, user_prompt, **_):
+        seen["prompt"] = user_prompt
+        return {
+            "evaluations": [
+                {
+                    "watcher_id": "watch:1",
+                    "outcome": "triggered",
+                    "evidence_refs": [{"type": "fact", "id": "item:1"}],
+                    "confidence": 0.9,
+                }
+            ]
+        }
+
+    monkeypatch.setattr(watcher_module, "call_llm_json", fake_llm)
+    monkeypatch.setattr(
+        WatcherEvidenceService,
+        "_watcher_context",
+        staticmethod(lambda w: {"watcher_id": str(w.id)}),
+    )
+    candidates = {"objects": [{"type": "fact", "id": item_id, "text": "Orders rose."}]}
+
+    result = await WatcherEvidenceService(None)._evaluate_in_parts(
+        [watcher], candidates
+    )
+
+    assert str(watcher.id) not in seen["prompt"] and item_id not in seen["prompt"]
+    [decision] = result["evaluations"]
+    assert decision["watcher_id"] == str(watcher.id)
+    assert decision["evidence_refs"] == [{"type": "fact", "id": item_id}]
+
+
+def test_every_model_call_asking_for_evidence_ids_uses_labels():
+    """A new call that asks a model to repeat evidence IDs must label them."""
+    import ast
+    import importlib
+    from pathlib import Path
+
+    services = Path(__file__).resolve().parents[1] / "investos" / "services"
+    asks_for_ids = re.compile(r"(evidence_ids|evidence_refs)$")
+
+    def wants_ids(schema) -> bool:
+        if isinstance(schema, dict):
+            return any(
+                (isinstance(key, str) and asks_for_ids.search(key)) or wants_ids(value)
+                for key, value in schema.items()
+            )
+        if isinstance(schema, list):
+            return any(wants_ids(item) for item in schema)
+        return False
+
+    unlabelled, checked = [], set()
+    for path in sorted(services.glob("*.py")):
+        module = importlib.import_module(f"investos.services.{path.stem}")
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for function in ast.walk(tree):
+            if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+                continue
+            body = ast.unparse(function)
+            for call in ast.walk(function):
+                name = getattr(getattr(call, "func", None), "id", None)
+                if name != "call_llm_json":
+                    continue
+                schema = next(
+                    (k.value for k in call.keywords if k.arg == "schema"), None
+                )
+                value = (
+                    getattr(module, schema.id, None)
+                    if isinstance(schema, ast.Name)
+                    else None
+                )
+                if not wants_ids(value):
+                    continue
+                checked.add(path.name)
+                if not re.search(r"[Ll]abels\b", body):
+                    unlabelled.append(f"{path.name}:{function.name}")
+    assert not unlabelled
+    # The scan reached the known direct callers, so an empty result means something.
+    assert {"source.py", "market_setup.py", "shadow.py"} <= checked
