@@ -482,8 +482,8 @@ The main state groups are:
   of the date. Live discovery keeps reading the current view and holdings.
   `scripts/replay_discovery.py` uses that packet to ask what discovery would
   have proposed on past dates. `run` writes one receipt per date (the packet
-  the model read, its SHA-256, the answer, the connection and model that gave
-  it, and the prediction against the configured benchmark); rebuilding a date
+  the model read, its SHA-256, the record each of its short labels stands
+  for, the answer, the connection and model that gave it, and the prediction against the configured benchmark); rebuilding a date
   gives the same hash. `score` settles each prediction with the rule ideas use
   and reports, by horizon, the hit rate and the excess return in the
   predicted direction with its spread, split by whether the date falls before

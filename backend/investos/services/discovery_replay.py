@@ -3,7 +3,8 @@
 A replay rebuilds the discovery packet as it stood on a date
 (``build_discovery_context(as_it_stood=True)``), asks the same model step
 discovery uses for at most one idea, and keeps a receipt: the packet the model
-read, its hash, the answer, who answered, and the prediction. Scoring uses the
+read, its hash, the records its short labels stand for, the answer (citing
+those records), who answered, and the prediction. Scoring uses the
 rule ideas already use (``OpportunityDiscoveryService._evaluate_observation``):
 the first shared settled close after the date against the first on or after
 the due date, relative to the configured benchmark.
@@ -340,6 +341,9 @@ async def replay(
         "captured_at": captured_at.isoformat(),
         "packet_sha256": packet_hash(model_packet),
         "packet": model_packet,
+        # The packet shows each citable record by a short label; the answer
+        # cites the records themselves.
+        "labels": service._discovery_labels(context).ref_for,
         "withheld": (context.get("as_it_stood") or {}).get("withheld"),
         "names_hidden": hidden,
         "answered_by": llm.produced_by(),
