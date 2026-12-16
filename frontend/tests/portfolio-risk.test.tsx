@@ -29,7 +29,10 @@ beforeEach(() => {
 
 afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); globalThis.fetch = originalFetch; });
 
-async function render() { await act(async () => { root.render(<PortfolioRiskPanel />); }); }
+let refreshes = 0;
+async function render() { refreshes = 0; await act(async () => { root.render(<PortfolioRiskPanel refreshRequest={refreshes} />); }); }
+/** The page's Refresh figures button. */
+async function refresh() { refreshes += 1; await act(async () => { root.render(<PortfolioRiskPanel refreshRequest={refreshes} />); }); }
 async function click(label: string) {
   const button = [...container.querySelectorAll("button")].find(item => item.textContent === label);
   assert.ok(button); await act(async () => { button.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
@@ -86,7 +89,7 @@ test("an unresolved security offers an audited symbol correction rather than a n
 test("a refresh error preserves the previous assessment and shows the failure", async () => {
   await render();
   globalThis.fetch = async () => new Response("Synthetic provider failure", { status: 503 });
-  await click("Check portfolio risk");
+  await refresh();
   assert.match(container.querySelector('[role="alert"]')!.textContent!, /Synthetic provider failure/);
   assert.match(container.textContent!, /\$150.00/);
 });
@@ -96,7 +99,7 @@ test("a late poll cannot replace a newly refreshed risk assessment", async () =>
   handle = () => new Promise(resolve => { release = resolve; });
   await render();
   handle = () => { const data = state(); data.assessment!.result.historical_stress_loss = 250; return data; };
-  await click("Check portfolio risk");
+  await refresh();
   await act(async () => { release(state()); });
   assert.match(container.textContent!, /\$250.00/);
   assert.doesNotMatch(container.textContent!, /\$150.00/);
@@ -120,7 +123,7 @@ test("with a budget the answer is yes or no from the backend's check", async () 
   assert.match(container.textContent!, /Cutting every holding by 33% would bring it within budget; that is arithmetic, not advice/);
 
   data.budget_check = { state: "within_sample_budget", detail: "Synthetic", loss_budget: 200 };
-  await click("Check portfolio risk");
+  await refresh();
   assert.match(container.textContent!, /No\. A bad day would cost about \$150\.00, within your \$200\.00 budget\./);
 });
 
