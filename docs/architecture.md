@@ -661,8 +661,9 @@ Switching a connection off, removing it, pointing it at another model, turning
 local models off or resetting settings releases what Prophet holds there. Calls
 still running on that connection stop, and their work fails over to the next
 connection as if the provider had failed (`withdraw_calls` in
-`core/provider_health.py`). A local model server is then no longer asked for
-anything. Ollama models are unloaded at once with `keep_alive: 0`. A server
+`core/provider_health.py`). Work that chose its connections before the change
+and has not reached that one yet skips it. A local model server is then no
+longer asked for anything. Ollama models are unloaded at once with `keep_alive: 0`. A server
 Prophet runs is stopped. Another local server frees its model under its own
 idle setting, such as llama.cpp's `--sleep-idle-seconds`.
 

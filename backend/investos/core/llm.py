@@ -49,6 +49,8 @@ from investos.core.provider_health import (
     shared_window_full,
     too_many_at_once,
     typical_seconds,
+    withdrawals_so_far,
+    withdrawn_since,
     work_for,
 )
 from investos.core.providers import (
@@ -1384,6 +1386,7 @@ async def _with_failover(
         or settings.CODEX_TIMEOUT_SECONDS
     )
     deadline = time.monotonic() + budget
+    withdrawals_seen = withdrawals_so_far()
     routes = _routes(role, public, images) if allowed else [None]
     if not routes:
         raise LLMProviderCooldownError(
@@ -1415,6 +1418,10 @@ async def _with_failover(
     answered_by.set(None)
     answered_call.set(None)
     for index, route in enumerate(routes):
+        if route is not None and withdrawn_since(route.name, withdrawals_seen):
+            # Switched off, removed or repointed after this work chose its
+            # connections: it no longer takes work.
+            continue
         attempt_timeout = timeout_seconds
         remaining = int(deadline - time.monotonic())
         if last is not None and not by_progress:
@@ -1524,6 +1531,10 @@ async def _with_failover(
                 _resolved_model.reset(resolved_token)
                 if token is not None:
                     active_connection.reset(token)
+    if last is None:
+        raise LLMProviderCooldownError(
+            "Every model for this work was switched off before it could answer."
+        )
     raise last
 
 

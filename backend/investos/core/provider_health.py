@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import itertools
 import json
 import logging
 import math
@@ -1052,12 +1053,29 @@ def work_in_progress(connection_name) -> list[dict]:
     return sorted(entries, key=lambda entry: entry["started_at"])
 
 
+# Each withdrawal's place in order, by connection, so work that chose its
+# connections earlier can tell which of them have since been withdrawn.
+_withdrawals = itertools.count(1)
+_withdrawn_at: dict[str, int] = {}
+
+
+def withdrawals_so_far() -> int:
+    """A mark to compare later withdrawals with."""
+    return max(_withdrawn_at.values(), default=0)
+
+
+def withdrawn_since(connection_name, mark) -> bool:
+    return _withdrawn_at.get(connection_name, 0) > mark
+
+
 def withdraw_calls(connection_names) -> int:
     """Stop the calls running at these connections. Each fails over as if its
     provider had failed, so the work goes on elsewhere; the server, no longer
-    asked, stops generating and can release what it holds."""
+    asked, stops generating and can release what it holds. Work still on its
+    way to them does not reach them (``withdrawn_since``)."""
     stopped = 0
     for name in connection_names:
+        _withdrawn_at[name] = next(_withdrawals)
         for entry in list(_in_flight.get(name, {}).values()):
             entry["call"].withdraw()
             stopped += 1
