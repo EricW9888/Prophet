@@ -77,8 +77,8 @@ export default function TodayLeads() {
                     onClick={() => setExpanded(expanded === lead.id ? null : lead.id)}>{expanded === lead.id ? "Show less" : "Show more"}</button>
                 ) : null}
                 <div className="flex flex-wrap gap-2">
-                  <Link className="workspace-control" href={researchHref({ subject_id: lead.entity_id, subject_type: "entity", subject_name: lead.ticker },
-                    `Investigate this lead: ${lead.title}. Verify what changed and when, why it could matter, and what evidence would rule it out.`)}>Research</Link>
+                  <Link className="self-center text-xs font-medium text-action hover:underline" href={researchHref({ subject_id: lead.entity_id, subject_type: "entity", subject_name: lead.ticker },
+                    `Investigate this lead: ${lead.title}. Verify what changed and when, why it could matter, and what evidence would rule it out.`)}>Investigate in Chat</Link>
                   <button type="button" className="workspace-control" disabled={updating !== null} onClick={() => void review(lead, "monitoring")}>Monitor in Ideas</button>
                   <button type="button" className="workspace-control" disabled={updating !== null} onClick={() => void review(lead, "rejected")}>Dismiss</button>
                   {updating === lead.id ? <span role="status" className="self-center text-xs text-muted">Saving…</span> : null}

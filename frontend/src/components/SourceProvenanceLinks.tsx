@@ -49,7 +49,7 @@ export default function SourceProvenanceLinks({
           target="_blank"
           rel="noreferrer noopener"
           title={`${externalLabel}: ${sourceLabel}`}
-          className="inline-flex items-center gap-1 font-medium text-sky-600 hover:text-sky-500 dark:text-sky-400 dark:hover:text-sky-300"
+          className="inline-flex items-center gap-1 font-medium text-action hover:underline"
         >
           <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {externalLabel}
@@ -61,7 +61,7 @@ export default function SourceProvenanceLinks({
         <Link
           href={`/sources/evidence/${evidenceId}`}
           title={`Inspect Prophet's stored evidence receipt for ${sourceLabel}`}
-          className="inline-flex items-center gap-1 font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+          className="inline-flex items-center gap-1 font-medium text-action hover:underline"
         >
           <FileSearch className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           Evidence record
