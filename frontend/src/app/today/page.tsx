@@ -225,12 +225,12 @@ export default function TodayPage() {
                           story.tracked || tracking[story.key] === "tracked" ? (
                             <Link href="/chat?view=Watches" prefetch={false} className="text-muted hover:text-foreground hover:underline">Tracking · see watch</Link>
                           ) : (
-                            <button type="button" className="font-medium text-action hover:underline disabled:opacity-60" disabled={tracking[story.key] === "saving"} title="Watch new sources about this company for the answer" onClick={() => void track(story.key)}>
+                            <button type="button" className="workspace-control" disabled={tracking[story.key] === "saving"} title="Watch new sources about this company for the answer" onClick={() => void track(story.key)}>
                               {tracking[story.key] === "saving" ? "Tracking…" : "Track"}
                             </button>
                           )
                         ) : null}
-                        <button type="button" className="text-muted hover:text-foreground hover:underline disabled:opacity-60" disabled={dismissal[story.key] === "saving"} onClick={() => void dismissStory(story.key)}>
+                        <button type="button" className="workspace-control" disabled={dismissal[story.key] === "saving"} onClick={() => void dismissStory(story.key)}>
                           {dismissal[story.key] === "saving" ? "Saving…" : "Not relevant"}
                         </button>
                         {dismissal[story.key] === "error" ? <span role="status" className="text-caution">Could not save feedback. Try again.</span> : null}
