@@ -102,20 +102,20 @@ async def test_gap_search_uses_new_source_before_reply_and_replays_saved_rounds(
             started=True, reason="ok", evidence_id=raw.id, processed=True
         )
 
+    # The first round searches the gap the review named, with no planner
+    # call; once it has been searched, the planner words the next search.
+    gap = "A dated recovery schedule."
     queries = [
-        "Example Grid Components trade press outage",
+        gap if subject_type == "portfolio" else f"{subject_name}: {gap}",
         "Example Grid Components official output schedule",
     ]
     planner = AsyncMock(
-        side_effect=[
-            {
-                "should_research": True,
-                "query": q,
-                "target_label": "Example Grid Components",
-                "reason": "Dated recovery needed.",
-            }
-            for q in queries
-        ]
+        return_value={
+            "should_research": True,
+            "query": queries[1],
+            "target_label": "Example Grid Components",
+            "reason": "Dated recovery needed.",
+        }
     )
     monkeypatch.setattr(AgentService, "_auto_research_plan", planner)
     monkeypatch.setattr(ResearchService, "run_ad_hoc_request", search)
@@ -181,7 +181,9 @@ async def test_gap_search_uses_new_source_before_reply_and_replays_saved_rounds(
     assert statement in render_answer_coverage(
         first[1]["answerability"]["information_need_coverage"]
     )
-    assert planner.await_args_list[1].kwargs["prior_queries"] == (queries[0],)
+    assert planner.await_count == 1
+    assert planner.await_args.kwargs["prior_queries"] == (queries[0],)
+    assert observations[0]["query"] == queries[0]
     assert (
         first[-1]
         == replay[-1]
