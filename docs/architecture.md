@@ -480,6 +480,16 @@ The main state groups are:
   best of its own records. Judgements made later are removed: a
   setup's assessed outcome, and freshness as judged now, which is restated as
   of the date. Live discovery keeps reading the current view and holdings.
+  `scripts/replay_discovery.py` uses that packet to ask what discovery would
+  have proposed on past dates. `run` writes one receipt per date (the packet
+  the model read, its SHA-256, the answer, the connection and model that gave
+  it, and the prediction against the configured benchmark); rebuilding a date
+  gives the same hash. `score` settles each prediction with the rule ideas use
+  and reports, by horizon, the hit rate and the excess return in the
+  predicted direction with its spread, split by whether the date falls before
+  the answering model's stated training cutoff. It reads a restored copy of
+  the database in a read-only transaction, refuses the running instance's
+  database, and keeps provider cooldowns out of the instance's routing.
   A run whose owner lease is still occupied reports `busy` and its lease-expiry
   time. The coordinator wakes that exact run at expiry, independently of the
   cadence for new scans. Resumption uses the same fenced claim and cannot create
