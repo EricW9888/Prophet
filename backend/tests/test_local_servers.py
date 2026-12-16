@@ -195,3 +195,77 @@ def test_a_start_command_cannot_be_changed_while_the_api_is_open_to_the_network(
         ]
     )
     assert RuntimeSettingsStore._update_llm(current, update).connections
+
+
+SLOW_LISTENER = (
+    "import socket, sys, time\n"
+    "time.sleep(1.5)\n"
+    "s = socket.socket(); s.bind(('127.0.0.1', int(sys.argv[1]))); s.listen()\n"
+    "time.sleep(600)\n"
+)
+
+
+def test_a_started_server_is_announced_once_it_listens(servers, tmp_path, monkeypatch):
+    port = free_port()
+    script = tmp_path / "slow.py"
+    script.write_text(SLOW_LISTENER, encoding="utf-8")
+    announced = []
+    monkeypatch.setattr(
+        local_servers, "_ready", lambda name: announced.append((name, listening(port)))
+    )
+
+    local_servers.sync_local_servers(
+        llm(
+            port,
+            command=subprocess.list2cmdline([sys.executable, str(script), str(port)]),
+        )
+    )
+
+    assert announced == []
+    assert wait_for(lambda: announced)
+    assert announced == [("local-1", True)]
+
+
+def test_a_listening_server_ends_only_an_unreachable_wait(tmp_path, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    import httpx
+
+    from investos.core.llm import active_connection
+    from investos.core.provider_health import (
+        ProviderHealthStore,
+        _connection_provider,
+        server_ready,
+    )
+
+    monkeypatch.setattr(
+        ProviderHealthStore, "_path", staticmethod(lambda: tmp_path / "health.json")
+    )
+    connection = llm(8080, command="server").connections[0]
+    token = active_connection.set(connection)
+    try:
+        key, provider = ProviderHealthStore.configuration(
+            _connection_provider(connection), connection.model
+        )
+    finally:
+        active_connection.reset(token)
+
+    def fail_with(exc):
+        ProviderHealthStore.failed(key, provider, exc)
+        registry = ProviderHealthStore._read()
+        registry.records[key].next_probe_at = datetime.now(UTC) + timedelta(hours=1)
+        ProviderHealthStore._write(registry)
+
+    fail_with(httpx.ConnectError("refused"))
+    assert not ProviderHealthStore.trial_due(ProviderHealthStore._read().records[key])
+    assert server_ready(connection) is True
+    assert ProviderHealthStore.trial_due(ProviderHealthStore._read().records[key])
+
+    request = httpx.Request("POST", "http://127.0.0.1:8080/v1/chat/completions")
+    fail_with(
+        httpx.HTTPStatusError(
+            "bad key", request=request, response=httpx.Response(401, request=request)
+        )
+    )
+    assert server_ready(connection) is False
+    assert not ProviderHealthStore.trial_due(ProviderHealthStore._read().records[key])
