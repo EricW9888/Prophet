@@ -115,7 +115,7 @@ export default function AddTransactionModal({
           {error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
 
           <div className="pt-4 flex justify-end gap-3">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-foreground hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md transition-colors border border-line-strong">
+            <button type="button" onClick={onClose} className="workspace-control">
               Cancel
             </button>
             <button disabled={submitting || !ticker || !executedAt || !quantity || !price} type="submit" className="workspace-primary">

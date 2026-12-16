@@ -96,7 +96,7 @@ export default function PositionsTable({ view = "positions" }: { view?: "overvie
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => setIsResearchModalOpen(true)} className="rounded-md border border-line-strong px-3 py-2 text-sm font-medium transition-colors hover:bg-panel-muted">
+                <button onClick={() => setIsResearchModalOpen(true)} className="workspace-control">
                   Track name
                 </button>
                 <button onClick={() => setIsTransactionModalOpen(true)} className="workspace-primary">

@@ -529,7 +529,7 @@ function FeedWorkspace() {
             >
               <input value={urlTitle} onChange={(e) => setUrlTitle(e.target.value)} placeholder="Optional title override" className="w-full px-3 py-2 rounded-lg border border-line-strong bg-white dark:bg-slate-900" />
               <input value={urlValue} onChange={(e) => setUrlValue(e.target.value)} placeholder="https://example.com/article" className="w-full px-3 py-2 rounded-lg border border-line-strong bg-white dark:bg-slate-900" />
-              <button disabled={saving || !urlValue.trim()} className="w-full rounded-lg border border-sky-300 bg-sky-50 px-4 py-2 text-action-strong dark:border-sky-800 dark:bg-sky-950/40 disabled:opacity-50">
+              <button disabled={saving || !urlValue.trim()} className="workspace-control w-full">
                 {saving ? "Fetching..." : "Fetch, Store, and Extract"}
               </button>
             </form>

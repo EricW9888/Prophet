@@ -1455,9 +1455,9 @@ function ChatWorkspace() {
               </button>
             </div>
           ) : null}
-          <div role="group" aria-label="Research views" className="grid grid-cols-3 gap-1 border-b border-line p-2">
+          <div role="group" aria-label="Research views" className="flex justify-around gap-x-4 border-b border-line px-2">
             {RESEARCH_VIEWS.map((view) => (
-              <button key={view} type="button" aria-pressed={view === researchView} className={`min-w-0 border px-1 py-2 text-xs font-medium ${view === researchView ? "border-line-strong bg-background text-foreground" : "border-transparent text-muted hover:text-foreground"}`}
+              <button key={view} type="button" aria-pressed={view === researchView} className="workspace-tab"
                 onClick={() => {
                   setResearchView(view);
                   if (view === "Autonomous") void loadConversations(false);
@@ -1790,7 +1790,7 @@ function ChatWorkspace() {
                   Ask a question, attach evidence, or open a saved conversation. You can investigate a development, test a thesis, or review what changed.
                 </p>
                 <div className="mt-8 flex flex-wrap justify-center gap-3">
-                  {(pinnedSubject ? ["What evidence would strengthen or weaken this view?", "What changed recently for this subject, and why does it matter?"] : ["What needs my attention in this portfolio?", "Which investment assumptions need checking?"]).map(question => <button key={question} type="button" onClick={() => editDraft(question)} className="border border-line bg-panel px-4 py-2 text-sm text-muted hover:border-line-strong hover:text-foreground">{question}</button>)}
+                  {(pinnedSubject ? ["What evidence would strengthen or weaken this view?", "What changed recently for this subject, and why does it matter?"] : ["What needs my attention in this portfolio?", "Which investment assumptions need checking?"]).map(question => <button key={question} type="button" onClick={() => editDraft(question)} className="workspace-control">{question}</button>)}
                 </div>
               </div>
             ) : (
@@ -1915,7 +1915,7 @@ function ChatWorkspace() {
                                 <button
                                   type="button"
                                   onClick={() => void toggleTrace(m.meta!.reasoning_run_id!)}
-                                  className="rounded-lg border border-line px-3 py-2 text-sm"
+                                  className="workspace-control"
                                 >
                                   {openTraceRunId === m.meta.reasoning_run_id ? "Hide analysis detail" : "View analysis detail"}
                                 </button>

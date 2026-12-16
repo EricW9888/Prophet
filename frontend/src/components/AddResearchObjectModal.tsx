@@ -140,7 +140,7 @@ export default function AddResearchObjectModal({
           {error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
 
           <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={onClose} className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800">
+            <button type="button" onClick={onClose} className="workspace-control">
               Cancel
             </button>
             <button disabled={submitting || !ticker.trim()} type="submit" className="workspace-primary">

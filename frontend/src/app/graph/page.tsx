@@ -1017,7 +1017,7 @@ function GraphWorkspace() {
                 <button
                   type="button"
                   onClick={() => void openGraph(selectedDetail.node_type, selectedDetail.id)}
-                  className="rounded-none border border-sky-200 bg-sky-50 px-4 py-2 text-sm text-action-strong hover:border-sky-300 dark:border-sky-800/40 dark:bg-sky-900/20"
+                  className="workspace-control"
                 >
                   Focus on node
                 </button>
@@ -1072,7 +1072,7 @@ function GraphWorkspace() {
                 <button
                   type="button"
                   onClick={() => fitNodesToViewport(displayedNodes, true)}
-                  className="rounded-none border border-line px-3 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                  className="workspace-control"
                   title="Fit the whole map"
                 >
                   <span className="inline-flex items-center gap-1.5">
@@ -1090,7 +1090,7 @@ function GraphWorkspace() {
                     setManualPositions({});
                     setLayoutNonce((current) => current + 1);
                   }}
-                  className="rounded-none border border-line px-3 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                  className="workspace-control"
                   title="Reset layout"
                 >
                   <span className="inline-flex items-center gap-1.5">
@@ -1366,7 +1366,7 @@ function GraphWorkspace() {
                 <button
                   type="button"
                   onClick={() => setSelectedEdgeId(null)}
-                  className="rounded-none border border-line-strong px-3 py-1 text-xs text-slate-600 dark:text-slate-300"
+                  className="workspace-control"
                 >
                   Clear
                 </button>
@@ -1418,7 +1418,7 @@ function GraphWorkspace() {
                       context: "edge",
                     });
                   }}
-                  className="inline-flex items-center justify-center rounded-none border border-sky-300 px-4 py-2 text-xs font-medium text-action-strong hover:border-sky-400 dark:border-sky-800"
+                  className="workspace-control"
                 >
                   Analyze this connection
                 </button>
@@ -1564,7 +1564,7 @@ function GraphWorkspace() {
                         context: "node",
                       })
                     }
-                    className="inline-flex items-center justify-center rounded-none border border-amber-300 px-4 py-2 text-xs font-medium text-caution hover:border-amber-400 dark:border-amber-800"
+                    className="workspace-control"
                   >
                     Run node analysis
                   </button>
@@ -1757,7 +1757,7 @@ function GraphWorkspace() {
                         <button
                           type="button"
                           onClick={() => setShowSystemCitations((current) => !current)}
-                          className="rounded-none border border-amber-300 px-3 py-1 text-xs text-caution dark:border-amber-800"
+                          className="workspace-control"
                         >
                           {showSystemCitations ? "Hide" : "Show"}
                         </button>

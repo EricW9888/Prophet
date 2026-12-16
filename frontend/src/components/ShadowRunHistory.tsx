@@ -59,7 +59,7 @@ export default function ShadowRunHistory({ experiment, experiments, loadDetails,
           <label className="block">Reason for equivalent family
             <input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} className="mt-1 w-full rounded border border-line-strong bg-transparent p-2" />
           </label>
-          <button type="button" disabled={busy || !retained || !reason.trim()} onClick={() => void reconcile()} className="rounded border border-line-strong px-3 py-2 disabled:opacity-50">{busy ? "Recording…" : "Record equivalence and stop duplicates"}</button>
+          <button type="button" disabled={busy || !retained || !reason.trim()} onClick={() => void reconcile()} className="workspace-control">{busy ? "Recording…" : "Record equivalence and stop duplicates"}</button>
           {message ? <p role="status" className="text-muted">{message}</p> : null}
         </div>
       ) : null}

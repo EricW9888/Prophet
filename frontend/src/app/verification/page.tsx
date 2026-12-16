@@ -364,7 +364,7 @@ function VerificationWorkspace() {
                     : "Decisions that need you, most important first. Investment covers views and their evidence; portfolio data covers receipts and records to confirm."}
                 </p>
               </div>
-              <button disabled={loading || loadingMore} onClick={() => void refreshQueue()} className="rounded-lg border border-line-strong px-3 py-2 text-sm disabled:opacity-50">
+              <button disabled={loading || loadingMore} onClick={() => void refreshQueue()} className="workspace-control">
                 Refresh queue
               </button>
             </div>

@@ -387,7 +387,7 @@ export default function OpportunitiesPage() {
               type="button"
               onClick={() => void runDiscovery()}
               disabled={busy === "run" || !(universe.some((item) => item.enabled) || (listingCoverage?.scope === "us_listed" && listingCoverage.eligible > 0))}
-              className="inline-flex h-9 items-center gap-2 rounded-md bg-foreground px-3 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50 dark:text-slate-950 dark:hover:bg-white"
+              className="workspace-primary"
             >
               {busy === "run" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
               Check due companies now
@@ -397,8 +397,8 @@ export default function OpportunitiesPage() {
         />
 
 
-        <div className="flex flex-wrap gap-1 border-b border-line py-4">
-          <div className="flex flex-wrap gap-1" role="tablist" aria-label="Opportunity workspace views">
+        <div className="flex flex-wrap gap-x-6 border-b border-line pt-4">
+          <div className="flex flex-wrap gap-x-6" role="tablist" aria-label="Opportunity workspace views">
           {([
             ["queue", "Queue"],
             ["universe", "Universe"],
@@ -410,13 +410,13 @@ export default function OpportunitiesPage() {
               role="tab"
               aria-selected={tab === value}
               onClick={() => setTab(value)}
-              className={`rounded-md px-3 py-2 text-sm font-medium ${tab === value ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-900 dark:hover:text-slate-100"}`}
+              className="workspace-tab"
             >
               {label}
             </button>
           ))}
           </div>
-          <Link href="/opportunities/patterns" className="rounded-md px-3 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-900 dark:hover:text-slate-100">Pattern reviews</Link>
+          <Link href="/opportunities/patterns" className="workspace-tab">Pattern reviews</Link>
         </div>
 
         {status.universe?.ready && !universe.some((item) => item.enabled) && listingCoverage?.scope !== "us_listed" && (
@@ -477,7 +477,8 @@ export default function OpportunitiesPage() {
                         setSelectedId(nextCandidates[0]?.id ?? null);
                         setReviewReason(nextCandidates[0]?.review_reason ?? "");
                       }}
-                      className={`shrink-0 rounded-md border px-2.5 py-1.5 text-xs font-medium ${filter === item.value ? "border-slate-900 bg-slate-900 text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-950" : "border-line bg-panel text-slate-600  dark:text-slate-300"}`}
+                      aria-pressed={filter === item.value}
+                      className="workspace-control"
                     >
                       {item.label} {count}
                     </button>
@@ -639,13 +640,13 @@ export default function OpportunitiesPage() {
                         </div>
                       ) : (
                         <>
-                          <div className="mt-3 grid grid-cols-2 gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-700" role="group" aria-label="Paper account starting point">
+                          <div className="mt-3 grid grid-cols-2 gap-1" role="group" aria-label="Paper account starting point">
                             {(["cash_only", "clone_portfolio"] as const).map((basis) => (
-                              <button key={basis} type="button" onClick={() => setShadowBasis(basis)} className={`rounded px-2 py-1.5 text-xs font-medium ${shadowBasis === basis ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950" : "text-slate-500"}`}>{basis === "cash_only" ? "Cash only" : "Clone portfolio"}</button>
+                              <button key={basis} type="button" onClick={() => setShadowBasis(basis)} aria-pressed={shadowBasis === basis} className="workspace-control">{basis === "cash_only" ? "Cash only" : "Clone portfolio"}</button>
                             ))}
                           </div>
                           {shadowBasis === "cash_only" ? <input aria-label="Starting cash" type="number" min="1" value={startingCash} onChange={(event) => setStartingCash(event.target.value)} className={`${fieldClass} mt-2`} /> : null}
-                          <button type="button" onClick={() => void startShadowTest()} disabled={busy === "shadow" || selected.status === "rejected" || selected.status === "expired" || (shadowBasis === "cash_only" && Number(startingCash) <= 0)} className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-md border border-foreground px-3 py-2 text-sm font-medium hover:bg-foreground hover:text-white disabled:cursor-not-allowed disabled:opacity-40 dark:hover:text-slate-950">
+                          <button type="button" onClick={() => void startShadowTest()} disabled={busy === "shadow" || selected.status === "rejected" || selected.status === "expired" || (shadowBasis === "cash_only" && Number(startingCash) <= 0)} className="workspace-control mt-2 w-full">
                             {busy === "shadow" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FlaskConical className="h-4 w-4" />} Start shadow test
                           </button>
                           <p className="mt-2 text-xs leading-5 text-muted">Creates a simulated account only. It cannot place a real order or add a real holding.</p>
@@ -683,7 +684,7 @@ export default function OpportunitiesPage() {
                           onClick={() => void importUniverseSource(source.source_type)}
                           disabled={!source.missing_count || busy === `import-${source.source_type}`}
                           title={`Import missing securities from ${source.label}`}
-                          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md border border-line-strong px-3 text-xs font-medium hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="workspace-control shrink-0"
                         >
                           {busy === `import-${source.source_type}` ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                           Import {source.missing_count}
@@ -726,7 +727,7 @@ export default function OpportunitiesPage() {
                   <input required value={ticker} onChange={(event) => setTicker(event.target.value)} className={fieldClass} placeholder="Ticker" aria-label="Ticker" />
                   <input value={entityName} onChange={(event) => setEntityName(event.target.value)} className={fieldClass} placeholder="Company name (optional)" aria-label="Company name" />
                   <label className="text-xs font-medium text-muted">Priority 0–1<input required type="number" min="0" max="1" step="0.05" value={priority} onChange={(event) => setPriority(event.target.value)} className={`${fieldClass} mt-1`} /></label>
-                  <button disabled={busy === "add-member"} className="inline-flex items-center justify-center gap-2 rounded-md bg-foreground px-3 py-2 text-sm font-medium text-white disabled:opacity-50 dark:text-slate-950">{busy === "add-member" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Add to universe</button>
+                  <button disabled={busy === "add-member"} className="workspace-primary">{busy === "add-member" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Add to universe</button>
                 </div>
               </form>
 
@@ -741,7 +742,7 @@ export default function OpportunitiesPage() {
                     <NumberSetting label="Revisit (hours)" value={settings.opportunity_discovery.revisit_hours} min={1} max={8760} onChange={(value) => updateDiscoverySettings("revisit_hours", value)} />
                     <NumberSetting label="Candidate TTL (days)" value={settings.opportunity_discovery.candidate_ttl_days} min={1} max={365} onChange={(value) => updateDiscoverySettings("candidate_ttl_days", value)} />
                   </div>
-                  <button type="button" onClick={() => void saveDiscoverySettings()} disabled={busy === "settings"} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md border border-foreground px-3 py-2 text-sm font-medium hover:bg-foreground hover:text-white disabled:opacity-50 dark:hover:text-slate-950">{busy === "settings" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Apply controls</button>
+                  <button type="button" onClick={() => void saveDiscoverySettings()} disabled={busy === "settings"} className="workspace-control mt-4 w-full">{busy === "settings" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Apply controls</button>
                   <div className="mt-4 border-t border-line pt-3 text-xs text-muted">
                     Scheduler: {job?.enabled ? `active every ${formatDuration(job.interval_seconds ?? settings.opportunity_discovery.interval_seconds)}` : "disabled"}. Last status: {displayValue(job?.last_status)}.
                   </div>
@@ -826,7 +827,7 @@ function ListSection({ title, items, tone }: { title: string; items: string[]; t
 }
 
 function ActionButton({ icon: Icon, label, busy, onClick }: { icon: typeof Eye; label: string; busy: boolean; onClick: () => void }) {
-  return <button type="button" onClick={onClick} disabled={busy} className="inline-flex items-center gap-2 rounded-md border border-line-strong px-3 py-2 text-sm font-medium hover:bg-panel-muted disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Icon className="h-4 w-4" />}{label}</button>;
+  return <button type="button" onClick={onClick} disabled={busy} className="workspace-control">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Icon className="h-4 w-4" />}{label}</button>;
 }
 
 function NumberSetting({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
