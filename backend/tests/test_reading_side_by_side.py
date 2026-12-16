@@ -169,3 +169,35 @@ async def test_two_documents_naming_one_new_company_create_it_once():
             await session.execute(delete(Entity).where(Entity.name == name))
             await session.commit()
         await engine.dispose()
+
+
+async def test_reading_part_of_a_long_document_is_logged_as_progress(monkeypatch):
+    fake_model_health(monkeypatch, {"state": "healthy"})
+    monkeypatch.setattr("investos.services.automation.room_for", lambda role: 1)
+
+    @asynccontextmanager
+    async def session():
+        yield object()
+
+    monkeypatch.setattr("investos.services.automation.async_session_maker", session)
+    waiting = [SimpleNamespace(id=uuid4())]
+
+    async def next_due(_service, *, exclude=None, **_kwargs):
+        return next((item for item in waiting if item.id not in (exclude or ())), None)
+
+    async def extract(_worker, evidence_id):
+        waiting.clear()
+        return {"partial": True, "processing": {"extraction_status": "pending"}}
+
+    monkeypatch.setattr(EvidenceProcessingService, "next_due_evidence", next_due)
+    monkeypatch.setattr(ExtractionWorker, "process_evidence", extract)
+    coordinator = AutomationCoordinator()
+    coordinator.telemetry["evidence_processing"] = JobTelemetry(
+        "evidence_processing", 120
+    )
+    log = Mock()
+    monkeypatch.setattr(coordinator, "_log_job_action", log)
+
+    await asyncio.wait_for(coordinator._run_evidence_processing(), timeout=5)
+    assert log.call_args.kwargs["status"] == "ok"
+    assert log.call_args.kwargs["summary"] == "More of a source's text was read."

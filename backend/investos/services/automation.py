@@ -2731,7 +2731,8 @@ class AutomationCoordinator:
                     "deferred": "deferred",
                     "skipped": "skipped",
                     "no_new_knowledge": "no_new_knowledge",
-                    "source_text_advanced": "partial",
+                    # A window read is progress, not unfinished work.
+                    "source_text_advanced": "ok",
                 }.get(outcome, "ok")
                 repeated_defer = (
                     status == "deferred"
