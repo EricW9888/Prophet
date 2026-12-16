@@ -110,9 +110,11 @@ the connections that can take reading work allow at once (`room_for` in
 finishes, so a waiting request lets those limits rise. Each document is claimed
 before it is read. A new company or theme is created under a lock on its name,
 held until that document's next save, so two documents cannot both add it.
-Before each model call a reader ends its database transaction if it has only
-read (`end_read_only_transaction` in `db.py`), so a reader waiting on a model
-does not hold one of the pool's connections. From a financial table the prompt asks for headline results
+Before any model call, the calling task's database sessions end their
+transactions if those have only read (`release_idle_sessions` in `db.py`), so
+work waiting on a model does not hold the pool's connections. A transaction
+that wrote, holds a row or advisory lock, or is inside a savepoint stays open,
+and only the task that opened a session ends its transaction. From a financial table the prompt asks for headline results
 and figures that change a view, not a row-by-row transcription.
 
 Historical investment-object and relationship reindexing use the same windows
