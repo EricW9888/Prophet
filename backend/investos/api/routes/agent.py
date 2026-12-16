@@ -161,6 +161,9 @@ async def model_choices():
             "failure_code": status.get("failure_code"),
             "configuration_issue": status.get("configuration_issue"),
             "next_probe_at": status.get("next_probe_at"),
+            # The connection's health as Settings shows it, so Chat describes
+            # it in the same words.
+            "health": status,
             "private_context": private,
             "available": bool(private and status.get("available")),
         }
