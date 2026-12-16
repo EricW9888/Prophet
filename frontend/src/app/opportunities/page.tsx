@@ -16,7 +16,6 @@ import {
   LoaderCircle,
   Play,
   Plus,
-  RefreshCw,
   Settings2,
   Trash2,
   X,
@@ -386,13 +385,6 @@ export default function OpportunitiesPage() {
             <>
             <button
               type="button"
-              onClick={() => void loadState()}
-              className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-white px-3 text-sm font-medium hover:bg-slate-50 dark:bg-slate-950 dark:hover:bg-slate-900"
-            >
-              <RefreshCw className="h-4 w-4" /> Refresh
-            </button>
-            <button
-              type="button"
               onClick={() => void runDiscovery()}
               disabled={busy === "run" || !(universe.some((item) => item.enabled) || (listingCoverage?.scope === "us_listed" && listingCoverage.eligible > 0))}
               className="inline-flex h-9 items-center gap-2 rounded-md bg-foreground px-3 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50 dark:text-slate-950 dark:hover:bg-white"
@@ -404,27 +396,6 @@ export default function OpportunitiesPage() {
           )}
         />
 
-        <ListingUniversePanel onCoverage={setListingCoverage} />
-
-        {status.universe?.ready && !universe.some((item) => item.enabled) && listingCoverage?.scope !== "us_listed" && (
-          <p className="mb-4 rounded border border-line p-3 text-sm text-muted">
-            Discovery needs an enabled universe. Open Universe to preview eligible holdings and watchlist names or add a security.
-          </p>
-        )}
-
-        <section className="grid grid-cols-2 gap-px border-b border-line bg-line sm:grid-cols-4">
-          {[
-            ["Companies queued for research", status.universe?.ready ? `${universe.filter((item) => item.enabled).length} active of ${universe.length}` : "Unavailable"],
-            ["Due for a check", status.universe?.ready ? String(dueCount) : "—"],
-            ["Last check", latestRun ? `${latestRun.inspected_count} of ${latestRun.universe_size} companies checked` : status.runs?.ready ? "None yet" : "—"],
-            ["Model cost of last check", latestRun ? `${latestRun.estimated_credits} estimated credits` : "Not recorded"],
-          ].map(([label, value]) => (
-            <div key={label} className="bg-panel-muted px-4 py-4">
-              <p className="text-xs font-semibold text-muted">{labelText(label)}</p>
-              <p className="mt-1 break-words text-sm font-semibold text-foreground">{value}</p>
-            </div>
-          ))}
-        </section>
 
         <div className="flex flex-wrap gap-1 border-b border-line py-4">
           <div className="flex flex-wrap gap-1" role="tablist" aria-label="Opportunity workspace views">
@@ -445,7 +416,35 @@ export default function OpportunitiesPage() {
             </button>
           ))}
           </div>
-          <Link href="/opportunities/patterns" className="px-3 py-2 text-sm font-medium text-sky-500 hover:underline">Pattern reviews</Link>
+          <Link href="/opportunities/patterns" className="rounded-md px-3 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-900 dark:hover:text-slate-100">Pattern reviews</Link>
+        </div>
+
+        {status.universe?.ready && !universe.some((item) => item.enabled) && listingCoverage?.scope !== "us_listed" && (
+          <p className="mt-4 rounded border border-line p-3 text-sm text-muted">
+            Discovery needs an enabled universe. Open Universe to preview eligible holdings and watchlist names or add a security.
+          </p>
+        )}
+
+        {/* How Prophet finds ideas: kept with the views about it, so the queue
+            opens on the ideas themselves. Mounted on every tab, because the
+            run button uses the scope's coverage. */}
+        <div hidden={tab === "queue"} className="pt-4">
+          <ListingUniversePanel onCoverage={setListingCoverage} />
+
+
+          <section className="grid grid-cols-2 gap-px border-b border-line bg-line sm:grid-cols-4">
+            {[
+              ["Companies queued for research", status.universe?.ready ? `${universe.filter((item) => item.enabled).length} active of ${universe.length}` : "Unavailable"],
+              ["Due for a check", status.universe?.ready ? String(dueCount) : "—"],
+              ["Last check", latestRun ? `${latestRun.inspected_count} of ${latestRun.universe_size} companies checked` : status.runs?.ready ? "None yet" : "—"],
+              ["Model cost of last check", latestRun ? `${latestRun.estimated_credits} estimated credits` : "Not recorded"],
+            ].map(([label, value]) => (
+              <div key={label} className="bg-panel-muted px-4 py-4">
+                <p className="text-xs font-semibold text-muted">{labelText(label)}</p>
+                <p className="mt-1 break-words text-sm font-semibold text-foreground">{value}</p>
+              </div>
+            ))}
+          </section>
         </div>
 
         {status[tab]?.error ? (
@@ -463,7 +462,7 @@ export default function OpportunitiesPage() {
         {status.queue?.ready && tab === "queue" ? (
           <div className="grid min-h-[620px] min-w-0 grid-cols-1 gap-6 py-6 xl:grid-cols-[380px_minmax(0,1fr)]">
             <aside className="min-w-0 border-r-0 border-line xl:border-r xl:pr-6">
-              <div className="flex max-w-full gap-1 overflow-x-auto pb-3" aria-label="Candidate status filters">
+              <div className="flex max-w-full flex-wrap gap-1 pb-3" aria-label="Candidate status filters">
                 {candidateFilters.map((item) => {
                   const count = candidates.filter((candidate) => item.value === "all" || candidate.status === item.value).length;
                   return (
