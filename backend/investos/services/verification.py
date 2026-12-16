@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.config import settings
-from investos.core.llm import call_llm_json, produced_by
+from investos.core.llm import produced_by
 from investos.core.prompting import (
     compact_packet_context,
     estimate_tokens_from_payload,
@@ -28,6 +28,7 @@ from investos.services.reasoning import (
     ASSUMPTION_SCHEMA,
     MATERIAL_ASSERTION_SCHEMA,
     ReasoningService,
+    call_llm_citing,
 )
 from investos.services.retrieval import RetrievalService
 from investos.services.runtime_settings import RuntimeSettingsStore
@@ -147,11 +148,10 @@ class VerificationService:
         )
 
         started_at = perf_counter()
-        verification = await call_llm_json(
+        verification = await call_llm_citing(
+            prompt_context,
+            verification_payload,
             system_prompt=system_prompt,
-            user_prompt=json.dumps(
-                verification_payload, ensure_ascii=True, default=str
-            ),
             schema=VERIFICATION_SCHEMA,
         )
         duration_ms = int((perf_counter() - started_at) * 1000)

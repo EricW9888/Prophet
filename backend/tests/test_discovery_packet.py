@@ -48,7 +48,7 @@ async def test_the_model_reads_content_and_its_citations_still_resolve(monkeypat
 
     async def fake_llm(*, system_prompt, user_prompt, schema, **_):
         seen["prompt"] = user_prompt
-        return {"evidence_refs": [SETUP["evidence_ref"]]}
+        return {"evidence_refs": ["setup:1"]}
 
     monkeypatch.setattr(shadow_module, "call_llm_json", fake_llm)
     profile, _, _ = await ShadowService(None).evaluate_discovery_context(_packet())
@@ -57,11 +57,12 @@ async def test_the_model_reads_content_and_its_citations_still_resolve(monkeypat
     [candidate] = sent["candidates"]
     [setup] = candidate["market_setup_signals"]
     assert candidate["ticker"] == "SYNA"
-    assert setup["evidence_ref"] == SETUP["evidence_ref"]
+    assert setup["evidence_ref"] == "setup:1"
     assert setup["setup_context"] == SETUP["setup_context"]
     assert sent["existing_shadow_families"][0]["family_id"] == "fam-1"
-    assert sent["available_evidence_refs"] == [SETUP["evidence_ref"]]
+    assert sent["available_evidence_refs"] == ["setup:1"]
     for omitted in ("evidence_registry", "metadata", "raw_evidence_id", "22222222"):
         assert omitted not in seen["prompt"]
-    # The refs the model cites resolve against the full stored packet.
+    # The label the model cites resolves against the full stored packet.
+    assert profile["evidence_refs"] == [SETUP["evidence_ref"]]
     assert profile["evidence_snapshot"][0]["summary"] == SETUP["setup_context"]

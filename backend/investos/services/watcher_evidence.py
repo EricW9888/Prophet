@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from investos.core.llm import call_llm_json, compact_exception_message
+from investos.core.packet_labels import PacketLabels
 from investos.core.prompting import batches_within
 from investos.models.entity import Security
 from investos.models.evidence import RawEvidence, SourceItem
@@ -412,22 +413,26 @@ class WatcherEvidenceService:
         read.
         """
         best: dict[str, dict[str, Any]] = {}
+        # Short labels: a model shortens the long IDs it is asked to repeat.
+        watches = PacketLabels((str(watcher.id) for watcher in watchers), kind="watch")
+        items = PacketLabels(
+            (str(item["id"]) for item in candidates["objects"]), kind="item"
+        )
         for objects in batches_within(
             candidates["objects"], self.OBJECT_CHARS_PER_CALL
         ):
+            payload = {
+                "watchers": [self._watcher_context(watcher) for watcher in watchers],
+                "source_evidence": {**candidates, "objects": objects},
+            }
             result = await call_llm_json(
                 system_prompt=self._evaluation_system_prompt(),
                 user_prompt=json.dumps(
-                    {
-                        "watchers": [
-                            self._watcher_context(watcher) for watcher in watchers
-                        ],
-                        "source_evidence": {**candidates, "objects": objects},
-                    },
-                    default=str,
+                    items.relabel(watches.relabel(payload)), default=str
                 ),
                 schema=self._evaluation_schema(len(watchers)),
             )
+            result = items.restore(watches.restore(result))
             for decision in result.get("evaluations") or []:
                 if not isinstance(decision, dict) or not decision.get("watcher_id"):
                     continue

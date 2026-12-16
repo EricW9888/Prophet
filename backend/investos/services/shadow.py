@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from investos.config import settings
 from investos.core.dates import parse_iso_datetime
 from investos.core.llm import call_llm_json, model_route_available, produced_by
+from investos.core.packet_labels import PacketLabels
 from investos.core.provider_health import (
     BudgetBelowObservedLatency,
     waiting_for_provider,
@@ -1074,6 +1075,12 @@ class ShadowService:
             schema=SHADOW_DISCOVERY_SCHEMA,
         )
         profile = self._normalize_discovery_profile(discovery_result)
+        # The model saw short labels; keep the canonical references, and leave
+        # anything that does not resolve as cited, for the check below to name.
+        resolved, unresolved = self._discovery_labels(discovery_context).resolve(
+            profile.get("evidence_refs")
+        )
+        profile["evidence_refs"] = [*resolved, *unresolved]
         profile["produced_by"] = produced_by()
         captured_at = str(discovery_context.get("captured_at") or "")
         profile["captured_at"] = captured_at
@@ -1860,9 +1867,19 @@ class ShadowService:
                 return [content(item) for item in value]
             return value
 
-        return content(
-            {key: value for key, value in packet.items() if key != "evidence_registry"}
+        return cls._discovery_labels(packet).relabel(
+            content(
+                {
+                    key: value
+                    for key, value in packet.items()
+                    if key != "evidence_registry"
+                }
+            )
         )
+
+    @staticmethod
+    def _discovery_labels(packet: dict[str, Any]) -> PacketLabels:
+        return PacketLabels(packet.get("available_evidence_refs") or [])
 
     @staticmethod
     def _with_evidence_ref(item: dict[str, Any], *, prefix: str) -> dict[str, Any]:

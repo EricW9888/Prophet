@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Iterable
 from urllib.parse import urlsplit
 
+from investos.core.packet_labels import PacketLabels
 from investos.services.quantity_evidence import (
     audit_numeric_narrative,
     shown_figures,
@@ -501,6 +502,11 @@ class CorroborationService:
                 if isinstance(item, dict)
             )
         return {str(node.get("id")): node for node in nodes if node.get("id")}
+
+    @classmethod
+    def evidence_labels(cls, packet_context: dict) -> PacketLabels:
+        """Short labels for the evidence a model may cite from this packet."""
+        return PacketLabels(cls._node_index(packet_context), kind="evidence")
 
     @staticmethod
     def _nodes_for_ids(
