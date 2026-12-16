@@ -18,9 +18,9 @@ const eslintConfig = defineConfig([
         // A solid button is the view's one primary action, drawn by workspace-primary;
         // others use workspace-control, and views use workspace-tab (globals.css).
         { selector: "JSXOpeningElement[name.name=/^(button|Link|a)$/] > JSXAttribute[name.name='className'] Literal[value=/(^|\\s)(bg-(sky|blue)-[5-9]00|bg-foreground|bg-slate-900|bg-action)(\\s|$)/]", message: "Use workspace-primary for the one primary action, workspace-control or workspace-tab otherwise." },
-        // A bordered, padded button is a workspace-control. Cards (text-left) and
+        // A bordered, padded button or link is a workspace-control. Cards (text-left) and
         // buttons coloured for a meaning (other border colours) are left alone.
-        { selector: "JSXOpeningElement[name.name='button'] > JSXAttribute[name.name='className'] Literal[value=/(^|\\s)border(\\s|$)/][value=/(^|\\s)border-line/][value=/(^|\\s)px-/][value!=/text-left/]", message: "Use workspace-control for a bordered button." },
+        { selector: "JSXOpeningElement[name.name=/^(button|Link|a)$/] > JSXAttribute[name.name='className'] Literal[value=/(^|\\s)border(\\s|$)/][value=/(^|\\s)border-line/][value=/(^|\\s)px-/][value!=/text-left/]", message: "Use workspace-control for a bordered button or link." },
         { selector: "JSXOpeningElement[name.name=/^(button|Link|a)$/] > JSXAttribute[name.name='className'] TemplateElement[value.raw=/(^|\\s)(bg-(sky|blue)-[5-9]00|bg-foreground|bg-slate-900|bg-action)(\\s|$)/]", message: "Use workspace-primary for the one primary action, workspace-control or workspace-tab otherwise." },
       ],
     },

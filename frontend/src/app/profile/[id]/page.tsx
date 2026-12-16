@@ -97,8 +97,8 @@ function ProfileWorkspace({ profileId }: { profileId: string }) {
             </div>
             <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-foreground">{profile.subject_name}</h1>
             <div className="flex flex-wrap gap-3 pt-2 text-sm">
-              <Link href={researchHref(profile, `Review the current view on ${profile.subject_name}. What changed, what evidence contradicts it, and what should I check next?`)} className="rounded border border-line px-3 py-2 text-action">Research this subject</Link>
-              <Link href={`/verification?${new URLSearchParams({ subject_id: profile.subject_id, subject_type: profile.subject_type, subject_name: profile.subject_name })}#manual-challenge`} className="rounded border border-line px-3 py-2 text-action">Prepare a challenge</Link>
+              <Link href={researchHref(profile, `Review the current view on ${profile.subject_name}. What changed, what evidence contradicts it, and what should I check next?`)} className="workspace-control">Research this subject</Link>
+              <Link href={`/verification?${new URLSearchParams({ subject_id: profile.subject_id, subject_type: profile.subject_type, subject_name: profile.subject_name })}#manual-challenge`} className="workspace-control">Prepare a challenge</Link>
             </div>
             <details className="text-xs text-muted"><summary className="cursor-pointer">Record identity</summary>{profile.subject_id}</details>
           </div>
