@@ -90,6 +90,9 @@ def extraction_payload(subject):
                 "claim_type": "management_expectation",
                 # One claim has no kind (null): it is kept, unclassified.
                 "claim_kind": "forecast" if i else None,
+                # One claim does not say who made it: its origin is unknown.
+                "claim_origin": (None if not i else "relayed" if i % 2 else "source"),
+                "claimant": "Example Research analyst" if i % 2 else None,
                 "sentiment": None,
             }
             for i in range(9)
@@ -215,6 +218,12 @@ async def test_extraction_retains_all_generated_objects_through_database(
         if model is Claim:
             kinds = sorted(str(row.claim_kind) for row in stored)
             assert kinds == ["None"] + ["forecast"] * 8
+            origins = {
+                row.statement[-1]: (row.is_original, row.claimant) for row in stored
+            }
+            assert origins["0"] == (False, evidence.author)
+            assert origins["1"] == (False, "Example Research analyst")
+            assert origins["2"] == (True, evidence.author)
             deadlines = [row.valid_until for row in stored if row.valid_until]
             assert [date.date().isoformat() for date in deadlines] == ["2026-07-02"]
         if model in {FundamentalMetric, MarketSetupSignal}:
