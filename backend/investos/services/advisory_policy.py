@@ -13,7 +13,7 @@ from investos.services.risk_benchmark import paper_trim
 def declared_policy(benchmark_ticker: str) -> dict:
     # Research protocol choices, frozen at declaration and never fitted to outcomes.
     return {
-        "version": "adverse-source-and-breadth-v1",
+        "version": "adverse-source-and-breadth-v2",
         "benchmark_ticker": benchmark_ticker,
         "duration_days": 30,
         "outcome_grace_days": 7,
@@ -24,6 +24,11 @@ def declared_policy(benchmark_ticker: str) -> dict:
         "weak_return_pct": -1,
         "adverse_outcome_pct": -2,
         "response_delay_minutes": 15,
+        # A session's provider closes can change for minutes after the bell,
+        # until the official closing prices arrive. A decision frozen on a
+        # preliminary close cannot be scored, so it waits this long after the
+        # session ends.
+        "close_settlement_minutes": 30,
         "reduction_fraction": 0.25,
         "cost_bps_each_way": 10,
     }
