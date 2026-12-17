@@ -1,7 +1,12 @@
 """Run the local model servers that Prophet's connections name.
 
-A connection to a model server on this computer may carry the command that
-starts it. While that connection is on and local models are allowed, Prophet
+A connection to a model server on this computer may say how to start it: the
+llama.cpp model file it serves, or, for any other server, the command that
+starts it. For a model file Prophet builds the llama-server command itself:
+the address and model name come from the connection, its key reaches the
+server through llama.cpp's ``LLAMA_API_KEY``, its output goes to Prophet's log,
+and only the options for that model (such as its context size) are the
+user's. While that connection is on and local models are allowed, Prophet
 keeps the server running: it starts it when Prophet starts or the connection
 is switched on, and starts it again if it exits, at most three times an hour
 (the launcher's rule for its own services). Switching the connection off,
@@ -23,6 +28,7 @@ from __future__ import annotations
 import logging
 import os
 import shlex
+import shutil
 import signal
 import socket
 import subprocess  # nosec B404: starts the server command the owner saved
@@ -37,15 +43,28 @@ from investos.core.providers import connection_is_local
 
 logger = logging.getLogger(__name__)
 
+# Every setting that says how a connection's server starts.
+SERVER_FIELDS = ("server_command", "server_model", "server_options", "server_program")
+# An idle llama-server frees the model after this long, as Ollama's keep_alive
+# does by default (5 minutes).
+IDLE_RELEASE_SECONDS = 300
 RESTART_LIMIT = 3
 RESTART_WINDOW_SECONDS = 3600
 LOG_DIR = PROJECT_ROOT / ".prophet-local" / "runtime"
 
 
+@dataclass(frozen=True)
+class _Launch:
+    # A string is handed to the operating system whole; a tuple is the argv.
+    command: str | tuple[str, ...]
+    # The key the server requires; never logged.
+    key: str = field(default="", repr=False)
+
+
 @dataclass
 class _Server:
     name: str
-    command: str
+    command: _Launch
     address: tuple[str, int]
     process: subprocess.Popen
     stopping: bool = False
@@ -66,21 +85,84 @@ def _address(base_url: str) -> tuple[str, int]:
     return parts.hostname or "127.0.0.1", port
 
 
-def wanted(llm) -> dict[str, tuple[str, tuple[str, int]]]:
-    """(command, address) for each connection whose server Prophet should run."""
+def found_server_program() -> str:
+    """llama-server on this computer's PATH, where package managers put it."""
+    return shutil.which("llama-server") or ""
+
+
+def local_server_problem(
+    server_command: str = "",
+    server_model: str = "",
+    server_options: str = "",
+    server_program: str = "",
+) -> str | None:
+    """Why these settings cannot start a server, in words for Settings."""
+    if server_command and server_model:
+        return "use either a model file or a start command, not both."
+    if not server_model:
+        if server_options or server_program:
+            return "the server options need a model file."
+        return None
+    if not Path(server_model).is_file():
+        return f"the model file {server_model} was not found."
+    program = server_program or found_server_program()
+    if not program:
+        return "llama-server was not found on this computer; enter where it is."
+    if not Path(program).is_file():
+        return f"the llama-server program {program} was not found."
+    if os.name != "nt":
+        try:
+            shlex.split(server_options)
+        except ValueError as exc:
+            return f"the server options could not be read ({exc})."
+    return None
+
+
+def _model_launch(connection) -> _Launch:
+    host, port = _address(connection.base_url)
+    argv = [
+        connection.server_program.strip() or found_server_program(),
+        "-m",
+        connection.server_model.strip(),
+        "--host",
+        host,
+        "--port",
+        str(port),
+        "--sleep-idle-seconds",
+        str(IDLE_RELEASE_SECONDS),
+    ]
+    if connection.model.strip():
+        argv += ["--alias", connection.model.strip()]
+    options = connection.server_options.strip()
+    key = (connection.api_key or "").strip()
+    if os.name == "nt":
+        # Windows programs parse their own command line, so the options are
+        # passed as written, quotes included.
+        command = subprocess.list2cmdline(argv) + (f" {options}" if options else "")
+        return _Launch(command, key)
+    return _Launch(tuple(argv + shlex.split(options)), key)
+
+
+def wanted(llm) -> dict[str, tuple[_Launch, tuple[str, int]]]:
+    """(launch, address) for each connection whose server Prophet should run."""
     if not llm.allow_local_models:
         return {}
-    return {
-        connection.name: (
-            connection.server_command.strip(),
-            _address(connection.base_url),
-        )
-        for connection in llm.connections
-        if connection.enabled
-        and (connection.server_command or "").strip()
-        and connection.provider == "openai_compatible"
-        and connection_is_local(connection)
-    }
+    want = {}
+    for connection in llm.connections:
+        if not (
+            connection.enabled
+            and connection.provider == "openai_compatible"
+            and connection_is_local(connection)
+        ):
+            continue
+        if connection.server_model.strip():
+            launch = _model_launch(connection)
+        elif connection.server_command.strip():
+            launch = _Launch(connection.server_command.strip())
+        else:
+            continue
+        want[connection.name] = (launch, _address(connection.base_url))
+    return want
 
 
 def _listening(address: tuple[str, int]) -> bool:
@@ -91,11 +173,22 @@ def _listening(address: tuple[str, int]) -> bool:
         return False
 
 
-def _launch(name: str, command: str) -> subprocess.Popen:
+def _launch(name: str, launch: _Launch) -> subprocess.Popen:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     log = open(LOG_DIR / f"model-server-{name}.log", "ab")  # noqa: SIM115
+    command = launch.command
     try:
         kwargs = {"stdin": subprocess.DEVNULL, "stdout": log, "stderr": log}
+        if launch.key:
+            kwargs["env"] = {**os.environ, "LLAMA_API_KEY": launch.key}
+        if isinstance(command, tuple):
+            if os.name == "nt":
+                kwargs["creationflags"] = (
+                    subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+                )
+            else:
+                kwargs["start_new_session"] = True
+            return subprocess.Popen(list(command), **kwargs)  # nosec B603
         if os.name == "nt":
             # Windows parses the command line itself, quotes included.
             return subprocess.Popen(  # nosec B603: the owner's saved command

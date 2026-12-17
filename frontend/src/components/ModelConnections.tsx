@@ -28,7 +28,13 @@ export type ModelConnection = {
   private_context?: boolean;
   /** The model this connection reads images with; blank: it does not read them. */
   vision_model?: string;
-  /** For a server on this computer: the command Prophet runs while the connection is on. */
+  /** For a llama.cpp server on this computer: the model file Prophet serves, its options, and the program. */
+  server_model?: string;
+  server_options?: string;
+  server_program?: string;
+  /** Where Prophet finds llama-server when server_program is blank. */
+  found_server_program?: string;
+  /** Any other server on this computer: the command Prophet runs while the connection is on. */
   server_command?: string;
   server_status?: string | null;
   api_key_set?: boolean;
@@ -339,9 +345,21 @@ export default function ModelConnections({
               <label className="text-xs text-muted sm:col-span-2">Base URL<input className={inputClass} value={connection.base_url} placeholder={kind === "nvidia_nim" ? NVIDIA_URL : kind === "gemini" ? GEMINI_URL : "https://api.example.com/v1"} onChange={(e) => update(index, { base_url: e.target.value, api_key_set: false, model_catalog_available: false })} /></label>
             )}
             {kind === "openai_compatible" && isLoopbackUrl(connection.base_url) && (
-              <div className="space-y-1 sm:col-span-2">
-                <label className="block text-xs text-muted">Start command (optional)<input className={inputClass} value={connection.server_command ?? ""} placeholder="For example: C:\llama.cpp\llama-server.exe -m model.gguf --port 8080" onChange={(e) => update(index, { server_command: e.target.value })} /></label>
-                <p className="text-xs text-muted">Prophet runs this while the connection is on and local models are allowed, and stops it when either is turned off or Prophet stops. Blank: start the server yourself.{serverStatusWords(connection.server_status) ? ` ${serverStatusWords(connection.server_status)}` : ""}</p>
+<div className="space-y-2 sm:col-span-2">
+                <label className="block text-xs text-muted">Model file (optional)<input className={inputClass} value={connection.server_model ?? ""} placeholder="A .gguf file on this computer" onChange={(e) => update(index, { server_model: e.target.value })} /></label>
+                <p className="text-xs text-muted">With a model file, Prophet runs llama.cpp&apos;s server for this connection: on while the connection is on and local models are allowed, released when either is turned off, when it sits idle, or when Prophet stops. Its address, model name and API key come from this connection. Blank: start the server yourself.{serverStatusWords(connection.server_status) ? ` ${serverStatusWords(connection.server_status)}` : ""}</p>
+                {(connection.server_model ?? "").trim() !== "" && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="text-xs text-muted">Server options<input className={inputClass} value={connection.server_options ?? ""} placeholder="For example: -c 65536" onChange={(e) => update(index, { server_options: e.target.value })} /></label>
+                    <label className="text-xs text-muted">llama-server program<input className={inputClass} value={connection.server_program ?? ""} placeholder={connection.found_server_program || "Not found: enter where llama-server is"} onChange={(e) => update(index, { server_program: e.target.value })} /></label>
+                  </div>
+                )}
+                {((connection.server_model ?? "").trim() === "" || (connection.server_command ?? "").trim() !== "") && (
+                  <details className="text-xs text-muted" open={(connection.server_command ?? "").trim() !== ""}>
+                    <summary className="cursor-pointer">Another kind of server</summary>
+                    <label className="mt-2 block">Start command<input className={inputClass} value={connection.server_command ?? ""} placeholder="The full command that starts it" onChange={(e) => update(index, { server_command: e.target.value })} /></label>
+                  </details>
+                )}
               </div>
             )}
           </div>
