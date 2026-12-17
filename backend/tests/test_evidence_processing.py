@@ -545,7 +545,9 @@ async def test_routine_filings_wait_behind_substantive_work_but_do_not_starve(
                 await session.commit()
 
 
-async def test_operator_retry_cannot_reset_running_extraction() -> None:
+async def test_operator_retry_cannot_reset_running_extraction_but_can_an_abandoned_one() -> (
+    None
+):
     source_id: UUID | None = None
     evidence_id: UUID | None = None
     try:
@@ -582,6 +584,28 @@ async def test_operator_retry_cannot_reset_running_extraction() -> None:
         assert result["reason"] == "already_running"
         assert result["extraction_status"] == "running"
         assert result["extraction_attempt_count"] == 1
+
+        # A claim past the claim timeout was left by a reader that stopped.
+        # The document says it is waiting again, and a retry is accepted.
+        async with async_session_maker() as session:
+            state = await session.scalar(
+                select(EvidenceProcessingState).where(
+                    EvidenceProcessingState.raw_evidence_id == evidence_id
+                )
+            )
+            state.last_extraction_attempt_at = datetime.now(UTC) - timedelta(days=3)
+            await session.commit()
+            summary = EvidenceProcessingService.summary(state)
+            assert summary["overall_status"] == "pending"
+            assert summary["extraction_status"] == "pending"
+            assert summary["next_action"] == "Structured extraction is waiting to run."
+
+        async with async_session_maker() as session:
+            result = await EvidenceProcessingService(session).schedule_operator_retry(
+                evidence_id
+            )
+        assert result["scheduled"] is True
+        assert result["extraction_status"] == "pending"
     finally:
         if source_id is not None and evidence_id is not None:
             async with async_session_maker() as session:
