@@ -46,6 +46,55 @@ the ledger. Review identities and pending receipts independently. Adjusted price
 history handles provider-reported splits/dividends; it does not prove the ledger
 has been reconciled.
 
+## The range over a month or three
+
+The daily stress above answers "how bad is a bad day". The range panel answers
+"how much could the holdings move over the next month, or three months"
+(`services/portfolio_range.py`, `GET /risk/portfolio/range`).
+
+It replays up to five years of the holdings' own completed daily history.
+
+- **One replay** draws 21 or 63 past trading days at random. Each draw takes
+  every holding's move on the same day, so co-movement is kept. The moves are
+  applied to today's values as constant weights, with cash excluded.
+- **Repeats and seed.** There are 10,000 replays per period. The seed comes
+  from the inputs, so the same holdings and history always give the same
+  figures.
+- **What is shown:**
+  - the bad case, the 5th percentile;
+  - the middle, the median;
+  - the good case, the 95th percentile;
+  - with a loss budget set, the share of replays whose loss reached it at any
+    point.
+- **History is fetched once a day.**
+- **A holding with under a year of history is left out and named.** Keeping it
+  would cut every holding's replay down to its few days.
+- **Too few shared days.** The panel needs 250 trading days that every
+  covered holding shares, and shows no range without them.
+
+The method was chosen by calibration, not preference.
+
+- **The test.** For each non-overlapping month from five years after each
+  series begins (1974 for the oldest, 2004 for the newest) to 2026, each method
+  was given the five years before that month, and the result was checked
+  against what then happened. The share of real one- and three-month returns
+  that fell below each method's 5th percentile should be 5%.
+- **The data.** Three ETFs (SPY, QQQ, XLE) and five large stocks (AAPL, XOM,
+  JPM, INTC, GE): 270 to 621 months each, from Yahoo Finance adjusted closes.
+
+| Method | Below the 5th percentile, 1 month | Below the 5th percentile, 3 months |
+| --- | --- | --- |
+| Single days from five years (used) | 3.2-5.4% | 2.3-6.8% |
+| Single days from 60 days (SPY and the five stocks) | 6.9-10.4% | 9.0-17.1% |
+| Blocks of days (Politis-White length, or 21 days) | 3.7-7.6% | 2.7-8.7% |
+
+Blocks of days did no better. The 1st percentile of the method used (the same six) was breached 0.8-1.9% of the time over
+one month and 1.1-3.9% over three, against 1%. History understates the
+rarest outcomes, so no rarer case than 1 in 20 is shown. A replay can only
+contain moves the holdings have made. It is not a forecast, a loss bound, or
+a calibrated probability for this particular portfolio, whose holdings were
+not all among those tested.
+
 ## Choose a watch deliberately
 
 For a verified symbol change of the same instrument, **Correct a listed symbol**

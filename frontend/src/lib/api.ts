@@ -2282,6 +2282,36 @@ export type PatternReviewPage = {
   limit: number;
 };
 
+export type PortfolioRangeHorizon = {
+  label: "month" | "three_months";
+  trading_days: number;
+  bad_case_pct: number;
+  bad_case_change: number;
+  middle_pct: number;
+  middle_change: number;
+  good_case_pct: number;
+  good_case_change: number;
+  /** Share of replays whose loss reached the loss budget at any point. */
+  budget_reached_share?: number | null;
+};
+
+/** Replays of the holdings' own daily history (GET /risk/portfolio/range). */
+export type PortfolioRange = {
+  version: string;
+  status: "ready" | "partial" | "insufficient_data";
+  paths: number;
+  total_positions: number;
+  covered_positions: number;
+  covered_value?: number | null;
+  history_days: number;
+  history_start?: string | null;
+  history_end?: string | null;
+  loss_budget?: number | null;
+  excluded: Array<{ ticker: string; reason: string }>;
+  horizons: PortfolioRangeHorizon[];
+  issues: string[];
+};
+
 export type PortfolioRiskState = {
   portfolio_data_review_count?: number;
   checked_at: string;

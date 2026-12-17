@@ -8,12 +8,14 @@ from investos.db import get_session
 from investos.schemas.portfolio_history import PortfolioHistoryResponse
 from investos.schemas.portfolio_risk import (
     CapturedHoldingsValue,
+    PortfolioRange,
     PortfolioRiskState,
     RiskWatchRequest,
 )
 from investos.schemas.risk import PerformanceAttributionResponse, RiskSummaryResponse
 from investos.services.advisory_trial import AdvisoryTrialService
 from investos.services.portfolio_history import PortfolioHistoryService
+from investos.services.portfolio_range import PortfolioRangeService
 from investos.services.portfolio_risk import PortfolioRiskService
 from investos.services.risk import RiskService
 
@@ -50,6 +52,11 @@ async def get_portfolio_history_receipt(
 @router.get("/portfolio", response_model=PortfolioRiskState)
 async def get_portfolio_risk(session: AsyncSession = Depends(get_session)):
     return await PortfolioRiskService(session).state()
+
+
+@router.get("/portfolio/range", response_model=PortfolioRange)
+async def get_portfolio_range(session: AsyncSession = Depends(get_session)):
+    return await PortfolioRangeService(session).range()
 
 
 @router.post("/portfolio/refresh", response_model=PortfolioRiskState)

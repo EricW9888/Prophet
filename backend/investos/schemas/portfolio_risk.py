@@ -44,3 +44,39 @@ class PortfolioRiskState(BaseModel):
 
 class RiskWatchRequest(RiskWatchPolicy):
     enabled: bool = True
+
+
+class PortfolioRangeHorizon(BaseModel):
+    label: Literal["month", "three_months"]
+    trading_days: int
+    bad_case_pct: float
+    bad_case_change: float
+    middle_pct: float
+    middle_change: float
+    good_case_pct: float
+    good_case_change: float
+    # Share of replays whose loss reached the loss budget at any point.
+    budget_reached_share: float | None = None
+
+
+class PortfolioRangeExclusion(BaseModel):
+    ticker: str
+    reason: str
+
+
+class PortfolioRange(BaseModel):
+    """Replays of the holdings' own daily history (services/portfolio_range)."""
+
+    version: str
+    status: Literal["ready", "partial", "insufficient_data"]
+    paths: int
+    total_positions: int
+    covered_positions: int
+    covered_value: float | None = None
+    history_days: int
+    history_start: str | None = None
+    history_end: str | None = None
+    loss_budget: float | None = None
+    excluded: list[PortfolioRangeExclusion] = Field(default_factory=list)
+    horizons: list[PortfolioRangeHorizon] = Field(default_factory=list)
+    issues: list[str] = Field(default_factory=list)
