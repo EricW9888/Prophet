@@ -261,6 +261,13 @@ EXTRACTION_SCHEMA = {
                         "type": ["string", "null"],
                         "enum": [*CLAIM_KINDS, None],
                     },
+                    # Who makes the claim: the document's own author,
+                    # publisher or issuer, or someone it reports.
+                    "claim_origin": {
+                        "type": ["string", "null"],
+                        "enum": ["source", "relayed", None],
+                    },
+                    "claimant": {"type": ["string", "null"]},
                     "confidence": {"type": "number"},
                     "tier": {"type": "string"},
                     "importance": {"type": "string"},
@@ -281,6 +288,8 @@ EXTRACTION_SCHEMA = {
                     "statement",
                     "claim_type",
                     "claim_kind",
+                    "claim_origin",
+                    "claimant",
                     "confidence",
                     "tier",
                     "importance",
@@ -1065,7 +1074,12 @@ class ExtractionWorker:
             claim = Claim(
                 statement=payload["statement"],
                 claim_type=payload["claim_type"],
-                claimant=evidence.author,
+                claimant=(
+                    compact_text(payload.get("claimant"), max_chars=200)
+                    if payload.get("claim_origin") == "relayed"
+                    and payload.get("claimant")
+                    else evidence.author
+                ),
                 confidence=payload["confidence"],
                 sentiment=payload.get("sentiment"),
                 source_item_id=source_item.id,
@@ -1080,7 +1094,8 @@ class ExtractionWorker:
                 novelty=temporal.novelty,
                 contradiction_role=payload["contradiction_role"],
                 promotion_eligible=False,
-                is_original=bool(evidence.author),
+                # Unanswered origin stays unknown, not original.
+                is_original=payload.get("claim_origin") == "source",
                 target_horizon=payload.get("target_horizon", "strategic"),
                 horizon_reasoning=payload.get("horizon_reasoning"),
                 valid_until=valid_until,
@@ -2425,6 +2440,10 @@ class ExtractionWorker:
             "someone did or said, or what is the case now (an announcement, who holds an office); "
             "conditional = it says what could or may happen under a condition without asserting that it will "
             "(risk factors, hypotheticals, safe-harbor and other disclaimers). "
+            "For each claim, set claim_origin: source = the document's own author, publisher or issuer makes it "
+            "(a company's release about itself, the outlet's own analysis); relayed = the document reports "
+            "someone else's claim (an analyst, an official, another outlet). Set claimant to who makes a relayed "
+            "claim, as the document names them, and null otherwise. "
             "For every event, fact and claim, use importance from: critical, high, medium, low, judged by whether the item could change an investment view "
             "of its subject: critical = would change a view or force action now (results against expectations, guidance "
             "changes, mergers or acquisitions, regulatory or legal action with financial consequence, insolvency, CEO or "
