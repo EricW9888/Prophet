@@ -32,7 +32,13 @@ from investos.models.evidence import (
     SourceItem,
 )
 from investos.models.graph import Edge
-from investos.models.knowledge import CLAIM_KINDS, Claim, Event, Fact
+from investos.models.knowledge import (
+    CLAIM_KINDS,
+    UNSCORED_CLAIM_KINDS,
+    Claim,
+    Event,
+    Fact,
+)
 from investos.models.lesson import Lesson
 from investos.models.portfolio import Position
 from investos.models.source import Source, SourceQualitySegment
@@ -116,6 +122,26 @@ def _bounded_excerpt(value: str | None, limit: int = 1200) -> str | None:
     if not text:
         return None
     return text if len(text) <= limit else f"{text[:limit].rstrip()}..."
+
+
+NOT_TESTABLE = (
+    "A conditional statement (a risk disclosure, hypothetical or disclaimer) names no "
+    "outcome that later evidence can settle, so it is not scored."
+)
+
+
+def testable_now(claim: Claim, now: datetime) -> bool:
+    """Whether research for an outcome can settle this claim now: a forecast
+    that names when it resolves, once that time has passed. Other claims are
+    scored on evidence that arrives by itself, without research spent on them."""
+    valid_until = claim.valid_until
+    if valid_until is not None and valid_until.tzinfo is None:
+        valid_until = valid_until.replace(tzinfo=UTC)
+    return (
+        claim.claim_kind == "forecast"
+        and valid_until is not None
+        and valid_until <= now
+    )
 
 
 class SourceService:
@@ -714,7 +740,9 @@ class SourceService:
                 "Do not reward a source for being directionally plausible unless the key mechanism, timing, or magnitude is supported.",
                 "Set claim_kind for the original claim: forecast = it asserts something about the future that later "
                 "evidence can confirm or refute; assessment = a judgment or opinion about the present; "
-                "reported_fact = it reports what someone did or said, or what is the case. Use null when unsure.",
+                "reported_fact = it reports what someone did or said, or what is the case; conditional = it says "
+                "what could or may happen under a condition without asserting that it will (risk factors, "
+                "hypotheticals, disclaimers). Use null when unsure.",
             ],
         }
         try:
@@ -766,6 +794,28 @@ class SourceService:
         # a preview changes nothing, and an extraction-time kind stands.
         if apply and claim.claim_kind is None and raw.get("claim_kind") in CLAIM_KINDS:
             claim.claim_kind = raw["claim_kind"]
+            if claim.claim_kind in UNSCORED_CLAIM_KINDS:
+                record.assessment = "indeterminate"
+                record.assessment_time = datetime.now(UTC)
+                record.next_assessment_at = None
+                record.notes = NOT_TESTABLE
+                await self.session.commit()
+                return {
+                    "id": record.id,
+                    "source_id": record.source_id,
+                    "claim_id": record.claim_id,
+                    "assessment": "indeterminate",
+                    "confidence": 0.0,
+                    "rationale": NOT_TESTABLE,
+                    "limitations": None,
+                    "assessment_evidence": [],
+                    "should_apply": False,
+                    "applied": True,
+                    "notes": NOT_TESTABLE,
+                    "performance_history": None,
+                    "follow_up_evidence_count": len(follow_up_evidence),
+                    "recommended_research_query": None,
+                }
         notes = self._claim_assessment_notes(
             proposal=proposal,
             source=source,
@@ -926,6 +976,7 @@ class SourceService:
                     and research_attempted < clean_research_limit
                     and not result.get("should_apply")
                     and result.get("recommended_research_query")
+                    and testable_now(claim, now)
                 ):
                     research_attempted += 1
                     try:
