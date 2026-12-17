@@ -550,7 +550,12 @@ The main state groups are:
 
 Source trust keeps operator intent separate from learned assessment. An explicit
 operator trust choice remains authoritative until the operator changes it.
-Source outcome reviews update factual reliability from assessed claims.
+Source outcome reviews update factual reliability from assessed claims, rated
+by the expected share of the next claims that hold up (Laplace's rule:
+correct plus one over claims plus two), so a short record stays near the
+middle. Each rating records its basis, checked claims or a model's reading of
+the source's documents, and a reading never overwrites a rating from checked
+claims. Sources and model context show the basis with the rating.
 Correctness alone leaves probabilistic calibration, correction behavior, and
 noise unknown. Targeted source evaluation works from completed excerpts.
 An unavailable evaluation leaves existing profiles and trust untouched.

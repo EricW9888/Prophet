@@ -201,6 +201,8 @@ def compact_node_source(source: Any) -> dict[str, Any]:
     if trust_profile:
         compacted["trust_profile"] = {
             "factual_reliability": trust_profile.get("factual_reliability"),
+            "reliability_basis": trust_profile.get("reliability_basis"),
+            "outcome_claims": trust_profile.get("outcome_claims"),
             "noise_ratio": trust_profile.get("noise_ratio"),
             "trust_trajectory": trust_profile.get("trust_trajectory"),
         }

@@ -23,6 +23,10 @@ class SourceUpdate(BaseModel):
 
 class SourceTrustSummary(BaseModel):
     factual_reliability: Optional[str] = None
+    # "outcomes" (claims checked against what happened) or "document_review".
+    reliability_basis: Optional[str] = None
+    outcome_claims: Optional[int] = None
+    outcome_accuracy: Optional[float] = None
     noise_ratio: Optional[str] = None
     trust_trajectory: Optional[str] = None
 

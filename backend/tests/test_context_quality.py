@@ -1577,6 +1577,9 @@ def test_retrieval_source_context_includes_quality_profiles():
     )
     trust = SimpleNamespace(
         factual_reliability="low",
+        reliability_basis="outcomes",
+        outcome_claims=9,
+        outcome_accuracy=0.4444,
         noise_ratio="noisy",
         trust_trajectory="degrading",
         correction_quality="slow_corrects",
@@ -1601,6 +1604,8 @@ def test_retrieval_source_context_includes_quality_profiles():
     assert context["evidence_title"] == "Producer reports prices"
     assert context["quality"]["quality_score"] == 0.35
     assert context["trust_profile"]["trust_trajectory"] == "degrading"
+    assert context["trust_profile"]["reliability_basis"] == "outcomes"
+    assert context["trust_profile"]["outcome_claims"] == 9
     assert "correction_quality" not in context["trust_profile"]
     assert context["value_profile"]["originality"] == "repeater"
     assert context["feedback"]["rating"] == "not_useful"

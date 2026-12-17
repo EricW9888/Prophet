@@ -328,6 +328,9 @@ class SourceService:
                         if trust is None
                         else {
                             "factual_reliability": trust.factual_reliability,
+                            "reliability_basis": trust.reliability_basis,
+                            "outcome_claims": trust.outcome_claims,
+                            "outcome_accuracy": trust.outcome_accuracy,
                             "noise_ratio": trust.noise_ratio,
                             "trust_trajectory": trust.trust_trajectory,
                         }
@@ -2520,11 +2523,9 @@ class SourceService:
         total_claims = int(history.total_claims or 0)
         if total_claims < 2:
             return
+        accuracy = float(history.accuracy_rate or 0.0)
         reliability = self._performance_reliability_label(
-            float(history.accuracy_rate or 0.0)
-        )
-        trajectory = self._performance_trajectory_label(
-            float(history.accuracy_rate or 0.0), total_claims
+            self.expected_accuracy(accuracy, total_claims)
         )
         trust = (
             await self.session.execute(
@@ -2540,13 +2541,16 @@ class SourceService:
                 calibration="unknown",
                 correction_quality="unknown",
                 noise_ratio="unknown",
-                trust_trajectory=trajectory,
+                # A level of accuracy says nothing about its direction.
+                trust_trajectory="unknown",
             )
             self.session.add(trust)
         else:
             trust.factual_reliability = reliability
-            trust.trust_trajectory = trajectory
             trust.last_evaluated_at = datetime.now(UTC)
+        trust.reliability_basis = "outcomes"
+        trust.outcome_claims = total_claims
+        trust.outcome_accuracy = round(accuracy, 4)
         profile = (
             await self.session.execute(
                 select(SourceProfile).where(SourceProfile.source_id == source.id)
@@ -2562,7 +2566,7 @@ class SourceService:
                 source_id=source.id,
                 specialization_domains=[],
                 known_weaknesses=[],
-                trust_trajectory=trajectory,
+                trust_trajectory="unknown",
                 first_tracked_at=datetime.now(UTC),
                 total_claims_tracked=total_claims,
                 active_since=datetime.now(UTC),
@@ -2578,7 +2582,6 @@ class SourceService:
             profile.total_claims_tracked = max(
                 int(profile.total_claims_tracked or 0), total_claims
             )
-            profile.trust_trajectory = trajectory
             profile.notes = performance_note
             profile.last_reviewed_at = datetime.now(UTC)
 
@@ -2587,6 +2590,13 @@ class SourceService:
             reason=performance_note,
             basis="outcome_record",
         )
+
+    @staticmethod
+    def expected_accuracy(accuracy_rate: float, total_claims: int) -> float:
+        """Laplace's rule of succession: the expected share of the next claims
+        that hold up, given this record. Two of two correct gives 75%, not
+        100%; the estimate approaches the observed rate as claims accumulate."""
+        return (accuracy_rate * total_claims + 1) / (total_claims + 2)
 
     @staticmethod
     def _performance_reliability_label(accuracy_rate: float) -> str:
@@ -2599,16 +2609,6 @@ class SourceService:
         if accuracy_rate >= 0.4:
             return "low"
         return "very_low"
-
-    @staticmethod
-    def _performance_trajectory_label(accuracy_rate: float, total_claims: int) -> str:
-        if total_claims < 3:
-            return "stable"
-        if accuracy_rate >= 0.7:
-            return "improving"
-        if accuracy_rate < 0.45:
-            return "degrading"
-        return "stable"
 
     async def _upsert_feedback_lesson(
         self,

@@ -1657,6 +1657,10 @@ export type SourceRecord = {
   evidence_count: number;
   trust_profile?: {
     factual_reliability?: string | null;
+    /** "outcomes": claims checked against what happened; "document_review": a model's reading of its documents. */
+    reliability_basis?: string | null;
+    outcome_claims?: number | null;
+    outcome_accuracy?: number | null;
     noise_ratio?: string | null;
     trust_trajectory?: string | null;
   } | null;

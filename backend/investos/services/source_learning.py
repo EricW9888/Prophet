@@ -449,6 +449,7 @@ class SourceLearningService:
             trust = SourceTrustProfile(
                 source_id=source.id,
                 factual_reliability=evaluation["factual_reliability"],
+                reliability_basis="document_review",
                 calibration="unknown",
                 correction_quality="unknown",
                 noise_ratio=evaluation["noise_ratio"],
@@ -456,7 +457,10 @@ class SourceLearningService:
             )
             self.session.add(trust)
         else:
-            trust.factual_reliability = evaluation["factual_reliability"]
+            # A reading of documents does not overrule checked outcomes.
+            if trust.reliability_basis != "outcomes":
+                trust.factual_reliability = evaluation["factual_reliability"]
+                trust.reliability_basis = "document_review"
             if unavailable:
                 trust.calibration = trust.correction_quality = "unknown"
             trust.noise_ratio = evaluation["noise_ratio"]

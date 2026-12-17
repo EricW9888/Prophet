@@ -28,6 +28,7 @@ import { useWorkspaceReads } from "@/lib/workspace-reads";
 import { WorkspaceRead } from "@/components/WorkspaceState";
 import { evidenceProcessingTone as processingTone } from "@/lib/evidence-state";
 import { formatWhen } from "@/lib/dates";
+import { reliabilityDetail, reliabilityLabel } from "@/lib/source-reliability";
 
 type NoteForm = {
   title: string;
@@ -813,7 +814,6 @@ function SourceSection({
         <ul className="divide-y divide-line border border-line bg-panel">
           {visibleSources.map((source) => {
             const origin = normalizeSourceOrigin(source.origin);
-            const reliability = source.trust_profile?.factual_reliability?.replaceAll("_", " ");
             return (
             <li key={source.id} className="min-w-0 px-4 py-3">
               <div className="flex items-start justify-between gap-4">
@@ -822,7 +822,7 @@ function SourceSection({
                     <span className="truncate font-semibold" title={source.name}>{source.name}</span>
                     <span className="text-xs text-muted first-letter:uppercase">{source.source_type.replaceAll("_", " ")}</span>
                     <span className="text-xs text-muted">· {source.evidence_count} {source.evidence_count === 1 ? "document" : "documents"}</span>
-                    <span className="text-xs text-muted">· reliability {reliability ?? "not rated yet"}</span>
+                    <span className="text-xs text-muted">· reliability {reliabilityLabel(source.trust_profile)}</span>
                     {source.trust_origin === "learned" ? <span className="text-xs text-muted">· {source.is_trusted ? learnedTrustLabel(source.trust_basis) : "assessed by Prophet"}</span> : null}
                   </p>
                   {source.trust_review_status === "change_recommended" ? (
@@ -862,7 +862,7 @@ function SourceSection({
                 </summary>
                 <div className="mt-3 grid gap-3 md:grid-cols-2">
                   <SourceMetric title="Trust profile">
-                    <div>Reliability: {source.trust_profile?.factual_reliability?.replaceAll("_", " ") ?? "not scored yet"}</div>
+                    <div>Reliability: {reliabilityDetail(source.trust_profile)}</div>
                     <div>Noise: {source.trust_profile?.noise_ratio?.replaceAll("_", " ") ?? "not scored yet"}</div>
                     <div>Trajectory: {source.trust_profile?.trust_trajectory?.replaceAll("_", " ") ?? "not scored yet"}</div>
                   </SourceMetric>
@@ -991,7 +991,6 @@ function DiscoveryObservationPanel({ discoveries }: { discoveries: ResearchDisco
 }
 
 function SourceScoreSummary({ source }: { source: SourceRecord }) {
-  const reliability = source.trust_profile?.factual_reliability?.replaceAll("_", " ") ?? "unscored";
   const relevance = source.value_profile?.portfolio_relevance_value?.replaceAll("_", " ") ?? "unscored";
   const topSegment = source.quality_segments[0];
   const segmentLabel = topSegment
@@ -1001,7 +1000,7 @@ function SourceScoreSummary({ source }: { source: SourceRecord }) {
     <div className="mt-4 flex flex-wrap gap-2">
       <StatusPill>{source.evidence_count} evidence items</StatusPill>
       <StatusPill tone={source.trust_profile?.factual_reliability === "high" ? "good" : "neutral"}>
-        reliability {reliability}
+        reliability {reliabilityLabel(source.trust_profile)}
       </StatusPill>
       <StatusPill tone={source.value_profile?.portfolio_relevance_value === "high" ? "good" : "neutral"}>
         relevance {relevance}
