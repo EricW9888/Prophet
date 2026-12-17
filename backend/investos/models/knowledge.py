@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import datetime
 from typing import Optional
@@ -89,6 +90,18 @@ CLAIM_KINDS = ("forecast", "assessment", "reported_fact", "conditional")
 # A risk disclosure, hypothetical or disclaimer: it names no outcome that later
 # evidence can settle, so it is never scored against one.
 UNSCORED_CLAIM_KINDS = ("conditional",)
+# The reader's own claim types for disclosure text: risk factors, risk
+# disclosures and warnings, safe-harbor and other disclaimers. Such a claim is
+# conditional whatever kind it was given. Judgments about a risk
+# ("risk_assessment", "regulatory_risk") are not matched: they can be forecasts.
+DISCLOSURE_CLAIM_TYPE = (
+    r"^(risk_factors?|risk_factor_disclosure|risk_disclosure|risk_warning"
+    r"|safe_harbor|[a-z_]*disclaimer)$"
+)
+
+
+def is_disclosure_claim_type(claim_type: object) -> bool:
+    return bool(re.match(DISCLOSURE_CLAIM_TYPE, str(claim_type or "").strip().lower()))
 
 
 class Claim(TimestampMixin, Base):
