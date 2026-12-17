@@ -12,7 +12,13 @@ from pydantic import BaseModel, Field
 
 from investos.config import settings
 from investos.core.local_models import release_local_models
-from investos.core.local_servers import server_status, sync_local_servers
+from investos.core.local_servers import (
+    SERVER_FIELDS,
+    found_server_program,
+    local_server_problem,
+    server_status,
+    sync_local_servers,
+)
 from investos.core.presentation_language import PresentationLanguage
 from investos.core.provider_health import withdraw_calls
 from investos.core.providers import (
@@ -116,8 +122,15 @@ class LLMConnection(BaseModel):
     private_context: bool = False
     # The model this connection reads images with; blank: it does not read them.
     vision_model: str = ""
-    # For a server on this computer: the command that starts it. Prophet runs it
-    # while the connection is on and stops it when it is off (core/local_servers).
+    # For a llama.cpp server on this computer: the model file it serves. Prophet
+    # builds the start command from it and the connection (core/local_servers).
+    server_model: str = ""
+    # llama-server options for this model, such as its context size.
+    server_options: str = ""
+    # The llama-server program; blank: found on this computer.
+    server_program: str = ""
+    # Any other server on this computer: the command that starts it. Prophet runs
+    # it while the connection is on and stops it when it is off.
     server_command: str = ""
 
 
@@ -529,6 +542,10 @@ class RuntimeSettingsStore:
                         private_context=connection.private_context,
                         vision_model=connection.vision_model,
                         server_command=connection.server_command,
+                        server_model=connection.server_model,
+                        server_options=connection.server_options,
+                        server_program=connection.server_program,
+                        found_server_program=found_server_program(),
                         server_status=server_status(connection.name),
                         api_key_set=bool(connection.api_key),
                         model_catalog_available=bool(
@@ -755,6 +772,9 @@ class RuntimeSettingsStore:
                 connection.model,
                 connection.vision_model,
                 connection.server_command,
+                connection.server_model,
+                connection.server_options,
+                connection.server_program,
             )
 
         now = {connection.name: connection for connection in after.connections}
@@ -801,24 +821,30 @@ class RuntimeSettingsStore:
                     )
                 if "model" in needs and not item.model.strip():
                     raise ValueError(f"Model connection {name!r} needs a model name.")
-                server_command = item.server_command.strip()
-                saved_command = (
-                    existing[name].server_command if name in existing else ""
-                )
-                if server_command != saved_command and settings.API_ALLOW_NON_LOOPBACK:
-                    # The command runs with Prophet's permissions; another
-                    # computer must not be able to set it.
+                server = {
+                    field: getattr(item, field).strip() for field in SERVER_FIELDS
+                }
+                saved = existing.get(name)
+                if settings.API_ALLOW_NON_LOOPBACK and any(
+                    value != (getattr(saved, field) if saved else "")
+                    for field, value in server.items()
+                ):
+                    # The server runs with Prophet's permissions; another
+                    # computer must not be able to set what it runs.
                     raise ValueError(
-                        "A start command can be changed only while Prophet accepts "
-                        "requests from this computer alone."
+                        "A local server's settings can be changed only while "
+                        "Prophet accepts requests from this computer alone."
                     )
-                if server_command and not (
+                if any(server.values()) and not (
                     item.provider == "openai_compatible" and is_loopback_url(base_url)
                 ):
                     raise ValueError(
                         f"Model connection {name!r} can start a server only at an "
                         "address on this computer."
                     )
+                server_problem = local_server_problem(**server)
+                if server_problem:
+                    raise ValueError(f"Model connection {name!r}: {server_problem}")
                 previous = existing.get(name)
                 same_endpoint = (
                     previous is not None
@@ -845,7 +871,7 @@ class RuntimeSettingsStore:
                         "max_concurrency": item.max_concurrency,
                         "private_context": item.private_context,
                         "vision_model": item.vision_model.strip(),
-                        "server_command": server_command,
+                        **server,
                     }
                 )
             data["connections"] = connections

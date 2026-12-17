@@ -269,3 +269,115 @@ def test_a_listening_server_ends_only_an_unreachable_wait(tmp_path, monkeypatch)
     )
     assert server_ready(connection) is False
     assert not ProviderHealthStore.trial_due(ProviderHealthStore._read().records[key])
+
+
+def model_connection(tmp_path, **fields):
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"GGUF")
+    program = tmp_path / "llama-server.exe"
+    program.write_bytes(b"")
+    values = {
+        "name": "local-1",
+        "base_url": "http://127.0.0.1:8091/v1",
+        "model": "synthetic-model",
+        "api_key": "synthetic-key",
+        "server_model": str(model),
+        "server_program": str(program),
+        "server_options": '-c 65536 --ple "C:\\Model Files\\extra.gguf"',
+        **fields,
+    }
+    return LLMConnection(**values), model, program
+
+
+def test_prophet_builds_the_llama_server_command_from_the_connection(tmp_path):
+    connection, model, program = model_connection(tmp_path)
+    launch, address = local_servers.wanted(
+        LLMRuntimeSettings(allow_local_models=True, connections=[connection])
+    )["local-1"]
+
+    assert address == ("127.0.0.1", 8091)
+    command = launch.command
+    text = command if isinstance(command, str) else subprocess.list2cmdline(command)
+    for part in (str(program), str(model), "--host 127.0.0.1", "--port 8091"):
+        assert part in text
+    assert "--alias synthetic-model" in text
+    assert f"--sleep-idle-seconds {local_servers.IDLE_RELEASE_SECONDS}" in text
+    assert text.index(str(model)) < text.index("-c 65536")  # options come last
+    # The key reaches the server another way, never on its command line.
+    assert "synthetic-key" not in text
+    assert launch.key == "synthetic-key"
+    assert "synthetic-key" not in repr(launch)
+
+
+def test_a_changed_key_or_option_restarts_the_server(tmp_path):
+    connection, _, _ = model_connection(tmp_path)
+
+    def launch(**changes):
+        changed = connection.model_copy(update=changes)
+        return local_servers.wanted(
+            LLMRuntimeSettings(allow_local_models=True, connections=[changed])
+        )["local-1"]
+
+    assert launch() == launch()
+    assert launch() != launch(api_key="another-key")
+    assert launch() != launch(server_options="-c 32768")
+
+
+def test_the_key_reaches_the_server_in_its_environment(servers, tmp_path):
+    out = tmp_path / "seen.txt"
+    script = tmp_path / "show_key.py"
+    script.write_text(
+        "import os, sys\n"
+        "open(sys.argv[1], 'w').write(os.environ.get('LLAMA_API_KEY', ''))\n",
+        encoding="utf-8",
+    )
+    launch = local_servers._Launch(
+        (sys.executable, str(script), str(out)), "synthetic-key"
+    )
+    local_servers._launch("local-1", launch).wait(timeout=30)
+    assert out.read_text() == "synthetic-key"
+
+
+def test_settings_that_cannot_start_a_server_are_refused_in_words(tmp_path):
+    connection, model, program = model_connection(tmp_path)
+    problem = local_servers.local_server_problem
+
+    assert problem(server_model=str(model), server_program=str(program)) is None
+    assert "not found" in problem(server_model=str(tmp_path / "missing.gguf"))
+    assert "not both" in problem(server_model=str(model), server_command="server")
+    assert "need a model file" in problem(server_options="-c 4096")
+    assert "program" in problem(
+        server_model=str(model), server_program=str(tmp_path / "missing.exe")
+    )
+
+
+def test_a_model_file_is_saved_and_a_missing_one_refused(tmp_path):
+    from investos.schemas.integrations import (
+        LLMConnectionUpdate,
+        LLMIntegrationSettingsUpdate,
+    )
+
+    _, model, program = model_connection(tmp_path)
+
+    def update(path):
+        return LLMIntegrationSettingsUpdate(
+            connections=[
+                LLMConnectionUpdate(
+                    name="c",
+                    base_url="http://127.0.0.1:8080/v1",
+                    model="m",
+                    api_key="k",
+                    server_model=path,
+                    server_program=str(program),
+                    server_options=" -c 65536 ",
+                )
+            ]
+        )
+
+    saved = RuntimeSettingsStore._update_llm(LLMRuntimeSettings(), update(str(model)))
+    assert saved.connections[0].server_model == str(model)
+    assert saved.connections[0].server_options == "-c 65536"
+    with pytest.raises(ValueError, match="was not found"):
+        RuntimeSettingsStore._update_llm(
+            LLMRuntimeSettings(), update(str(tmp_path / "gone.gguf"))
+        )

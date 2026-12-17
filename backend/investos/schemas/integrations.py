@@ -176,6 +176,11 @@ class LLMConnectionView(BaseModel):
     private_context: bool = False
     vision_model: str = ""
     server_command: str = ""
+    server_model: str = ""
+    server_options: str = ""
+    server_program: str = ""
+    # Where Prophet finds llama-server when server_program is blank.
+    found_server_program: str = ""
     # running, restarting, gave_up (exited too often), external (already
     # served by something Prophet did not start), or None.
     server_status: str | None = None
@@ -197,7 +202,12 @@ class LLMConnectionUpdate(BaseModel):
     private_context: bool = False
     # The model this connection reads images with; blank: it does not read them.
     vision_model: str = ""
-    # For a server on this computer: the command that starts it.
+    # For a llama.cpp server on this computer: the model file, its options and
+    # the program (blank: found on this computer).
+    server_model: str = ""
+    server_options: str = ""
+    server_program: str = ""
+    # Any other server on this computer: the command that starts it.
     server_command: str = ""
     # Blank keeps the saved key for the same connection and endpoint.
     api_key: str | None = None
