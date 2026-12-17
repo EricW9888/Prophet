@@ -52,6 +52,12 @@ class SourceTrustProfile(Base):
     factual_reliability: Mapped[str] = mapped_column(
         String
     )  # very_low|low|medium|high|very_high
+    # What the reliability rests on: "outcomes" (claims checked against what
+    # happened, counted below) or "document_review" (a model's reading of the
+    # source's documents). Measured outcomes are never overwritten by a review.
+    reliability_basis: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    outcome_claims: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    outcome_accuracy: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     # Calibration needs dated probabilities resolved against outcomes, and
     # correction quality needs observed corrections; Prophet records neither,
     # so both are written "unknown" and never served. Rows from before that

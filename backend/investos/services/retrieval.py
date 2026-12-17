@@ -1203,6 +1203,9 @@ class RetrievalService:
                 if trust_profile is None
                 else {
                     "factual_reliability": trust_profile.factual_reliability,
+                    "reliability_basis": trust_profile.reliability_basis,
+                    "outcome_claims": trust_profile.outcome_claims,
+                    "outcome_accuracy": trust_profile.outcome_accuracy,
                     "noise_ratio": trust_profile.noise_ratio,
                     "trust_trajectory": trust_profile.trust_trajectory,
                 }

@@ -127,6 +127,68 @@ async def test_correctness_outcomes_do_not_claim_calibration_or_correction(
     assert (
         trust.calibration == trust.correction_quality == trust.noise_ratio == "unknown"
     )
+    assert trust.reliability_basis == "outcomes"
+    assert (trust.outcome_claims, trust.outcome_accuracy) == (2, 0.5)
+    # A level of accuracy is not a direction.
+    assert trust.trust_trajectory == "unknown"
+
+    # A later reading of the source's documents keeps the measured rating.
+    review = {
+        "specialization_domains": [],
+        "known_weaknesses": [],
+        "factual_reliability": "very_high",
+        "noise_ratio": "clean",
+        "trust_trajectory": "stable",
+        "idea_generation_value": "medium",
+        "timing_value": "medium",
+        "portfolio_relevance_value": "medium",
+        "specificity": "moderate",
+        "originality": "occasional_original",
+        "quality_score": 0.6,
+        "originality_score": 0.5,
+        "timing_usefulness": 0.5,
+        "trust_reasoning": "Clear, specific reporting.",
+    }
+    source = await session.get(Source, raw.source_id)
+    await SourceLearningService(session)._upsert_source_profiles(source, review, 3)
+    await session.flush()
+    assert trust.factual_reliability == "low"
+    assert trust.reliability_basis == "outcomes"
+    assert trust.noise_ratio == "clean"
+
+
+async def test_a_reviewed_source_says_its_rating_comes_from_its_documents(
+    workflow_session,
+):
+    session = workflow_session
+    raw, _item = await source_records(session)
+    review = {
+        "specialization_domains": [],
+        "known_weaknesses": [],
+        "factual_reliability": "high",
+        "noise_ratio": "moderate",
+        "trust_trajectory": "stable",
+        "idea_generation_value": "medium",
+        "timing_value": "medium",
+        "portfolio_relevance_value": "medium",
+        "specificity": "moderate",
+        "originality": "occasional_original",
+        "quality_score": 0.6,
+        "originality_score": 0.5,
+        "timing_usefulness": 0.5,
+        "trust_reasoning": "Clear, specific reporting.",
+    }
+    source = await session.get(Source, raw.source_id)
+    await SourceLearningService(session)._upsert_source_profiles(source, review, 3)
+    await session.flush()
+    trust = await session.scalar(
+        select(SourceTrustProfile).where(SourceTrustProfile.source_id == raw.source_id)
+    )
+    assert (trust.factual_reliability, trust.reliability_basis) == (
+        "high",
+        "document_review",
+    )
+    assert trust.outcome_claims is None
 
 
 async def test_documented_legacy_assessment_failure_is_excluded_without_erasing_history(
@@ -622,13 +684,23 @@ def test_source_performance_history_payload_scores_assessed_claims():
     assert payload["timing_score"] == 0.5
 
 
-def test_source_performance_history_labels_reliability_and_trajectory():
+def test_source_performance_history_labels_reliability():
     assert SourceService._performance_reliability_label(0.86) == "very_high"
     assert SourceService._performance_reliability_label(0.62) == "medium"
     assert SourceService._performance_reliability_label(0.30) == "very_low"
-    assert SourceService._performance_trajectory_label(0.75, 4) == "improving"
-    assert SourceService._performance_trajectory_label(0.35, 4) == "degrading"
-    assert SourceService._performance_trajectory_label(0.75, 2) == "stable"
+
+
+def test_a_few_checked_claims_do_not_make_a_source_very_reliable():
+    label = SourceService._performance_reliability_label
+    expected = SourceService.expected_accuracy
+    # Two of two correct: the next claim is expected to hold up 3 times in 4.
+    assert expected(1.0, 2) == 0.75
+    assert label(expected(1.0, 2)) == "high"
+    assert label(expected(1.0, 3)) == "high"
+    # A long record earns the top label; the estimate nears the observed rate.
+    assert label(expected(1.0, 20)) == "very_high"
+    assert abs(expected(0.84, 111) - 0.84) < 0.01
+    assert label(expected(0.0, 2)) == "very_low"
 
 
 def test_source_claim_review_due_time_uses_claim_horizon_policy():
@@ -1346,3 +1418,30 @@ def test_an_outcome_record_is_named_as_the_basis_and_cleared_on_demotion():
 
     source.apply_learned_trust(False, reason="Later claims did not hold up.")
     assert source.trust_basis is None and source.trust_basis_note is None
+
+
+def test_the_migration_rates_outcomes_as_the_service_does():
+    import importlib.util
+    from pathlib import Path as _Path
+
+    path = next(
+        _Path(__file__)
+        .parents[1]
+        .glob("alembic/versions/c3e5a7b9d1f2_source_reliability_basis.py")
+    )
+    spec = importlib.util.spec_from_file_location("reliability_basis", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    sql = str(module.FROM_OUTCOMES)
+    assert "(accuracy_rate * total_claims + 1) / (total_claims + 2)" in sql
+    assert "total_claims >= 2" in sql
+    for rate, name in (
+        (0.85, "very_high"),
+        (0.7, "high"),
+        (0.55, "medium"),
+        (0.4, "low"),
+    ):
+        assert f"WHEN rated.expected >= {rate} THEN '{name}'" in sql
+        assert SourceService._performance_reliability_label(rate) == name
+        assert SourceService._performance_reliability_label(rate - 0.001) != name
+    assert SourceService.expected_accuracy(0.5, 4) == (0.5 * 4 + 1) / (4 + 2)
