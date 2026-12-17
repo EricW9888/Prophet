@@ -20,7 +20,6 @@ from investos.core.llm import (
     compact_exception_message,
     model_route_available,
     produced_by,
-    reasoning_effort,
     record_answer_checks,
 )
 from investos.core.prompting import compact_text
@@ -2277,13 +2276,11 @@ class ExtractionWorker:
         fallback_type = self._subject_type(fallback_subject, title)
         target_context = target_context or {}
         target_subject = compact_text(target_context.get("subject_name"), max_chars=120)
-        # A local reasoning model reads a document as well at low effort.
-        with reasoning_effort("low"):
-            extracted = await call_llm_json(
-                **self.structured_extraction_request(
-                    title, text_content, target_context=target_context, public=public
-                )
+        extracted = await call_llm_json(
+            **self.structured_extraction_request(
+                title, text_content, target_context=target_context, public=public
             )
+        )
         extracted["primary_subject"] = compact_text(
             extracted.get("primary_subject") or fallback_subject, max_chars=120
         )
