@@ -34,6 +34,7 @@ from investos.models.knowledge import (
     Claim,
     Event,
     Fact,
+    is_disclosure_claim_type,
 )
 from investos.models.profile import Profile
 from investos.models.source import Source
@@ -1049,6 +1050,8 @@ class ExtractionWorker:
             )
 
         for payload in extracted["claims"]:
+            if is_disclosure_claim_type(payload.get("claim_type")):
+                payload["claim_kind"] = "conditional"
             object_subject_type, object_subject_id, object_subject_name = (
                 await self._resolve_knowledge_object_subject(
                     payload,
