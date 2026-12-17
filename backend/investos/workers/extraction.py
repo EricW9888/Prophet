@@ -28,7 +28,13 @@ from investos.models.catalog import SourceClaimRecord
 from investos.models.entity import Entity, Security
 from investos.models.evidence import RawEvidence, SourceItem
 from investos.models.graph import Edge
-from investos.models.knowledge import CLAIM_KINDS, Claim, Event, Fact
+from investos.models.knowledge import (
+    CLAIM_KINDS,
+    UNSCORED_CLAIM_KINDS,
+    Claim,
+    Event,
+    Fact,
+)
 from investos.models.profile import Profile
 from investos.models.source import Source
 from investos.models.theme import Theme
@@ -1156,8 +1162,10 @@ class ExtractionWorker:
                 payload=payload,
             )
 
-            if not await source_already_claimed(
-                self.session, source_item.source_id, claim.statement
+            if claim.claim_kind not in UNSCORED_CLAIM_KINDS and not (
+                await source_already_claimed(
+                    self.session, source_item.source_id, claim.statement
+                )
             ):
                 self.session.add(
                     SourceClaimRecord(
@@ -2429,7 +2437,9 @@ class ExtractionWorker:
             "For each claim, set claim_kind: forecast = it asserts something about the future that later "
             "evidence can confirm or refute (targets, predictions, expected outcomes); assessment = a judgment or "
             "opinion about the present (a valuation view, a quality judgment); reported_fact = it reports what "
-            "someone did or said, or what is the case now (an announcement, who holds an office). "
+            "someone did or said, or what is the case now (an announcement, who holds an office); "
+            "conditional = it says what could or may happen under a condition without asserting that it will "
+            "(risk factors, hypotheticals, safe-harbor and other disclaimers). "
             "For each claim, set claim_origin: source = the document's own author, publisher or issuer makes it "
             "(a company's release about itself, the outlet's own analysis); relayed = the document reports "
             "someone else's claim (an analyst, an official, another outlet). Set claimant to who makes a relayed "
@@ -2525,9 +2535,10 @@ class ExtractionWorker:
         if explicit is not None:
             return explicit
         # The model's own reading of the claim outranks the wording heuristic:
-        # a reported fact or an assessment names no forecast period, even when
-        # it says "expected" ("cooler than expected in October").
-        if payload.get("claim_kind") in ("reported_fact", "assessment"):
+        # a reported fact, an assessment or a conditional statement names no
+        # forecast period, even when it says "expected" ("cooler than expected
+        # in October") or "could" ("could miss its 2027 targets").
+        if payload.get("claim_kind") in ("reported_fact", "assessment", "conditional"):
             return None
 
         def forecast_end(text: str) -> datetime | None:

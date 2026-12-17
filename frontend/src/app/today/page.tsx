@@ -30,7 +30,7 @@ import { briefingResearchHref, reviewChallengeHref, reviewConcernHref, reviewRec
 
 const KIND_LABEL = { danger: "Potential risk", opportunity: "Potential opportunity", context: "Context" } as const;
 const KIND_TONE = { danger: "text-negative", opportunity: "text-positive", context: "text-muted" } as const;
-const CLAIM_LABEL: Record<string, string> = { forecast: "Source forecast", assessment: "Source assessment", reported_fact: "Reported" };
+const CLAIM_LABEL: Record<string, string> = { forecast: "Source forecast", assessment: "Source assessment", reported_fact: "Reported", conditional: "Risk or caveat" };
 const BRIEFING_REFRESH = {
   running: "Refreshing the briefing.",
   waiting_for_model: "Refresh waiting for a model.",

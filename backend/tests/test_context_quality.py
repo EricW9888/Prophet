@@ -2224,7 +2224,8 @@ def test_extraction_asks_what_kind_of_statement_each_claim_is():
     prompt = ExtractionWorker._structured_extraction_system_prompt().lower()
     assert "set claim_kind: forecast = it asserts something about the future" in prompt
     assert "reported_fact = it reports what" in prompt
-    assert CLAIM_KINDS == ("forecast", "assessment", "reported_fact")
+    assert "conditional = it says what could or may happen" in prompt
+    assert CLAIM_KINDS == ("forecast", "assessment", "reported_fact", "conditional")
 
 
 def test_a_secondary_portfolio_read_keeps_the_position_not_the_whole_book():

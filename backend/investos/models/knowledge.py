@@ -85,7 +85,10 @@ class Fact(TimestampMixin, Base):
 
 # What kind of statement a claim is. Only a forecast can later prove right
 # or wrong; how scoring uses that separation is open in #330.
-CLAIM_KINDS = ("forecast", "assessment", "reported_fact")
+CLAIM_KINDS = ("forecast", "assessment", "reported_fact", "conditional")
+# A risk disclosure, hypothetical or disclaimer: it names no outcome that later
+# evidence can settle, so it is never scored against one.
+UNSCORED_CLAIM_KINDS = ("conditional",)
 
 
 class Claim(TimestampMixin, Base):
