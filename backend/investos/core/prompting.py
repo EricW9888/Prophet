@@ -115,6 +115,11 @@ def compact_evidence_nodes(
                     if node.get("relationship_unverified")
                     else {}
                 ),
+                **(
+                    {"relayed_from": node["relayed_from"]}
+                    if node.get("relayed_from")
+                    else {}
+                ),
                 "text": compact_context_text(node.get("text"), max_chars=max_chars),
                 "created_at": node.get("created_at"),
                 **({"source": source} if source else {}),

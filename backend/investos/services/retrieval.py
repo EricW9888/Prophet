@@ -984,6 +984,7 @@ class RetrievalService:
                 source_item_ids.add(source_item_id)
         source_contexts: dict[UUID, dict] = {}
         source_items: dict[UUID, SourceItem] = {}
+        bylines: dict[UUID, str | None] = {}
         if source_item_ids:
             source_rows = (
                 await self.session.execute(
@@ -994,6 +995,7 @@ class RetrievalService:
                 )
             ).all()
             source_items = {item.id: item for item, _evidence, _source in source_rows}
+            bylines = {item.id: evidence.author for item, evidence, _ in source_rows}
             source_ids = {source.id for _source_item, _evidence, source in source_rows}
             quality_segments: dict[UUID, SourceQualitySegment] = {}
             trust_profiles: dict[UUID, SourceTrustProfile] = {}
@@ -1096,6 +1098,15 @@ class RetrievalService:
                         "valid_until": (
                             claim.valid_until.isoformat()
                             if getattr(claim, "valid_until", None)
+                            else None
+                        ),
+                        # Who the page reports as making the claim, when the
+                        # page relays it; outlets echoing one party are one origin.
+                        "relayed_from": (
+                            claim.claimant
+                            if not claim.is_original
+                            and claim.claimant
+                            and claim.claimant != bylines.get(claim.source_item_id)
                             else None
                         ),
                         "source": source_contexts.get(claim.source_item_id),
