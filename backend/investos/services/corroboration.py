@@ -534,6 +534,11 @@ class CorroborationService:
                 continue
             source = node.get("source") if isinstance(node.get("source"), dict) else {}
             lineage_key = str(source.get("lineage_key") or "").strip()
+            # A claim the page relays counts once per party that made it, not
+            # once per outlet that repeated it.
+            relayed_from = " ".join(str(node.get("relayed_from") or "").split())
+            if relayed_from:
+                lineage_key = f"origin:{relayed_from.casefold()}"
             if not lineage_key:
                 continue
             content_hash = str(source.get("content_hash") or "").strip().casefold()
