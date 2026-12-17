@@ -76,6 +76,28 @@ async def list_shadow_experiments(
     return serialized
 
 
+@router.get("/track-record")
+async def get_track_record(session: AsyncSession = Depends(get_session)):
+    """Whether finished paper runs beat the portfolio by more than chance."""
+    from sqlalchemy import select
+
+    from investos.models.shadow import ExperimentResult, ShadowExperiment
+    from investos.services.shadow_metrics import track_record
+
+    rows = (
+        await session.execute(
+            select(ShadowExperiment.start_point, ExperimentResult.alpha)
+            .join(
+                ExperimentResult, ExperimentResult.experiment_id == ShadowExperiment.id
+            )
+            .where(ShadowExperiment.run_status == "completed")
+        )
+    ).all()
+    return track_record(
+        [(start.date().isoformat(), float(alpha)) for start, alpha in rows]
+    )
+
+
 @router.get("/experiments/{experiment_id}", response_model=ShadowExperimentResponse)
 async def get_shadow_experiment(
     experiment_id: UUID,

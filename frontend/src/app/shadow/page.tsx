@@ -20,6 +20,7 @@ import { formatUserLabel, readableMachineText, safeFormatCurrency, withoutRecord
 import { isFinishedPaperRun, shadowCheckpointActivity, shadowCheckpointFellBack, shadowCheckpointStatus } from "@/lib/shadow-checkpoint";
 import { formatWhen } from "@/lib/dates";
 import { producedByName } from "@/lib/produced-by";
+import { TrackRecord, trackRecordSentence } from "@/lib/track-record";
 
 export default function ShadowPage() {
   const [experiments, setExperiments] = useState<ShadowExperiment[]>([]);
@@ -327,6 +328,7 @@ export default function ShadowPage() {
         <section className="min-w-0 space-y-4">
           {showList && loadedOnce ? <div id={showFinished ? "finished-runs" : "active-runs"} className="scroll-mt-[calc(var(--app-header-height)+1rem)] space-y-3">
             {runs.length ? <>
+              {showFinished ? <TrackRecordLine /> : null}
               <label className="block max-w-sm text-sm font-medium">
                 Find {showFinished ? "a finished" : "an active"} run
                 <input type="search" value={runSearch[listKind]} onChange={event => setRunSearch({ ...runSearch, [listKind]: event.target.value })} className="mt-1 w-full border border-line bg-background px-3 py-2" />
@@ -1385,6 +1387,29 @@ function StatusBadge({ status }: { status: string }) {
       ? "bg-amber-50 text-caution dark:bg-amber-950/40"
       : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
   return <span className={`rounded px-2 py-1 text-xs font-medium ${className}`}>{formatUserLabel(normalized)}</span>;
+}
+
+function TrackRecordLine() {
+  const [sentence, setSentence] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<TrackRecord>("/shadow/track-record")
+      .then(record => { if (!cancelled) setSentence(trackRecordSentence(record)); })
+      .catch(() => { if (!cancelled) setSentence(null); });
+    return () => { cancelled = true; };
+  }, []);
+  if (!sentence) return null;
+  return (
+    <div className="max-w-3xl space-y-1">
+      <p className="text-sm text-foreground">{sentence}</p>
+      <details className="text-xs text-muted">
+        <summary className="cursor-pointer">How luck is ruled in or out</summary>
+        <p className="mt-1">
+          Runs that started on the same day shared one market, so they count as one. If the runs had no edge, each day&apos;s gap would be as likely to point either way. Prophet tries every way of flipping those signs (100,000 of them when there are more than 16 start days) and counts how often the total gap comes out at least this large. Under 5% is treated as more than luck.
+        </p>
+      </details>
+    </div>
+  );
 }
 
 function ShadowComparisonChart({ experiment }: { experiment: ShadowExperiment }) {

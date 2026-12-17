@@ -156,3 +156,77 @@ def result_metrics(result: Any) -> dict[str, Any]:
     if not isinstance(metadata, dict) or metadata.get("version") != 1:
         return unavailable_metrics("legacy_unverified_metrics")
     return dict(metadata)
+
+
+# Exact over every sign pattern up to this many groups (2**16 = 65,536).
+EXACT_GROUPS = 16
+RANDOM_FLIPS = 100_000
+
+
+def track_record(runs: list[tuple[str, float]]) -> dict[str, Any]:
+    """Whether finished paper runs beat the portfolio by more than chance.
+
+    ``runs`` holds each finished run's start day and its gap to the portfolio
+    (paper return minus portfolio return). Runs that started on the same day
+    shared one market, so they are averaged into one group first. A sign-flip
+    randomization test then asks: if the runs had no edge, each group's gap
+    would be as likely to point either way; how often does a random choice of
+    signs give a total gap at least this large? Up to 16 groups every pattern
+    is counted exactly; beyond that, 100,000 patterns are drawn with a fixed
+    seed.
+    """
+    gaps = [gap for _, gap in runs]
+    groups: dict[str, list[float]] = {}
+    for day, gap in runs:
+        groups.setdefault(day, []).append(gap)
+    group_gaps = [mean(values) for values in groups.values()]
+    result: dict[str, Any] = {
+        "runs": len(gaps),
+        "ahead": sum(gap > 0 for gap in gaps),
+        "mean_gap": round(mean(gaps), 6) if gaps else None,
+        "median_gap": round(_median(gaps), 6) if gaps else None,
+        "groups": len(group_gaps),
+        "chance_share": None,
+        "verdict": "too_few",
+    }
+    # With n groups the smallest possible share is 2 / 2**n: under 6 groups
+    # no result could stand out from chance at 5%.
+    if len(group_gaps) < 6:
+        return result
+    observed = abs(sum(group_gaps))
+    if len(group_gaps) <= EXACT_GROUPS:
+        patterns = 2 ** len(group_gaps)
+        extreme = sum(
+            abs(
+                sum(
+                    -gap if (pattern >> index) & 1 else gap
+                    for index, gap in enumerate(group_gaps)
+                )
+            )
+            >= observed - 1e-12
+            for pattern in range(patterns)
+        )
+    else:
+        import random
+
+        rng = random.Random(0)
+        patterns = RANDOM_FLIPS
+        extreme = sum(
+            abs(sum(gap if rng.random() < 0.5 else -gap for gap in group_gaps))
+            >= observed - 1e-12
+            for _ in range(patterns)
+        )
+    share = extreme / patterns
+    result["chance_share"] = round(share, 4)
+    result["verdict"] = (
+        "chance" if share >= 0.05 else ("ahead" if sum(group_gaps) > 0 else "behind")
+    )
+    return result
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2
