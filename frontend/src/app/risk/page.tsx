@@ -10,6 +10,7 @@ import AppNav from "@/components/AppNav";
 import CapturedHoldingsPanel from "@/components/CapturedHoldingsPanel";
 import WorkspaceState from "@/components/WorkspaceState";
 import PageHeader from "@/components/PageHeader";
+import PortfolioRangePanel from "@/components/PortfolioRangePanel";
 import PortfolioRiskPanel from "@/components/PortfolioRiskPanel";
 import { API_BASE, apiFetch, BenchmarkRecord, PerformanceAttribution, RiskSummary } from "@/lib/api";
 import { readableMachineText } from "@/lib/formatting";
@@ -127,7 +128,7 @@ export default function RiskPage() {
         <PageHeader
           eyebrow="Portfolio"
           title="Risk and benchmark"
-          description="How much a bad day could cost you, where your money is concentrated, and how your holdings compare with the market."
+          description="How much a bad day, month or quarter could cost you, where your money is concentrated, and how your holdings compare with the market."
           actions={(
             <button onClick={() => { void refreshState(); void reanalyse(Number(windowDays) || 21); }} disabled={refreshing} className="workspace-control">
               {refreshing ? "Refreshing…" : "Refresh figures"}
@@ -142,6 +143,7 @@ export default function RiskPage() {
         ) : null}
 
         <PortfolioRiskPanel refreshRequest={riskRefresh} />
+        <PortfolioRangePanel />
         <p className="text-sm text-muted">Open the <Link href="/shadow#early-warning-trial" className="text-action underline">early-warning paper trial</Link>.</p>
 
         {status.benchmarks?.error ? (

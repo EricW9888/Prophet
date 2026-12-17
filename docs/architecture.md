@@ -179,6 +179,9 @@ watches. The existing push outbox handles opt-in advisory delivery. This
 deterministic path is separate from the benchmark regime and does not require
 the LLM. See [Portfolio daily-risk advisories](portfolio-risk.md) for its
 calculation, timing and validation boundaries.
+`services/portfolio_range.py` replays whole trading days from up to five years of
+the holdings' own history to show the range over the next month and three
+months; the same document gives its method and calibration.
 
 The notification outbox records every watch transition, linked to its watch,
 whether or not Web Push is enabled or any device is subscribed; push is only a
