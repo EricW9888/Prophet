@@ -275,6 +275,10 @@ class AdvisoryTrialService:
             reason = "Waiting for a session that opened after the trial was declared."
         elif now >= collect_until:
             reason = "The observation window ended. Pending outcomes can still settle."
+        elif now < clock(bars[latest_day]["completed_at"]) + timedelta(
+            minutes=policy.get("close_settlement_minutes", 0)
+        ):
+            reason = "Waiting for the session's official closing prices to settle."
         else:
             sources, truncated = await self._sources(packet, policy)
             detected_at = datetime.now(UTC)

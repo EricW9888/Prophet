@@ -250,6 +250,22 @@ async def test_paper_trial_uses_live_entry_point_and_frozen_source_clock(monkeyp
                 assert (await client.post(PATH)).json()["trial"]["id"] == trial_id
                 assert not trial["observations"]
 
+                # Minutes after the bell, the session's closes can still change:
+                # nothing is frozen until they settle.
+                closed = clock(benchmark["daily_observations"][-1]["completed_at"])
+                TestClock.current = closed + timedelta(minutes=5)
+                settled = snapshots
+                snapshots = copy.deepcopy(settled)
+                for snap in snapshots.values():
+                    snap["retrieved_at"] = (closed + timedelta(minutes=4)).isoformat()
+                (await client.post("/risk/portfolio/refresh")).raise_for_status()
+                snapshots = settled
+                waiting = (await client.get(PATH)).json()["trial"]
+                assert not waiting["observations"]
+                assert waiting["last_capture_detail"] == (
+                    "Waiting for the session's official closing prices to settle."
+                )
+
                 TestClock.current = day
                 (await client.post("/risk/portfolio/refresh")).raise_for_status()
                 (await client.post("/risk/portfolio/refresh")).raise_for_status()
