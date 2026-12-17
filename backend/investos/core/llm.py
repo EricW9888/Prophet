@@ -10,7 +10,7 @@ import tempfile
 import time
 import uuid
 from collections import deque
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from functools import wraps
@@ -89,37 +89,6 @@ async def interactive_work():
     finally:
         _interactive_turns -= 1
         _interactive_call.reset(token)
-
-
-# Reasoning effort a caller asks of a model server on this computer. Measured
-# only for document reading on the local Qwen4 (2026-12-17): "low" found as
-# many grounded items as the default "high" with fewer tokens. Hosted services
-# are not sent it: their effort settings were not measured.
-_reasoning_effort: ContextVar[str | None] = ContextVar(
-    "llm_reasoning_effort", default=None
-)
-
-
-@contextmanager
-def reasoning_effort(level: str):
-    token = _reasoning_effort.set(level)
-    try:
-        yield
-    finally:
-        _reasoning_effort.reset(token)
-
-
-def _apply_reasoning_effort(payload: dict[str, Any], base_url: str | None) -> None:
-    level = _reasoning_effort.get()
-    if not level or endpoint_needs_key(base_url):
-        return
-    payload["reasoning_effort"] = level
-    # llama.cpp passes chat_template_kwargs to the model's chat template; other
-    # template options already in the request are kept.
-    payload["chat_template_kwargs"] = {
-        **(payload.get("chat_template_kwargs") or {}),
-        "reasoning_effort": level,
-    }
 
 
 def interactive_turn_active() -> bool:
@@ -2324,7 +2293,6 @@ async def _call_nvidia_json(
         **schema_fields,
         **llm_structured_request_options(_hosted_format_provider(), request_model),
     }
-    _apply_reasoning_effort(payload, base_url)
 
     async with httpx.AsyncClient(
         verify=shared_ssl_context(), timeout=timeout_seconds
